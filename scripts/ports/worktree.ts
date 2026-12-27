@@ -1,4 +1,4 @@
-import type { GitRunner } from './git.js'
+import type { GitCommand, GitRunner } from './git.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,8 +31,6 @@ const START_NO_BUILD = '--ignore-scripts'
 const NEVER_INDEX_MARKER = '.metadata_never_index'
 
 export const FREE_TREE_CAPACITY = 8
-
-export type GitRun = (cwd: string, args: string[]) => string
 
 export function realShell(command: string, cwd: string): ShellResult {
   const result = spawnSync('bash', ['-c', command], { cwd, env: witnessEnv(), encoding: 'utf8', maxBuffer: SHELL_BUFFER })
@@ -153,7 +151,7 @@ export function treeText(worktree: string, file: string): string | null {
   return existsSync(where) ? readFileSync(where, 'utf8') : null
 }
 
-function freeTreesIn(git: GitRun, repo: string, home: string): string[] {
+function freeTreesIn(git: GitCommand, repo: string, home: string): string[] {
   const inside = realOrAsWritten(home)
   return git(repo, ['worktree', 'list', '--porcelain'])
     .split('\n')
@@ -162,7 +160,7 @@ function freeTreesIn(git: GitRun, repo: string, home: string): string[] {
     .filter(tree => existsSync(tree) && path.dirname(realpathSync(tree)) === inside)
 }
 
-export function parkTree(git: GitRun, repo: string, tree: string, capacity: number): string | null {
+export function parkTree(git: GitCommand, repo: string, tree: string, capacity: number): string | null {
   const home = freeTreeHome(tree)
   if (freeTreesIn(git, repo, home).length >= capacity)
     return null
@@ -175,7 +173,7 @@ export function parkTree(git: GitRun, repo: string, tree: string, capacity: numb
   return parked
 }
 
-function settled(git: GitRun, tree: string, settle: (tree: string) => void): boolean {
+function settled(git: GitCommand, tree: string, settle: (tree: string) => void): boolean {
   try {
     settle(tree)
     git(tree, CLEAN_ALL_BUT_INSTALLED)
@@ -186,7 +184,7 @@ function settled(git: GitRun, tree: string, settle: (tree: string) => void): boo
   }
 }
 
-function moved(git: GitRun, repo: string, from: string, to: string): boolean {
+function moved(git: GitCommand, repo: string, from: string, to: string): boolean {
   try {
     git(repo, ['worktree', 'move', from, to])
     return true
@@ -196,7 +194,7 @@ function moved(git: GitRun, repo: string, from: string, to: string): boolean {
   }
 }
 
-export function takeFreeTree(git: GitRun, repo: string, target: string, settle: (tree: string) => void): boolean {
+export function takeFreeTree(git: GitCommand, repo: string, target: string, settle: (tree: string) => void): boolean {
   for (const free of freeTreesIn(git, repo, freeTreeHome(target))) {
     if (!moved(git, repo, free, target))
       continue
@@ -255,7 +253,7 @@ export class InMemoryTrees implements TreeDeps {
     this.held = new Set(state.held)
   }
 
-  readonly git: GitRun = (cwd, args) => this.runner.read(cwd, args)
+  readonly git: GitCommand = (cwd, args) => this.runner.read(cwd, args)
 
   readonly install = (cwd: string, args: string[]): void => {
     this.installs.push({ cwd, args: [...args] })
@@ -401,15 +399,15 @@ function reuseFreeTree(deps: TreeDeps, repo: string, worktree: string, branch: s
 
 export type FreshTree = { kind: 'fresh', base: string } | { kind: 'kept', why: string } | { kind: 'refused', why: string }
 
-function commitsOverMain(git: GitRun, worktree: string): number {
+function commitsOverMain(git: GitCommand, worktree: string): number {
   return Number(git(worktree, ['rev-list', '--count', 'origin/main..HEAD']).trim())
 }
 
-function trackedChanges(git: GitRun, worktree: string): boolean {
+function trackedChanges(git: GitCommand, worktree: string): boolean {
   return git(worktree, ['status', '--porcelain', '--untracked-files=no']).trim() !== ''
 }
 
-export function freshenCardTree(git: GitRun, worktree: string): FreshTree {
+export function freshenCardTree(git: GitCommand, worktree: string): FreshTree {
   try {
     git(worktree, FETCH_MAIN_OVER_HTTPS)
   }
