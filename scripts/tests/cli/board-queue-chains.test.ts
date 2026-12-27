@@ -99,19 +99,44 @@ function treeOf(laid: LaidBus, reads: LaneCardReads = NO_READS): LaneTree {
 }
 
 describe('the QUEUE tree', () => {
-  it('shows two lanes in launch order with the card and the file each waiting card waits for, and folds the lane with no running card', () => {
+  it('shows two lanes in launch order with the card and the file each waiting card waits for, both open', () => {
     const tree = laneTree(twoLanes().facts(), NO_READS)
     expect(tree.chains.map(chain => [chain.lane, chain.rows.map(row => row.card.id)])).toEqual([['lane-1', [MERGE, REVIEW, REST]], ['lane-3', [STORE, STORE_TAIL]]])
 
     const html = htmlOf(tree)
     const [first, third] = [laneHtml(html, 'lane-1'), laneHtml(html, 'lane-3')]
-    expect(first).toContain('data-tree="queue:lane-1:runs" open>')
+    expect(first).toContain('data-tree="lane:lane-1" open>')
     expect(words(first.slice(first.indexOf('<summary>')))).toBe(`lane-1 · 3 ▶ running 1 ● #${MERGE} slug-${MERGE} review ○ #${REVIEW} slug-${REVIEW} waits #${MERGE} · composition.ts ○ #${REST} slug-${REST} waits lane-1 ×2`)
     expect(first).toContain(`title="waits #${MERGE} · ${SHARED_FILE}"`)
     expect(first).toContain(`title="waits #${REVIEW}, #${MERGE}"`)
-    expect(third).toContain('data-tree="queue:lane-3:waits"><summary>')
+    expect(third).toContain('data-tree="lane:lane-3" open><summary>')
     expect(words(third.slice(third.indexOf('<summary>'), third.indexOf('</summary>')))).toBe(`lane-3 · 2 waits #${REST}`)
-    expect(words(html)).toMatch(/^QUEUE · 5 left slots 0\/3 lane-1/)
+    expect(words(html)).toMatch(/^5 left slots 0\/3 lane-1/)
+  })
+
+  it('an open release splits the lanes into its cards, the free lanes and the tails, and no order or reason moves', () => {
+    const facts = twoLanes().facts()
+    const releaseOf = (...cards: number[]): BusFacts['goal'] => ({ backlog: 0, plans: [{ title: 'the release', remainder: cards.length, cards: cards.map(card => ({ card, mark: 'queued' })) }] }) as unknown as BusFacts['goal']
+    const idsOf = (lanes: readonly Pick<LaneTree['chains'][number], 'lane' | 'rows'>[]): [string, number[]][] => lanes.map(({ lane, rows }) => [lane, rows.map(row => row.card.id)])
+    const whole = laneTree(facts, NO_READS)
+    const rowsOf = (tree: LaneTree): LaneTree['chains'][number]['rows'] => [...tree.chains, ...tree.tails].flatMap(({ rows }) => rows)
+
+    const first = laneTree({ ...facts, goal: releaseOf(REST) }, NO_READS)
+    expect([idsOf(first.chains), first.free, idsOf(first.tails)]).toEqual([[['lane-1', [MERGE, REST]]], ['lane-3'], [['lane-1', [REVIEW]], ['lane-3', [STORE, STORE_TAIL]]]])
+    expect(words(htmlOf(first))).toContain(`free: lane-3 old tails, not in a release · 3 lane-1 ○ #${REVIEW}`)
+
+    const second = laneTree({ ...facts, goal: releaseOf(STORE_TAIL) }, NO_READS)
+    expect([idsOf(second.chains), second.free]).toEqual([[['lane-1', [MERGE]], ['lane-3', [STORE_TAIL]]], []])
+    expect(second.chains[1]!.wait).toEqual({ kind: 'cards', singles: [STORE], lanes: [] })
+    for (const tree of [first, second])
+      expect(new Map(rowsOf(tree).map(row => [row.card.id, row]))).toEqual(new Map(rowsOf(whole).map(row => [row.card.id, row])))
+  })
+
+  it('the counts of a lane are the counts of the cards it shows', () => {
+    const facts = new LaneBus({ cards: [{ id: 1, state: 'stopped', lane: 'lane-1' }, { id: 2, state: 'queued', lane: 'lane-1' }] }).facts()
+    const goal = { backlog: 0, plans: [{ title: 'the release', remainder: 1, cards: [{ card: 2, mark: 'queued' }] }] } as unknown as BusFacts['goal']
+    const [lane] = laneTree({ ...facts, goal }, NO_READS).chains
+    expect([lane!.rows.length, lane!.stopped, lane!.wait]).toEqual([1, 0, { kind: 'behind', card: 1 }])
   })
 
   it('reads both lane events with the one event query the board already makes', () => {
@@ -195,15 +220,15 @@ describe('the QUEUE tree', () => {
   it('a stopped card is marked, and its folded lane says so beside the reason of the next card', () => {
     const tree = treeOf({ cards: [{ id: 1, state: 'stopped', lane: 'lane-1' }, { id: 2, state: 'queued', lane: 'lane-1', depends: [1] }] })
     const html = htmlOf(tree)
-    expect(html).toContain('data-tree="queue:lane-1:waits"><summary>')
+    expect(html).toContain('data-tree="lane:lane-1" open><summary>')
     expect(words(html)).toContain('lane-1 · 2 ✕ stopped 1 waits #1 ✕ #1 slug-1 stopped ○ #2 slug-2 waits #1')
   })
 
-  it('the root names the open release with what is left of it, and an empty queue says so', () => {
+  it('the line over the lanes names each open release with what is left of it, and an empty queue says so', () => {
     const facts = new LaneBus({ cards: [] }).facts()
-    expect(words(htmlOf(laneTree(facts, NO_READS)))).toBe('QUEUE · 0 left no open card has a launch lane')
-    const goal = { backlog: 0, plans: [{ title: 'factory 0.50.0', remainder: 19 }] } as unknown as BusFacts['goal']
-    expect(words(htmlOf(laneTree({ ...facts, goal, slots: [{ queue: 'launch', used: 3, total: null }] }, NO_READS)))).toMatch(/^QUEUE · factory 0\.50\.0 · 19 left slots 3 /)
+    expect(words(htmlOf(laneTree(facts, NO_READS)))).toBe('0 left no open card has a launch lane')
+    const goal = { backlog: 0, plans: [{ title: 'factory 0.50.0', remainder: 19, cards: [] }, { title: 'next <one>', remainder: 2, cards: [] }] } as unknown as BusFacts['goal']
+    expect(words(htmlOf(laneTree({ ...facts, goal, slots: [{ queue: 'launch', used: 3, total: null }] }, NO_READS)))).toBe('factory 0.50.0 · 19 left · next &lt;one&gt; · 2 left slots 3 no open card has a launch lane')
   })
 
   it('a card row carries the opener the page gives that card, and no other row does', () => {

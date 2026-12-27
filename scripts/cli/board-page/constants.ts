@@ -60,6 +60,8 @@ export const WITNESS_COLUMNS = ['run', 'test', 'head/base', 'proves']
 export const COLUMNS = ['card', 'slug', 'kind', 'contour', 'size', 'path', 'gate', 'depends', 'blocks', 'state', '']
 export const BACKLOG_FIND = 'backlog-find'
 export const BACKLOG_SAME = 'backlog-same'
+export const QUEUE_FILTER = 'queue'
+export const QUEUE_SLOT = `${SLOT_PREFIX}${QUEUE_FILTER}`
 export const BACKLOG_TABLE = {
   table: `${SLOT_PREFIX}rows`,
   row: 'data-card',
@@ -80,7 +82,7 @@ export const BACKLOG_TABLE = {
     blocks: { by: 'text' },
     state: { by: CARD_STAGES },
   },
-  chips: { on: BACKLOG, attribute: FILTER_ATTRIBUTE, rows: Object.fromEntries([[filterId(LIVE_FILTER), '[data-live]'], ...CARD_STAGES.map(stage => [filterId(stage), `[data-stage="${stage}"]`])]) },
+  chips: { on: BACKLOG, attribute: FILTER_ATTRIBUTE, rows: Object.fromEntries([[filterId(LIVE_FILTER), '[data-live]'], ...CARD_STAGES.filter(stage => stage !== QUEUE_FILTER).map(stage => [filterId(stage), `[data-stage="${stage}"]`])]) },
 }
 export const GAPS_SLOT = `${SLOT_PREFIX}gaps`
 export const GAPS_FILTER = 'gaps'
