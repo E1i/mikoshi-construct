@@ -10,6 +10,7 @@ export interface EventDeclaration {
 export interface ReadingDeclaration {
   reading: string
   constant: string
+  declaredIn?: string
   reducedInOrder: boolean
   types: readonly string[]
   foldedOnAppend: readonly string[] | null
@@ -33,6 +34,7 @@ export const EVENT_CATALOG = generatedPathOf(EVENT_CATALOG_ROW)
 export const READINGS_CATALOG = generatedPathOf(READINGS_ROW)
 
 const CONSTANT = /^[A-Z][A-Z0-9_]*$/
+const CORE_MODULE = /^\.\/[a-z][a-z0-9-]*\.js$/
 
 const WRITTEN_BESIDE_THE_EVENTS = ['CARD_WAITS', 'CLOSED_PLAN', 'DEFERRED_TARGET', 'DROPPED_LANE', 'EVENT_PAYLOADS', 'JOURNAL_HISTORY_ENDS', 'OPEN_PLAN', 'OPEN_QUESTION', 'OUTSIDE_TOUCHES', 'REVIVE_SOURCE', 'TERMINAL_LANES', 'WAIT_LIFTERS']
 
@@ -68,6 +70,7 @@ export function readingOf(key: string, value: Record<string, unknown>, problem: 
   const folded = value.foldedOnAppend === null || isSortedList(value.foldedOnAppend)
   const found = [
     constantProblem(value.constant),
+    value.declaredIn === undefined || (isText(value.declaredIn) && CORE_MODULE.test(value.declaredIn)) ? null : 'declaredIn is not a module beside the generated file, such as ./stored-event.js',
     typeof value.reducedInOrder === 'boolean' ? null : 'reducedInOrder is not a boolean',
     types ? null : 'types is not a sorted non-empty list of distinct event types',
     folded ? null : 'foldedOnAppend is neither null nor a sorted list of distinct event types',
@@ -76,7 +79,7 @@ export function readingOf(key: string, value: Record<string, unknown>, problem: 
   ].filter(text => text !== null)
   found.forEach(problem)
   return found.length === 0
-    ? { reading: key, constant: value.constant as string, reducedInOrder: value.reducedInOrder as boolean, types: value.types as string[], foldedOnAppend: value.foldedOnAppend as string[] | null }
+    ? { reading: key, constant: value.constant as string, ...(value.declaredIn === undefined ? {} : { declaredIn: value.declaredIn as string }), reducedInOrder: value.reducedInOrder as boolean, types: value.types as string[], foldedOnAppend: value.foldedOnAppend as string[] | null }
     : null
 }
 
@@ -183,6 +186,11 @@ export function renderEvents(events: readonly EventDeclaration[]): string {
   ].join('\n')
 }
 
+function importsOfDeclaredConstants(readings: readonly ReadingDeclaration[]): string[] {
+  const modules = [...new Set(readings.flatMap(reading => reading.declaredIn ?? []))].sort()
+  return modules.map(module => `import { ${readings.filter(reading => reading.declaredIn === module).map(reading => reading.constant).join(', ')} } from '${module}'`)
+}
+
 export function renderReadings(events: readonly EventDeclaration[], readings: readonly ReadingDeclaration[]): string {
   const constants = new Map(events.map(event => [event.event, event.constant]))
   const constantOf = (type: string): string => constants.get(type) ?? type
@@ -192,8 +200,9 @@ export function renderReadings(events: readonly EventDeclaration[], readings: re
   return [
     'import type { EventType } from \'./events.js\'',
     `import { ${named.join(', ')} } from './events.js'`,
+    ...importsOfDeclaredConstants(sorted),
     '',
-    ...sorted.map(reading => `export const ${reading.constant} = '${reading.reading}'`),
+    ...sorted.filter(reading => reading.declaredIn === undefined).map(reading => `export const ${reading.constant} = '${reading.reading}'`),
     '',
     'export const PROJECTION_TYPES = {',
     ...sorted.map(reading => `  [${reading.constant}]: ${listOf(reading.types)},`),
