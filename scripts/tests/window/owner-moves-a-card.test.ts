@@ -79,11 +79,15 @@ function channel(made: Room): string {
   return path.join(made.root, 'owner-answers')
 }
 
+function sessionTable(made: Room): ProcessControl {
+  return { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
+}
+
 function requests(made: Room, causes: (string | null)[] = []): WindowRequests {
   const refuse = (): never => {
     throw new Error('the owner moves call no other tool')
   }
-  return new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => causes.shift() ?? null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel(made), () => null, made.root, made.bench.gitHub.client)
+  return new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => causes.shift() ?? null, closePr: refuse, closeDropped: () => [], processes: sessionTable(made) }, WINDOW_REQUEST_BUS, channel(made), () => null, made.root, made.bench.gitHub.client)
 }
 
 function ownerSays(made: Room, move: OwnerMove, target: string | number): string {
@@ -134,7 +138,7 @@ function launchNode(made: Room): { node: LaunchNodeOnFakeStore, started: () => n
       made.live.delete(card.pid)
     },
   }
-  const table: ProcessControl = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
+  const table = sessionTable(made)
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: pid => made.live.has(pid), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   return { node, started: () => started }
 }

@@ -9,6 +9,7 @@ import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 import { BOARD_FORMAT, boardJson, IMPLEMENT_SKILL, printBoard, rawSectionsAsked, readBoard, STALE_HOURS } from '../src/commands/board/index.js'
 import { ciOfChecks as ciOf } from '../src/commands/ci/state.js'
+import { DEFAULT_MUTATIONS, MANIFEST_FILE } from '../src/manifest.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { subagent, writeBus } from './board/bus-fixture.js'
@@ -26,6 +27,7 @@ function ago(milliseconds: number): string {
 
 function repository(options: { implement?: boolean } = {}): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'construct-board-'))
+  writeFileSync(path.join(dir, MANIFEST_FILE), JSON.stringify({ mutations: DEFAULT_MUTATIONS }))
   if (options.implement === true) {
     mkdirSync(path.join(dir, path.dirname(IMPLEMENT_SKILL)), { recursive: true })
     writeFileSync(path.join(dir, IMPLEMENT_SKILL), '')

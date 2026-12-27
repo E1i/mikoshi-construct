@@ -3,6 +3,7 @@ import type { MutationRecord } from '../../core/mutation-record.js'
 import type { BoardPage } from '../board-page.js'
 import type { BoardMutations } from './bus-port.js'
 import type { DialogPart } from './sections.js'
+import { mutationsRunAt } from '../../../src/commands/board/filler.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { contourOfFile, UNKNOWN_CONTOUR } from './card-contour.js'
@@ -61,6 +62,10 @@ export function blindSpotRows(mutations: BoardMutations, page: PageOfRecords): B
   return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 1))
 }
 
+export function pageMutations(mutations: BoardMutations, root: string): Pick<BoardPage, 'mutations' | 'mutationsRun'> {
+  return { mutations, mutationsRun: mutationsRunAt(root) }
+}
+
 function rowsOf(page: BoardPage): BlindSpotRow[] {
   return page.mutations === undefined ? [] : blindSpotRows(page.mutations, page)
 }
@@ -92,10 +97,11 @@ function rowHtml(row: BlindSpotRow): string {
 
 export function blindSpotsSlot(page: BoardPage): string {
   const rows = rowsOf(page)
+  const off = page.mutationsRun === 'off' ? `<p class="gaps-none">${escaped(PLAIN_LORE.boardMutationsOff)}</p>` : ''
   if (rows.length === 0)
-    return `<p class="gaps-none">${WORDS.none}</p>`
+    return off || `<p class="gaps-none">${WORDS.none}</p>`
   const headings = HEADINGS.map(key => `<th scope="col" data-col="${key}"><button type="button" class="sort" data-sort="${key}">${WORDS.columns[key]}</button></th>`)
-  return `<table id="${GAPS_TABLE.table}"><thead><tr>${headings.join('')}</tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table>`
+  return `${off}<table id="${GAPS_TABLE.table}"><thead><tr>${headings.join('')}</tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table>`
 }
 
 function recordItem({ file, line, source, replacement, card }: MutationRecord, becomes: string, standing: string, page: BoardPage): string {
