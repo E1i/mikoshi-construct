@@ -51,7 +51,7 @@ export function updateRepositoriesOf(db: BusConnection, transitions: BusCardTran
       complete: (ts, lease, outcome) => UPDATE_BUS.completeTask(db, transitions, ts, lease, outcome),
       fail: (ts, lease, failure, context) => UPDATE_BUS.failTask(db, transitions, ts, lease, failure, silentMs, context),
       release: (ts, lease, reason, context) => UPDATE_BUS.releaseTask(db, transitions, ts, lease, reason, context),
-      wait: (ts, lease, wait) => void UPDATE_BUS.waitTask(db, transitions, ts, lease, wait),
+      wait: (ts, lease, wait) => void UPDATE_BUS.delayTask(db, transitions, ts, lease, wait),
       append: event => UPDATE_BUS.appendEvent(db, event),
       openOwnerWait: (closedWaits, ts, actor, ask) => UPDATE_BUS.openOwnerWait(db, closedWaits, ts, actor, { ...ask, lift: ask.lift }),
       isStaleLease: UPDATE_BUS.isStaleLease,

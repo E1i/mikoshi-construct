@@ -123,30 +123,30 @@ export class LaunchDuty {
   handle(held: BusLease): LaunchStep {
     const lease = launchLeaseOf(held)
     if (this.launches.bodyNotFoldedYet(lease.cardId))
-      return this.self.waitOn(lease, BODY_NOT_FOLDED, new Date(this.launchParts.clock().getTime() + TICK_MS).toISOString())
+      return this.self.delayOn(lease, BODY_NOT_FOLDED, new Date(this.launchParts.clock().getTime() + TICK_MS).toISOString())
     const ownerSaid = ownerMovedSince(this.launches, lease.cardId, 'launch')
     if (!ownerSaid && cardHoldOn(this.launches.holds(), lease.cardId) !== null)
-      return this.self.waitOn(lease, CARD_HELD, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
+      return this.self.delayOn(lease, CARD_HELD, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
     const stop = ownerSaid ? null : heldSessionStop(this.launches, lease.cardId)
     if (stop !== null) {
       console.log(`${LAUNCH_LOG_PREFIX}${lease.taskKey}: ${heldStopLine(lease.cardId, stop)}`)
-      return this.self.waitOn(lease, stop.code, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
+      return this.self.delayOn(lease, stop.code, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
     }
     const usageReset = ownerSaid ? null : this.continuation.usageLimitResetPending()
     if (usageReset !== null)
-      return this.self.waitOn(lease, USAGE_LIMIT, usageReset)
+      return this.self.delayOn(lease, USAGE_LIMIT, usageReset)
     const hostWait = this.host.waitLine()
     if (hostWait !== null)
-      return this.self.waitOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.delayOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     if (!ownerSaid)
       this.stopOverdue()
     const hold = ownerSaid ? null : startHold(this.launches, lease.cardId, this.lanes(), this.machine, this.launchParts.clock().getTime())
     if (hold !== null)
-      return this.self.waitOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.delayOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     const claimant: MachineClaimant = { bus: this.launches.busName(), role: 'launch', cardId: lease.cardId }
     const claim = this.machine.claim(claimant)
     if (claim.kind === 'refused' && !ownerSaid)
-      return this.self.waitOn(lease, holdReason({ kind: 'machine', ...claim.hold }), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.delayOn(lease, holdReason({ kind: 'machine', ...claim.hold }), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     return this.launchClaimed(lease, claimant)
   }
 
@@ -164,7 +164,7 @@ export class LaunchDuty {
       const degraded = this.host.degraded(lease.cardId, error)
       if (degraded === null)
         throw error
-      return this.self.waitOn(lease, degraded, new Date(this.launchParts.clock().getTime() + HOST_FAULT_RETRY_MS).toISOString())
+      return this.self.delayOn(lease, degraded, new Date(this.launchParts.clock().getTime() + HOST_FAULT_RETRY_MS).toISOString())
     }
   }
 

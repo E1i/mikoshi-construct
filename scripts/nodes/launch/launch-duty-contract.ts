@@ -12,14 +12,14 @@ import type { SessionStart } from './session-continuation.js'
 import type { PidAlive } from './session-stops.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
 
-export interface WaitStep {
+export interface DelayStep {
   kind: 'waiting'
   taskKey: string
   reason: string
   until: string
 }
 
-export type LaunchStep = LaunchOutcome | WaitStep
+export type LaunchStep = LaunchOutcome | DelayStep
 
 export interface LaunchDutyParts {
   silentMs: number
@@ -58,7 +58,7 @@ export interface LaunchDutyParts {
 export interface LaunchNodeSelf {
   actor: string
   cards: () => BusCardTransitions
-  waitOn: (lease: Lease, reason: string, until: string) => WaitStep
+  delayOn: (lease: Lease, reason: string, until: string) => DelayStep
 }
 
 export function startedCardOf(payload: string): StartedCard | null {

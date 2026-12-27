@@ -157,11 +157,11 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 
   private waitingForTheVerdict(lease: Lease): AnswerStep | null {
-    return this.verdictNotRecordedYet(lease) ? this.waitOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null
+    return this.verdictNotRecordedYet(lease) ? this.delayOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null
   }
 
   private waitingForTheAmend(lease: Lease): AnswerStep | null {
-    return this.bindings.bodyNotFoldedYet(lease.cardId) ? this.waitOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null
+    return this.bindings.bodyNotFoldedYet(lease.cardId) ? this.delayOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null
   }
 
   protected async handle(lease: Lease): Promise<AnswerStep> {
