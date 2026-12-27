@@ -55,7 +55,7 @@ import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { ANSWER_BUS_PARTS, appendedAndFolded, ARCHIVE_READINGS, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
 import { shardTermQuestion } from '../core/bus-questions.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
-import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, readCurrent, readLastReduced, readOnlyBusAt, waitClosedBefore } from '../core/bus-readings.js'
+import { blocksOfCardLine, busCardReads, CARDS, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, readCurrent, readLastReduced, readOnlyBusAt } from '../core/bus-readings.js'
 import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
@@ -63,7 +63,7 @@ import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, foldCar
 import { cardDecisionReads, reviewedUnderTheCardDecision } from '../core/card-decisions.js'
 import { registerCardFunctions } from '../core/card-functions.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { foldsOver, followedBy, waitRowsOf } from '../core/card-wait-rows.js'
+import { closeOpenWaitsOfCard, foldsOver, followedBy, waitClosedBefore, waitRowsOf } from '../core/card-wait-rows.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, headPassed, inTransaction, lastBoardBeat, liftHeldAtOpen, mergeOfPr, openBoardBeatWriter, openBus as openBusFile, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
@@ -285,6 +285,7 @@ export function cardBusOfTheBus(db: BusConnection): CardBus<OwnerWaitNeed> {
     pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
     blocksOfCardLine: line => blocksOfCardLine(db, CARD_BLOCKS, line),
     decidedOnTheCardAfter: decisionsOfTheBus(db).decidedOnTheCardAfter,
+    waitClosedBefore: (id, eventId) => waitClosedBefore(db, id, eventId),
   }
 }
 
