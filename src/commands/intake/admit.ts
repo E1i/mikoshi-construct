@@ -17,10 +17,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { decisionCommand, InMemoryDecisions } from '../../../scripts/policy/decisions/decisions.js'
-import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
+import { createdPaths } from '../../../scripts/policy/touch-scope.js'
 import { endedCards } from '../../card/closed.js'
 import { ADMIT_SOURCE, cardLine, parseCard, UNCLEAR_PREFIX } from '../../card/grammar.js'
-import { ownerPathsOf } from '../../card/owner-paths.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
 import { renderedWitness, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
@@ -32,7 +31,7 @@ import { CARD_REFERENCE, checkDraft, correctionText, deadFilterRefusals, invalid
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, windowShard } from './confirm.js'
 import { allowancesRecorded, downgradeQuestion, ownerKeptTheWitness } from './downgrade-answer.js'
 import { largeCardRefusal } from './draft.js'
-import { DirectoryFacts } from './facts.js'
+import { DirectoryFacts, ownerPathsIn } from './facts.js'
 import { absentDepends, admittedRecord, askOpenChoices, baseWitnessRefusal, closedPathRefusals, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, printOpenChoices, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
@@ -329,13 +328,12 @@ function liveCardsBeside(cardId: number, cards: BusCardStates | undefined, admis
 
 export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date()): AdmitResult {
   let text: string
-  let ownerMerges: string | null
+  let ownerMerges: ReturnType<typeof ownerPathsIn>
   let published: string[] | undefined
   const busBody = busBodyOf(options)
   try {
     text = busBody ?? readFileSync(options.file, 'utf8')
-    const ownerMergesFile = path.join(options.dir, OWNER_MERGES)
-    ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
+    ownerMerges = ownerPathsIn(options.dir)
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
   }
@@ -378,7 +376,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     done: ended,
     merged: ended,
     repository,
-    ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
+    ...(ownerMerges === undefined ? {} : { ownerMerges }),
     ...(published === undefined ? {} : { published }),
   }) as [CheckedCard]
   const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections, ...settled.shared] }

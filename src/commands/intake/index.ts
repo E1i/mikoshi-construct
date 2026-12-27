@@ -17,10 +17,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { CARD_ADMITTED, CARD_OBSTACLES, CARD_WAITING, WITNESS_DOWNGRADE } from '../../../scripts/core/events.js'
 import { BUS_REQUEST_COMMAND } from '../../../scripts/core/owner-commands.js'
-import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
+import { createdPaths } from '../../../scripts/policy/touch-scope.js'
 import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
 import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
-import { ownerPathsOf } from '../../card/owner-paths.js'
 import { parseParkingFile, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
 import { visualLineOf } from '../../card/visual-only.js'
@@ -30,7 +29,7 @@ import { DROPPED_CARD } from './admit.js'
 import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
 import { awaitsConfirmation, bodySha, confirmationOf, confirmationToken, tokenConfirmation, windowShard } from './confirm.js'
 import { parseDraft } from './draft.js'
-import { DirectoryFacts } from './facts.js'
+import { DirectoryFacts, ownerPathsIn } from './facts.js'
 import { admittedNumbers, nextCardNumbers, parkedNumbers, parseTaken } from './numbers.js'
 import { isDirectory, isWithin, parkingTree } from './parking-tree.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
@@ -348,7 +347,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     return refused('bothFromStdin')
   let draftText: string
   let takenText: string
-  let ownerMerges: string | null
+  let ownerMerges: ReturnType<typeof ownerPathsIn>
   let published: string[] | undefined
   let milestones: string[] | undefined
   if (!isDirectory(options.dir))
@@ -356,8 +355,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   try {
     draftText = readInput(options.draft, options.readStdin)
     takenText = readInput(options.taken, options.readStdin)
-    const ownerMergesFile = path.join(options.dir, OWNER_MERGES)
-    ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
+    ownerMerges = ownerPathsIn(options.dir)
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
     milestones = readMilestones(options.dir)
@@ -397,7 +395,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     done: ended,
     merged: ended,
     repository,
-    ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
+    ...(ownerMerges === undefined ? {} : { ownerMerges }),
     ...(published === undefined ? {} : { published }),
   })
   const absent = absentInDraft(checked, numbers, cards, options.admissions)
