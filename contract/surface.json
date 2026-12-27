@@ -2296,6 +2296,18 @@
       "json": false,
       "unknownFlag": "strict parseArgs"
     },
+    "decisions:drop": {
+      "entries": [
+        "scripts/cli/decisions-drop-root.ts"
+      ],
+      "exits": [],
+      "flags": [
+        "reason",
+        "yes"
+      ],
+      "json": false,
+      "unknownFlag": "not read"
+    },
     "declarations:update": {
       "entries": [
         "scripts/core/declarations.ts",

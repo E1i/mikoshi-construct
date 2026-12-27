@@ -463,6 +463,10 @@ function ownerPathOf(facts: MergeFacts): string | undefined {
   return facts.files.find(file => meetsAny(file, globs))
 }
 
+export function ownerPrDecisionOf(decisions: readonly InForceDecision[]): number | null {
+  return decisions.find(decision => decision.decisionId === OWNER_PR_MERGED_BY_THE_BUS)?.decisionId ?? null
+}
+
 export function mergePolicy(facts: MergeFacts): MergeVerdict {
   const reservation = reserved(facts)
   if (reservation !== null)
@@ -489,7 +493,7 @@ export function mergePolicy(facts: MergeFacts): MergeVerdict {
     return { kind: 'allowed', rule: 'owner_under_shard', detail: `${why}; an unspent shard of its run, card or pull request covers it` }
   if (facts.windowShard !== null)
     return { kind: 'allowed', rule: 'owner_under_shard', detail: `${why}; the window shard ${facts.windowShard} covers it until its term` }
-  if (!facts.decisions.some(entry => entry.decisionId === OWNER_PR_MERGED_BY_THE_BUS))
+  if (ownerPrDecisionOf(facts.decisions) === null)
     return denied('owner_without_shard', `${why}, no unspent shard of its run, card or pull request covers it and D-${OWNER_PR_MERGED_BY_THE_BUS} is not in force`)
   const r1 = facts.files.find(file => riskOf(file).level === OWNER_EVEN_UNDER_THE_DECISION)
   if (r1 !== undefined)

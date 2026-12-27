@@ -293,6 +293,8 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   ],
   'rules': [
     `${FACTORY_ROOT}/policy/policy.ts`,
+    `${FACTORY_ROOT}/policy/decisions-drop.ts`,
+    `${FACTORY_ROOT}/policy/decisions-in-use.ts`,
     `${FACTORY_ROOT}/policy/morse/**`,
     `${FACTORY_ROOT}/policy/port-starts.ts`,
     `${FACTORY_ROOT}/policy/question-decider.ts`,
@@ -784,6 +786,8 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'rules': [
     `${FACTORY_ROOT}/core/push-policy.ts`,
+    `${FACTORY_ROOT}/policy/decisions-drop.ts`,
+    `${FACTORY_ROOT}/policy/decisions-in-use.ts`,
     `${FACTORY_ROOT}/policy/morse/predict.ts`,
     `${FACTORY_ROOT}/policy/morse/rules.ts`,
     `${FACTORY_ROOT}/policy/policy.ts`,
