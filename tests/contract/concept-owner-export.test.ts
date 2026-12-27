@@ -36,11 +36,11 @@ afterAll(() => {
 })
 
 function built(ownerExport: string): Concept {
-  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: true, ownerExport, axis: 'architecture', lore: null, detectors: [] }
+  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: true, ownerExport, axis: 'architecture', word: 'seeded', detectors: [] }
 }
 
 function proposed(): Concept {
-  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: false, ownerExport: null, axis: 'architecture', lore: null, detectors: [] }
+  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: false, ownerExport: null, axis: 'architecture', word: 'seeded', detectors: [] }
 }
 
 describe('a concept\'s owner is checked at the export, not the file', () => {
@@ -96,7 +96,7 @@ describe('a concept\'s owner is checked at the export, not the file', () => {
     for (const [id, chosen] of Object.entries(OWNERS_OF_D_1231)) {
       const concept = CONCEPTS.find(candidate => candidate.id === id)
 
-      expect(concept, id).toMatchObject({ ...chosen, ownerExists: true, axis: 'architecture', lore: null, detectors: [] })
+      expect(concept, id).toMatchObject({ ...chosen, ownerExists: true, axis: 'architecture', detectors: [] })
       expect(ownerExportFault(concept!, REPO_ROOT), id).toBeNull()
     }
     expect([...STOP_REASONS].sort()).toEqual(['ci', 'conflict', 'fault', 'question.agent', 'question.owner', 'review'])
