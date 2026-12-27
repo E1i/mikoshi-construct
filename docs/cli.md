@@ -1443,11 +1443,18 @@ factory runs on: the factory's place is then not attach's.
 ### The mutations workflow
 
 For the answer `ci` attach writes `.github/workflows/mutations.yml`, the workflow `init` writes, after the
-settings entries and before the record. It is the one file outside the exclude block, because a workflow
+carriers and before the settings entries. It is the one file outside the exclude block, because a workflow
 git does not see never runs: `git status` shows it, and the report says it is there for a person to
 commit. attach commits nothing. It installs with pnpm and reads the Node version from `.nvmrc`.
 
-When a file of that name is already there, attach leaves it as it is, says so and records `off`. An
+attach writes no workflow, says why and records `off` in four cases: a file of that name is already there;
+git tracks the path though it is not on disk (deleted, or left out by a sparse checkout); `.github` or
+`.github/workflows` is a link or a file and not a plain directory; the git index cannot be read, so
+whether git tracks the path cannot be told. On a remote that is not GitHub attach does not ask, and
+`--mutations ci` records `off` and says that the workflow runs only on GitHub Actions. When the write
+itself fails, attach removes what this run wrote, as for a collision found during the write, and refuses.
+
+An
 upgrade renews the workflow, tracked by git or not, only while its bytes are the recorded ones, and says
 that a person commits it; an edited or deleted one is named and left. detach removes it only while its
 bytes are the recorded ones and git does not track it.
@@ -1505,10 +1512,10 @@ yourself, then run it again. A collision found during the write keeps the output
    `scripts/construct/implement.workflow`, `scripts/construct/check-acceptance.mjs`,
    `scripts/construct/browser-witness.mjs`, `scripts/construct/geometry-witness.mjs`, `scripts/construct/check-baseline.mjs`,
    `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
-3. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
+3. For the answer `ci`, [the mutations workflow](#the-mutations-workflow).
+4. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
    is read again at this moment: if it no longer parses, or already carries a guard or window hook
    entry, the files of this run are rolled back and attach refuses.
-4. For the answer `ci`, [the mutations workflow](#the-mutations-workflow).
 5. The record, `.construct/attach.json`.
 
 The carriers and the guard are written exclusively (`wx`), in the order listed above. If one of them appears between
@@ -1615,7 +1622,7 @@ lists.
 | `attachedAt` | ISO timestamp of the run. |
 | `harness` | `{ "command": "<command>", "job": "<check name>" }`, the command passed or chosen, never a default, and `job`, the name of the CI job the chosen candidate was taken from or the one `--required-check` named (absent when neither is known); or the string `"none"` when the owner chose none or nothing was proposed. |
 | `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written, and `.github/workflows/mutations.yml` when attach wrote it. The record itself is not in it. |
-| `mutations` | The answer about the mutations, in the shape `construct.json` gives it: `run`, `ci` or `off`, and `minutes`. `off` when the workflow was already there. A record without the field reads as `off`. |
+| `mutations` | The answer about the mutations, in the shape `construct.json` gives it: `run`, `ci` or `off`, and `minutes`. `off` when attach wrote no workflow. A record without the field reads as `off`. |
 | `push` | `none` by default, or `bus` only by an explicit policy of the repository. Under `none` no bus process commits, pushes or opens a pull request in the repository: `tree-pr` leaves the tree and the report as they are. A record without the field reads as `none`. |
 | `serve` | Present only when attach was given `--serve` and `--serve-url`: `command`, `url` and `readyTimeoutMs`, always `30000`. A browser witness on a URL reads it when `construct.json` at the head declares no `serve`, and a repository with neither is refused. |
 | `visual` | Present only when the repository's owner wrote it here by hand: the visual adapter, in the shape `construct.json` gives it. It is read when `construct.json` declares none, and `--upgrade` keeps it. See [A visual-only card](#a-visual-only-card). |

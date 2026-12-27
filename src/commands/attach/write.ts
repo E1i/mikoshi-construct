@@ -9,6 +9,7 @@ import { strategyFor } from '../../materialize/strategies.js'
 import { listTemplateFiles, render } from '../../materialize/templates.js'
 import { ATTACH_WINDOW_HOOKS, mutationsGroups } from '../../presets/index.js'
 import { VERSION } from '../../version.js'
+import { readTrackedPaths } from '../detach/index-reader.js'
 import { directoriesToCreate } from './carriers.js'
 import { MUTATIONS_WORKFLOW_FILE } from './record.js'
 
@@ -101,21 +102,40 @@ export function planMutationsWorkflow(mutations: MutationsRecord): FileOp {
   return { target: template.target, strategy: strategyFor(template.target), action: 'create', content }
 }
 
-export function mutationsWorkflowHeld(root: string): boolean {
-  return carrierOnDisk(root, MUTATIONS_WORKFLOW_FILE).kind !== 'absent'
+export type WorkflowObstacle = 'exists' | 'tracked' | 'not-plain-directories' | 'index-unreadable'
+
+function throughPlainDirectories(root: string, target: string): boolean {
+  const parents = target.split('/').slice(0, -1).map((_, index, segments) => path.join(root, ...segments.slice(0, index + 1)))
+  return parents.every(parent => !presentAt(parent) || lstatSync(parent).isDirectory())
 }
 
-export interface WorkflowWrite {
-  written: FileOp[]
-  directories: string[]
+export function mutationsWorkflowObstacle(root: string): WorkflowObstacle | null {
+  if (!throughPlainDirectories(root, MUTATIONS_WORKFLOW_FILE))
+    return 'not-plain-directories'
+  if (presentAt(path.join(root, MUTATIONS_WORKFLOW_FILE)))
+    return 'exists'
+  const index = readTrackedPaths(root)
+  if ('unreadable' in index)
+    return 'index-unreadable'
+  return index.tracked.has(MUTATIONS_WORKFLOW_FILE) ? 'tracked' : null
 }
+
+export type WorkflowWrite
+  = | { kind: 'written', directories: string[] }
+    | { kind: 'held', obstacle: WorkflowObstacle }
+    | { kind: 'failed', directories: string[], why: string }
 
 export function writeMutationsWorkflow(root: string, op: FileOp): WorkflowWrite {
-  if (mutationsWorkflowHeld(root))
-    return { written: [], directories: [] }
   const directories = directoriesToCreate(root, [op.target])
-  const { written } = writeCarriersExclusively(root, [op])
-  return { written, directories }
+  try {
+    const obstacle = mutationsWorkflowObstacle(root)
+    if (obstacle != null)
+      return { kind: 'held', obstacle }
+    return writeCarriersExclusively(root, [op]).collided == null ? { kind: 'written', directories } : { kind: 'held', obstacle: 'exists' }
+  }
+  catch (error) {
+    return { kind: 'failed', directories, why: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 export interface WorkflowRenewal {

@@ -257,6 +257,11 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   attachLedgerExcluded: string
   attachMutationsToCommit: (file: string) => string
   attachMutationsHeld: (file: string) => string
+  attachMutationsTracked: (file: string) => string
+  attachMutationsNotPlain: (file: string) => string
+  attachMutationsIndexUnreadable: (file: string) => string
+  attachMutationsOffGitHub: (host: string) => string
+  attachMutationsUnwritable: (file: string, why: string) => Notice
   attachUpgradeRefusedFlags: (flags: string[]) => string
   attachUpgradeRefusedNotAttached: string
   attachUpgradeRefusedAhead: (attached: string, installed: string) => string

@@ -3,12 +3,12 @@ import type { AttachRecord } from '../src/commands/attach/record.js'
 import type { MutationsRun } from '../src/presets/index.js'
 import type { Prompter } from '../src/ui/prompts.js'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { readAttachRecord, readExcludeBlockPaths, runAttach, runAttachUpgrade } from '../src/commands/attach/index.js'
+import { EXCLUDE_FILE, readAttachRecord, readExcludeBlockPaths, runAttach, runAttachUpgrade, SETTINGS_FILE } from '../src/commands/attach/index.js'
 import { ATTACH_RECORD_FILE, MUTATIONS_WORKFLOW_FILE, writeAttachRecord } from '../src/commands/attach/record.js'
 import { askDetach } from '../src/commands/detach/index.js'
 import { mutationsOf, sha256 } from '../src/manifest.js'
@@ -18,6 +18,7 @@ import { createClackPrompter } from '../src/ui/prompts.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 import { useIsolatedHome } from './isolated-home.js'
+import { listing } from './repository-listing.js'
 
 const EXISTING_MONOREPO = path.join(import.meta.dirname, 'fixtures/existing-monorepo')
 const OLDER_WORKFLOW = 'name: Mutations of an older build\n'
@@ -230,6 +231,107 @@ describe('attach asks about the mutations', () => {
     await attach(linked, { mutations: 'ci' })
     expect(hasWorkflow(linked)).toBe(false)
     expect(recordOf(linked).mutations?.run).toBe('off')
+  })
+})
+
+describe('attach writes the workflow only where it can stand', () => {
+  it('a workflow that cannot be written rolls the whole run back, and attach runs again after the repair', async () => {
+    const dir = repository()
+    const github = path.join(dir, '.github')
+    mkdirSync(github)
+    const before = listing(dir)
+    const excludeBefore = readFileSync(path.join(dir, EXCLUDE_FILE), 'utf8')
+    chmodSync(github, 0o555)
+    const { result, output } = await attach(dir, { mutations: 'ci' })
+    chmodSync(github, 0o755)
+
+    expect(result).toMatchObject({ status: 'refused', refusal: 'mutations-unwritable', created: [] })
+    expect(output).toContain(PLAIN_LORE.attachMutationsUnwritable(MUTATIONS_WORKFLOW_FILE, '').what)
+    expect(output).toContain('EACCES')
+    expect(output).toContain(PLAIN_LORE.attachRolledBack(result.rolledBack.length))
+    expect(listing(dir)).toEqual(before)
+    expect(readFileSync(path.join(dir, EXCLUDE_FILE), 'utf8')).toBe(excludeBefore)
+    expect((await attach(dir, { mutations: 'ci' })).result.status).toBe('done')
+    expect(hasWorkflow(dir)).toBe(true)
+  })
+
+  it('settings that turn unreadable before the write take the workflow back as well', async () => {
+    const dir = repository()
+    const { prompter } = answering('ci', () => {
+      mkdirSync(path.join(dir, '.claude'), { recursive: true })
+      writeFileSync(path.join(dir, SETTINGS_FILE), '{ nope')
+    })
+    expect((await attach(dir, {}, prompter)).result).toMatchObject({ status: 'refused', refusal: 'settings-unreadable' })
+    expect(existsSync(path.join(dir, '.github'))).toBe(false)
+  })
+
+  it('a .github that is a file leaves the repository attached with off, and detach takes it back', async () => {
+    const dir = repository()
+    writeFileSync(path.join(dir, '.github'), 'mine\n')
+    const before = listing(dir)
+    const { result, output } = await attach(dir, { mutations: 'ci' })
+    expect(result.status).toBe('done')
+    expect(output).toContain(PLAIN_LORE.attachMutationsNotPlain(MUTATIONS_WORKFLOW_FILE))
+    expect(recordOf(dir).mutations?.run).toBe('off')
+    expect((await detach(dir)).result.status).toBe('done')
+    expect(listing(dir)).toEqual(before)
+  })
+
+  it('a linked workflows directory is named as the cause, not a workflow that is not there', async () => {
+    const dir = repository()
+    const outside = mkdtempSync(path.join(tmpdir(), 'construct-linked-workflows-'))
+    mkdirSync(path.join(dir, '.github'))
+    symlinkSync(outside, path.join(dir, '.github/workflows'))
+    const { output } = await attach(dir, { mutations: 'ci' })
+    expect(output).toContain(PLAIN_LORE.attachMutationsNotPlain(MUTATIONS_WORKFLOW_FILE))
+    expect(output).not.toContain(PLAIN_LORE.attachMutationsHeld(MUTATIONS_WORKFLOW_FILE))
+    expect(output).not.toContain(`+ ${MUTATIONS_WORKFLOW_FILE}`)
+    expect(listing(outside)).toEqual([])
+    expect(recordOf(dir).mutations?.run).toBe('off')
+  })
+
+  it('a workflow git tracks and the disk lacks is left to git', async () => {
+    const dir = repository()
+    writeWorkflow(dir, MINE)
+    commitWorkflow(dir)
+    rmSync(path.join(dir, MUTATIONS_WORKFLOW_FILE))
+    const { result, output } = await attach(dir, { mutations: 'ci' })
+    expect(result.created).not.toContain(MUTATIONS_WORKFLOW_FILE)
+    expect(output).toContain(PLAIN_LORE.attachMutationsTracked(MUTATIONS_WORKFLOW_FILE))
+    expect(hasWorkflow(dir)).toBe(false)
+    expect(porcelain(dir)).toBe(` D ${MUTATIONS_WORKFLOW_FILE}\n`)
+    expect(recordOf(dir).mutations?.run).toBe('off')
+    expect(recordOf(dir).files).not.toHaveProperty([MUTATIONS_WORKFLOW_FILE])
+  })
+
+  it('an index that cannot be read leaves the workflow unwritten and says why', async () => {
+    const dir = repository()
+    git(dir, 'update-index', '--index-version', '4')
+    const { output } = await attach(dir, { mutations: 'ci' })
+    expect(output).toContain(PLAIN_LORE.attachMutationsIndexUnreadable(MUTATIONS_WORKFLOW_FILE))
+    expect(hasWorkflow(dir)).toBe(false)
+    expect(recordOf(dir).mutations?.run).toBe('off')
+  })
+
+  it('off GitHub attach neither asks nor writes, and says why', async () => {
+    const asked = repository()
+    git(asked, 'remote', 'add', 'origin', 'https://gitlab.com/o/r.git')
+    const { prompter, askedWith } = answering('ci')
+    const inTerminal = await attach(asked, {}, prompter)
+    expect(askedWith).toEqual([])
+
+    const flagged = repository()
+    git(flagged, 'remote', 'add', 'origin', 'https://gitlab.com/o/r.git')
+    const byFlag = await attach(flagged, { mutations: 'ci', mutationMinutes: '40' })
+    expect(recordOf(flagged).mutations).toEqual({ run: 'off', minutes: 40 })
+
+    for (const [dir, { result, output }] of [[asked, inTerminal], [flagged, byFlag]] as const) {
+      expect(result.status).toBe('done')
+      expect(output).toContain(PLAIN_LORE.attachMutationsOffGitHub('gitlab.com'))
+      expect(output).not.toContain(PLAIN_LORE.attachMutationsToCommit(MUTATIONS_WORKFLOW_FILE))
+      expect(recordOf(dir).mutations?.run).toBe('off')
+      expect(porcelain(dir)).toBe('')
+    }
   })
 })
 

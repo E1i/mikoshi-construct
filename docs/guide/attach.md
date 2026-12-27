@@ -66,7 +66,8 @@ so this file is not hidden: `git status` shows it, and it runs only after a pers
 commits nothing. The workflow installs with pnpm and reads the Node version from `.nvmrc`; read it before
 you commit it, and change those steps when your repository installs another way. No merge waits for it.
 
-A file of that name that is already there is left as it is, and the answer is recorded as `off`. `detach`
+A file of that name that is already there, or that git tracks, is left as it is, and the answer is recorded
+as `off`. On a remote that is not GitHub attach does not ask and writes no workflow. `detach`
 removes the workflow only while it is as attach wrote it and git does not track it; otherwise it stays, and
 detach names it. `attach --upgrade` keeps the answer and renews the file, committed or not, only while it
 is as attach wrote it; commit the renewed file for the CI to run it.

@@ -7,6 +7,7 @@ import type { AttachHarness } from './record.js'
 import type { AttachRefusal, AttachRefusalReason } from './refusals.js'
 import type { Rollback } from './rollback.js'
 import type { LocalExclusion, RoleEnvironment, SettingsHook } from './settings.js'
+import type { WorkflowObstacle } from './write.js'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -31,7 +32,7 @@ import { harnessRefusal, refusalFor, unresolvableCheckRefusal } from './refusals
 import { rollbackAttach } from './rollback.js'
 import { browserLabExcludedCommand, excludedBrowserLabLocally, HOME_PREFIX, installHookEntries, isSettingsHook, PROJECT_SETTINGS_FILE, readSettings, roleEnvironmentAt, SETTINGS_FILE, settledSettingsText, withExclusionRecorded, wroteLocally } from './settings.js'
 import { shellWord } from './shell-word.js'
-import { mutationsWorkflowHeld, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow } from './write.js'
+import { mutationsWorkflowObstacle, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow } from './write.js'
 
 export { planCarriers } from './carriers.js'
 export { printEntryProtocol } from './earlier.js'
@@ -62,7 +63,7 @@ export type AttachUpgradeRefusalReason = 'upgrade-flags' | 'not-attached' | 'rec
 
 export interface AttachResult {
   status: 'done' | 'refused' | 'aborted'
-  refusal?: AttachRefusalReason | AttachUpgradeRefusalReason
+  refusal?: AttachRefusalReason | AttachUpgradeRefusalReason | 'mutations-unwritable'
   created: string[]
   rewritten?: string[]
   rolledBack: string[]
@@ -124,6 +125,21 @@ function explained(ui: Ui, notice: Notice): void {
   ])
 }
 
+function printRollback(ui: Ui, rollback: Rollback): void {
+  ui.line(ui.theme.dim(`  ${ui.lore.attachRolledBack(rollback.removed.length)}`))
+  for (const target of rollback.removed)
+    ui.line(`  ${ui.theme.dim('-')} ${ui.theme.dim(target)}`)
+  if (rollback.excludeKept)
+    ui.glitch(ui.lore.attachBlockKept)
+}
+
+const WORKFLOW_HELD_LINE: Record<WorkflowObstacle, (lore: Lore, file: string) => string> = {
+  'exists': (lore, file) => lore.attachMutationsHeld(file),
+  'tracked': (lore, file) => lore.attachMutationsTracked(file),
+  'not-plain-directories': (lore, file) => lore.attachMutationsNotPlain(file),
+  'index-unreadable': (lore, file) => lore.attachMutationsIndexUnreadable(file),
+}
+
 function refused(ui: Ui, refusal: AttachRefusal, rollback: Rollback = { removed: [], excludeKept: false }): AttachResult {
   const reading = REFUSAL_LINE[refusal.reason](ui.lore, refusal)
   ui.flatline(typeof reading === 'string' ? reading : reading.what)
@@ -134,14 +150,17 @@ function refused(ui: Ui, refusal: AttachRefusal, rollback: Rollback = { removed:
     const reading = refusal.collision == null ? '' : `  ${label == null ? ui.lore.attachCollisionForeign : ui.lore.attachCollisionEarlier(label.date)}`
     ui.line(`    ${ui.theme.dim(target)}${reading}`)
   })
-  if (refusal.rolledBack === true) {
-    ui.line(ui.theme.dim(`  ${ui.lore.attachRolledBack(rollback.removed.length)}`))
-    for (const target of rollback.removed)
-      ui.line(`  ${ui.theme.dim('-')} ${ui.theme.dim(target)}`)
-    if (rollback.excludeKept)
-      ui.glitch(ui.lore.attachBlockKept)
-  }
+  if (refusal.rolledBack === true)
+    printRollback(ui, rollback)
   return { status: 'refused', refusal: refusal.reason, created: [], rolledBack: rollback.removed }
+}
+
+function refusedUnwritableWorkflow(ui: Ui, file: string, why: string, rollback: Rollback): AttachResult {
+  const notice = ui.lore.attachMutationsUnwritable(file, why)
+  ui.flatline(notice.what)
+  explained(ui, notice)
+  printRollback(ui, rollback)
+  return { status: 'refused', refusal: 'mutations-unwritable', created: [], rolledBack: rollback.removed }
 }
 
 function aborted(): AttachResult {
@@ -246,7 +265,10 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   if (lanes == null)
     return aborted()
 
-  const mutationsRun = mutationsGiven.run ?? (interactive == null ? DEFAULT_ATTACH_MUTATIONS_RUN : await interactive.mutations(DEFAULT_ATTACH_MUTATIONS_RUN))
+  const mutationsWanted = mutationsGiven.run ?? (interactive == null ? DEFAULT_ATTACH_MUTATIONS_RUN : undefined)
+  if (forgeHost != null && mutationsWanted !== 'off')
+    ui.line(`  ${ui.lore.attachMutationsOffGitHub(forgeHost)}`)
+  const mutationsRun = forgeHost != null ? 'off' : mutationsWanted ?? await interactive?.mutations(DEFAULT_ATTACH_MUTATIONS_RUN)
   if (mutationsRun == null)
     return aborted()
   const mutations = { run: mutationsRun, minutes: mutationsGiven.minutes ?? mutationsOf(null).minutes }
@@ -256,7 +278,7 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   const targets = ops.map(op => op.target)
   for (const target of targets)
     ui.line(`  ${ui.theme.ok('+')} ${target}`)
-  if (workflow != null && !mutationsWorkflowHeld(root))
+  if (workflow != null && mutationsWorkflowObstacle(root) == null)
     ui.line(`  ${ui.theme.ok('+')} ${workflow.target}`)
   ui.line(`  ${ui.lore.attachSettingsPlan(readSettings(root).kind === 'absent')}`)
   if (carriedByItsConstruct.length > 0)
@@ -271,13 +293,20 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   const browserHeld = browserEntriesHeldAtAttach(root)
   const exclude = writeExcludeBlock(root, [...targets, SETTINGS_FILE])
   const directories = directoriesToCreate(root, targets).filter(directory => directory !== ATTACH_LEDGER_DIR)
-  const rollbackDirectories = ledgerCreated ? [ATTACH_LEDGER_DIR, ...directories] : directories
+  const carrierRollbackDirectories = ledgerCreated ? [ATTACH_LEDGER_DIR, ...directories] : directories
   const write = writeCarriersExclusively(root, ops)
   if (write.collided != null) {
-    const rollback = rollbackAttach(root, { written: write.written, directories: rollbackDirectories, separator: exclude.separator })
+    const rollback = rollbackAttach(root, { written: write.written, directories: carrierRollbackDirectories, separator: exclude.separator })
     return refused(ui, { reason: 'collision', paths: [write.collided], rolledBack: true }, rollback)
   }
-  const written = write.written
+  const workflowWrite = workflow == null ? null : writeMutationsWorkflow(root, workflow)
+  if (workflow != null && workflowWrite?.kind === 'failed') {
+    const rollback = rollbackAttach(root, { written: write.written, directories: [...carrierRollbackDirectories, ...workflowWrite.directories], separator: exclude.separator })
+    return refusedUnwritableWorkflow(ui, workflow.target, workflowWrite.why, rollback)
+  }
+  const workflowDirectories = workflowWrite?.kind === 'written' ? workflowWrite.directories : []
+  const written = workflow != null && workflowWrite?.kind === 'written' ? [...write.written, workflow] : write.written
+  const rollbackDirectories = [...carrierRollbackDirectories, ...workflowDirectories]
   const reading = readSettings(root)
   const kept = reading.kind === 'read' ? keepOriginal(root, reading.bytes) : null
   if (kept?.kind === 'failed') {
@@ -295,16 +324,14 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   const factoryBeside = forgeHost == null ? deployFactoryBeside(root) : undefined
   if (forgeHost == null)
     writeOwnerDecisionsBeside(root)
-  const workflowWrite = workflow == null ? { written: [], directories: [] } : writeMutationsWorkflow(root, workflow)
-  const created = [...written, ...workflowWrite.written]
   writeAttachRecord(root, {
     recordVersion: ATTACH_RECORD_VERSION,
     construct: VERSION,
     attachedVersion: VERSION,
     attachedAt: new Date().toISOString(),
     harness,
-    files: Object.fromEntries(created.map(op => [op.target, sha256(op.content)])),
-    directories: [...directories, ...workflowWrite.directories],
+    files: Object.fromEntries(written.map(op => [op.target, sha256(op.content)])),
+    directories: [...directories, ...workflowDirectories],
     excludeCreated: exclude.created,
     excludeSeparator: exclude.separator,
     ledgerCreated,
@@ -315,7 +342,7 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
     factoryBeside,
     push: DEFAULT_PUSH_POLICY,
     serve,
-    mutations: workflowWrite.written.length === 0 ? { ...mutations, run: 'off' } : mutations,
+    mutations: workflowWrite?.kind === 'written' ? mutations : { ...mutations, run: 'off' },
   })
 
   ui.ok(ui.lore.attached)
@@ -328,9 +355,9 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
     ['Detach', ui.lore.attachDetach],
   ])
   ui.line(ui.theme.dim(`  ${ui.lore.attachLedgerExcluded}`))
-  if (workflow != null)
-    ui.line(`  ${workflowWrite.written.length === 0 ? ui.lore.attachMutationsHeld(workflow.target) : ui.lore.attachMutationsToCommit(workflow.target)}`)
-  return { status: 'done', created: created.map(op => op.target), rolledBack: [] }
+  if (workflow != null && workflowWrite != null)
+    ui.line(`  ${workflowWrite.kind === 'held' ? WORKFLOW_HELD_LINE[workflowWrite.obstacle](ui.lore, workflow.target) : ui.lore.attachMutationsToCommit(workflow.target)}`)
+  return { status: 'done', created: written.map(op => op.target), rolledBack: [] }
 }
 
 function refusedUpgrade(ui: Ui, reason: AttachUpgradeRefusalReason, line: string, paths: string[] = []): AttachResult {
