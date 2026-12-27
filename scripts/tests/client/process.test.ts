@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { reviewIsolationCommand } from '../../nodes/review/review-worker.js'
 import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { clientCwdsCommand } from '../../ports/process-table.js'
-import { isSessionAlive } from '../../ports/session-liveness.js'
+import { markedSessionRuns } from '../../ports/session-liveness.js'
 import { claudeClient } from './claude-client.js'
 
 const LAUNCH_ROOT = path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts')
@@ -25,8 +25,8 @@ describe('the client process', () => {
   it('a session is alive when a process carries the adapter marker', () => {
     const marker = claudeClient.processes.sessionMarker(SESSION)!
     const row = (command: string) => ({ pid: 1, ppid: 0, pgid: 1, started: '', command })
-    expect(isSessionAlive(claudeClient.processes, SESSION, [row(`claude -p ${marker} go`)])).toBe(true)
-    expect(isSessionAlive(claudeClient.processes, SESSION, [row('claude -p --session-id other go')])).toBe(false)
+    expect(markedSessionRuns(claudeClient.processes, SESSION, [row(`claude -p ${marker} go`)])).toBe(true)
+    expect(markedSessionRuns(claudeClient.processes, SESSION, [row('claude -p --session-id other go')])).toBe(false)
   })
 })
 

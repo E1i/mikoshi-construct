@@ -419,7 +419,7 @@ export const CONCEPTS: readonly Concept[] = [
     lore: null,
     detectors: [
       declaredFunction(/^liveSession(?!s$)/),
-      declaredFunction(/^(?:sessionLiveness|isSessionAlive)$/),
+      declaredFunction(/^(?:sessionGroupLives|markedSessionRuns|sessionLiveness|isSessionAlive)$/),
       referenced('claudeProcessCwds'),
     ],
   },

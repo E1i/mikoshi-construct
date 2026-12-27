@@ -16,11 +16,11 @@ export interface SessionTree {
   worktree: string
 }
 
-export function sessionLiveness(exists: ProcessExists): <Session extends SessionGroup>(session: Session) => boolean {
+export function sessionGroupLives(exists: ProcessExists): <Session extends SessionGroup>(session: Session) => boolean {
   return session => exists(session.pgid ?? session.pid)
 }
 
-export function isSessionAlive(client: SessionMarker, sessionId: string, rows: readonly ProcessRow[]): boolean {
+export function markedSessionRuns(client: SessionMarker, sessionId: string, rows: readonly ProcessRow[]): boolean {
   const marker = client.sessionMarker(sessionId)
   return marker !== null && rows.some(row => row.command.includes(marker))
 }
