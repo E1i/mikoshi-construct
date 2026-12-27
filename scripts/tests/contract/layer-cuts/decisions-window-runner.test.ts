@@ -18,6 +18,7 @@ const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
 
 const ADD = 'scripts/cli/decisions-add-root.ts'
+const DROP = 'scripts/cli/decisions-drop-root.ts'
 const ANSWER = 'scripts/owner/answer.ts'
 const BOARD_SERVER = 'scripts/cli/board-server-root.ts'
 const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
@@ -26,7 +27,7 @@ const INBOX = 'scripts/core/inbox.ts'
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const MAIN_GUARD = /^if \(process\.argv\[1\] !== undefined/
 const DOOR_IMPORT = /from '[^']*window-door\.js'/
-const RUNNERS_OF: Record<string, readonly string[]> = { [ADD]: ['runRequest', 'SESSION_VARIABLE'], [ANSWER]: ['requestFromWindow'] }
+const RUNNERS_OF: Record<string, readonly string[]> = { [ADD]: ['runRequest', 'SESSION_VARIABLE'], [DROP]: ['runRequest', 'SESSION_VARIABLE'], [ANSWER]: ['requestFromWindow'] }
 const NOW = new Date('2026-11-21T10:00:00.000Z')
 const GIVEN_REQUEST = 41
 
@@ -76,7 +77,7 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
   it('the door is imported only by the two entry files and the board server root, and is their only way into the window', () => {
     const { graph } = reportOnce()
     const sourceImporters = graph.imports.filter(({ from, to }) => to === DOOR && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
-    expect(sourceImporters).toEqual([BOARD_SERVER, ADD, ANSWER])
+    expect(sourceImporters).toEqual([BOARD_SERVER, ADD, DROP, ANSWER])
     expect(graph.imports.filter(({ from, to }) => sourceImporters.includes(from) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 

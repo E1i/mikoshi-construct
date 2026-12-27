@@ -10,7 +10,8 @@
     "scripts/policy/decisions/",
     "scripts/owner/",
     "scripts/cli/decisions-root.ts",
-    "scripts/cli/decisions-add-root.ts"
+    "scripts/cli/decisions-add-root.ts",
+    "scripts/cli/decisions-drop-root.ts"
   ],
   "exclude": [],
   "shared": [],

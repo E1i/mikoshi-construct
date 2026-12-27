@@ -1174,7 +1174,7 @@ describe('the window takes the bus contract from the composition root', () => {
     expect(port).toMatchObject({ failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_SESSION_BUS.windowActor, launch: LAUNCH_BUS })
     const root = readFileSync(COMPOSITION_ROOT, 'utf8')
     const boundBy = (port: string): string => root.split('\n').find(line => line.startsWith(`const ${port}: `)) ?? ''
-    expect(boundBy('REQUEST_READS')).toMatch(/= \{ \.\.\.RULE_READS, .*failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR \}$/)
+    expect(boundBy('REQUEST_READS')).toMatch(/= \{ \.\.\.RULE_READS, .*queues: QUEUES, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR \}$/)
     expect(boundBy('REQUEST_WRITES')).toContain('ownerWaits: { openOwnerWait, closeOwnerWait }')
     expect(namesImportedFrom(root, '../core/queue.js')).toContain(port.queueTask.name)
     expect(namesImportedFrom(root, '../core/db.js')).toContain(port.ownerWaits.closeOwnerWait.name)

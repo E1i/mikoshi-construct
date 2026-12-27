@@ -7,6 +7,7 @@ import type { HoldBus, QueueTaskRow } from '../card-hold.js'
 import type { ByCard, CardBusEvent, CardBusEventsQuery, CardBusTask, CardEventReads, CardReads, EitherJournal } from '../card-reads.js'
 import type { EventType, PayloadKey } from '../events.js'
 import type { PrRow } from '../pr-readings.js'
+import type { ShardPort, ShardRules } from '../rule-reads.js'
 import type { StoredEvent, WaitLift } from '../stored-event.js'
 import type { AnswerCardReads, AnswerPullReads, AnswerScopeReads } from './answer-repository.js'
 import type { LaunchBinding, LaunchReads, LaunchRepository } from './launch-repository.js'
@@ -100,6 +101,8 @@ export interface WindowRequestReads {
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, card: string) => string
   latestAnswerOf: (db: DatabaseSync, cardId: number) => QueueTaskRow & { state: string } | null
   latestTurnIdOf: (db: DatabaseSync, cardId: number) => number | null
+  unspentShardRows: ShardPort['unspentShardRows']
+  queues: readonly string[]
   failuresToStop: number
   launch: LaunchReads & LaunchBinding
   windowActor: string
@@ -202,6 +205,9 @@ export interface WindowRequestRepository extends AnswerPullReads, SessionTurnRep
   launches: () => LaunchRepository
   linkedCardsOf: (plan: string) => number[]
   pullRequestOf: (pr: number) => PrRow | null
+  openPullRequests: () => PrRow[]
+  unspentShardRows: ShardRules['unspentShardRows']
+  queues: readonly string[]
   failuresToStop: number
   windowActor: string
   inTransaction: <T>(work: () => T) => T
@@ -291,6 +297,9 @@ function requestReadsOf(db: DatabaseSync, port: WindowRequestPort) {
     launches: () => port.launch.launches(db),
     linkedCardsOf: plan => plans.linkedCards(db, plan),
     pullRequestOf: pr => prs.ofPr(db, pr),
+    openPullRequests: () => prs.open(db),
+    unspentShardRows: (cardId, pr) => port.unspentShardRows(db, cardId, pr),
+    queues: port.queues,
     failuresToStop: port.failuresToStop,
     windowActor: port.windowActor,
   } satisfies Partial<WindowRequestRepository>
