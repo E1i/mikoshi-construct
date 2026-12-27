@@ -444,7 +444,7 @@ export function newSignals(woken: ReadonlyMap<string, string>, signals: readonly
   return signals.filter(signal => woken.get(signalIdentity(signal)) !== signal.facts)
 }
 
-export function tick(state: WatchState, deps: WatchDeps, now = Date.now()): string[] {
+export function tick(state: WatchState, deps: WatchDeps, now: number): string[] {
   const quiet = quietOn(deps)
   const stuck = newStuck(state.stuck, deps).map(stuckLine)
   const stalls = newStalls(state.stalls, deps).map(stall => stallLine(stall, now))
@@ -534,7 +534,7 @@ function stuckLines(known: Set<string>, deps: WatchDeps, card: number | undefine
   return lines.length === 0 ? undefined : { text: lines.join('\n'), stalled, signals }
 }
 
-export async function deliverOnce(store: OnceStore, deps: WatchDeps, card?: number, now: () => number = Date.now, orphaned: () => string | undefined = () => undefined): Promise<void> {
+export async function deliverOnce(store: OnceStore, deps: WatchDeps, now: () => number, card?: number, orphaned: () => string | undefined = () => undefined): Promise<void> {
   const knownStuck = new Set(deps.stuck().map(stuckKey))
   for (;;) {
     const gone = orphaned()
@@ -612,19 +612,19 @@ export function runTail(handoff: string, deps: WatchDeps): string {
   }
 }
 
-export async function runOnce(handoff: string, deps: WatchDeps, card?: number): Promise<void> {
+export async function runOnce(handoff: string, deps: WatchDeps, now: () => number, card?: number): Promise<void> {
   const store = openOnceStore(handoff, deps)
   try {
     console.error(store.openedLine())
     console.error(WATCHING_FROM_CURSOR)
-    await deliverOnce(store, deps, card, Date.now, () => parentGone(store.owner) ? parentGoneLine(store.owner.parent) : undefined)
+    await deliverOnce(store, deps, now, card, () => parentGone(store.owner) ? parentGoneLine(store.owner.parent) : undefined)
   }
   finally {
     store.close()
   }
 }
 
-export async function watchForever(deps: WatchDeps): Promise<void> {
+export async function watchForever(deps: WatchDeps, now: () => number): Promise<void> {
   const owner = { pid: process.pid, parent: process.ppid }
   const state = watchState(deps)
   console.error(WATCHING)
@@ -632,7 +632,7 @@ export async function watchForever(deps: WatchDeps): Promise<void> {
     if (parentGone(owner))
       throw new WatchRefusal(parentGoneLine(owner.parent))
     deps.beat()
-    const lines = tick(state, deps)
+    const lines = tick(state, deps, now())
     for (const line of lines)
       process.stdout.write(`${line}\n`)
     if (lines.length > 0)

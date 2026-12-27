@@ -1,6 +1,6 @@
-import type { WaitKind } from '../../core/events.js'
+import type { ObstacleKind } from '../../core/events.js'
 import type { WindowShard } from '../../policy/shards.js'
-import type { CardWait, QueueCard } from '../../window/board.js'
+import type { CardObstacle, QueueCard } from '../../window/board.js'
 import type { ExitReadings } from '../../window/eddies-measure.js'
 import type { HandoffState, MergedReading, PrState, QuestionReading, StateReading } from '../../window/handoff-write.js'
 import { Buffer } from 'node:buffer'
@@ -12,7 +12,7 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_WAITS, MERGE_DONE, NODE_DETECTED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
+import { CARD_OBSTACLES, MERGE_DONE, NODE_DETECTED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { statusOf } from '../../core/handoff-status.js'
 import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
@@ -52,8 +52,8 @@ const NO_BUS: StateReading = { kind: 'unread', why: 'no bus at /nowhere/bus.db' 
 const STATE_FIELDS = ['current card', 'queue', 'in-flight', 'blocked']
 const WAITS_AT = 7
 const STOP_DEADLINE = '2026-10-17T11:00:00.000Z'
-function queued(card: number, lane: string, kind: WaitKind, detail: string): QueueCard {
-  const wait: CardWait = { card, lane, kind, lifter: CARD_WAITS[kind].lifter, detail, since: '2026-10-17T10:00:00.000Z', deadline: STOP_DEADLINE, event: card }
+function queued(card: number, lane: string, kind: ObstacleKind, detail: string): QueueCard {
+  const wait: CardObstacle = { card, lane, kind, lifter: CARD_OBSTACLES[kind].lifter, detail, since: '2026-10-17T10:00:00.000Z', deadline: STOP_DEADLINE, event: card }
   return { card: String(card), lane, reason: waitText(wait), wait }
 }
 const HELD_ON_A_QUESTION = queued(653, 'lane-2', 'stopped', 'question')

@@ -1,4 +1,4 @@
-import type { CardWait, CardWaitsPort } from '../../../src/commands/intake/admit.js'
+import type { BlockingCard, BlockingCardsPort } from '../../../src/commands/intake/admit.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,7 +67,7 @@ function world(): World {
   return { db: composeBus(openBus(bus)), repo, root }
 }
 
-function admitWith(w: World, id: number, touches: string, depends: readonly number[], cardWaits: CardWaitsPort, text: string = body(id, touches, depends)): ReturnType<typeof runAdmit> {
+function admitWith(w: World, id: number, touches: string, depends: readonly number[], cardWaits: BlockingCardsPort, text: string = body(id, touches, depends)): ReturnType<typeof runAdmit> {
   const result = runAdmit({ file: path.join(w.root, `${id}.md`), body: text, dir: w.repo, dryRun: false, autoConfirm: true, events: busCardEvents(w.db), admissions: busCardAdmissions(w.db), cardStates: () => cardStatesOfTheBus(w.db), cardWaits }, () => NOW)
   reduce(w.db, 'pending', projectionsOnTheFake())
   return result
@@ -77,7 +77,7 @@ function admitted(w: World, id: number, touches: string, depends: readonly numbe
   expect(admitWith(w, id, touches, depends, launchWaitsOf(LAUNCH_BUS.launches(w.db), Date.now, w.repo)).status).toBe('admitted')
 }
 
-function waitsFrom(table: Record<number, readonly CardWait[]>): CardWaitsPort {
+function waitsFrom(table: Record<number, readonly BlockingCard[]>): BlockingCardsPort {
   return cardId => [...table[cardId] ?? []]
 }
 

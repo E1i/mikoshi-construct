@@ -153,20 +153,20 @@ export const WAIT_LIFTERS = ['bus', 'owner', 'window'] as const
 
 export type WaitLifter = typeof WAIT_LIFTERS[number]
 
-export interface WaitTerm {
+export interface ObstacleTerm {
   lifter: WaitLifter
   deadlineMinutes: number
 }
 
-export const CARD_WAITS = {
+export const CARD_OBSTACLES = {
   depends: { lifter: 'bus', deadlineMinutes: 1440 },
   lane: { lifter: 'bus', deadlineMinutes: 120 },
   launch: { lifter: 'bus', deadlineMinutes: 30 },
   owner: { lifter: 'owner', deadlineMinutes: 720 },
   stopped: { lifter: 'window', deadlineMinutes: 60 },
-} as const satisfies Record<string, WaitTerm>
+} as const satisfies Record<string, ObstacleTerm>
 
-export type WaitKind = keyof typeof CARD_WAITS
+export type ObstacleKind = keyof typeof CARD_OBSTACLES
 
 export const JOURNAL_HISTORY_ENDS = '2026-10-12T17:04:00.000Z'
 

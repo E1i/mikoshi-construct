@@ -8,7 +8,7 @@ import type { LivenessBus } from '../liveness.js'
 import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 import type { BoardBus, BoardBusReader, BusReading, LastReducedRows } from './bus.js'
 import type { CardDropBus } from './card-drop.js'
-import type { BoardFiller } from './filler.js'
+import type { BoardFiller, MutationsRun } from './filler.js'
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
@@ -31,7 +31,7 @@ import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { cardDropsOn } from './card-drop.js'
 import { drainLines, drainsAt } from './drain.js'
-import { fillerAt, fillerLines } from './filler.js'
+import { fillerAt, fillerLines, mutationsRunAt } from './filler.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { ratchetAt } from './goal.js'
 import { healAt, healLines } from './heal.js'
@@ -185,6 +185,7 @@ export interface BoardReading {
   ledger: LedgerReading
   prs: PrsReading
   implement: boolean
+  mutations: MutationsRun
   view: BoardView
 }
 
@@ -296,6 +297,7 @@ export function readBoard(dir: string, board: BoardPort, options: BoardOptions):
     ledger,
     prs,
     implement: existsSync(path.join(dir, IMPLEMENT_SKILL)),
+    mutations: mutationsRunAt(dir),
     view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, board.busReads) : [] }),
   }
 }
@@ -413,6 +415,8 @@ export async function exitOnceYielded(ui: Ui, opening: TerminalOpening, exit: (c
 export function printBoard(ui: Ui, reading: BoardReading, asked?: QuestionLines): number {
   if (reading.header !== undefined)
     ui.line(ui.lore.boardHeader(reading.header.version, reading.header.mode))
+  if (reading.mutations === 'off')
+    ui.line(ui.lore.boardMutationsOff)
   if (reading.bus !== undefined && !(reading.geek && reading.bus.status === 'read')) {
     for (const line of [...busLines(ui, reading.bus, reading.all, asked), ...drainLines(ui.lore, reading.view.drains), ...healLines(ui.lore, reading.heal ?? null), ...fillerLines(ui.lore, reading.filler ?? null), ...gateRunsLines((role, task, detail) => ui.lore.boardServiceLine(role, task, undefined, detail), reading.gateRuns ?? null)])
       ui.line(line)
@@ -453,6 +457,7 @@ export function boardJson(reading: BoardReading): Record<string, unknown> {
     schemaVersion: BOARD_JSON_SCHEMA_VERSION,
     format: BOARD_FORMAT,
     summary: view.summary,
+    mutations: reading.mutations,
     sources: {
       ledger: { status: reading.ledgerPresent ? 'read' : 'absent', file: ledgerFile(reading), malformed: reading.ledger.malformed },
       prs: prsSource(prs),

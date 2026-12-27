@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_WAITING, CARD_WAITS, WITNESS_DOWNGRADE } from '../scripts/core/events.js'
+import { CARD_ADMITTED, CARD_OBSTACLES, CARD_WAITING, WITNESS_DOWNGRADE } from '../scripts/core/events.js'
 import { InMemoryDecisions } from '../scripts/policy/decisions/decisions.js'
 import { witnessFieldsLine, witnessText } from '../src/card/witness-fields.js'
 import { untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../src/commands/intake/admit-witnesses.js'
@@ -114,7 +114,7 @@ describe('intake reads the decisions in force: a witness moved to another card i
     const held = amendSliceOne(lost, [STAYING])
     expect(held).toMatchObject({ status: 'ownerWait', actions: [`разрешить понижение свидетеля #${SLICE_ONE} W1`] })
     expect(downgradeWaits(lost)).toHaveLength(1)
-    expect(downgradeWaits(lost)[0]!.payload).toMatchObject({ code: 'owner', detail: expect.stringContaining(`the ${CARD_WAITS.owner.lifter} lifts it by`) })
+    expect(downgradeWaits(lost)[0]!.payload).toMatchObject({ code: 'owner', detail: expect.stringContaining(`the ${CARD_OBSTACLES.owner.lifter} lifts it by`) })
 
     const merged = bench()
     admitted(merged, SLICE_ONE, cardText(SLICE_ONE, 'slice-one', [...MOVING, STAYING]))
