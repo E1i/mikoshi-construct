@@ -5,6 +5,7 @@ import type { AdmittedBody } from '../card-bodies.js'
 import type { HoldReads } from '../card-hold.js'
 import type { ByCard, CardBusTask, CardBusTaskFilter, CardEventReads, CardReads, EitherJournal } from '../card-reads.js'
 import type { EventType, PayloadKey } from '../events.js'
+import type { OverlapDeclarations } from '../order/overlap.js'
 import type { PrRow } from '../pr-readings.js'
 import type { Question } from '../question.js'
 import type { OwnerWaitNeed, WaitLift } from '../stored-event.js'
@@ -146,7 +147,30 @@ export interface LaunchDecisionReads {
   decisionRecordedAfter: (db: DatabaseSync, decisionId: number, eventId: number) => boolean
 }
 
-export interface LaunchPort extends LaunchReads, LaunchTaskWrites, LaunchDecisionReads {}
+export class LaunchMemory {
+  private readonly folds = new WeakMap<object, CursorFoldOf<unknown>>()
+  private declarationsRead: OverlapDeclarations | undefined
+
+  constructor(private readonly readDeclarations: () => OverlapDeclarations) {}
+
+  overlapDeclarations(): OverlapDeclarations {
+    this.declarationsRead ??= this.readDeclarations()
+    return this.declarationsRead
+  }
+
+  foldMadeOnce<S>(fold: LaunchFold<S>, make: () => CursorFoldOf<S>): CursorFoldOf<S> {
+    const known = this.folds.get(fold) as CursorFoldOf<S> | undefined
+    if (known !== undefined)
+      return known
+    const made = make()
+    this.folds.set(fold, made)
+    return made
+  }
+}
+
+export interface LaunchPort extends LaunchReads, LaunchTaskWrites, LaunchDecisionReads {
+  memory: LaunchMemory
+}
 
 export interface LaunchFold<S> {
   start: () => S
@@ -221,6 +245,7 @@ export interface LaunchRepository {
   inForceDecisions: () => readonly LaunchDecision[]
   decisionRecordedAfter: (decisionId: number, eventId: number) => boolean
   busName: () => string
+  overlapDeclarations: () => OverlapDeclarations
 }
 
 export interface LaunchBinding {
@@ -242,17 +267,8 @@ export interface LaunchBus extends LaunchReads, LaunchTaskWrites, LaunchBinding,
 const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const PULL_REQUEST_SEEN = [PR_OPENED, PR_OBSERVED]
 
-const FOLDS_OF_THE_PORT = new WeakMap<LaunchPort, WeakMap<object, CursorFoldOf<unknown>>>()
-
 function foldOnThePort<S>(port: LaunchPort, fold: LaunchFold<S>): CursorFoldOf<S> {
-  const folds = FOLDS_OF_THE_PORT.get(port) ?? new WeakMap<object, CursorFoldOf<unknown>>()
-  FOLDS_OF_THE_PORT.set(port, folds)
-  const known = folds.get(fold) as CursorFoldOf<S> | undefined
-  if (known !== undefined)
-    return known
-  const made = new port.CursorFold<S>({ start: fold.start, advance: (db, state, after, through) => fold.advance(launchRepositoryOf(db, port), state, after, through) })
-  folds.set(fold, made)
-  return made
+  return port.memory.foldMadeOnce(fold, () => new port.CursorFold<S>({ start: fold.start, advance: (db, state, after, through) => fold.advance(launchRepositoryOf(db, port), state, after, through) }))
 }
 
 function cardNumbers(after: string | null): number[] {
@@ -348,5 +364,6 @@ export function launchRepositoryOf(db: DatabaseSync, port: LaunchPort): LaunchRe
     inForceDecisions: () => port.inForceDecisions(db),
     decisionRecordedAfter: (decisionId, eventId) => port.decisionRecordedAfter(db, decisionId, eventId),
     busName: () => busNameOfDb(db),
+    overlapDeclarations: () => port.memory.overlapDeclarations(),
   }
 }

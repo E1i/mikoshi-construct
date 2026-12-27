@@ -11,14 +11,14 @@ import { BOARD_ALARM, CARD_HELD } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineSessions } from '../../core/machine-sessions.js'
 import { hostAlarmKey } from '../../ports/host-fault.js'
 import { thermalFree } from '../../ports/host-thermal.js'
-import { isAlive } from '../../quality/lock.js'
+import { pidAlive } from '../../quality/pid-alive.js'
 import { PROCESSES_NOT_GIVEN, snapshotProcesses } from '../restart/chain-process.js'
 import { cardLives } from './card-lives.js'
 import { EndedSession } from './ended-session.js'
 import { EndedWithQuestions } from './ended-with-questions.js'
 import { FILLER_FAILED, launchesAboutToStart } from './filler.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
-import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
+import { derivedLeftOutBy, laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder } from './lane-assign.js'
 import { launchLeaseOrder, launchTasks, startableCards } from './launch-candidates.js'
 import { LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { heldSessionStop, heldStopLine, holdReason, startHold } from './launch-holds.js'
@@ -50,7 +50,7 @@ export class LaunchDuty {
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
     this.lanes = launchParts.lanes ?? repositoryLanes(process.cwd())
-    this.machine = launchParts.machine ?? machineSessions(isAlive)
+    this.machine = launchParts.machine ?? machineSessions(pidAlive)
     this.host = new HostGate(this.launches, this.machine, this.actor, () => this.ts(), launchParts.thermal)
     const parts = { ...launchParts, actor: this.actor, rules, starters: { cheap: launchParts.starter, ladder: launchParts.ladder } }
     this.stops = new SessionStops({
@@ -58,7 +58,7 @@ export class LaunchDuty {
       completed: rules.COMPLETED,
       cards: () => self.cards(),
       processes: launchParts.processes ?? (machineTable === undefined ? PROCESSES_NOT_GIVEN : snapshotProcesses(...machineTable)),
-      pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true),
+      pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? pidAlive : () => true),
     })
     this.continuation = new SessionContinuation({
       ...parts,
@@ -84,7 +84,7 @@ export class LaunchDuty {
   expireUnstartedLeases(): string[] { return this.stops.expireUnstartedLeases() }
   executes(): boolean { return this.launchParts.mode === 'live' }
   leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.launches) }
-  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
+  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: derivedLeftOutBy(this.launches) }) }
 
   candidates(): QueuedLaunch[] {
     if (!this.executes())

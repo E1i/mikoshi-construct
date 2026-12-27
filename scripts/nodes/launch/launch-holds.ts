@@ -8,7 +8,7 @@ import type { PrRow } from '../../core/pr-readings.js'
 import type { LaunchRepository, LaunchSlices } from '../../core/repositories/launch-repository.js'
 import type { CardLife, CardRead } from './card-lives.js'
 import type { Holder } from './holders.js'
-import type { OverlapHold } from './overlap.js'
+import type { Narrowing, OverlapHold } from './overlap.js'
 import type { OwnerWaitingOverlap, ReleasedPr } from './owner-waiting-pr.js'
 import type { ConceptWidening } from './tree-pr-widening.js'
 import { existsSync, readFileSync } from 'node:fs'
@@ -22,11 +22,11 @@ import { machineHoldLine, machineSessions } from '../../core/machine-sessions.js
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { OWNER_MERGES } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
-import { isAlive } from '../../quality/lock.js'
+import { pidAlive } from '../../quality/pid-alive.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
 import { ARCHIVED_CARDS, cardLives, cardSet, cardsInStates, droppedCards, fallCounts, FALLS_BEFORE_CUT, MERGED_CARDS, NO_LONGER_CANDIDATES, runs, settledCards, withAssignedLanes } from './card-lives.js'
 import { dependsReach, holderOf, HoldRule, pullRequestHold, unclearField } from './holders.js'
-import { chainLaneNumber, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
+import { chainLaneNumber, derivedLeftOutBy, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { noteIn, overlapsWithReleased, ownerWaitingNote, ownerWaitingPrs } from './owner-waiting-pr.js'
 import { releaseScopeOf } from './release-scope.js'
@@ -198,7 +198,7 @@ export function holdsOf(launches: LaunchRepository, lives: ReadonlyMap<number, C
     else if (holding)
       holders.push(holder)
   }
-  const verdict = new OverlapVerdict(holders, (holder, claimant) => HOLDS.holdsAgainst(holder, claimant), shared, withoutDerived)
+  const verdict = new OverlapVerdict(holders, (holder, claimant) => HOLDS.holdsAgainst(holder, claimant), shared, derivedLeftOutBy(launches))
   const order = startOrder([...lives.values()])
   queuedLaunches.sort(([a], [b]) => order(a, b)).forEach(([life, holder]) => verdict.claim(life, holder))
   return { ...holds, verdict }
@@ -220,7 +220,7 @@ export type StartableHold
     | { kind: 'outside-touches', stop: number, paths: string[] }
 
 export type MachineReader = Pick<MachineSessions, 'free' | 'held' | 'waiting'>
-export const machineHere = (): MachineReader => machineSessions(isAlive)
+export const machineHere = (): MachineReader => machineSessions(pidAlive)
 export const freeMachineSlots = (): number => machineHere().free()
 
 export const UNEXPLAINED_HOLD = 'no holder found: it can start and has not, and the scheduler names no reason'
@@ -299,15 +299,20 @@ export function holdOf(launches: LaunchRepository, life: CardLife, holds: Holds,
   const overlap = holds.verdict.on(life)
   if (overlap !== null)
     return overlapHold(overlap, openPrs)
-  return (START_PICK.startsFirst(life.priority) ? null : laneHold(life, lanes, holds.busy, holds.heldByStalls, shared)) ?? residualHold(life, holds, machine)
+  return (START_PICK.startsFirst(life.priority) ? null : laneHold(launches, life, lanes, holds.busy, holds.heldByStalls, shared)) ?? residualHold(life, holds, machine)
 }
 
-export function laneHold(life: CardLife, lanes: number, busy: readonly CardHolder[], heldByStalls: ReadonlyMap<string, CardHolder[]>, shared: readonly string[]): StartableHold | null {
+function narrowedBy<C extends { task: ShiftTask | null }>(narrow: Narrowing, card: C): C {
+  return card.task === null ? card : { ...card, task: narrow(card.task) }
+}
+
+export function laneHold(launches: LaunchRepository, life: CardLife, lanes: number, busy: readonly CardHolder[], heldByStalls: ReadonlyMap<string, CardHolder[]>, shared: readonly string[]): StartableHold | null {
   if (life.lane === null)
     return null
   if (outsideTheLanes(life.lane, lanes))
     return { kind: 'lane-outside', lane: life.lane, lanes }
-  const stalling = (heldByStalls.get(life.lane) ?? []).find(holder => HOLDS.holdsAgainst(holder, life) && heldByStall(life, [holder], shared))
+  const narrow = derivedLeftOutBy(launches)
+  const stalling = (heldByStalls.get(life.lane) ?? []).find(holder => HOLDS.holdsAgainst(holder, life) && heldByStall(narrowedBy(narrow, life), [narrowedBy(narrow, holder)], shared))
   const keeping = stalling ?? busy.find(holder => holder.lane === life.lane && holder.cardId !== life.cardId && HOLDS.holdsAgainst(holder, life))
   return keeping === undefined ? null : { kind: 'lane', cardId: keeping.cardId, lane: life.lane }
 }
@@ -370,7 +375,7 @@ export function laneHeadHolds(launches: LaunchRepository, treeLive: TreeReader =
   return [...new Set(queue.map(each => each.life.lane!))].map((lane) => {
     const earliest = queue.filter(each => each.life.lane === lane && release(each.life.cardId) === release(queue.find(first => first.life.lane === lane)!.life.cardId))
     const head = earliest.find(each => each.hold.kind === 'none') ?? earliest[0]!
-    const note = head.hold.kind === 'none' ? '' : ownerWaitingNote(overlapsWithReleased(head.life, view.holds.releasedPrs, shared, withoutDerived))
+    const note = head.hold.kind === 'none' ? '' : ownerWaitingNote(overlapsWithReleased(head.life, view.holds.releasedPrs, shared, derivedLeftOutBy(launches)))
     return { lane, cardId: head.life.cardId, hold: head.hold, ...(note === '' ? {} : { note }) }
   })
 }
@@ -429,14 +434,14 @@ export function questionReleasedOverlaps(launches: LaunchRepository, nowMs: numb
   const released = [...cardSet(launches, OPEN_LAUNCHES)].filter(cardId => launchHeldByItsQuestion(launches, cardId, beating)).flatMap(cardId => lives.get(cardId) ?? [])
   return released.flatMap(stopped => [...lives.values()]
     .filter(life => life.cardId !== stopped.cardId && isQueued(life, settled))
-    .flatMap(life => [overlapPath(life.task, stopped.task, shared, withoutDerived)].filter(path => path !== null).map(path => ({ cardId: life.cardId, stopped: stopped.cardId, path, waits: openWaitsOf(launches, stopped.cardId) }))))
+    .flatMap(life => [overlapPath(life.task, stopped.task, shared, derivedLeftOutBy(launches))].filter(path => path !== null).map(path => ({ cardId: life.cardId, stopped: stopped.cardId, path, waits: openWaitsOf(launches, stopped.cardId) }))))
 }
 
 export function ownerWaitingOverlaps(launches: LaunchRepository, nowMs: number, shared: readonly string[] = sharedAppendFiles()): OwnerWaitingOverlap[] {
   const [lives, merged] = [cardLives(launches), cardSet(launches, MERGED_CARDS)]
   const settled = settledCards(launches, merged)
   const { releasedPrs } = holdsOf(launches, lives, merged, cardSet(launches, OPEN_PR_CARDS), cardsBeatingLive(launches, nowMs), shared)
-  return [...lives.values()].filter(life => isQueued(life, settled)).flatMap(life => overlapsWithReleased(life, releasedPrs, shared, withoutDerived))
+  return [...lives.values()].filter(life => isQueued(life, settled)).flatMap(life => overlapsWithReleased(life, releasedPrs, shared, derivedLeftOutBy(launches)))
 }
 
 export function questionReleasedLine(overlap: QuestionReleasedOverlap): string {

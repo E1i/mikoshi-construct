@@ -12,13 +12,9 @@ const SRC = 'src'
 const TESTS = 'scripts/tests/'
 const SOURCE_FILE = /\.[cm]?[jt]s$/
 const GIT_PORT = 'scripts/ports/git.ts'
+const PID_ALIVE = 'scripts/quality/pid-alive.ts'
 
-const SECOND_WORDS: readonly Place[] = [
-  { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
-  { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
-  { word: 'isAlive', file: 'scripts/quality/lock.ts' },
-  { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
-]
+const SECOND_WORDS: readonly Place[] = []
 
 const DECISION_RECORDER = 'recordDecision'
 const SECOND_TYPE_OF_A_DECISION_IN_FORCE = 'InForceDecision'
@@ -31,6 +27,7 @@ const WAIT_WORDS_OF_A_DELAY = ['BusWait', 'WaitStep', 'waitTask', 'isWait', OWNE
 const WORDS_WITH_NO_ROW_LEFT = {
   'git': ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit'],
   'live-session': ['isSessionAlive', 'sessionLiveness'],
+  'pid-liveness': ['PidAlive', 'isAlive'],
   'process-table': ['ProcessTable'],
   'window-requests': ['WindowRequests'],
 }
@@ -38,6 +35,7 @@ const WORDS_WITH_NO_ROW_LEFT = {
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
   GitRunner: GIT_PORT,
+  PidAlive: PID_ALIVE,
   ProcessTable: 'scripts/ports/process-table.ts',
   [DECISION_RECORDER]: 'scripts/policy/decisions/index.ts',
   [OWNER_WAIT_WORD]: OWNER_WAIT_FILE,
@@ -172,6 +170,7 @@ describe('the second words of a concept', () => {
     expect(secondWordsOfTree({
       'scripts/ports/git.ts': 'export interface GitRunner {}\nexport type GitRead = () => string\n',
       'scripts/ports/process-table.ts': 'export interface ProcessTable {}\n',
+      [PID_ALIVE]: 'export type PidAlive = (pid: number) => boolean\n',
       'scripts/tests/fake.ts': 'export type GitRun = () => string\n',
       'scripts/uses.ts': 'import type { GitRunner } from \'./ports/git.js\'\nexport const run = (git: GitRunner): GitRunner => git\n',
     })).toEqual([])
@@ -180,6 +179,7 @@ describe('the second words of a concept', () => {
       'scripts/ladder/sketch.ts': 'type GitRunner = () => string\n',
       'scripts/ports/hands-on.ts': 'export type { GitRunner } from \'./git.js\'\n',
       'scripts/quality/lock.ts': 'export { pidAlive as isAlive }\n',
+      'scripts/supervisor/worker.ts': 'export type PidAlive = (pid: number) => boolean\n',
       'scripts/ports/main-merge.ts': 'export interface TreeGit {}\n',
       'scripts/policy/live.ts': 'export type InForceDecision = ScopedDecision\n',
       'src/new.ts': 'export function recordDecision() {}\nexport const portGit = 1\nexport class WindowRequests {}\n',
@@ -189,6 +189,7 @@ describe('the second words of a concept', () => {
       'GitRunner: scripts/ladder/sketch.ts',
       'GitRunner: scripts/ports/hands-on.ts',
       'InForceDecision: scripts/policy/live.ts',
+      'PidAlive: scripts/supervisor/worker.ts',
       'TreeGit: scripts/ports/main-merge.ts',
       'WindowRequests: src/new.ts',
       'isAlive: scripts/quality/lock.ts',

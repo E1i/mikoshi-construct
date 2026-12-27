@@ -23,8 +23,6 @@ export interface RunRootOptions {
   isAlive?: (pid: number) => boolean
 }
 
-export const isAlive = pidAlive
-
 export class RunRootTooLong extends Error {
   constructor(readonly root: string, readonly bytes: number) {
     super(`[run-root] ${root} takes ${bytes} bytes; with ${SOCKET_NAME_RESERVE_BYTES} more for a socket name it passes the ${UNIX_SOCKET_PATH_BYTES}-byte Unix socket path limit, so a tool opening a socket under it would fail with listen EINVAL. Point TMPDIR at a shorter directory.`)
@@ -43,7 +41,7 @@ export function refuseRootTooLongForASocket(root: string): void {
     throw new RunRootTooLong(root, bytes)
 }
 
-export function reapOrphanRoots(outer: string, alive: (pid: number) => boolean = isAlive): string[] {
+export function reapOrphanRoots(outer: string, alive: (pid: number) => boolean = pidAlive): string[] {
   const orphans = readdirSync(outer).filter((name) => {
     const owner = OWNER_PID.exec(name)?.[1]
     return owner !== undefined && !alive(Number(owner))
