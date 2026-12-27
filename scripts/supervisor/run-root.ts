@@ -5,23 +5,26 @@ import { fileURLToPath } from 'node:url'
 import { TICK_MS } from '../core/cadence.js'
 import { STATUS_CONTEXT, STATUS_OFF_FILE } from '../core/pr-status.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { psList } from './bg.js'
 import { busContract, gateRunSpoolPlaces, openComposedBus, recordOwnStart, WINDOW_SESSION_BUS } from './composition.js'
 import { GateRunSpool } from './gate-run-spool.js'
+import { ownIdentity } from './recorded-worker.js'
 import { REDUCER_PERIOD_MS, startReducerLoop } from './reducer-loop.js'
 import { bothThreads, busRunRepository, cardStandings, composeBusTick, holdRunLock, PREFIX, startBoardThread, startBus, superviseUntilEnd, tickWhileReducing } from './run.js'
 import { stampLogOutput } from './stamp.js'
 
 async function main(): Promise<number> {
   const busPath = busContract().defaultPath()
-  const lock = holdRunLock(busPath, psList())
+  const table = new OsProcessTable()
+  const lock = holdRunLock(busPath, psList(table))
   if (lock.exitCode !== 0) {
     console.error(lock.stderr.join('\n'))
     return lock.exitCode
   }
   busContract().convertBusAtStart(busPath, { prefix: PREFIX }).forEach(line => console.log(line))
   const db = openComposedBus(busPath)
-  recordOwnStart(db, 'run', process.env)
+  recordOwnStart(db, 'run', process.env, () => ownIdentity(table))
   const closed = startBus(db, () => new Date())
   if (closed.length > 0)
     console.log(`${PREFIX}closed the owner waits of ended cards: ${closed.join(', ')}`)

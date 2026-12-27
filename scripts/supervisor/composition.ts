@@ -133,13 +133,13 @@ import { LAUNCH_BUS, launchQueueRow, mutationFiller as mutationFillerOver } from
 import { MERGE_BUS as MERGE_NODE_BUS, mergeCardsSelected, mergeParts as mergePartsUnder, mergeQueueRow, mergeReadsUnder, mergesDue, weightsDriftWatch as weightsDriftWatchOver } from './composition-merge.js'
 import { REVIEW_BUS as REVIEW_NODE_BUS, reviewCardsSelected, reviewQueueRow, reviewsDue } from './composition-review.js'
 import { derivedHolds as derivedHoldsUnder, ratchetThresholdSets as ratchetThresholdSetsIn, UPDATE_BUS as UPDATE_NODE_BUS, updateParts as updatePartsUnder, updateQueueRow, updatesDue } from './composition-update.js'
-import { witnessParts as witnessPartsUnder, witnessQueueRow } from './composition-witness.js'
+import { storedMachineTable, witnessParts as witnessPartsUnder, witnessQueueRow } from './composition-witness.js'
 import { derivedQueues, dueAgainSource, restartSource, settleSource } from './derive-queues.js'
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { mergeOnGitHub } from './merge-on-github.js'
-import { ownIdentity, snapshotIdentities } from './recorded-worker.js'
+import { snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
 import { namesNoticeOf, namesTermEndOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
@@ -204,11 +204,11 @@ export interface NodeLiveness {
   silentMs: number
 }
 
-export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): WorkerIdentity {
+export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null): WorkerIdentity {
   return { worker, pid: start.pid, started: start.started, ...instanceOf(env), ...provenIdentity(start, own()) }
 }
 
-export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): boolean {
+export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null): boolean {
   try {
     const { instance } = instanceOf(env)
     const worker = `worker:${kind}:${instance === UNHANDED ? randomUUID() : instance}`
@@ -347,7 +347,7 @@ export function nodeSupply(): ComposedNodeSupply {
     recordProcessHeartbeat: (db: BusConnection, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
     ownStart,
-    ...snapshotIdentities(),
+    ...snapshotIdentities(storedMachineTable()),
     refuses: refusesForeignCard,
     pullRequests,
   }

@@ -1744,6 +1744,7 @@
     "scripts/tests/ports/native-files-load.test.ts",
     "scripts/tests/ports/netwatch-and-task-start-hold-no-connection.test.ts",
     "scripts/tests/ports/no-passwd-at-load.test.ts",
+    "scripts/tests/ports/process-table-default-seal.test.ts",
     "scripts/tests/ports/process-table-seal.test.ts",
     "scripts/tests/ports/process-table.test.ts",
     "scripts/tests/ports/program-starts.ts",

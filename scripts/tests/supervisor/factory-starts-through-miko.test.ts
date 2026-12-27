@@ -16,10 +16,10 @@ import { machineProcesses, machineProcessesWriter } from '../../core/machine-ses
 import { START_BIN } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
 import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../ports/bus-process-flags.js'
-import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
+import { OsProcessTable, StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
 import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
 import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install-process.js'
-import { startTable } from '../../supervisor/recorded-worker.js'
+import { liveThenStored } from '../../supervisor/recorded-worker.js'
 import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, boardServerProgram, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
@@ -272,7 +272,7 @@ function storedIn(machine: string): StoredProcessTable {
 }
 
 async function startFromSnapshot(busDir: string, machine: string): Promise<BgResult> {
-  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)), process.env)
+  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, liveThenStored(new OsProcessTable(), storedIn(machine)), process.env)
 }
 
 describe('miko start reads the process table through the snapshot, not through ps', () => {

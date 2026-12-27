@@ -14,6 +14,7 @@ import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { WaitLift } from '../../../core/stored-event.js'
 import type { windowShardEnded } from '../../../policy/shards.js'
+import type { ClientAdapter } from '../../../ports/client/contract.js'
 import type * as ghReadings from '../../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
 import type { GitHub } from '../../../ports/github.js'
@@ -505,7 +506,7 @@ export function supervisorDbOnFakeStore(Database: StoreDatabase, rejection: Reje
 }
 
 export interface FakeRunProduct extends Pick<RunBus, 'pollLine'> {
-  client: () => TickParts['client']
+  client: () => Pick<ClientAdapter, 'processes'>
   compose: (db: DatabaseSync) => DatabaseSync
   deadEndParts: (db: DatabaseSync) => TickParts['deadEnds']
   deriveQueues: (db: DatabaseSync, ts: string) => BusDerived

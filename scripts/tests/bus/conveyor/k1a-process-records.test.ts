@@ -15,6 +15,7 @@ import { textSha } from '../../../../src/card/text-sha.js'
 import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
 import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
+import { machineProcesses } from '../../../core/machine-sessions.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { realAnswererTools } from '../../../nodes/answer/answerer-tools.js'
@@ -23,7 +24,7 @@ import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/laun
 import { psIdentity, psPgid, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
-import { identityOf, InMemoryProcessTable, OsProcessTable } from '../../../ports/process-table.js'
+import { identityOf, InMemoryProcessTable, OsProcessTable, StoredProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
 import { ownStart } from '../../../supervisor/heartbeat.js'
@@ -41,14 +42,15 @@ const { appendEvent, judgeHolders, leaseNext, leaseQueued, openBus, queueTask, r
 const { ChildLog, instanceOf } = LAUNCH_BUS
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
 const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
-const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart, ownIdentity, uuid: randomUUID })
-const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities() })
+const table = new OsProcessTable()
+const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart, ownIdentity: () => ownIdentity(table), uuid: randomUUID })
+const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities(new StoredProcessTable(machineProcesses())) })
 const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
 const WITNESS = {
   rejection: Rejection,
   supply: nodeSupply(),
   ...WITNESS_NODE_WIRING,
-  identity: detachedChildIdentity(),
+  identity: detachedChildIdentity(new StoredProcessTable(machineProcesses())),
 }
 
 type SessionLog = InstanceType<typeof ChildLog>
@@ -57,7 +59,6 @@ type ProcessIdentity = NonNullable<ReturnType<typeof ownIdentity>>
 const roots: string[] = []
 const dbs: DatabaseSync[] = []
 const groups: number[] = []
-const table = new OsProcessTable()
 const GENERATION = 'a'.repeat(40)
 const WORKER_START_MS = 60_000
 
@@ -134,7 +135,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('a worker started through startDetached records its identity', async () => {
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
-    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) })
+    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned, table) })
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -154,7 +155,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
     }, clientCwds: () => ({ kind: 'listed' as const, cwds: [] }), cpuSample: () => '' }
     const { busPath } = bus()
     expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken)).toBe(false)
-    expect(recordSpawned(LEASE_HOLDER_BUS, {}, 'bus:run', handed, process.pid)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, {}, 'bus:run', handed, process.pid, table)).toBe(false)
     expect(handed).toEqual({ [INSTANCE_VARIABLE]: 'instance-1', [GENERATION_VARIABLE]: GENERATION })
     expect(handedIdentity({})[GENERATION_VARIABLE]).toBe(UNHANDED)
   })
@@ -162,7 +163,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('the spawned actor is one appendEvent admits', () => {
     const { busPath, db } = bus()
     const handed = handedIdentity({}, 'instance-2')
-    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid)).toBe(true)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, table)).toBe(true)
     expect(started(db)[0]).toMatchObject({ worker: 'worker:bus-run:instance-2', pid: process.pid })
   })
 })
@@ -319,7 +320,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath }
     const restart = workerLaunches(reviewLaunch(() => [])).restart
     const busRunStandIn = ['nohup', 'sleep', '120']
-    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) } : { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) }))
+    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned, table) } : { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned, table) }))
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const leaders = result.stdout.map(Number).filter(Number.isInteger)
     groups.push(...leaders)
@@ -377,8 +378,8 @@ describe('k1a [needs ps]: every record writer', () => {
 
   it('composition.workerIdentity proves its row by pid and reads the real table by default', () => {
     const start = { pid: process.pid, started: TS }
-    const own = ownIdentity()!
-    expect(workerIdentity('worker:restart:r', start, { [INSTANCE_VARIABLE]: 'r-1' })).toMatchObject({ pid: process.pid, pgid: own.pgid, lstart: own.lstart, instance: 'r-1' })
+    const own = ownIdentity(table)!
+    expect(workerIdentity('worker:restart:r', start, { [INSTANCE_VARIABLE]: 'r-1' }, () => ownIdentity(table))).toMatchObject({ pid: process.pid, pgid: own.pgid, lstart: own.lstart, instance: 'r-1' })
     expect(workerIdentity('worker:restart:r', { pid: 1, started: TS }, {}, () => own)).toMatchObject({ pgid: null, lstart: TS })
     expect(tableIdentity(table)(process.pid)).toEqual(own)
   })
