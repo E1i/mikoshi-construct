@@ -255,6 +255,17 @@ export function busAdmittedBodies(bus: BusContract, busPath: string): (cardId: n
   }
 }
 
+const FILE_OF_THE_BUS = `SELECT file FROM pragma_database_list WHERE name = 'main'`
+const ARCHIVED_CARD_STATES = 'SELECT card_id, state FROM archived_cards'
+
+export function fileOfTheBus(db: DatabaseSync): string {
+  return (db.prepare(FILE_OF_THE_BUS).get() as { file: string }).file
+}
+
+export function archivedCardStates(archive: DatabaseSync): Map<number, string> {
+  return new Map((archive.prepare(ARCHIVED_CARD_STATES).all() as { card_id: number, state: string }[]).map(row => [Number(row.card_id), row.state]))
+}
+
 const ADMISSION_OF_THE_BODY = `SELECT admission_event_id FROM ${CARD_BODIES} WHERE card_id = ?`
 
 export function admittedCardVersion(bus: BusContract, db: DatabaseSync, cardId: number): number | null {
