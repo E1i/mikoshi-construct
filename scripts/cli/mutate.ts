@@ -1,5 +1,5 @@
 import type { MutationJudgedPort } from '../../src/commands/mutate/journal.js'
-import type { OpenIntake } from '../intake/intake-repository.js'
+import type { BusEventDraft } from '../core/bus-contract.js'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { GHOST_LINE } from '../core/events.js'
@@ -7,7 +7,12 @@ import { cardIdOf } from '../ports/identifier-shapes.js'
 
 const MUTATE_WRITER = 'mutate-judge'
 
-export function busMutationJudged(open: OpenIntake, busPath: string): MutationJudgedPort {
+export interface OpenedJournal {
+  append: (event: BusEventDraft) => boolean
+  close: () => void
+}
+
+export function busMutationJudged(open: (busPath: string) => OpenedJournal, busPath: string): MutationJudgedPort {
   return (line) => {
     const intake = open(busPath)
     try {
