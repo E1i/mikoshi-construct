@@ -205,7 +205,7 @@ async function answerStart(findingsToProve: string[]): Promise<SeenStart> {
   const [dir, worktree] = [temporary(), temporary()]
   const lease = { taskKey: `answer:${CARD}:1`, queue: 'answer' as const, cardId: CARD, pr: 1, head: 'a'.repeat(40), leaseGen: 1, actor: 'worker:answer:1' }
   const spec = await specOfThe('answer', async (client) => {
-    const answerer = claudeAnswerer(dir, { client, cardText: () => 'the card', available: () => false, remoteHead: () => null, newSession: () => 'answer-session', publish: () => {}, spawn: async () => 0 })
+    const answerer = claudeAnswerer(dir, { client, cardText: () => 'the card', available: () => false, remoteHead: () => null, newSession: () => 'answer-session', now: Date.now, publish: () => {}, spawn: async () => 0 })
     await expect(answerer({ lease, source: { kind: 'changes', findings: findingsToProve, events: [], decisions: [] }, widened: null, card: { session: 'answer-session', worktree, branch: 'feat/a-card' }, findingsToProve })).rejects.toThrow(REFUSED)
   })
   return { spec, ownTree: worktree, writeOfPath: { [ownerQuestionPath(dir, 'answer-session', 1)]: 'question-file', [proofsPath(dir, 'answer-session', 1)]: 'proofs-file' } }

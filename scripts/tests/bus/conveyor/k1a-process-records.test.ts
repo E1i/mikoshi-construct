@@ -23,7 +23,7 @@ import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/laun
 import { psIdentity, psPgid, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
-import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
+import { identityOf, InMemoryProcessTable, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
 import { ownStart } from '../../../supervisor/heartbeat.js'
@@ -424,7 +424,7 @@ describe('k1a: the answer, review and continued sessions record their child', ()
 
   it('the real answer and review tools carry a child log, and the node supply carries the identity reader the witness worker hands on', () => {
     const { busPath } = bus()
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null, process.env).children).toBeInstanceOf(FakeChildLog)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null, process.env, new InMemoryProcessTable({}), () => new Date()).children).toBeInstanceOf(FakeChildLog)
     expect(reviewStartOnTheFake(busPath).children).toBeInstanceOf(FakeChildLog)
     expect(nodeSupply().identityOf).toBeTypeOf('function')
   })

@@ -23,6 +23,7 @@ import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientInvocation, sessionEnv, sessionSpawner } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { answererBusOnFakeStore, busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
@@ -159,13 +160,14 @@ function answerOf(kind: 'start' | 'resume'): (spot: Spot) => Promise<Spawned> {
   return async (spot) => {
     const dir = path.join(spot.root, 'answers')
     const runs: AnswerRun[] = []
-    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null, process.env).spawn
+    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null, process.env, new InMemoryProcessTable({}), () => new Date()).spawn
     const answerer = claudeAnswerer(dir, {
       client: claudeClient,
       cardText: () => 'the card',
       available: () => kind === 'resume',
       remoteHead: () => null,
       newSession: () => SESSION,
+      now: Date.now,
       publish: () => {},
       spawn: (run) => {
         runs.push(run)

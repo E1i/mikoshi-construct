@@ -6,10 +6,12 @@ import type { NobodyHoldsBus } from '../cards-nobody-holds.js'
 import type { EventType, PayloadKey } from '../events.js'
 import type { PrRow } from '../pr-readings.js'
 import type { WaitLift, WaitLiftKind } from '../stored-event.js'
+import type { AnsweredCause, AnsweredTask } from './answered-cause.js'
 import { cardBodyText, cardSessionsIn, pathsOutsideTheBody } from '../card-bodies.js'
 import { notACardOf } from '../card-reads.js'
 import { OWNER_WAIT_CLOSED, REVIEW_RECORDED } from '../events.js'
 import * as prs from '../pr-readings.js'
+import { answeredCauseOf } from './answered-cause.js'
 
 const ANSWER_QUEUE = 'answer'
 const CHANGES_VERDICT = 'changes'
@@ -164,6 +166,7 @@ export interface AnswerRounds extends AnswerReadings {
   pathsOutsideTheBodyOf: (cardId: number, named: string) => string[]
   decisionsShardAt: (now: Date) => AnswerShard | null
   onAnOldCardBody: (task: { taskKey: string, cardId: number }) => boolean
+  answeredCauseOf: (task: AnsweredTask, now: Date) => AnsweredCause | null
   latestAnswerOf: (cardId: number) => AnswerTaskRow | null
   latestReleaseOf: (cardId: number) => { id: number, request: number | null } | null
   latestWidenStopOf: (cardId: number) => { id: number, detail: unknown, widen: string[] } | null
@@ -345,6 +348,7 @@ export function answerRoundsOf(db: DatabaseSync, { cards, decisionsShardAt }: An
     pathsOutsideTheBodyOf: (cardId, named) => pathsOutsideTheBody(db, cardId, named),
     decisionsShardAt: now => decisionsShardAt(db, now),
     onAnOldCardBody: task => bus.answerOnAnOldCardBody(db, task),
+    answeredCauseOf: (task, now) => answeredCauseOf(readings, task, now),
     latestAnswerOf: cardId => bus.latestAnswerOf(db, cardId),
     latestReleaseOf: cardId => bus.latestReleaseOf(db, cardId),
     latestWidenStopOf: cardId => bus.latestWidenStopOf(db, cardId),

@@ -143,7 +143,7 @@ export function failedChecksOn(answers: SourceReads, lease: Lease): string[] | n
   return observed === null ? [] : strings(observed.failed_checks)
 }
 
-export function answerSourceOf(answers: SourceReads, lease: Lease, now: Date = new Date()): AnswerSource | null {
+export function answerSourceOf(answers: SourceReads, lease: Lease, now: Date): AnswerSource | null {
   const events = latestEvents(answers, lease.cardId)
   const decisions = answers.decisionLinesOf(lease.cardId, now)
   const decided = answers.decisionOfKey(lease.taskKey)

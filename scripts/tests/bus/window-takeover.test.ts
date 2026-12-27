@@ -141,6 +141,7 @@ function answerExecutor({ made, trees }: Card): AnswerExecutor {
     remoteHead: () => head,
     spawn: async (_run: AnswerRun) => 0,
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       head = sha('e')
     },

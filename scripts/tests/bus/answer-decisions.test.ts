@@ -86,6 +86,7 @@ function startedCard(): Bench {
         return 0
       },
       newSession: () => CARD_SESSION,
+      now: Date.now,
       publish: () => {},
     })
     const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })

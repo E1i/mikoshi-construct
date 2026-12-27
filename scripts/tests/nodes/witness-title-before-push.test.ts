@@ -125,6 +125,7 @@ function sessionAnswer(tree: string, onResume: () => void = () => {}): SessionAn
       return 0
     },
     newSession: () => 's1',
+    now: Date.now,
     publish: card => published.push(card.branch),
     unselected: (card, body) => unselectedInTree(card.worktree, body),
     pushPolicy: () => 'bus',

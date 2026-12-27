@@ -160,6 +160,7 @@ async function answerEndingOn({ gate, question }: Red): Promise<Ended> {
       return 0
     },
     newSession: () => 'answer-1',
+    now: Date.now,
     publish: () => {},
     pending: () => [],
     underLoad: LAUNCH_BUS,
