@@ -23,11 +23,12 @@ import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, releaseWaitsOfTheBus, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS, LAUNCH_BUS, openComposedBus, releaseWaitsOfTheBus, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
+import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { ownerChooses } from './option-answer.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 import { openOwnerWaitInWords as openOwnerWait } from './worded-wait.js'
@@ -47,6 +48,10 @@ function newBus(): ReturnType<typeof openBus> {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-reducer-'))
   roots.push(root)
   return openComposedBus(path.join(root, 'bus.db'))
+}
+
+function recordDecision(db: ReturnType<typeof openBus>, decision: Parameters<typeof recordDecisionWith>[1]): void {
+  recordDecisionWith(db, decision, DECISION_EVENT_READS)
 }
 
 function ownerChannelWith(...words: string[]): string {
