@@ -14,10 +14,6 @@ const SOURCE_FILE = /\.[cm]?[jt]s$/
 const GIT_PORT = 'scripts/ports/git.ts'
 
 const SECOND_WORDS: readonly Place[] = [
-  { word: 'BusReadOnlyPort', file: 'scripts/core/bus-contract.ts' },
-  { word: 'BusReader', file: 'src/commands/board/bus.ts' },
-  { word: 'CiState', file: 'scripts/ports/ci-reading.ts' },
-  { word: 'CiState', file: 'src/commands/ci/state.ts' },
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
@@ -31,7 +27,9 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
 ]
 
-const WORDS_WITH_NO_ROW_LEFT = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
+const GIT_WORDS = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
+const CI_AND_BUS_READ_WORDS = ['BusReadOnlyPort', 'BusReader', 'CiState']
+const WORDS_WITH_NO_ROW_LEFT = [...GIT_WORDS, ...CI_AND_BUS_READ_WORDS]
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -98,9 +96,15 @@ describe('the second words of a concept', () => {
   })
 
   it('git has no second word left in the code', () => {
-    const ofGit = new Set(WORDS_WITH_NO_ROW_LEFT)
+    const ofGit = new Set(GIT_WORDS)
 
     expect(secondWordsUnder(REPO_ROOT).filter(place => ofGit.has(place.split(':')[0]!))).toEqual([])
+  })
+
+  it('ci-reading and bus-read have no second word left in the code', () => {
+    const ofCiAndBusRead = new Set(CI_AND_BUS_READ_WORDS)
+
+    expect(secondWordsUnder(REPO_ROOT).filter(place => ofCiAndBusRead.has(place.split(':')[0]!))).toEqual([])
   })
 
   it('a second word declared in a new file is red', () => {
