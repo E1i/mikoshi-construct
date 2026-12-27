@@ -2130,6 +2130,17 @@ are not counted, and `+2` beside it counts the other modules, named when you hov
 module is declared or none owns a file of the card, the contour is the folder with the most files, and a card
 with no file left to count shows `unknown`. The card window shows the milestone in place of this contour.
 
+Beside the stage chips stands the tab Blind Spots, the name the board gives to test gaps: code that can break
+with no red test. While it is chosen, the panel shows the mutations the CI recorded in place of the cards. One row
+stands for one contour, the module of the changed file or `unknown`, with the most open first: `open` counts the
+mutations that survived the tests, `in pack` names the open card that works them off, `unchecked` counts the
+mutations no run has judged yet, and `closed` counts those a test now catches together with those whose code is
+gone. An unchecked mutation is in no other count. A click on a contour opens its records: the file and line, the
+code and its replacement, the card it came from, and the pack or, for an unchecked one, the reason it was not
+judged. The headings sort this table and its own find field searches the contour, the pack and the records you have
+opened. A test gap is not a card, so no count of the Backlog includes it. With nothing recorded the tab says
+only that: it does not mean that the tests cover everything.
+
 Its QUEUE panel shows the launch lanes as a tree, each lane with its cards in the order they start: `●` runs,
 `○` waits, `✕` stopped. A waiting card carries its reason: the card and the file it waits for, as the launch node
 recorded them, or the cards it depends on; hover over a reason to read it in full. `next after #<card>` is only

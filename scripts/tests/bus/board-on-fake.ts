@@ -10,6 +10,7 @@ import { boardFactViewsOf } from '../../cli/board-page/bus-port.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
 import { BUS_PULSE, CARD_PULSE, NETWATCH_SKIPPED, NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
+import { mutationRowsOf } from '../../core/mutation-rows.js'
 import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/board-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
@@ -32,6 +33,7 @@ export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
     released: nowMs => questionReleasedOverlaps(LAUNCH_BUS.launches(db), nowMs),
     ownerWaiting: nowMs => ownerWaitingOverlaps(LAUNCH_BUS.launches(db), nowMs),
   }),
+  mutations: mutationRowsOf,
   contract,
   openReadOnly: contract.openReadOnly,
   serviceEvents: SERVICE_EVENTS,

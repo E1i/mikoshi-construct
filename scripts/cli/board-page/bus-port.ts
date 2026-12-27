@@ -4,6 +4,7 @@ import type { BoardPort } from '../../../src/commands/board/index.js'
 import type { FactoryState } from '../../../src/commands/liveness.js'
 import type { BusGlance } from '../../core/bus-path.js'
 import type { BoardRepository, BoardRepositoryBus } from '../../core/repositories/board-repository.js'
+import type { MutationRepository } from '../../core/repositories/mutation-repository.js'
 import type { PlannedStall } from '../../nodes/launch/launch-candidates.js'
 import type { QuestionReleasedOverlap } from '../../nodes/launch/launch-holds.js'
 import type { OwnerWaitingOverlap } from '../../nodes/launch/owner-waiting-pr.js'
@@ -27,6 +28,8 @@ export interface LaunchStalls {
   ownerWaiting: (nowMs: number) => OwnerWaitingOverlap[]
 }
 
+export type BoardMutations = Pick<MutationRepository, 'openRecords' | 'uncheckedRecords' | 'closedCounts'>
+
 export interface BoardFactViews {
   facts: (now: Date, overhead?: (now: Date) => OverheadReading) => BusFacts
   goal: (now: Date) => Goal | null
@@ -42,6 +45,7 @@ export interface BoardViews extends BoardFactViews {
   withArchivedCards: (facts: BusFacts) => BusFacts
   decisions: () => BoardDecisions
   launch: LaunchStalls
+  mutations: BoardMutations
 }
 
 export type BoardPageRepository = BoardRepository & BoardViews

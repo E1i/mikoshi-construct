@@ -13,8 +13,9 @@ import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
 import { replayDifferences, shadowReading } from '../../core/report.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections, recordDecision } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
+import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { sha } from './github-fake.js'
 
 const ENDED_AT = '2026-11-04T10:00:00.000Z'
@@ -33,6 +34,10 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
+
+function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
+  recordDecisionWith(db, decision, DECISION_EVENT_READS)
+}
 
 function hexSha(seed: number): string {
   return seed.toString(16).padStart(40, '0')

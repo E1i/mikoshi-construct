@@ -10,6 +10,8 @@ const SECTION_HASH_DIGITS = 16
 const SECTION_FILE = /^board-section-(.+)\.js$/
 export const DIALOG_FILE_PREFIX = 'board-dialog-'
 const DIALOG_FILE = /^board-dialog-(.+)\.js$/
+export const GAPS_FILE_PREFIX = 'board-gaps-'
+const GAPS_FILE = /^board-gaps-(.+)\.js$/
 
 export type DialogPart = readonly [string, string]
 
@@ -52,8 +54,17 @@ export function dialogScript(name: string, html: string): string {
   return `(window.BOARD_DIALOGS = window.BOARD_DIALOGS || {})[${JSON.stringify(name)}] = ${JSON.stringify(html)}\n`
 }
 
+export function gapsFileOf(dir: string, name: string): string {
+  return path.join(dir, `${GAPS_FILE_PREFIX}${name}.js`)
+}
+
+export function gapsScript(name: string, html: string): string {
+  return `(window.BOARD_GAPS = window.BOARD_GAPS || {})[${JSON.stringify(name)}] = ${JSON.stringify(html)}\n`
+}
+
 export const SECTION_SCRIPTS: ScriptKind = { fileOf: sectionFileOf, pattern: SECTION_FILE, script: sectionScript }
 export const DIALOG_SCRIPTS: ScriptKind = { fileOf: dialogFileOf, pattern: DIALOG_FILE, script: (name, _mark, html) => dialogScript(name, html) }
+export const GAPS_SCRIPTS: ScriptKind = { fileOf: gapsFileOf, pattern: GAPS_FILE, script: (name, _mark, html) => gapsScript(name, html) }
 
 export const SERVICE_SCAN_LIMIT = 20 * CARD_BUILD_EVENT_LIMIT
 export const BOARD_VIEWER_FILE = 'board-viewer'
