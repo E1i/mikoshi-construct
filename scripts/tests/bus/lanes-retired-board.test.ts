@@ -69,7 +69,7 @@ function cardDetail(pr: number | null, priority: string | null): CardDetail {
   return { contract: { priority } as CardDetail['contract'], chain: null, pr, witnessTable: null, runs: null }
 }
 
-const QUEUE_PANEL = /<section class="panel bevel queue"[\s\S]*?<\/section>/
+const QUEUE_TAB = /<div class="scroll" id="slot-queue">[\s\S]*?(?=<div class="scroll" id="slot-gaps">)/
 
 describe('the board prints no lane outside QUEUE', () => {
   it('the text board prints no lane heading and no lane head, and lists whole cards by state, then the order they arrive in', () => {
@@ -79,18 +79,18 @@ describe('the board prints no lane outside QUEUE', () => {
     expect(backlog.map(line => line.trim().split(' ')[0])).toEqual(['#1', '#2', '#3', '#4'])
   })
 
-  it('the board page names the launch lanes in its QUEUE panel, and draws no lane row group and names no lane of a card anywhere else', () => {
+  it('the board page names the launch lanes in its tab QUEUE, and draws no lane row group and names no lane of a card anywhere else', () => {
     const whole = renderBoard(boardPage())
-    const queue = QUEUE_PANEL.exec(whole)![0]
+    const queue = QUEUE_TAB.exec(whole)![0]
     expect([...queue.matchAll(/<li data-lane="([^"]+)"/g)].map(match => match[1])).toEqual(['lane-2', 'lane-1', 'lane-3'])
     expect(queue).toContain('>held by an open PR</span>')
-    const html = whole.replace(QUEUE_PANEL, '')
+    const html = whole.replace(QUEUE_TAB, '')
     expect(html).not.toContain('class="lane"')
     expect(html).not.toMatch(/lane-\d/)
     expect(html).not.toContain('grouped by lane')
   })
 
-  it('the QUEUE panel takes the priority, the card of a PR and the dialog of a card from the details the page already read', () => {
+  it('the tab QUEUE takes the priority, the card of a PR and the dialog of a card from the details the page already read', () => {
     const queued: BusFacts = { ...facts(), cards: [card(1, 'planned', 'lane-1'), card(2, 'planned', 'lane-1'), card(3, 'review', 'lane-2')], laneHeads: [{ lane: 'lane-1', card: 2, reason: 'overlap with open PR #80 on scripts/core/queue.ts' }] }
     const html = boardData({ ...boardPage(), facts: queued, details: new Map([[2, cardDetail(null, 'p0')], [3, cardDetail(80, null)]]) }).slots.queue
     expect(html).toContain('>waits #3 · queue.ts</span>')
