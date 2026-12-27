@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import type { StoredEvent } from './stored-event.js'
 import { REBUILD_RULES_MARK } from './bus-readings.js'
-import { CARD_ADMITTED, CARD_RELEASED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
+import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
 import { payloadOf, Rejection } from './stored-event.js'
 
 export type { Reading, ReadProjection, StaleProjection } from './bus-readings.js'
@@ -465,6 +465,17 @@ const CARD_IDS_IN_EVENTS = `SELECT DISTINCT card_id FROM events WHERE card_id IS
 
 export function cardIdsInEvents(db: DatabaseSync): number[] {
   return (db.prepare(CARD_IDS_IN_EVENTS).all() as { card_id: number }[]).map(row => Number(row.card_id))
+}
+
+const STARTED_TREE = `
+  SELECT json_extract(payload, '$.worktree') AS worktree FROM events
+  WHERE legacy = 0 AND type = '${CARD_STARTED}' AND card_id = ? AND json_valid(payload) AND json_type(payload, '$.worktree') = 'text'
+  ORDER BY id DESC LIMIT 1
+`
+
+export function lastStartedTree(db: DatabaseSync, card: number): string | null {
+  const row = db.prepare(STARTED_TREE).get(card) as { worktree: string } | undefined
+  return row?.worktree ?? null
 }
 
 const NEWEST_EVENTS_OF_EACH_CARD = `
