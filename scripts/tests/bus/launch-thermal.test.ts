@@ -1,6 +1,6 @@
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
 import type { MachineReader } from '../../nodes/launch/launch-holds.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { ThermalLevel } from '../../ports/host-thermal.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -62,7 +62,7 @@ function rig(limit: number): Rig {
   const level: { now: ThermalLevel } = { now: 'nominal' }
   const published = { count: 0 }
   const laneReads = { count: 0 }
-  const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, {
     silentMs: SILENT_MS,
     db: made.db,

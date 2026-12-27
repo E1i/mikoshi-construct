@@ -1,6 +1,6 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { HostThermal } from '../../ports/host-thermal.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -73,7 +73,7 @@ describe('launch under machine overload', () => {
     let busy = 0
     let alive = true
     const machine = new MachineSessions(dir, () => false, 4, made.clock.now, { read: () => ({ busy, cores: 4 }) })
-    const processes: ProcessTable = {
+    const processes: ProcessControl = {
       commandLine: () => {
         spawns.processTable += 1
         return alive ? 'sh -c agent s-2340' : null

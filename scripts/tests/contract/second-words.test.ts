@@ -21,17 +21,16 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
-  { word: 'ProcessTable', file: 'scripts/nodes/restart/chain-process.ts' },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
   { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
   { word: 'isSessionAlive', file: 'scripts/ports/session-liveness.ts' },
   { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
 ]
 
-const GIT_WORDS = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
-const WORDS_WITH_NO_ROW_LEFT = [...GIT_WORDS, 'WindowRequests']
-
 const DECISION_RECORDER = 'recordDecision'
+
+const GIT_WORDS_WITH_NO_ROW_LEFT = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
+const WORDS_WITH_NO_ROW_LEFT = [...GIT_WORDS_WITH_NO_ROW_LEFT, 'ProcessTable', 'WindowRequests']
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -104,13 +103,19 @@ describe('the second words of a concept', () => {
     expect(secondWordsUnder(REPO_ROOT).filter(place => place.startsWith('WindowRequests: '))).toEqual([])
   })
 
+  it('process-table has no second word left in the code', () => {
+    const owner = 'scripts/ports/process-table.ts'
+    expect(wordsIn(owner, readFileSync(path.join(REPO_ROOT, owner), 'utf8'))).toContain('ProcessTable')
+    expect(secondWordsUnder(REPO_ROOT).filter(place => place.startsWith('ProcessTable: '))).toEqual([])
+  })
+
   it('a decision is recorded by one function, in the folder of its owner', () => {
     expect(watchedWordsUnder(REPO_ROOT).filter(({ word }) => word === DECISION_RECORDER))
       .toEqual([{ word: DECISION_RECORDER, file: 'scripts/policy/decisions/index.ts' }])
   })
 
   it('git has no second word left in the code', () => {
-    const ofGit = new Set(GIT_WORDS)
+    const ofGit = new Set(GIT_WORDS_WITH_NO_ROW_LEFT)
 
     expect(secondWordsUnder(REPO_ROOT).filter(place => ofGit.has(place.split(':')[0]!))).toEqual([])
   })
