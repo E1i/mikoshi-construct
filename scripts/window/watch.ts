@@ -1,5 +1,5 @@
 import type { OwnerMoveRequest } from '../core/owner-commands.js'
-import type { OpenStore, WatchCursor } from '../core/repositories/watch-cursor-repository.js'
+import type { OpenStore, WatchCursor } from '../core/repositories/watch-cursor-rows.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { WindowPr } from './window-prs.js'
 import { rmSync } from 'node:fs'
@@ -9,13 +9,13 @@ import { PRIORITIES } from '../../src/card/parking.js'
 import { IN_REVIEW_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
-import { ONCE_STORE, OnceStore, parentGone } from '../core/repositories/watch-cursor-repository.js'
 import { ARRAYS_TOO, objectOrEmpty } from '../core/stored-event.js'
 import { REVIEW_ROUNDS_SPENT } from '../nodes/review/review-executor.js'
 import { ciWord } from '../ports/ci-reading.js'
 import { USER_SETTINGS } from '../ports/client/claude/adapter.js'
 import { CARD_PROCESS, WINDOW_PROCESS } from '../supervisor/heartbeat.js'
 import { ReleaseLoops, textOf } from './release-loop.js'
+import { ONCE_STORE, OnceStore, parentGone } from './watch-cursor-repository.js'
 import { WatchRefusal } from './watch-refusal.js'
 import { legacyCursor, signalIdentity, withWokenSignals } from './watch-store.js'
 import { LOOP_PROCESS } from './window-heartbeat.js'
@@ -588,16 +588,16 @@ export function wakeKey(actor: string, wake: Wake, ts: string): string {
   return `${WINDOW_WOKEN}:${actor}:${wake.through}:${ts}`
 }
 
-function openOnceStore(handoff: string, deps: WatchDeps): OnceStore {
+function openOnceStore(handoff: string, deps: WatchDeps, now: () => number): OnceStore {
   const legacy = path.join(handoff, LEGACY_CURSOR)
-  const store = OnceStore.open(deps.openStore, path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }))
+  const store = OnceStore.open(deps.openStore, path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }), now)
   if (store.opened.kind === 'migrated')
     rmSync(legacy, { force: true })
   return store
 }
 
-export function runTail(handoff: string, deps: WatchDeps): string {
-  const store = openOnceStore(handoff, deps)
+export function runTail(handoff: string, deps: WatchDeps, now: () => number): string {
+  const store = openOnceStore(handoff, deps, now)
   try {
     const cursor = store.cursor()
     const end = deps.lastBusId()
@@ -613,7 +613,7 @@ export function runTail(handoff: string, deps: WatchDeps): string {
 }
 
 export async function runOnce(handoff: string, deps: WatchDeps, now: () => number, card?: number): Promise<void> {
-  const store = openOnceStore(handoff, deps)
+  const store = openOnceStore(handoff, deps, now)
   try {
     console.error(store.openedLine())
     console.error(WATCHING_FROM_CURSOR)

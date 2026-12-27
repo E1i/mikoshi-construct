@@ -40,7 +40,7 @@ const roots: string[] = []
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const SQLITE_LOADER = 'scripts/core/sqlite.ts'
 const PRODUCT_OPENER = 'scripts/core/read-only-bus.ts'
-const OPENED_BEFORE_THE_CONTOURS = ['scripts/window/eddies-measure.ts', 'scripts/core/repositories/watch-cursor-repository.ts']
+const OPENED_BEFORE_THE_CONTOURS = ['scripts/window/eddies-measure.ts', 'scripts/window/watch-cursor-repository.ts']
 
 afterEach(() => {
   vi.restoreAllMocks()
