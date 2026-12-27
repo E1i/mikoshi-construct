@@ -6,7 +6,7 @@ import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
 import type { LivenessBus } from '../liveness.js'
 import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
-import type { BoardBus, BusReader, BusReading, LastReducedRows } from './bus.js'
+import type { BoardBus, BoardBusReader, BusReading, LastReducedRows } from './bus.js'
 import type { CardDropBus } from './card-drop.js'
 import type { BoardFiller } from './filler.js'
 import type { BoardGateRuns } from './gate-runs.js'
@@ -167,7 +167,7 @@ export interface BoardOptions {
   prs: string | undefined
   readStdin: () => string
   now?: Date
-  bus?: BusReader
+  bus?: BoardBusReader
   version?: string
   mode?: string
   geek?: boolean

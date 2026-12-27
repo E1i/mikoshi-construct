@@ -14,10 +14,6 @@ const SOURCE_FILE = /\.[cm]?[jt]s$/
 const GIT_PORT = 'scripts/ports/git.ts'
 
 const SECOND_WORDS: readonly Place[] = [
-  { word: 'BusReadOnlyPort', file: 'scripts/core/bus-contract.ts' },
-  { word: 'BusReader', file: 'src/commands/board/bus.ts' },
-  { word: 'CiState', file: 'scripts/ports/ci-reading.ts' },
-  { word: 'CiState', file: 'src/commands/ci/state.ts' },
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
@@ -28,6 +24,7 @@ const SECOND_WORDS: readonly Place[] = [
 
 const DECISION_RECORDER = 'recordDecision'
 
+const CI_AND_BUS_READ_WORDS = ['BusReadOnlyPort', 'BusReader', 'CiState']
 const WORDS_WITH_NO_ROW_LEFT = {
   'git': ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit'],
   'live-session': ['isSessionAlive', 'sessionLiveness'],
@@ -41,7 +38,7 @@ const OWNERS: Readonly<Record<string, string>> = {
   [DECISION_RECORDER]: 'scripts/policy/decisions/index.ts',
 }
 
-const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), DECISION_RECORDER])
+const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, DECISION_RECORDER])
 
 function declaredName(node: ts.Node): ts.Node | undefined {
   if (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
@@ -114,6 +111,12 @@ describe('the second words of a concept', () => {
 
   it.each(Object.entries(WORDS_WITH_NO_ROW_LEFT))('%s has no second word left in the code', (_concept, words) => {
     expect(secondWordsUnder(REPO_ROOT).filter(place => words.includes(place.split(':')[0]!))).toEqual([])
+  })
+
+  it('ci-reading and bus-read have no second word left in the code', () => {
+    const ofCiAndBusRead = new Set(CI_AND_BUS_READ_WORDS)
+
+    expect(secondWordsUnder(REPO_ROOT).filter(place => ofCiAndBusRead.has(place.split(':')[0]!))).toEqual([])
   })
 
   it('a second word declared in a new file is red', () => {
