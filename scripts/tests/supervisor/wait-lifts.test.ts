@@ -25,7 +25,7 @@ import { cardDecisionCommand } from '../../policy/shards.js'
 import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM } from '../../supervisor/alarm-clears.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
-import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
+import { liftOfAWaitOpenedBeforeLifts, taskAfterALiftedStop, WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
 import { answerCandidatesOf } from '../bus/answer-detection.js'
 import { busOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, orderAndShardTermTicksOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { recordDecision } from '../bus/decisions-on.js'
@@ -41,15 +41,12 @@ const DEAD_END_PRODUCT = { roundsOf: roundRepositoryOf, cardsOf: cardBusOnTheFak
 const WALL_CLOCK = { now: () => new Date() } as Clock
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
 
-const liftOfAWaitOpenedBeforeLifts: WaitLiftParts['liftOfAnUnliftedWait'] = ({ actor, text, card }) => {
-  if (actor === DEAD_END_ACTOR)
-    return { on: DEAD_END_LIFTS }
-  if (isEmptyRoundWaitText(text, card))
-    return { on: EMPTY_ROUND_LIFTS }
-  return isFaultedAnswerWaitText(text) ? faultedAnswerLift(null) : null
-}
+const UNLIFTED_WAIT_ROWS: WaitLiftParts['unliftedWaitRows'] = [
+  { recognises: wait => isEmptyRoundWaitText(wait.text, wait.card), lift: { on: EMPTY_ROUND_LIFTS } },
+  { recognises: wait => isFaultedAnswerWaitText(wait.text), lift: faultedAnswerLift(null) },
+]
 
-const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS.launches(db), card), liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts }
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS.launches(db), card), unliftedWaitRows: UNLIFTED_WAIT_ROWS }
 
 function supervisorTicks(db: DatabaseSync): FakeTick {
   return orderAndShardTermTicksOnFakeStore(Rejection, db, { order: benchOrderTick(db, WALL_CLOCK), sweep: WaitLifts, product: LIFTS })
@@ -400,6 +397,31 @@ describe('a wait opened before lifts were data closes through the same sweep', (
   })
 })
 
+describe('the rules of the sweep decide over readings alone', () => {
+  it('an old wait takes the dead end row first, then the given rows in their order, else no lift', () => {
+    const wait = { actor: 'worker:answer:worker-1', text: 'which path?', card: CARD }
+    const rows: WaitLiftParts['unliftedWaitRows'] = [
+      { recognises: () => false, lift: { on: ['decision'] } },
+      { recognises: () => true, lift: { on: ['amend'] } },
+      { recognises: () => true, lift: { on: ['new-head'] } },
+    ]
+    expect(liftOfAWaitOpenedBeforeLifts({ ...wait, actor: DEAD_END_ACTOR }, rows)).toEqual({ on: DEAD_END_LIFTS })
+    expect(liftOfAWaitOpenedBeforeLifts(wait, rows)).toEqual({ on: ['amend'] })
+    expect(liftOfAWaitOpenedBeforeLifts(wait, [])).toBeNull()
+  })
+
+  it('a lifted stop queues the answer for the answer node, else the launch of its generation, and nothing in another state', () => {
+    const taskOf = (state: string, actor: string | null, pr: number | null, head: string | null = HEAD, generation: string | null = 'g1'): unknown =>
+      taskAfterALiftedStop({ event: 9, card: CARD, pr, actor }, { waits: { cardsWithAState: () => new Map([[CARD, state]]), currentHeadOf: () => head }, launchGenerationOf: () => generation })
+    expect(taskOf('stopped', 'worker:answer:w', PR)).toEqual({ queue: 'answer', cardId: CARD, pr: PR, head: HEAD, stop: 9 })
+    expect(taskOf('queued', 'worker:answer:w', PR, null)).toEqual({ queue: 'answer', cardId: CARD, pr: PR, stop: 9 })
+    expect(taskOf('stopped', 'worker:answer:w', null)).toEqual({ queue: 'answer', cardId: CARD, stop: 9 })
+    expect(taskOf('stopped', 'worker:launch:w', PR)).toEqual({ queue: 'launch', cardId: CARD, generation: 'g1' })
+    expect(taskOf('stopped', null, null, HEAD, null)).toBeNull()
+    expect(taskOf('running', 'worker:answer:w', PR)).toBeNull()
+  })
+})
+
 describe('the composition root runs the sweep', () => {
   it('the supervisor\'s order tick closes a wait whose lift holds', () => {
     const db = bus()
@@ -421,10 +443,9 @@ describe('the composition root runs the sweep', () => {
     expect(ticks).toMatch(/const ticks = \[busOrderTick\(db, root\), .*waitLiftsTick\(db, /)
     expect(ticks).toContain('ticks.flatMap(tick => tick.step())')
     expect(source).toContain('new WaitLifts(clock, waitLiftParts(db, clock))')
-    expect(source).toContain('liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,')
+    expect(source).toMatch(/unliftedWaitRows: \[\n {6}\{ recognises: wait => isEmptyRoundWaitText\(wait\.text, wait\.card\), lift: \{ on: EMPTY_ROUND_LIFTS \} \},\n {6}\{ recognises: wait => isFaultedAnswerWaitText\(wait\.text\), lift: faultedAnswerLift\(null\) \},\n {4}\],/)
+    expect(source).toContain('launchGenerationOf: card => launchGenerationOf(LAUNCH_BUS.launches(db), card),')
     expect(source).toContain('pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),')
-    const unlifted = source.slice(source.indexOf('export function liftOfAWaitOpenedBeforeLifts('))
-    expect(unlifted).toMatch(/^.*\n {2}if \(wait\.actor === DEAD_END_ACTOR\)\n {4}return \{ on: DEAD_END_LIFTS \}\n {2}if \(isEmptyRoundWaitText\(wait\.text, wait\.card\)\)\n {4}return \{ on: EMPTY_ROUND_LIFTS \}\n {2}if \(isFaultedAnswerWaitText\(wait\.text\)\)\n {4}return faultedAnswerLift\(null\)\n {2}return null\n/)
   })
 })
 

@@ -39,10 +39,10 @@ function liftsInMemory(journal: readonly BusEventRow[], mergedPrs: readonly numb
     waits,
     decidedForTheCardSince: () => false,
     unmergedDependencies: () => [],
-    liftOfAnUnliftedWait: () => null,
+    unliftedWaitRows: [],
     cardMerged: () => false,
     pathsOutsideTheTouches: (_card, paths) => paths,
-    taskAfterALiftedStop: () => null,
+    launchGenerationOf: () => null,
     holds: { events: () => [] } as unknown as HoldBus,
   }
   return { lifts: new WaitLifts(() => NOW, parts), closeOwnerWait }

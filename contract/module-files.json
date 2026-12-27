@@ -1771,6 +1771,7 @@
     "scripts/tests/supervisor/bus-tick-projections.test.ts",
     "scripts/tests/supervisor/bus-tick-stalled.test.ts",
     "scripts/tests/supervisor/card-waits.test.ts",
+    "scripts/tests/supervisor/composition-decides-nothing.test.ts",
     "scripts/tests/supervisor/composition-has-one-file-per-node.test.ts",
     "scripts/tests/supervisor/consumer-commands-resolve.test.ts",
     "scripts/tests/supervisor/dead-end-dependency-wait.test.ts",
