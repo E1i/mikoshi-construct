@@ -1,7 +1,7 @@
 import type { BusCardTransitions, BusProcessStartOf } from '../core/bus-contract.js'
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { MainAdvance, SupervisorOpeners, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
 import type { WorkerRepository } from '../core/repositories/worker-repository.js'
-import type { InForceDecision } from '../policy/decisions/index.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess, Starter } from './bg.js'
 import type { BusHealer } from './bus-heal.js'
@@ -40,7 +40,7 @@ export const RESTART_LIMIT_MS = 5 * 60_000
 
 export interface SupervisorProcessParts {
   busPath: () => string
-  decisionsInForce: () => InForceDecision[]
+  decisionsInForce: () => ScopedDecision[]
   cards: () => BusCardTransitions
 }
 
@@ -530,7 +530,7 @@ export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, '
   }
 }
 
-export function detectionCommand(busDir: string, worker: string, live: boolean, decisions: readonly InForceDecision[]): BgResult {
+export function detectionCommand(busDir: string, worker: string, live: boolean, decisions: readonly ScopedDecision[]): BgResult {
   if (!isBusWorker(worker))
     return { stdout: [], stderr: [`${PREFIX}${worker === '' ? 'no worker named' : `unknown worker ${worker}`}; one of ${WORKERS.join(', ')}`], exitCode: 1 }
   if (live && liveDecisionOf(decisions, worker) === null)

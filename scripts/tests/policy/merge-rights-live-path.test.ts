@@ -1,4 +1,4 @@
-import type { InForceDecision } from '../../policy/decisions/index.js'
+import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { MergeFacts } from '../../policy/policy.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -11,7 +11,7 @@ const root = path.resolve(import.meta.dirname, '../../..')
 const TABLE = readFileSync(path.join(root, OWNER_MERGES), 'utf8')
 const MERGE_EXECUTOR = readFileSync(path.join(root, 'scripts/nodes/merge/merge-executor.ts'), 'utf8')
 const ORDINARY_PATH = 'scripts/core/queue.ts'
-const DECISION_MERGING_OWNER_PRS: InForceDecision = { decisionId: OWNER_PR_MERGED_BY_THE_BUS, text: 'a pass and green CI merge an owner pull request', cards: [] }
+const DECISION_MERGING_OWNER_PRS: ScopedDecision = { decisionId: OWNER_PR_MERGED_BY_THE_BUS, text: 'a pass and green CI merge an owner pull request', cards: [] }
 
 function factsFor(overrides: Partial<MergeFacts>): MergeFacts {
   return {

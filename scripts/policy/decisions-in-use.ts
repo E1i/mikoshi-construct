@@ -1,5 +1,5 @@
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { UnspentShardRow } from '../core/rule-reads.js'
-import type { InForceDecision } from './decisions/index.js'
 import type { CleanUpdate } from './decisions/read.js'
 import { liveDecisionOf } from './live-decision.js'
 import { ENDED_CARD_STATES, ownerPrDecisionOf } from './policy.js'
@@ -16,11 +16,11 @@ export interface DecisionUseReads {
 
 interface MechanismReader {
   stops: string
-  decides: (decisions: readonly InForceDecision[]) => boolean
+  decides: (decisions: readonly ScopedDecision[]) => boolean
 }
 
 export interface AskedDecision {
-  decision: InForceDecision
+  decision: ScopedDecision
   stops: readonly string[]
 }
 
@@ -62,7 +62,7 @@ function mechanismReaders(reads: DecisionUseReads): MechanismReader[] {
   ]
 }
 
-export function dropPlanOf(asked: readonly number[], inForce: readonly InForceDecision[], reads: DecisionUseReads, evenInUse: boolean): DropPlan {
+export function dropPlanOf(asked: readonly number[], inForce: readonly ScopedDecision[], reads: DecisionUseReads, evenInUse: boolean): DropPlan {
   const readers = mechanismReaders(reads)
   const missing: number[] = []
   const inUse: AskedDecision[] = []
