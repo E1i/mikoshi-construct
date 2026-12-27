@@ -263,6 +263,15 @@ export function busIdOfPath(home: string, busPath: string): string | null {
   return own !== null && path.resolve(own) === path.resolve(busPath) ? id : null
 }
 
+export interface BusOpener {
+  home: string
+  codeDir: string
+}
+
+export function schemaIsLeftToMain(file: string, { home = os.homedir(), codeDir = import.meta.dirname }: Partial<BusOpener> = {}): boolean {
+  return existsSync(file) && busIdOfPath(home, file) !== null && codeStandsInLinkedWorktree(codeDir)
+}
+
 export function busIdOf(env: NodeJS.ProcessEnv, home: string, dir: string): string {
   return busIdOfPath(home, busPathOf(env, home, dir, isOwnerCheckout(dir))) ?? repoIdOf(dir)
 }
