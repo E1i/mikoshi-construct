@@ -13,6 +13,7 @@
     "scripts/intake/bus-intake.ts",
     "scripts/intake/import.ts",
     "scripts/intake/intake-ports.ts",
+    "scripts/intake/intake-repository.ts",
     "src/commands/intake/admit.ts",
     "src/commands/intake/amend.ts",
     "src/commands/intake/bash-syntax.ts",

@@ -475,6 +475,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/intake/bus-intake.ts`,
     `${FACTORY_ROOT}/intake/import.ts`,
     `${FACTORY_ROOT}/intake/intake-ports.ts`,
+    `${FACTORY_ROOT}/intake/intake-repository.ts`,
     'src/commands/intake/admit.ts',
     'src/commands/intake/amend.ts',
     'src/commands/intake/bash-syntax.ts',
