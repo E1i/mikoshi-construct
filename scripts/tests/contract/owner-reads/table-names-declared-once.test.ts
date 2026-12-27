@@ -101,7 +101,7 @@ describe('a table name has one declaration, and the waits table is reached throu
     const sources = sourceTexts()
     expect(declaredTwice(sources)).toEqual([])
     const files = filesDeclaring(sources)
-    expect(files.get('CARD_BODIES')).toEqual(['scripts/core/card-bodies.ts'])
+    expect(files.get('CARD_BODIES')).toEqual(['scripts/core/card-reads.ts'])
     expect(files.get(OWNER_WAITS)).toEqual(['scripts/core/stored-event.ts'])
   }, WHOLE_TREE_MS)
 
