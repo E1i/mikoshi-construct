@@ -1,4 +1,5 @@
 import type { ConceptJson, ConceptObject } from '../core/generated-files.js'
+import type { GitCommand } from './git.js'
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -24,13 +25,11 @@ export type MainMerge
 
 export type MergeMain = (card: ConflictingCard) => MainMerge
 
-export type TreeGit = (cwd: string, args: string[]) => string
-
-function unmergedIn(git: TreeGit, tree: string): string[] {
+function unmergedIn(git: GitCommand, tree: string): string[] {
   return git(tree, ['diff', '--name-only', '--diff-filter=U']).split('\n').filter(file => file !== '')
 }
 
-function onMain(git: TreeGit, tree: string, file: string): boolean {
+function onMain(git: GitCommand, tree: string, file: string): boolean {
   try {
     git(tree, ['cat-file', '-e', `${MAIN_REF}:${file}`])
     return true
@@ -40,7 +39,7 @@ function onMain(git: TreeGit, tree: string, file: string): boolean {
   }
 }
 
-function takeMain(git: TreeGit, tree: string, file: string): void {
+function takeMain(git: GitCommand, tree: string, file: string): void {
   if (onMain(git, tree, file))
     git(tree, ['checkout', MAIN_REF, '--', file])
   else
@@ -133,7 +132,7 @@ const INDEX_STAGES = { base: 1, card: 2, main: 3 } as const
 
 const ADDED_ON_BOTH_SIDES = '{}'
 
-function textAtStage(git: TreeGit, tree: string, stage: number, file: string): string | null {
+function textAtStage(git: GitCommand, tree: string, stage: number, file: string): string | null {
   try {
     return git(tree, ['show', `:${stage}:${file}`])
   }
@@ -142,7 +141,7 @@ function textAtStage(git: TreeGit, tree: string, stage: number, file: string): s
   }
 }
 
-function registryMergedByRow(git: TreeGit, tree: string, file: string): string | null {
+function registryMergedByRow(git: GitCommand, tree: string, file: string): string | null {
   const card = textAtStage(git, tree, INDEX_STAGES.card, file)
   const main = textAtStage(git, tree, INDEX_STAGES.main, file)
   if (card === null || main === null)
@@ -150,14 +149,14 @@ function registryMergedByRow(git: TreeGit, tree: string, file: string): string |
   return mergedByRow(textAtStage(git, tree, INDEX_STAGES.base, file) ?? ADDED_ON_BOTH_SIDES, card, main)
 }
 
-function registriesMergedByRow(git: TreeGit, tree: string, files: readonly string[]): Map<string, string> {
+function registriesMergedByRow(git: GitCommand, tree: string, files: readonly string[]): Map<string, string> {
   return new Map(files.filter(isRowRegistry).flatMap((file) => {
     const text = registryMergedByRow(git, tree, file)
     return text === null ? [] : [[file, text] as const]
   }))
 }
 
-function abortMerge(git: TreeGit, tree: string): void {
+function abortMerge(git: GitCommand, tree: string): void {
   try {
     git(tree, ['merge', '--abort'])
   }
@@ -171,7 +170,7 @@ function pnpmRebuild(cwd: string, args: readonly string[]): { status: number | n
   return { status: result.status, stderr: result.error?.message ?? result.stderr }
 }
 
-function rebuildGenerated(git: TreeGit, tree: string, card: ConflictingCard, files: readonly string[], run: RebuildRunner): MainMerge | null {
+function rebuildGenerated(git: GitCommand, tree: string, card: ConflictingCard, files: readonly string[], run: RebuildRunner): MainMerge | null {
   for (const rebuild of rebuildsOf(files)) {
     const result = run(tree, rebuild)
     if (result.status !== 0) {
@@ -195,7 +194,7 @@ export function conflictingCardOf(outsideTheBody: OutsideTheBody, cardId: number
 
 export type MergedMain = 'pushed' | 'kept-in-the-tree'
 
-function mergeMainIn(git: TreeGit, tree: string, card: ConflictingCard, run: RebuildRunner, merged: MergedMain): MainMerge {
+function mergeMainIn(git: GitCommand, tree: string, card: ConflictingCard, run: RebuildRunner, merged: MergedMain): MainMerge {
   const at = git(tree, ['rev-parse', 'HEAD'])
   if (at !== card.head)
     return { kind: 'refused', why: `the tree ${tree} stands at ${at}, not at the head ${card.head}` }
@@ -240,7 +239,7 @@ function mergeMainIn(git: TreeGit, tree: string, card: ConflictingCard, run: Reb
   return merged === 'pushed' ? pushedOrUndone(git, tree, card, tookMain, rebuilt) : { kind: 'merged', to: git(tree, ['rev-parse', 'HEAD']), tookMain, rebuilt }
 }
 
-function pushedOrUndone(git: TreeGit, tree: string, card: ConflictingCard, tookMain: string[], rebuilt: string[]): MainMerge {
+function pushedOrUndone(git: GitCommand, tree: string, card: ConflictingCard, tookMain: string[], rebuilt: string[]): MainMerge {
   const to = git(tree, ['rev-parse', 'HEAD'])
   try {
     git(tree, ['push', '-q', 'origin', `HEAD:refs/heads/${card.branch}`])
@@ -252,7 +251,7 @@ function pushedOrUndone(git: TreeGit, tree: string, card: ConflictingCard, tookM
   return { kind: 'merged', to, tookMain, rebuilt }
 }
 
-export function mainMergeInCardTree(git: TreeGit, treeOf: (cardId: number) => string, run: RebuildRunner = pnpmRebuild, merged: MergedMain = 'pushed'): MergeMain {
+export function mainMergeInCardTree(git: GitCommand, treeOf: (cardId: number) => string, run: RebuildRunner = pnpmRebuild, merged: MergedMain = 'pushed'): MergeMain {
   return (card) => {
     const tree = treeOf(card.cardId)
     try {
