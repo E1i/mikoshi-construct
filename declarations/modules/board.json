@@ -14,6 +14,7 @@
   "contract": [
     "scripts/cli/board-page.ts",
     "scripts/cli/board-page/board-bus.ts",
+    "scripts/cli/board-page/board-memory.ts",
     "scripts/cli/board-page/question-options.ts",
     "scripts/cli/board-page/timer.ts",
     "src/commands/board/bus-binding.ts",

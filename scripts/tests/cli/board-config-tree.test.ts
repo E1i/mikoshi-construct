@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LORE } from '../../../src/ui/lore/index.js'
-import { busLimitChanges, busyBySupervisor, CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, liveBySupervisor, machineConfig, reviewOverrideOf, supervisorRecorded } from '../../cli/board-page/config-tree.js'
+import { BoardMemory } from '../../cli/board-page/board-memory.js'
+import { busLimitChanges, busyBySupervisor, CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, liveBySupervisor, reviewOverrideOf, supervisorRecorded } from '../../cli/board-page/config-tree.js'
 import { daemonsCell, TERMINAL_SCRIPT } from '../../cli/board-page/miko-panel.js'
 import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
 import { MACHINE_LIMIT_FILE, MachineSessions } from '../../core/machine-sessions.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 
 const WORDS = LORE.boardConfigTree
+const NO_TABLE = new StoredProcessTable({ read: () => null, freshMs: 0 })
 const NOW: ConfigNow = { cores: 16, live: 2, busy: 1, load: 4.5, override: null }
 const CHANGE: LimitChangeRow = { id: 7, at: '2026-12-09T10:04:00.000Z', who: 'owner', key: 'sessions', was: 2, became: 3 }
 
@@ -125,15 +127,17 @@ describe('the CONFIG reader', () => {
     expect(asked).toEqual([{ type: MACHINE_LIMIT_CHANGED, from: 1 }, { type: MACHINE_LIMIT_CHANGED, from: 8 }])
     const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-bus-'))
     writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), JSON.stringify({ sessions: 3 }))
-    expect(machineConfig(dir, changes).changes.map(change => change.id)).toEqual([7, 12])
-    expect(machineConfig(dir, changes).changes.map(change => change.id)).toEqual([7, 12])
+    const memory = new BoardMemory(NO_TABLE, dir)
+    expect(memory.config(changes).changes.map(change => change.id)).toEqual([7, 12])
+    expect(memory.config(changes).changes.map(change => change.id)).toEqual([7, 12])
   })
 
-  it('keeps one reader per machine directory', () => {
+  it('keeps one reader of the machine directory in one memory', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-machine-'))
-    expect(machineConfig(dir)).toMatchObject({ present: false, values: {}, changes: [] })
+    const memory = new BoardMemory(NO_TABLE, dir)
+    expect(memory.config()).toMatchObject({ present: false, values: {}, changes: [] })
     writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), JSON.stringify({ workers: 2 }))
-    expect(machineConfig(dir).values).toEqual({ workers: 2 })
+    expect(memory.config().values).toEqual({ workers: 2 })
   })
 
   it('reads the real file by its mtime', () => {
@@ -166,7 +170,7 @@ describe('the live count of the CONFIG tree', () => {
 
   it('counts the claims whose process the supervisor recorded, and judges no pid itself', () => {
     const dir = machineWithClaims(101, 202, 303)
-    expect(liveBySupervisor(dir, 16, supervisorRecorded(dir, table({ at: at.toISOString(), rows: [row(101), row(303), row(999)] })))).toBe(2)
+    expect(liveBySupervisor(dir, 16, supervisorRecorded(table({ at: at.toISOString(), rows: [row(101), row(303), row(999)] })))).toBe(2)
   })
 
   it('counts the test workers granted to runs whose process the supervisor recorded', () => {
@@ -176,7 +180,7 @@ describe('the live count of the CONFIG tree', () => {
     writeFileSync(path.join(sessions, 'a-101.json'), JSON.stringify({ tree: '/t/a', pid: 101, workers: 3 }))
     writeFileSync(path.join(sessions, 'b-202.json'), JSON.stringify({ tree: '/t/b', pid: 202, workers: 5 }))
     writeFileSync(path.join(sessions, 'c-303.json'), JSON.stringify({ tree: '/t/c', pid: 303 }))
-    const recorded = supervisorRecorded(lock, table({ at: at.toISOString(), rows: [row(101), row(303)] }))
+    const recorded = supervisorRecorded(table({ at: at.toISOString(), rows: [row(101), row(303)] }))
     expect(busyBySupervisor([lock], recorded)).toBe(3)
     expect(busyBySupervisor([lock], null)).toBeNull()
     const html = configCell(reading({ present: true, values: { workers: 4 } }, [], { ...NOW, busy: busyBySupervisor([lock], recorded) }), WORDS)
@@ -189,18 +193,18 @@ describe('the live count of the CONFIG tree', () => {
       utimesSync(path.join(claims, name), at, at)
     const local = (ms: number) => new Date(at.getTime() + ms).toString()
     const snapshot = table({ at: at.toISOString(), rows: [{ ...row(101), lstart: local(-60_000) }, { ...row(202), lstart: local(60_000) }, { ...row(303), lstart: local(0) }] })
-    expect(liveBySupervisor(claims, 16, supervisorRecorded(claims, snapshot))).toBe(1)
+    expect(liveBySupervisor(claims, 16, supervisorRecorded(snapshot))).toBe(1)
     const lock = mkdtempSync(path.join(tmpdir(), 'config-tree-reused-'))
     const sessions = path.join(lock, 'sessions')
     mkdirSync(sessions)
     writeFileSync(path.join(sessions, 'a-101.json'), JSON.stringify({ tree: '/t/a', pid: 101, workers: 3, started: new Date(at.getTime() - 59_500).toISOString() }))
     writeFileSync(path.join(sessions, 'c-303.json'), JSON.stringify({ tree: '/t/c', pid: 303, workers: 7, started: new Date(at.getTime() - 60_000).toISOString() }))
-    expect(busyBySupervisor([lock], supervisorRecorded(lock, snapshot))).toBe(3)
+    expect(busyBySupervisor([lock], supervisorRecorded(snapshot))).toBe(3)
   })
 
   it('reads no live count when the supervisor wrote no fresh process table', () => {
     const dir = machineWithClaims(101)
-    expect(liveBySupervisor(dir, 16, supervisorRecorded(dir, table(null)))).toBeNull()
-    expect(liveBySupervisor(dir, 16, supervisorRecorded(dir, table({ at: '2026-12-09T09:00:00.000Z', rows: [row(101)] })))).toBeNull()
+    expect(liveBySupervisor(dir, 16, supervisorRecorded(table(null)))).toBeNull()
+    expect(liveBySupervisor(dir, 16, supervisorRecorded(table({ at: '2026-12-09T09:00:00.000Z', rows: [row(101)] })))).toBeNull()
   })
 })
