@@ -31,6 +31,12 @@ export class RunRootTooLong extends Error {
   }
 }
 
+export class RunRootMissing extends Error {
+  constructor() {
+    super(`[run-root] this process has no run root: ${RUN_ROOT_VARIABLE} names no existing directory. Call openOwnRunRoot() first; it opens a root and removes it when the process exits.`)
+  }
+}
+
 export function refuseRootTooLongForASocket(root: string): void {
   const bytes = Buffer.byteLength(root)
   if (bytes + SOCKET_NAME_RESERVE_BYTES > UNIX_SOCKET_PATH_BYTES)
@@ -114,8 +120,6 @@ function restore(env: NodeJS.ProcessEnv, name: string, value: string | undefined
     env[name] = value
 }
 
-let ownRoot: RunRoot | undefined
-
 function closeOwnRootOnExit(root: RunRoot): void {
   process.once('exit', () => root.close())
   for (const signal of RELEASING_SIGNALS) {
@@ -126,6 +130,12 @@ function closeOwnRootOnExit(root: RunRoot): void {
   }
 }
 
+export function openOwnRunRoot(options: RunRootOptions = {}): RunRoot {
+  const root = RunRoot.open(options)
+  closeOwnRootOnExit(root)
+  return root
+}
+
 export function inheritedRunRoot(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const inherited = env[RUN_ROOT_VARIABLE]
   return inherited !== undefined && existsSync(inherited) ? inherited : undefined
@@ -133,13 +143,9 @@ export function inheritedRunRoot(env: NodeJS.ProcessEnv = process.env): string |
 
 export function currentRunRoot(env: NodeJS.ProcessEnv = process.env): string {
   const inherited = inheritedRunRoot(env)
-  if (inherited !== undefined)
-    return inherited
-  if (ownRoot === undefined) {
-    ownRoot = RunRoot.open({ env })
-    closeOwnRootOnExit(ownRoot)
-  }
-  return ownRoot.path
+  if (inherited === undefined)
+    throw new RunRootMissing()
+  return inherited
 }
 
 export function scratchDir(prefix: string): string {
