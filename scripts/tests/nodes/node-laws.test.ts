@@ -61,7 +61,7 @@ import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { leaseHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -75,6 +75,7 @@ import { watchedOn } from '../bus/bound-netwatch.js'
 import { busDrainOn, freeLeasesOf, lastProcessBeatsOn, recordHeartbeatOn, withoutRetiringOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
+import { recordDecision as recordDecisionWith } from '../bus/decisions-on.js'
 import { gateLines, ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { cardVerified, eventsOf, liveBench, mergeBench } from '../bus/merge-bench.js'
@@ -129,6 +130,10 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
+
+function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
+  recordDecisionWith(db, decision, DECISION_EVENT_READS)
+}
 
 class LiveSession extends Node<NodeStep> {
   readonly taken: string[] = []

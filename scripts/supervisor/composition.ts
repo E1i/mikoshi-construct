@@ -15,7 +15,7 @@ import type { PrOrderTick } from '../core/order/turn.js'
 import type { Derived, MayRequeue, QueuedTask, QueueSource } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
 import type { ReportBus } from '../core/report.js'
-import type { DecisionJournal, DecisionPort, DecisionRepository, OwnerDecision } from '../core/repositories/decision-repository.js'
+import type { DecisionJournal, DecisionPort, DecisionRepository } from '../core/repositories/decision-repository.js'
 import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { CardsSelected, NodeCandidates, QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { RoundPort } from '../core/repositories/round-repository.js'
@@ -110,7 +110,7 @@ import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../nodes/launch/card-lives.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
-import { BusDecisions, DECISION_FOLDS, recordDecision as recordDecisionIn } from '../policy/decisions/index.js'
+import { BusDecisions, DECISION_FOLDS } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
 import { activeWindowShards, cardDecisionCommand, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
@@ -415,7 +415,6 @@ const decisionsInTheFolds = (db: BusConnection): DecisionRepository => decisionR
 export function decisionsOfTheBus(db: BusConnection): DecisionJournal {
   return decisionJournalOf(db, DECISION_EVENT_READS)
 }
-export const recordDecision = (db: BusConnection, decision: OwnerDecision): void => recordDecisionIn(decisionsOfTheBus(db), decision)
 
 function cardWaitParts(): OnAConnection<CardWaitParts> {
   const folds = busCardFolds()
