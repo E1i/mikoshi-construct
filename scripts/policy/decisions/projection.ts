@@ -2,8 +2,7 @@ import type { DecisionJournal, DecisionProjections } from '../../core/decision-t
 import type { DecisionsDisk } from '../../ports/decisions-disk.js'
 import { decisionsFileOf, PREFIX, projectDecisions } from './decisions.js'
 import { decisionRows, expireDecisions, recordDecision, recordedNumbers } from './index.js'
-import { archiveOf } from './read.js'
-import { ARCHIVE_HEADER, runDecisionsAdd } from './writer.js'
+import { runDecisionsAdd } from './writer.js'
 
 export type DecisionsAdder = (args: string[]) => { code: number, lines: string[] }
 
@@ -11,31 +10,41 @@ export type DecisionsSettler = () => void
 
 export type OnDecisionsOfABus = <Answer>(busPath: string, work: (decisions: DecisionJournal) => Answer) => Answer
 
+type Log = (line: string) => void
+
+const toStderr: Log = line => console.error(line)
+
 function readIfThere(disk: DecisionsDisk, file: string): string {
   return disk.exists(file) ? disk.read(file) : ''
 }
 
-function writeIfChanged(disk: DecisionsDisk, file: string, before: string, after: string): void {
-  if (after !== before)
-    disk.write(file, after)
+function onceUntilTheyChange(log: Log): (lines: readonly string[]) => void {
+  let said = ''
+  return (lines) => {
+    const now = lines.join('\n')
+    if (now !== said)
+      lines.forEach(line => log(line))
+    said = now
+  }
 }
 
-export function decisionsSettler(decisions: DecisionJournal, disk: DecisionsDisk, file: string, now: () => Date, projections: DecisionProjections): DecisionsSettler {
+export function decisionsSettler(decisions: DecisionJournal, disk: DecisionsDisk, file: string, now: () => Date, projections: DecisionProjections, log: Log = toStderr): DecisionsSettler {
+  const sayRefusals = onceUntilTheyChange(log)
   return () => {
     if (!decisions.projectedBefore())
       decisions.startProjecting(now().toISOString())
     decisions.reducePending(projections)
     expireDecisions(decisions, now())
     decisions.reducePending(projections)
-    const archive = archiveOf(file)
-    const [held, archived] = [readIfThere(disk, file), readIfThere(disk, archive)]
-    const projected = projectDecisions(decisionRows(decisions), held, archived, ARCHIVE_HEADER)
+    const held = readIfThere(disk, file)
+    const projected = projectDecisions(decisionRows(decisions), held)
+    sayRefusals(projected.refusals.length === 0 ? [] : [...projected.refusals, `${PREFIX}${file} is kept as it was: its rebuild from the bus has ${projected.refusals.length} refusals`])
     try {
-      writeIfChanged(disk, archive, archived, projected.archive)
-      writeIfChanged(disk, file, held, projected.file)
+      if (projected.file !== held)
+        disk.write(file, projected.file)
     }
     catch (error) {
-      console.error(`${PREFIX}${file} not rebuilt: ${error instanceof Error ? error.message : String(error)}; the next tick tries again`)
+      log(`${PREFIX}${file} not rebuilt: ${error instanceof Error ? error.message : String(error)}; the next tick tries again`)
     }
   }
 }
@@ -49,7 +58,7 @@ export function decisionsAdder(decisions: DecisionJournal, disk: DecisionsDisk, 
       now,
       record: decision => recordDecision(decisions, decision),
       held: () => recordedNumbers(decisions),
-      settled: () => false,
+      openReleases: () => decisions.openReleases(),
       out: line => lines.push(line),
       err: line => lines.push(line),
     })

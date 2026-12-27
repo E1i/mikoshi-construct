@@ -43,6 +43,7 @@ export function decisionRequestsOnFakeStore(rejection: RejectionClass): Decision
 
 const DECISIONS_PROJECTED: EventType = 'decisions.projected'
 const DECISION_EXPIRED: EventType = 'decision.expired'
+const DECISIONS_IMPORTED: EventType = 'decisions.imported'
 const ENDED_CARD_STATES: readonly (string | null)[] = ['merged', 'closed', 'dropped']
 
 export function decisionEventReadsOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): DecisionPort {
@@ -51,8 +52,10 @@ export function decisionEventReadsOnFakeStore(Database: StoreDatabase, rejection
   return {
     actorOf: (db, eventId) => storeOf(db).events({ ids: [eventId], legacy: EITHER_JOURNAL })[0]?.actor ?? null,
     projectedBefore: (db, eventId) => storeOf(db).events({ types: [DECISIONS_PROJECTED], legacy: EITHER_JOURNAL, before: eventId }).length > 0,
-    expiredDecisionIds: db => storeOf(db).events({ types: [DECISION_EXPIRED], legacy: EITHER_JOURNAL }).map(event => event.data?.decision_id),
-    recordedByTheOwner: db => storeOf(db).events({ types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER_ACTOR),
+    expiredDecisionIds: (db, before) => storeOf(db).events({ types: [DECISION_EXPIRED], legacy: EITHER_JOURNAL, before }).map(event => event.data?.decision_id),
+    importedDecisionIds: db => storeOf(db).events({ types: [DECISIONS_IMPORTED], legacy: EITHER_JOURNAL }).flatMap(({ data }) => Array.isArray(data?.decisions) ? (data.decisions as { decision_id: unknown }[]).map(entry => entry.decision_id) : []),
+    recordedByTheOwner: (db, query = {}) => storeOf(db).events({ ...query, types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER_ACTOR),
+    plansInState: (db, state) => (db.prepare('SELECT plan_id FROM plans WHERE state = ? ORDER BY plan_id').all(state) as { plan_id: string }[]).map(row => row.plan_id),
     tsOf: (db, eventIds) => new Map(storeOf(db).events({ ids: eventIds, legacy: EITHER_JOURNAL }).map(event => [event.id, event.ts])),
     cardEnded: state => ENDED_CARD_STATES.includes(state),
     waitIdsAmong: (db, ids) => (db.prepare(`SELECT id FROM ${OWNER_WAITS_TABLE} ORDER BY id`).all() as { id: string }[]).map(row => row.id).filter(id => ids.includes(id)),
@@ -126,7 +129,7 @@ export function runShardCliOnFakeStore(run: typeof runShard): (argv: readonly st
 export type FakeRequestRun = (argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void) => number
 
 export interface FakeDecisionDoor {
-  writer: Pick<typeof decisionWriter, 'parseArgs' | 'sourceRefusal'>
+  writer: Pick<typeof decisionWriter, 'parseArgs' | 'sourceRefusal' | 'endlessRefusal'>
   headRefusal: typeof roundLimitHeadRefusal
   headsOf: typeof observedHeadsOnTheBus
   say: typeof sayToOwnerChannel
@@ -139,8 +142,8 @@ export interface DecisionDoorOnFakeStore {
 
 const DECISIONS_PREFIX = '[decisions] '
 const OWNER_WORD_SOURCE = '[owner]'
-const FLAGS_ONLY_THE_BUS_PASSES = ['--file', '--settled']
-const OWNER_SHELL_FORM = `${DECISIONS_PREFIX}usage: pnpm decisions:add [--supersedes D-M]... [--card #N]... [--creates <path>]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>"`
+const FLAG_ONLY_THE_BUS_PASSES = '--file'
+const OWNER_SHELL_FORM = `${DECISIONS_PREFIX}usage: pnpm decisions:add [--supersedes D-M]... [--card #N]... [--creates <path>]... [--release <plan id>] [--until <YYYY-MM-DDTHH:MMZ>] [--standing] "[owner] <decision>"`
 
 export function decisionDoorOnFakeStore(rejection: RejectionClass, { writer, headRefusal, headsOf, say }: FakeDecisionDoor): DecisionDoorOnFakeStore {
   const rounds = roundReadsOnFakeStore(rejection)
@@ -149,7 +152,7 @@ export function decisionDoorOnFakeStore(rejection: RejectionClass, { writer, hea
   const withoutCreates = (args: readonly string[]): string[] => args.filter((_word, at) => !isCreated(args, at) && !isCreated(args, at - 1))
   const ownerWords = (args: readonly string[]): ReturnType<typeof writer.parseArgs> => {
     const rest = withoutCreates(args)
-    return FLAGS_ONLY_THE_BUS_PASSES.some(flag => rest.includes(flag)) ? null : writer.parseArgs(rest)
+    return rest.includes(FLAG_ONLY_THE_BUS_PASSES) ? null : writer.parseArgs(rest)
   }
   const requestDecision: DecisionDoorOnFakeStore['requestDecision'] = (args, db, now, session, out, run) => {
     const rest = withoutCreates(args)
@@ -182,7 +185,7 @@ export function decisionDoorOnFakeStore(rejection: RejectionClass, { writer, hea
         err(OWNER_SHELL_FORM)
         return 2
       }
-      const refusal = writer.sourceRefusal(words.text) ?? refusedHead([words.text], db)
+      const refusal = writer.sourceRefusal(words.text) ?? writer.endlessRefusal(args, words) ?? refusedHead([words.text], db)
       if (refusal !== null) {
         err(refusal)
         return 1

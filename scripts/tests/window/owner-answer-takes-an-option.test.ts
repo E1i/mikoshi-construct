@@ -274,7 +274,7 @@ describe('the owner answers a question by the number of an option', () => {
 
       expect(outcome.kind, outcome.detail).toBe('done')
       expect(events(at.db, { types: [BOARD_ALARM] }).map(event => event.data?.detail)).toEqual([expect.stringContaining('the owner leaves it to the window')])
-      expect(decisionsOf(at)).toHaveLength(1)
+      expect(decisionsOf(at)).toHaveLength(card === null ? 0 : 1)
     }
   })
 

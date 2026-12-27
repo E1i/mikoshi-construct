@@ -116,17 +116,17 @@ in the IDE extensions as in the CLI.
 
 Mikoshi, as foreman, does not poll: it waits on events, a stall, a repeated refusal and a dead session with `pnpm miko:watch --once` (#1081).
 
-Owner decisions are not in the handoff, and the record of them is the bus: the `decisions` table holds each decision's
-number, cards, term, what it supersedes and its state, in force or archived. Archived is a state the bus sets itself: on
-`merge.done` or the close of the last card a decision names, when its term ends, and when a later decision supersedes it.
-Nothing is deleted, and a number already given stays given. A decision with no card is general and leaves force only by
-its term or by a superseding decision. `pnpm decisions:add` writes a request into the bus, whichever shell runs it, and
-what is in force has no limit in bytes.
+Owner decisions are not in the handoff, and the record of them is the bus: the `decisions` table holds those in force. A
+decision lives as long as its card or release (D-1206): when all its cards have ended, its release plan is closed or its
+term has passed, the next tick writes `decision.expired` and deletes the row; a superseding decision deletes what it
+supersedes. No archive is kept, the journal keeps the events, and a number is never given twice. A decision with no end is
+refused unless `--standing` marks it as a standing rule. `pnpm decisions:add` writes a request into the bus, whichever shell
+runs it.
 
-`pnpm decisions` reads what is in force. `~/.construct/owner-decisions.md` and its archive are a projection the bus rebuilds on every tick; a hand edit is
-undone by the next rebuild, and it never reaches a merge, which reads the table. The bus never reads the file back: a
-decision enters only through `pnpm decisions:add`. The projection is a numbered record: one line
-per decision in the shape `DECISION_FORMAT` states, `- D-N · <date> — <decision> [· superseded-by D-M]`. Headings and
+`pnpm decisions` reads what is in force. `~/.construct/owner-decisions.md` is a projection the bus rebuilds on every tick, exactly the rows in force; a hand edit is
+undone by the next rebuild, and it never reaches a merge, which reads the table. A rebuild the rules below refuse keeps the
+old file and logs why, once. A decision enters only through `pnpm decisions:add`. The projection is a numbered record: one line
+per decision in the shape `DECISION_FORMAT` states, `- D-N · <date> — <decision>` and its tails. Headings and
 prose before the first list item are the preamble.
 
 A session reads the decisions with `pnpm decisions`, which takes the file the handoff's `decisions:` field names and prints
@@ -134,7 +134,7 @@ only the decisions in force; under a card it prints the decisions of that card a
 the whole file for any of these: after the first list item, a non-blank line that is not a decision line in that shape
 (a number other than `D-` and `[1-9][0-9]*`, no date, an empty decision, a line without the bullet, an ordered item, a
 heading); a `superseded-by` anywhere but as the exact trailing `· superseded-by D-M`; a `D-N` twice; numbers that do not
-run 1..n in file order; a `superseded-by` naming the decision itself, an earlier number or no decision in the file; or two
+rise in file order (gaps are allowed); a `superseded-by` naming the decision itself, an earlier number or no decision in the file; or two
 identical decisions in force — so no prose reaches a session to reconcile, and no cycle of `superseded-by` can empty it.
 
 Across a boundary between contours goes a numbered record, not prose. Mikoshi's messages across it
@@ -382,7 +382,7 @@ shift starts its tasks through the same `task:start`, so the door holds there to
 holds no pull request of the card, so a report never stands in for a review and a merge; `--pr` and `--report` together are
 refused, and nothing closes a task whose start line carries no card. An implement task closes by a pull request only on its own: `task:close`, and the shift through it,
 refuse with nothing written when the first line of the body names another card or the body cannot be read. A pull
-request an owner decision shares closes with `--shared-by D-<N>`, a recorded owner decision, in force or archived,
+request an owner decision shares closes with `--shared-by D-<N>`, an owner decision in force
 that names both cards, and the line records it as `sharedBy`. That `event:path` line carries `verification`, and a closing line without that word
 does not close the task: the board shows its verification as UNKNOWN until a line that carries it is written. The line
 and the words are in

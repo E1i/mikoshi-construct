@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS decisions (
   event_id INTEGER NOT NULL REFERENCES events(id),
   until TEXT,
   supersedes TEXT,
-  state TEXT NOT NULL DEFAULT 'in-force'
+  release TEXT,
+  standing INTEGER
 );
 CREATE TABLE IF NOT EXISTS owner_waits (
   id TEXT PRIMARY KEY,

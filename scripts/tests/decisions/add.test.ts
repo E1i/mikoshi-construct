@@ -14,7 +14,7 @@ import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
-import { ARCHIVE_HEADER, roundLimitHeadRefusal, runDecisionsAdd } from '../../policy/decisions/add.js'
+import { roundLimitHeadRefusal, runDecisionsAdd } from '../../policy/decisions/add.js'
 import { runDecisionsRead } from '../../policy/decisions/read.js'
 import * as writer from '../../policy/decisions/writer.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionDoorOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
@@ -32,7 +32,6 @@ const { requestDecision } = decisionDoorOnFakeStore(Rejection, { writer, headRef
 const { busCardAdmissions, busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const FILE = '/d/owner-decisions.md'
-const ARCHIVE = '/d/owner-decisions.archive.md'
 const NOW = new Date('2026-10-09T09:12:40Z')
 const HEADER = '# Owner decisions\n\nAppend-only.\n\n'
 
@@ -40,7 +39,7 @@ function decisionsFile(...lines: string[]): string {
   return `${HEADER}${lines.join('\n')}\n`
 }
 
-function add(files: Record<string, string>, args: string[], failingWrite = 0, settled: (card: number) => boolean = () => false): { code: number, out: string[], err: string[], files: Record<string, string>, writes: number, recorded: OwnerDecision[] } {
+function add(files: Record<string, string>, args: string[], failingWrite = 0): { code: number, out: string[], err: string[], files: Record<string, string>, writes: number, recorded: OwnerDecision[] } {
   const state = { ...files }
   const out: string[] = []
   const err: string[] = []
@@ -57,12 +56,8 @@ function add(files: Record<string, string>, args: string[], failingWrite = 0, se
         throw new Error(`EACCES: ${file}`)
       state[file] = text
     },
-    remove: (file) => {
-      delete state[file]
-    },
     record: decision => recorded.push(decision),
     lock: () => () => {},
-    settled,
     out: line => out.push(line),
     err: line => err.push(line),
   })
@@ -74,8 +69,6 @@ function decisionsRead(files: Record<string, string>): { code: number, out: stri
   const err: string[] = []
   const code = runDecisionsRead([FILE], {
     decisions: '/home/x/.construct/owner-decisions.md',
-    history: [],
-    bus: new Map(),
     exists: file => file in files,
     read: file => files[file]!,
     out: line => out.push(line),
@@ -89,12 +82,11 @@ const long = (number: number, tail = ''): string => `- D-${number} · 2026-10-08
 describe('pnpm decisions:add appends one owner decision', () => {
   it('appends the next D-N and the file still passes pnpm decisions', () => {
     const before = decisionsFile('- D-1 · 2026-10-08 — one.', '- D-2 · 2026-10-08 ~17:40Z — two.')
-    const result = add({ [FILE]: before }, ['[owner] #753 stays owner-merged.'])
-    const line = '- D-3 · 2026-10-09 ~09:12Z — [owner] #753 stays owner-merged. · decisions:add'
+    const result = add({ [FILE]: before }, ['--standing', '[owner] #753 stays owner-merged.'])
+    const line = '- D-3 · 2026-10-09 ~09:12Z — [owner] #753 stays owner-merged. · standing · decisions:add'
     expect(result).toMatchObject({ code: 0, out: [line], err: [] })
-    expect(result.files[FILE]).toBe(`${before}${line}\n`)
-    expect(result.files[ARCHIVE]).toBeUndefined()
-    expect(result.recorded).toEqual([{ ts: NOW.toISOString(), decisionId: 3, text: '#753 stays owner-merged.', cards: [] }])
+    expect(result.files).toEqual({ [FILE]: `${before}${line}\n` })
+    expect(result.recorded).toEqual([{ ts: NOW.toISOString(), decisionId: 3, text: '#753 stays owner-merged.', cards: [], standing: true }])
     expect(decisionsRead(result.files)).toEqual({ code: 0, out: ['- D-1 · 2026-10-08 — one.', '- D-2 · 2026-10-08 ~17:40Z — two.', line], err: [] })
   })
 
@@ -119,7 +111,7 @@ describe('pnpm decisions:add appends one owner decision', () => {
 
   it('a line the check refuses leaves the file unchanged', () => {
     const before = decisionsFile('- D-1 · 2026-10-08 — one. · superseded-by D-2', '- D-2 · 2026-10-08 — two.')
-    const result = add({ [FILE]: before }, ['[owner] three, superseded-by D-1 later.'])
+    const result = add({ [FILE]: before }, ['--standing', '[owner] three, superseded-by D-1 later.'])
     expect(result.code).toBe(1)
     expect(result.err.at(-1)).toBe(`[decisions] D-3 refused: 1 refusals, ${FILE} restored as it was`)
     expect(result.files).toEqual({ [FILE]: before })
@@ -137,21 +129,21 @@ describe('pnpm decisions:add appends one owner decision', () => {
     }
   })
 
-  it('marks a decision named by --supersedes and moves every superseded one to the archive', () => {
-    const before = decisionsFile('- D-1 · 2026-10-08 — one. · superseded-by D-2', '- D-2 · 2026-10-08 — two.', '- D-3 · 2026-10-08 — three. · card #753')
-    const result = add({ [FILE]: before }, ['--supersedes', 'D-3', '[owner] three, as the owner says.'])
+  it('a decision named by --supersedes leaves the file, and the numbers go on from the highest', () => {
+    const before = decisionsFile('- D-1 · 2026-10-08 — one.', '- D-2 · 2026-10-08 — two.', '- D-3 · 2026-10-08 — three. · card #753')
+    const result = add({ [FILE]: before }, ['--supersedes', 'D-1', '--supersedes', 'D-3', '--card', '#753', '[owner] three, as the owner says.'])
     expect(result.code).toBe(0)
-    expect(result.files[ARCHIVE]).toBe(`${ARCHIVE_HEADER}- D-1 · 2026-10-08 — one. · superseded-by D-2\n- D-3 · 2026-10-08 — three. · card #753 · superseded-by D-4\n`)
-    expect(result.files[FILE]).toBe(decisionsFile('- D-2 · 2026-10-08 — two.', '- D-4 · 2026-10-09 ~09:12Z — [owner] three, as the owner says. · decisions:add'))
+    expect(result.files).toEqual({ [FILE]: decisionsFile('- D-2 · 2026-10-08 — two.', '- D-4 · 2026-10-09 ~09:12Z — [owner] three, as the owner says. · card #753 · decisions:add') })
+    expect(result.recorded.map(decision => decision.supersedes)).toEqual([[1, 3]])
     expect(decisionsRead(result.files).code).toBe(0)
-    const next = add(result.files, ['[owner] five.'])
-    expect(next.out[0]).toBe('- D-5 · 2026-10-09 ~09:12Z — [owner] five. · decisions:add')
+    const next = add(result.files, ['--standing', '[owner] five.'])
+    expect(next.out).toEqual(['- D-5 · 2026-10-09 ~09:12Z — [owner] five. · standing · decisions:add'])
     expect(decisionsRead(next.files).code).toBe(0)
   })
 
-  it('a decisions file write that throws after the archive write restores both and records nothing', () => {
+  it('a decisions file write that throws restores the file and records nothing', () => {
     const before = decisionsFile('- D-1 · 2026-10-08 — one. · superseded-by D-2', '- D-2 · 2026-10-08 — two.')
-    const result = add({ [FILE]: before }, ['[owner] three.'], 2)
+    const result = add({ [FILE]: before }, ['--standing', '[owner] three.'], 1)
     expect(result.code).toBe(1)
     expect(result.err).toEqual([`[decisions] D-3 not written: EACCES: ${FILE}; ${FILE} restored as it was`])
     expect(result.files).toEqual({ [FILE]: before })
@@ -159,51 +151,42 @@ describe('pnpm decisions:add appends one owner decision', () => {
     expect(decisionsRead(result.files).code).toBe(0)
   })
 
-  it('archives a decision --supersedes names that is already superseded, and refuses one not in the file', () => {
+  it('drops the line of a decision --supersedes names that is already superseded, and refuses one not in the file', () => {
     const before = decisionsFile('- D-1 · 2026-10-08 — one. · card #753 · superseded-by D-2', '- D-2 · 2026-10-08 — spent.')
-    expect(add({ [FILE]: before }, ['--supersedes', 'D-1', '[owner] one again.']).files[ARCHIVE]).toContain('- D-1 · 2026-10-08 — one. · card #753 · superseded-by D-2\n')
-    const missing = add({ [FILE]: before }, ['--supersedes', 'D-9', '[owner] nine.'])
+    expect(add({ [FILE]: before }, ['--supersedes', 'D-1', '--card', '#753', '[owner] one again.']).files[FILE]).toBe(decisionsFile('- D-2 · 2026-10-08 — spent.', '- D-3 · 2026-10-09 ~09:12Z — [owner] one again. · card #753 · decisions:add'))
+    const missing = add({ [FILE]: before }, ['--supersedes', 'D-9', '--standing', '[owner] nine.'])
     expect(missing).toMatchObject({ code: 1, writes: 0, err: ['[decisions] --supersedes D-9: not a decision in the file; nothing written'] })
   })
 
   it('decisions in force of any size are written', () => {
     const before = decisionsFile(long(1), long(2, ' · superseded-by D-3'), long(3))
-    const result = add({ [FILE]: before }, [`[owner] ${'four '.repeat(1000).trim()}`])
+    const result = add({ [FILE]: before }, ['--standing', `[owner] ${'four '.repeat(1000).trim()}`])
     expect(result).toMatchObject({ code: 0, err: [] })
     expect(result.recorded.map(decision => decision.decisionId)).toEqual([4])
     expect(decisionsRead(result.files).code).toBe(0)
   })
 
-  it('after decisions:add a lapsed decision line is gone from the decisions file and present in the archive', () => {
-    const lapsed = '- D-1 · 2026-10-08 — one. · until 2026-10-09T08:00Z'
-    const before = decisionsFile(lapsed, '- D-2 · 2026-10-08 — two. · until 2026-10-10T08:00Z')
-    const result = add({ [FILE]: before }, ['[owner] three.'])
-    expect(result.code).toBe(0)
-    expect(result.files[ARCHIVE]).toBe(`${ARCHIVE_HEADER}${lapsed}\n`)
-    expect(result.files[FILE]).toBe(decisionsFile('- D-2 · 2026-10-08 — two. · until 2026-10-10T08:00Z', '- D-3 · 2026-10-09 ~09:12Z — [owner] three. · decisions:add'))
-    expect(result.out).toContain(`[decisions] D-1 moved to ${ARCHIVE}`)
-    expect(decisionsRead(result.files)).toMatchObject({ code: 0, err: [] })
+  it('decisions:add ends no decision of its own: a lapsed line and a line of a card stay for the settler', () => {
+    const before = decisionsFile('- D-1 · 2026-10-08 — one. · until 2026-10-09T08:00Z', '- D-2 · 2026-10-08 — two. · card #753')
+    const result = add({ [FILE]: before }, ['--standing', '[owner] three.'])
+    const line = '- D-3 · 2026-10-09 ~09:12Z — [owner] three. · standing · decisions:add'
+    expect(result).toMatchObject({ code: 0, out: [line], files: { [FILE]: `${before}${line}\n` } })
+    expect(decisionsRead(result.files)).toEqual({ code: 0, out: ['- D-2 · 2026-10-08 — two. · card #753', line], err: [] })
   })
 
-  it('a decision whose until does not read is never archived by decisions:add: the add is refused and the file stays as it was', () => {
+  it('a decision whose until does not read keeps the file as it was: the add is refused', () => {
     const before = decisionsFile('- D-1 · 2026-10-08 — one. · until 2026-10-09T08:00')
-    const result = add({ [FILE]: before }, ['[owner] two.'])
+    const result = add({ [FILE]: before }, ['--standing', '[owner] two.'])
     expect(result.code).toBe(1)
     expect(result.files).toEqual({ [FILE]: before })
     expect(result.err.join('\n')).toContain('D-1 on line')
   })
 
-  it('after decisions:add a card-spent decision line is gone from the decisions file and present in the archive', () => {
-    const archived = Array.from({ length: 54 }, (_, index) => `- D-${index + 1} · 2026-10-08 — archived ${index + 1}.\n`).join('')
-    const spent = '- D-55 · 2026-10-08 — five. · card #753'
-    const before = decisionsFile(spent, '- D-56 · 2026-10-08 — six. · card #754')
-    const result = add({ [FILE]: before, [ARCHIVE]: `${ARCHIVE_HEADER}${archived}` }, ['[owner] seven.'], 0, card => card === 753)
-    expect(result.code).toBe(0)
-    expect(result.files[ARCHIVE]).toBe(`${ARCHIVE_HEADER}${archived}${spent}\n`)
-    expect(result.files[FILE]).not.toContain(spent)
-    expect(result.files[FILE]).toContain('- D-56 · 2026-10-08 — six. · card #754\n')
-    expect(result.out[0]).toBe('- D-57 · 2026-10-09 ~09:12Z — [owner] seven. · decisions:add')
-    expect(decisionsRead(result.files)).toMatchObject({ code: 0, err: [] })
+  it('an end written in the words themselves needs no mark, and an endless decision writes nothing', () => {
+    const before = decisionsFile('- D-1 · 2026-10-08 — one.')
+    for (const words of ['[owner] two. · card #753', '[owner] two. · until 2026-10-10T08:00Z', '[owner] two. · standing'])
+      expect(add({ [FILE]: before }, [words]), words).toMatchObject({ code: 0, out: [`- D-2 · 2026-10-09 ~09:12Z — ${words} · decisions:add`] })
+    expect(add({ [FILE]: before }, ['[owner] two.'])).toMatchObject({ code: 1, writes: 0, recorded: [], err: ['[decisions] the decision names no card, no release and no term, so nothing would end it; when it is a standing rule, mark it: pnpm decisions:add --standing --file /d/owner-decisions.md "[owner] two."; nothing written'] })
   })
 
   it('refuses a flag it does not know, no record, two records and a missing file', () => {
@@ -211,7 +194,9 @@ describe('pnpm decisions:add appends one owner decision', () => {
     expect(add({}, []).code).toBe(2)
     expect(add({}, ['[owner] x.', '[owner] y.']).code).toBe(2)
     expect(add({}, ['--supersedes', 'D-01', '[owner] x.']).code).toBe(2)
-    expect(add({}, ['[owner] x.']).err).toEqual([`[decisions] no decisions at ${FILE}`])
+    expect(add({}, ['--settled', '#753', '[owner] x.']).code).toBe(2)
+    expect(add({}, ['--release', 'no plan id', '[owner] x.']).code).toBe(2)
+    expect(add({}, ['--standing', '[owner] x.']).err).toEqual([`[decisions] no decisions at ${FILE}`])
   })
 })
 
