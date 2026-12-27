@@ -6,10 +6,10 @@ export const SECRET_SCAN_CHECK = 'Secret scan'
 
 export type CiReading = 'pending' | 'green' | 'red'
 
-export type CiState = 'none' | 'unknown' | CiReading
+export type RollupState = 'none' | 'unknown' | CiReading
 
 export interface Ci {
-  state: CiState
+  state: RollupState
   text: string
   head: string
   greenAt?: string

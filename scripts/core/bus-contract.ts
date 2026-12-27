@@ -476,7 +476,7 @@ export interface BusContract {
   cardVersion: BusCardVersion
 }
 
-export type BusReadOnlyPort = <T>(absent: T, read: (db: DatabaseSync) => T) => T
+export type ReadOnlyBusAccess = <T>(absent: T, read: (db: DatabaseSync) => T) => T
 
 export interface BusCloseContract extends BusContract {
   eventsOf: BusEventsOf
@@ -492,5 +492,5 @@ export interface BusCloseContract extends BusContract {
   open: (file: string) => DatabaseSync
   legacyHistory: (db: DatabaseSync) => Record<string, unknown>[]
   ghostLines: (busPath: string) => Record<string, unknown>[]
-  readOnlyPortAt: (busPath: string) => BusReadOnlyPort
+  readOnlyPortAt: (busPath: string) => ReadOnlyBusAccess
 }
