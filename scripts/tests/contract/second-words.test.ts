@@ -30,7 +30,8 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
 ]
 
-const WORDS_WITH_NO_ROW_LEFT = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'WindowRequests', 'execGit', 'portGit']
+const GIT_WORDS = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
+const WORDS_WITH_NO_ROW_LEFT = [...GIT_WORDS, 'WindowRequests']
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -101,7 +102,7 @@ describe('the second words of a concept', () => {
   })
 
   it('git has no second word left in the code', () => {
-    const ofGit = new Set(WORDS_WITH_NO_ROW_LEFT)
+    const ofGit = new Set(GIT_WORDS)
 
     expect(secondWordsUnder(REPO_ROOT).filter(place => ofGit.has(place.split(':')[0]!))).toEqual([])
   })
