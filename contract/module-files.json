@@ -1583,6 +1583,7 @@
     "scripts/tests/nodes/launch/a-freed-slot-goes-to-started-work-first.test.ts",
     "scripts/tests/nodes/launch/filler.test.ts",
     "scripts/tests/nodes/launch/launch-candidates-split.test.ts",
+    "scripts/tests/nodes/launch/launch-clock-and-table-seal.test.ts",
     "scripts/tests/nodes/launch/launch-duty-split.test.ts",
     "scripts/tests/nodes/launch/launch-idle-cpu.test.ts",
     "scripts/tests/nodes/launch/launch-sees-only-the-open-release.test.ts",

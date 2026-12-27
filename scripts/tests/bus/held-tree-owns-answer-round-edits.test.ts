@@ -81,6 +81,7 @@ function continuation(changed: string[]): CardStart {
     base: () => 'b'.repeat(40),
     spawnDetached: () => 4242,
     pgidOf: pid => pid,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => 'sess-next',
     envOf: () => ({}),

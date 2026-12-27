@@ -742,9 +742,9 @@ function heldBy(hold: StartableHold): number | null {
   return hold.kind === 'open-pr' || hold.kind === 'session' || hold.kind === 'lane' ? hold.cardId : null
 }
 
-function launchHolds(launches: LaunchRepository, repository: string): Map<number, LaunchWait> {
+function launchHolds(launches: LaunchRepository, now: () => number, repository: string): Map<number, LaunchWait> {
   const [shared, lanes] = [sharedAppendFiles(repository), repositoryLanes(repository)]
-  const held = [...startableCards(launches, existsSync, Date.now, shared, lanes, MACHINE_NAMES_NO_CARD), ...laneHeadHolds(launches, existsSync, Date.now, shared, lanes, MACHINE_NAMES_NO_CARD)]
+  const held = [...startableCards(launches, existsSync, now, shared, lanes, MACHINE_NAMES_NO_CARD), ...laneHeadHolds(launches, existsSync, now, shared, lanes, MACHINE_NAMES_NO_CARD)]
   return new Map(held.flatMap(({ cardId, hold }) => {
     const card = heldBy(hold)
     return card === null ? [] : [[cardId, { card, why: holdReason(hold) }] as const]
@@ -757,13 +757,13 @@ function bodyDependsOf(launches: LaunchRepository, cardId: number): number[] {
   return parsed?.kind === 'parked' ? parsed.parked.task.card.depends : []
 }
 
-export function launchWaitsOf(launches: LaunchRepository, repository: string = process.cwd()): LaunchWaits {
+export function launchWaitsOf(launches: LaunchRepository, now: () => number, repository: string = process.cwd()): LaunchWaits {
   const unsatisfied = launches.unsatisfiedDependencies()
   let holds: Map<number, LaunchWait> | undefined
   return (cardId) => {
     if (unsatisfied([cardId]).length === 0)
       return []
-    holds ??= launchHolds(launches, repository)
+    holds ??= launchHolds(launches, now, repository)
     const depends = unsatisfied(bodyDependsOf(launches, cardId)).map(card => ({ card, why: `depends on #${card}` }))
     const hold = holds.get(cardId)
     return hold === undefined ? depends : [...depends, hold]

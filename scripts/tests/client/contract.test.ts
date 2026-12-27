@@ -114,6 +114,7 @@ function ladderStartToday(spot: Spot): Captured {
       return 1
     },
     pgidOf: () => 1,
+    identityOf: (pid: number) => ({ pid, pgid: pid, lstart: 'now' }),
     uuid: () => SESSION,
     envOf: () => ({}),
     prompt: () => PROMPT,

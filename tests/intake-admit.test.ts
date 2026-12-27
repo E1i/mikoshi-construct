@@ -42,7 +42,7 @@ const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejecti
 const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardAdmissions, busCardEvents } = INTAKE
-const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
   isOpen: (db, release) => intake.isOpenRelease(INTAKE.repositoryOf(db), release),
@@ -497,7 +497,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const candidates = (): number[] => {
       const db = openBus(busOf(w))
       try {
-        return launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)
+        return launchCandidates(LAUNCH_BUS.launches(db), () => false, Date.now).map(candidate => candidate.cardId)
       }
       finally {
         db.close()

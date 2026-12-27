@@ -21,4 +21,4 @@ export function launchBusWithArchive(archivedInState: LaunchReads['archivedInSta
   return boundTo({ ...FAKE_BUS, archivedInState })
 }
 
-export const LAUNCH_SOURCE = launchSource(LAUNCH_BUS.launches)
+export const LAUNCH_SOURCE = launchSource(LAUNCH_BUS.launches, () => Date.now())

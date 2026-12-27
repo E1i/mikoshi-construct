@@ -65,7 +65,7 @@ class FakeShift {
   constructor() {
     open.push(this.db)
     const starter = new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, this.ports(), {})
-    this.taking = new SessionTaking(starter, (ending, cardId) => this.decide(ending, cardId))
+    this.taking = new SessionTaking(starter, (ending, cardId) => this.decide(ending, cardId), Date.now)
   }
 
   admit(cardId: number, touches: string[], depends: number[] = []): void {
@@ -175,6 +175,7 @@ class FakeShift {
         return 4000 + this.spawned.length
       },
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => `fresh-${++uuids}`,
       envOf: () => ({}),
