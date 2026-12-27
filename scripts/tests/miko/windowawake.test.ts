@@ -42,7 +42,7 @@ function stopTabIn(dir: string, lastBeat: string | null): { code: number, lines:
 
 function stopTabHeld(lastBeat: string | null): { code: number, lines: string[] } {
   const dir = ownerQuestionHandoff()
-  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
   try {
     return stopTabIn(dir, lastBeat)
   }

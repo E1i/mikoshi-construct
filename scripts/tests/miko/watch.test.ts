@@ -747,7 +747,7 @@ describe('pnpm miko:watch --once keeps its cursor in a SQLite file that one cons
   }
 
   function seed(file: string, cursor: { offset: number, busId: number }): void {
-    OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(file), { file: path.join(path.dirname(file), LEGACY_CURSOR), text: JSON.stringify(cursor) }, () => cursor).close()
+    OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(file), { file: path.join(path.dirname(file), LEGACY_CURSOR), text: JSON.stringify(cursor) }, () => cursor, Date.now).close()
   }
 
   async function runOnceToEnd(file: string, extra: string[] = []): Promise<{ code: number | null, stdout: string, stderr: string }> {

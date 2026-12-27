@@ -51,7 +51,7 @@ function storeOf(dir: string): string {
 }
 
 function openStore(dir: string): OnceStore {
-  return OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(dir), { file: path.join(dir, 'none.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(dir), { file: path.join(dir, 'none.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
 }
 
 function output(child: ReturnType<typeof spawn>): { stdout: () => string, stderr: () => string } {
@@ -82,7 +82,7 @@ async function holdLock(dir: string, parent: number, releaseAfterMs?: number): P
   const script = [
     `const { OnceStore } = await import(${JSON.stringify(STORE_MODULE)})`,
     `const { DatabaseSync } = await import('node:sqlite')`,
-    `const store = OnceStore.open(file => new DatabaseSync(file), ${JSON.stringify(storeOf(dir))}, { file: 'none.json', text: undefined }, () => ({ offset: 0, busId: 0 }), { pid: process.pid, parent: ${parent} })`,
+    `const store = OnceStore.open(file => new DatabaseSync(file), ${JSON.stringify(storeOf(dir))}, { file: 'none.json', text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now, { pid: process.pid, parent: ${parent} })`,
     `process.stdout.write(${JSON.stringify(`${HELD}\n`)})`,
     releaseAfterMs === undefined ? 'setInterval(() => {}, 1000)' : `setTimeout(() => store.close(), ${releaseAfterMs}); setInterval(() => {}, 1000)`,
   ].join('\n')

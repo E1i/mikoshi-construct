@@ -62,7 +62,7 @@ function event(id: number, type: string, cardId: number | null, pr: number | nul
 }
 
 function storeAt(handoff: string, busId: number): OnceStore {
-  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'none.json'), text: undefined }, () => ({ offset: 0, busId }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'none.json'), text: undefined }, () => ({ offset: 0, busId }), Date.now)
 }
 
 describe('watch --once catches up a lagging cursor', () => {
@@ -120,7 +120,7 @@ describe('watch --once catches up a lagging cursor', () => {
   it('--tail refuses a bus that ends before the cursor and leaves the cursor where it was', () => {
     const handoff = handoffDir()
     storeAt(handoff, CURSOR).close()
-    expect(() => runTail(handoff, memoryDeps([], () => CURSOR - 1))).toThrow(WatchRefusal)
+    expect(() => runTail(handoff, memoryDeps([], () => CURSOR - 1), Date.now)).toThrow(WatchRefusal)
     const store = storeAt(handoff, 0)
     try {
       expect(store.cursor()).toEqual({ offset: 0, busId: CURSOR })
@@ -135,8 +135,8 @@ describe('watch --once catches up a lagging cursor', () => {
     expect(parseWatchArgs([TAIL, '--once'])).toBeUndefined()
     const handoff = handoffDir()
     storeAt(handoff, CURSOR).close()
-    expect(runTail(handoff, memoryDeps([], () => CURSOR))).toBe(tailLine(CURSOR, CURSOR))
-    expect(runTail(handoff, memoryDeps([], () => TAIL_ID))).toBe(tailLine(CURSOR, TAIL_ID))
+    expect(runTail(handoff, memoryDeps([], () => CURSOR), Date.now)).toBe(tailLine(CURSOR, CURSOR))
+    expect(runTail(handoff, memoryDeps([], () => TAIL_ID), Date.now)).toBe(tailLine(CURSOR, TAIL_ID))
     const store = storeAt(handoff, 0)
     try {
       expect(store.cursor()).toEqual({ offset: 0, busId: TAIL_ID })

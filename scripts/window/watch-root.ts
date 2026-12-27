@@ -164,7 +164,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const deps = productionDeps(handoff, defaultBusPath(), client)
   try {
     if (args.tail)
-      console.log(runTail(handoff, deps))
+      console.log(runTail(handoff, deps, Date.now))
     else
       await (args.once ? runOnce(handoff, deps, Date.now, args.card) : watchForever(deps, Date.now))
   }

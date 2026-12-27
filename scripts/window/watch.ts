@@ -588,16 +588,16 @@ export function wakeKey(actor: string, wake: Wake, ts: string): string {
   return `${WINDOW_WOKEN}:${actor}:${wake.through}:${ts}`
 }
 
-function openOnceStore(handoff: string, deps: WatchDeps): OnceStore {
+function openOnceStore(handoff: string, deps: WatchDeps, now: () => number): OnceStore {
   const legacy = path.join(handoff, LEGACY_CURSOR)
-  const store = OnceStore.open(deps.openStore, path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }))
+  const store = OnceStore.open(deps.openStore, path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }), now)
   if (store.opened.kind === 'migrated')
     rmSync(legacy, { force: true })
   return store
 }
 
-export function runTail(handoff: string, deps: WatchDeps): string {
-  const store = openOnceStore(handoff, deps)
+export function runTail(handoff: string, deps: WatchDeps, now: () => number): string {
+  const store = openOnceStore(handoff, deps, now)
   try {
     const cursor = store.cursor()
     const end = deps.lastBusId()
@@ -613,7 +613,7 @@ export function runTail(handoff: string, deps: WatchDeps): string {
 }
 
 export async function runOnce(handoff: string, deps: WatchDeps, now: () => number, card?: number): Promise<void> {
-  const store = openOnceStore(handoff, deps)
+  const store = openOnceStore(handoff, deps, now)
   try {
     console.error(store.openedLine())
     console.error(WATCHING_FROM_CURSOR)

@@ -94,14 +94,14 @@ function firstCursor(legacy: LegacyCursor, ends: () => WatchCursor): Opened {
 export class OnceStore {
   private constructor(private readonly rows: WatchCursorRows, readonly file: string, readonly opened: Opened, readonly owner: LockOwner) {}
 
-  static open(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner = { pid: process.pid, parent: process.ppid }): OnceStore {
-    const deadline = Date.now() + TAKEOVER_WAIT_MS
+  static open(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, now: () => number, owner: LockOwner = { pid: process.pid, parent: process.ppid }): OnceStore {
+    const deadline = now() + TAKEOVER_WAIT_MS
     for (let waitMs = 0; ; waitMs = TAKEOVER_STEP_MS) {
       try {
         return OnceStore.lock(openStore, file, legacy, ends, owner, waitMs)
       }
       catch (error) {
-        if (!(error instanceof ConsumerWaits && deadOwner(recordedOwner(file)) && Date.now() < deadline))
+        if (!(error instanceof ConsumerWaits && deadOwner(recordedOwner(file)) && now() < deadline))
           throw error
       }
     }

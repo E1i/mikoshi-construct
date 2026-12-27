@@ -100,7 +100,7 @@ describe('the Stop hook asks turn-watch whether a window turn may end', () => {
     const handoff = path.dirname(bus)
     const env = { ...WINDOW_ENV, [HANDOFF_DIR_VARIABLE]: handoff }
     expect(JSON.parse(stop(bus, { session_id: SESSION, stop_hook_active: false }, env).stdout)).toEqual({ decision: 'block', reason: expect.stringContaining(NO_LIVE_WATCH) })
-    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
     try {
       expect(stop(bus, { session_id: SESSION, stop_hook_active: false }, env)).toEqual({ status: 0, stdout: '' })
     }

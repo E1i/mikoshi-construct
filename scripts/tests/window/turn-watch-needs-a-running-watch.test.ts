@@ -50,7 +50,7 @@ function turnEnd(env: NodeJS.ProcessEnv): { code: number, lines: string[] } {
 }
 
 function holdCursor(handoff: string): OnceStore {
-  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
 }
 
 describe('a live watch is a miko:watch that holds the --once cursor now, not a recent beat', () => {

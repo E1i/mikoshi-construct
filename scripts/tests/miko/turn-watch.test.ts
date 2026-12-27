@@ -64,7 +64,7 @@ function lastBeatIn(bus: string, session: string): string | null {
 }
 
 function holdOnceStore(dir: string): OnceStore {
-  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
 }
 
 function run(session: string | null, lastBeat: string | null, running = true): { code: number, lines: string[] } {
