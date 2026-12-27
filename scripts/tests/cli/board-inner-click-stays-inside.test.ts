@@ -295,9 +295,9 @@ describe('a click inside a clickable block stays inside', () => {
     expect(page.shown.dialogs).toBe(0)
   })
 
-  it('a nested CHANGES row opens no MIKO dialog', () => {
+  it('a row of a limit change opens no MIKO dialog', () => {
     const page = board()
-    const change = page.find('.cfg-changes .daemon-mutations li .mut')
+    const change = page.find('.cfg-change .mut')
     expect(change.textContent).toContain('sessions 2 → 3')
     page.click(change)
     expect(page.shown.dialogs).toBe(0)
