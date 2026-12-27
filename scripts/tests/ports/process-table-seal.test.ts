@@ -81,12 +81,14 @@ describe('the seal of the process table', () => {
 
   it('the live session detector sees machine-sessions and watch-process', { timeout: SCAN_TIMEOUT }, () => {
     const liveSession = CONCEPTS.filter(concept => concept.id === 'live-session')
-    const root = treeWith({
-      'scripts/core/machine-sessions.ts': 'export function sessionLiveness() { return 1 }',
-      'scripts/ladder/watch-process.ts': 'export function isSessionAlive() { return true }',
-    })
+    for (const [ofTheGroup, ofTheMarker] of [['sessionLiveness', 'isSessionAlive'], ['sessionGroupLives', 'markedSessionRuns']]) {
+      const root = treeWith({
+        'scripts/core/machine-sessions.ts': `export function ${ofTheGroup}() { return 1 }`,
+        'scripts/ladder/watch-process.ts': `export function ${ofTheMarker}() { return true }`,
+      })
 
-    expect(Object.keys(overlapsSection(findSites(root, liveSession), liveSession)['live-session']!).sort()).toEqual(['scripts/core/machine-sessions.ts', 'scripts/ladder/watch-process.ts'])
+      expect(Object.keys(overlapsSection(findSites(root, liveSession), liveSession)['live-session'] ?? {}).sort(), `${ofTheGroup}, ${ofTheMarker}`).toEqual(['scripts/core/machine-sessions.ts', 'scripts/ladder/watch-process.ts'])
+    }
   })
 
   it('the live session detector sees no place outside the leaf, and the known list records none', { timeout: SCAN_TIMEOUT }, () => {
