@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { DecisionPort, DecisionProjections, OwnerDecision } from '../../core/repositories/decision-repository.js'
 import type { DecisionsAdder, DecisionsSettler } from '../../policy/decisions/projection.js'
 import { decisionReadsOf, decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
@@ -17,7 +18,7 @@ export function recordDecision(db: DatabaseSync, decision: OwnerDecision, port: 
   decisions.recordDecision(decisionRepositoryOf(db, port), decision)
 }
 
-export function inForceDecisions(db: DatabaseSync): decisions.InForceDecision[] {
+export function inForceDecisions(db: DatabaseSync): ScopedDecision[] {
   return decisions.inForceDecisions(decisionReadsOf(db))
 }
 

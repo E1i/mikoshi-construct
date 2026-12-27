@@ -6,8 +6,6 @@ import { OWNER } from '../../core/inbox.js'
 import { payloadOf, reject, Rejection } from '../../core/stored-event.js'
 import { DECISIONS_FILE, termOf, withoutSource } from './decisions.js'
 
-export type InForceDecision = ScopedDecision
-
 export const DROPPED_BY_THE_OWNER = 'dropped'
 
 interface RecordedWords {
@@ -111,7 +109,7 @@ function supersededBefore(decisions: Pick<DecisionRepository, 'recordedByTheOwne
   return firstEventOfEachDecision(decisions.recordedByTheOwner({ before: eventId }).flatMap(recordedDecisionOf)).flatMap(decision => decision.supersedes)
 }
 
-function importedOf(entry: unknown): InForceDecision {
+function importedOf(entry: unknown): ScopedDecision {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry))
     reject('a decision is not an object')
   const fields = entry as Record<string, unknown>
@@ -122,7 +120,7 @@ function importedOf(entry: unknown): InForceDecision {
   }
 }
 
-function sameDecision(held: InForceDecision | undefined, imported: InForceDecision): boolean {
+function sameDecision(held: ScopedDecision | undefined, imported: ScopedDecision): boolean {
   return held !== undefined && held.text === imported.text && JSON.stringify(held.cards) === JSON.stringify(imported.cards)
 }
 
@@ -158,7 +156,7 @@ function foldDecisionExpired(decisions: DecisionRepository, event: StoredEvent):
   decisions.remove(decisionId)
 }
 
-export function inForceDecisions(decisions: Pick<DecisionReads, 'inForce'>): InForceDecision[] {
+export function inForceDecisions(decisions: Pick<DecisionReads, 'inForce'>): ScopedDecision[] {
   return decisions.inForce().map(({ decisionId, text, cards }) => ({ decisionId, text, cards }))
 }
 
