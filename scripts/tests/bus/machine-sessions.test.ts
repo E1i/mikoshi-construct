@@ -21,7 +21,7 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewTrees } from '../../nodes/review/review-trees.js'
 import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { sessionLiveness } from '../../ports/session-liveness.js'
+import { sessionGroupLives } from '../../ports/session-liveness.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
@@ -355,7 +355,7 @@ describe('the machine limit', () => {
   })
 
   it('a started session is live while its process group leader exists, and a claim while its own pid does', () => {
-    const live = sessionLiveness(pid => [20, 30].includes(pid))
+    const live = sessionGroupLives(pid => [20, 30].includes(pid))
     const started = { bus: BUS_A, role: 'launch' as const, cardId: 1, pid: 99, session: 's-1' }
     expect(live({ ...started, pgid: 20 })).toBe(true)
     expect(live({ ...started, pgid: 21 })).toBe(false)

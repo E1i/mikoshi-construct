@@ -1,7 +1,7 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { SessionStart } from '../../nodes/launch/session-continuation.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
@@ -84,7 +84,7 @@ async function sessionThatAsked(question: string, publishes: boolean, gate = OUT
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}`, text, textSha: textSha(text) }, legacy: false })
   made.tick()
   const starter = new RetryingStarter()
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const published: number[] = []
   const publish = (_card: StartedCard, start: SessionStart): void => {
     published.push(start.cardId)

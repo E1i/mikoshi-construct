@@ -3,7 +3,7 @@ import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { CardStates, DecisionEnd, DecisionJournal, DecisionProjections, DecisionRepository, OwnerDecision, RecordedQuery, StoredDecision } from '../decision-tables.js'
 import type { EventPayload } from '../events.js'
 import type { StoredEvent } from '../stored-event.js'
-import { allDecisions, decisionNumbers, decisionReadsOf, decisionsArchivedByAnEarlierVersion, decisionsOfEvent, holdsDecision, holdsDecisionOnTheCardAfter, insertDecision, putDecisionInForce, removeDecision } from '../decision-tables.js'
+import { allDecisions, decisionNumbers, decisionReadsOf, decisionsArchivedByAnEarlierVersion, decisionsOfEvent, dropTheStateColumn, holdsDecision, holdsDecisionOnTheCardAfter, insertDecision, keepsTheStateOfAnEarlierVersion, putDecisionInForce, removeDecision } from '../decision-tables.js'
 import { CLOSED_PLAN, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_PROJECTED, OPEN_PLAN } from '../events.js'
 import { OWNER } from '../inbox.js'
 import { payloadOf, Rejection } from '../stored-event.js'
@@ -119,4 +119,13 @@ export function endDecisionsArchivedByAnEarlierVersion(db: DatabaseSync, { appen
       appendEvent(db, expiredEvent(now.toISOString(), netwatch, decisionId, 'archived'))
   })
   reduceTheEnds(db)
+}
+
+export function dropTheStateOfAnEarlierVersion(db: DatabaseSync, { inTransaction }: Pick<ArchivedDecisionsPort, 'inTransaction'>): void {
+  if (!keepsTheStateOfAnEarlierVersion(db))
+    return
+  inTransaction(db, () => {
+    if (keepsTheStateOfAnEarlierVersion(db) && decisionsArchivedByAnEarlierVersion(db).length === 0)
+      dropTheStateColumn(db)
+  })
 }

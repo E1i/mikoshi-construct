@@ -17,8 +17,9 @@ import * as tasks from '../../../core/tasks-query.js'
 import { lastEventId } from '../../../core/watermark.js'
 import { answerSourceOf, cardSessionOf, carriedTreeOf, failedChecksOn, openPrOfCard, ownerHoldOf } from '../../../nodes/answer/answer-source.js'
 import { decisionRows } from '../../../policy/decisions/index.js'
-import { ANSWER_BUS, busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS, recordDecision } from '../../../supervisor/composition.js'
+import { ANSWER_BUS, busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
 import { liveTaskOf } from '../../../window/requests/request.js'
+import { recordDecision } from '../../bus/decisions-on.js'
 
 const TS = '2026-11-20T08:00:00.000Z'
 const LATER = '2026-11-20T09:00:00.000Z'
@@ -371,7 +372,7 @@ describe('the decision and shard readings keep their order and their drops', () 
 
   it('a decision row whose event cannot be read is dropped', () => {
     const db = bus()
-    recordDecision(db, { ts: TS, decisionId: 9001, text: 'a decision', cards: [CARD] })
+    recordDecision(db, { ts: TS, decisionId: 9001, text: 'a decision', cards: [CARD] }, DECISION_EVENT_READS)
     projected(db)
     expect(decisionRows(decisionRepositoryOf(db, DECISION_EVENT_READS))).toHaveLength(1)
     expect(decisionRows(decisionRepositoryOf(db, { ...DECISION_EVENT_READS, tsOf: () => new Map() }))).toEqual([])

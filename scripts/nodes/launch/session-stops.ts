@@ -1,6 +1,6 @@
 import type { BusCardTransitions, BusEventDraft } from '../../core/bus-contract.js'
 import type { LaunchRepository, LaunchRules, LaunchTask } from '../../core/repositories/launch-repository.js'
-import type { ProcessTable } from '../restart/chain-process.js'
+import type { ProcessControl } from '../restart/chain-process.js'
 import type { Contour } from './card-lives.js'
 import type { LatestSessionStart } from './launch-candidates.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
@@ -44,7 +44,7 @@ export interface SessionStopsParts {
   silentMs: number
   cards: () => BusCardTransitions
   starters: Partial<Record<Contour, Pick<CardStarter, 'stop'>>>
-  processes: ProcessTable
+  processes: ProcessControl
   pidAlive: PidAlive
   collected?: (card: StartedCard, start: { cardId: number, ts: string }) => unknown
 }

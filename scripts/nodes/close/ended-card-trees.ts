@@ -1,6 +1,7 @@
 import type { CloseRepository } from '../../core/repositories/close-repository.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { ClosedCards, CloseRepositories } from './close-executor.js'
+import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,7 +11,7 @@ import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
 import { retriedGit as git, processGit } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { liveSessionHolds } from '../../ports/session-liveness.js'
-import { FREE_TREE_CAPACITY, FREE_TREES } from '../../ports/worktree.js'
+import { forgetDeadMove, forgetDeadMoves, FREE_TREE_CAPACITY, FREE_TREES, gitDirOf, LEAVING_TREES, takeParkedTree } from '../../ports/worktree.js'
 import { CARD_TREES, CARD_TREES_BEFORE_THE_BUS, directoriesIn, DRY_RUN_TREES, ENDED_TREE_PATCHES, gib, isOffLimits, measured, PNPM_STORE, removedOrLeft, REVIEW_TREES, rootOfKind } from './artifact-lifetimes.js'
 import { parkedOrNull, treeMayBeReused } from './close-executor.js'
 
@@ -28,7 +29,8 @@ const HELD_TREES = 'held'
 const PREFLIGHT_TREES = 'ghosts-preflight-'
 const PREFLIGHT_TREE = 'tree'
 const INSTALLED = 'node_modules'
-const GIT_POINTER = /^gitdir:(.+)$/m
+const NOT_CARD_TREES: readonly string[] = [HELD_TREES, FREE_TREES, LEAVING_TREES]
+const LEFT_BY_A_DEAD_NODE = 'an earlier pass took it out of the pool and did not finish removing it'
 const LISTED_CHANGES = 5
 const LONGEST_RUN_MS = 6 * 60 * 60 * 1000
 
@@ -54,6 +56,8 @@ export interface WorktreeGit {
   removeDirectory: (tree: string) => void
   prune: () => void
   park: (tree: string) => string | null
+  take: (parked: string, target: string) => boolean
+  forgetDeadMoves: () => void
 }
 
 export interface EndedTree {
@@ -107,6 +111,11 @@ function saveTree(tree: string, into: string): SavedTree {
 export function gitWorktrees(repo: string, capacity = FREE_TREE_CAPACITY): WorktreeGit {
   return {
     park: tree => parkedOrNull(repo, tree, capacity),
+    take: (parked, target) => {
+      mkdirSync(path.dirname(target), { recursive: true })
+      return takeParkedTree(git, repo, parked, target)
+    },
+    forgetDeadMoves: () => forgetDeadMoves(git, repo),
     linked: () => git(repo, ['worktree', 'list', '--porcelain']).split('\n').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length)).slice(1),
     status: tree => git(tree, ['status', '--porcelain']),
     save: saveTree,
@@ -165,18 +174,8 @@ export interface PoolPlaces {
   homes: readonly string[]
 }
 
-function gitDirOf(tree: string): string | null {
-  const pointer = path.join(tree, '.git')
-  if (!existsSync(pointer))
-    return null
-  if (lstatSync(pointer).isDirectory())
-    return pointer
-  const named = GIT_POINTER.exec(readFileSync(pointer, 'utf8'))?.[1]?.trim()
-  return named === undefined ? pointer : canonical(path.resolve(tree, named))
-}
-
 function changedAt(where: string): number {
-  return existsSync(where) ? lstatSync(where).mtimeMs : 0
+  return lstatSync(where, { throwIfNoEntry: false })?.mtimeMs ?? 0
 }
 
 function lastChangeOf(tree: string, gitDir: string | null): number {
@@ -189,9 +188,9 @@ function workWithoutGit(tree: string): string | null {
 }
 
 function workIn(tree: Pooled): string | null {
-  if (tree.gitDir === null)
-    return workWithoutGit(tree.path)
   try {
+    if (tree.gitDir === null)
+      return workWithoutGit(tree.path)
     const changes = changesOf(git(tree.path, ['status', '--porcelain', '--untracked-files=normal']))
     if (changes.length > 0)
       return `${changes.length} uncommitted change(s): ${changes.slice(0, LISTED_CHANGES).join(', ')}`
@@ -201,6 +200,10 @@ function workIn(tree: Pooled): string | null {
   catch (error) {
     return `git cannot say whether it holds work: ${failureOf(error)}`
   }
+}
+
+function isParked(tree: string): boolean {
+  return path.basename(path.dirname(tree)) === FREE_TREES
 }
 
 function pooled(member: PoolMember, where: string, holder: string, cardId: number | null, gitDir: string | null): Pooled {
@@ -228,9 +231,9 @@ export class TreePool {
   private sweep(reads: PoolReads): EndedTree[] {
     const trees = [...this.cardAndReviewTrees(), ...this.preflightTrees()]
     const pool = [...trees, ...this.store()].sort((a, b) => a.changedAt - b.changedAt)
-    const steps: EndedTree[] = []
-    let count = trees.length
-    let bytes = pool.reduce((sum, each) => sum + each.bytes, 0)
+    const { steps, stuck } = this.leftoversRemoved()
+    let count = trees.length + stuck.length
+    let bytes = [...pool, ...stuck].reduce((sum, each) => sum + each.bytes, 0)
     for (const oldest of pool) {
       const tooHeavy = bytes > this.ceiling.bytes
       if (!tooHeavy && count <= this.ceiling.trees)
@@ -240,11 +243,15 @@ export class TreePool {
         continue
       const work = oldest.member === 'store' ? null : workIn(oldest)
       if (work !== null) {
-        steps.push({ cardId: oldest.cardId, path: oldest.path, left: null, holdsWork: work })
+        if (existsSync(oldest.path))
+          steps.push({ cardId: oldest.cardId, path: oldest.path, left: null, holdsWork: work })
         continue
       }
-      const left = this.removed(oldest)
-      steps.push({ cardId: oldest.cardId, path: oldest.path, left, evicted: `the tree pool is over its ceiling: ${count} trees of ${this.ceiling.trees}, ${gib(bytes)} of ${gib(this.ceiling.bytes)}` })
+      const own = isParked(oldest.path) ? this.takenOut(oldest) : oldest
+      if (own === null)
+        continue
+      const left = this.removed(own)
+      steps.push({ cardId: oldest.cardId, path: left === null ? oldest.path : own.path, left, evicted: `the tree pool is over its ceiling: ${count} trees of ${this.ceiling.trees}, ${gib(bytes)} of ${gib(this.ceiling.bytes)}` })
       if (left !== null)
         continue
       bytes -= oldest.bytes
@@ -255,9 +262,28 @@ export class TreePool {
     return steps
   }
 
+  private leftoversRemoved(): { steps: EndedTree[], stuck: Pooled[] } {
+    const places = [CARD_TREES, CARD_TREES_BEFORE_THE_BUS, REVIEW_TREES, DRY_RUN_TREES].map(kind => path.join(canonical(rootOfKind(kind, this.places)), LEAVING_TREES))
+    const leftovers = places.flatMap(place => directoriesIn(place).map(name => path.join(place, name))).map(tree => pooled('tree', tree, tree, null, gitDirOf(tree)))
+    const tried = leftovers.filter(tree => !tree.offLimits).map((tree) => {
+      if (tree.gitDir !== null)
+        forgetDeadMove(tree.gitDir)
+      return { tree, left: this.removed(tree) }
+    })
+    return {
+      steps: tried.map(({ tree, left }) => ({ cardId: null, path: tree.path, left, evicted: LEFT_BY_A_DEAD_NODE })),
+      stuck: tried.filter(({ left }) => left !== null).map(({ tree }) => tree),
+    }
+  }
+
+  private takenOut(parked: Pooled): Pooled | null {
+    const place = path.join(path.dirname(path.dirname(parked.path)), LEAVING_TREES, `${path.basename(parked.path)}-${randomUUID()}`)
+    return this.git.take(parked.path, place) ? { ...parked, path: place, holder: place } : null
+  }
+
   private foldersInTheRoots(): string[] {
     const under = (kind: string): string => canonical(rootOfKind(kind, this.places))
-    const foldersOf = (root: string): string[] => directoriesIn(root).filter(name => name !== HELD_TREES && name !== FREE_TREES).map(name => path.join(root, name))
+    const foldersOf = (root: string): string[] => directoriesIn(root).filter(name => !NOT_CARD_TREES.includes(name)).map(name => path.join(root, name))
     const cardRoots = [under(CARD_TREES), under(CARD_TREES_BEFORE_THE_BUS)]
     const reviewRoots = [under(REVIEW_TREES), under(DRY_RUN_TREES)]
     const reviewing = reviewRoots.flatMap(foldersOf).filter(folder => existsSync(path.join(folder, '.git')) || existsSync(path.join(folder, INSTALLED)))
@@ -328,7 +354,7 @@ export class TreePool {
       return tree.changedAt < longestRunAgo
     if (this.isReviewTree(tree.path))
       return tree.changedAt < longestRunAgo && !reads.sessionBeatSince(path.basename(tree.path), new Date(longestRunAgo).toISOString())
-    return path.basename(path.dirname(tree.path)) === FREE_TREES || (tree.cardId !== null && reads.cardEnded(tree.cardId))
+    return isParked(tree.path) || (tree.cardId !== null && reads.cardEnded(tree.cardId))
   }
 
   private isReviewTree(tree: string): boolean {
@@ -356,6 +382,7 @@ export class EndedCardTrees {
   }
 
   free(): EndedTree[] {
+    this.git.forgetDeadMoves()
     const freed = this.git.linked().filter(tree => !isOffLimits(tree) && existsSync(tree)).flatMap((tree) => {
       const cardId = this.endedOwnerOf(canonical(tree))
       return cardId === null ? [] : [{ cardId, path: tree, ...this.freeTree(tree, cardId) }]

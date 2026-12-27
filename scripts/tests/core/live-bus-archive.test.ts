@@ -1,5 +1,5 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +9,7 @@ import { BuildCursor } from '../../cli/board-page/sections.js'
 import { busJson, cursorReadsOf, printBoard } from '../../cli/board-root.js'
 import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCardOf, archivedCards, archivedEventsOf, archivedInState, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { archivePathOf } from '../../core/bus-path.js'
+import { archivePathOf, machineBusPath } from '../../core/bus-path.js'
 import { REBUILD_RULES } from '../../core/bus-readings.js'
 import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
 import { AMEND_SOURCE, unsatisfiedDependencies } from '../../core/card-automaton.js'
@@ -29,8 +29,9 @@ import { expireDecisions } from '../../policy/decisions/index.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mutationSurvivorsWatch, ownerOfPull } from '../../supervisor/composition-merge.js'
-import { busProjections, decisionsOfTheBus, LAUNCH_BUS, recordDecision, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, decisionsOfTheBus, LAUNCH_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
+import { recordDecision } from '../bus/decisions-on.js'
 import { sha } from '../bus/github-fake.js'
 
 const ENDED_AT = '2026-11-04T10:00:00.000Z'
@@ -508,7 +509,7 @@ describe('what the archive keeps live and what still reads it', () => {
     reduce(live.db, 'pending', busProjections())
     expect(cardLives(LAUNCH_BUS.launches(live.db)).get(7100)).toMatchObject({ closed: false })
 
-    recordDecision(live.db, { ts: ENDED_AT, decisionId: 74, text: 'allow-live launch', cards: [] })
+    recordDecision(live.db, { ts: ENDED_AT, decisionId: 74, text: 'allow-live launch', cards: [] }, DECISION_EVENT_READS)
     reduce(live.db, 'pending', busProjections())
     expect(cardLives(LAUNCH_BUS.launches(live.db)).get(7100)).toMatchObject({ closed: true })
   })
@@ -664,7 +665,7 @@ function answerWait(db: DatabaseSync, id: string, answer: string): void {
 }
 
 function decide(db: DatabaseSync, decisionId: number, cards: number[], text = 'go on', ts: string = ENDED_AT): void {
-  recordDecision(db, { ts, decisionId, text, cards })
+  recordDecision(db, { ts, decisionId, text, cards }, DECISION_EVENT_READS)
 }
 
 function emptyBus(): Bench {
@@ -719,6 +720,24 @@ function damaged({ db }: Bench): void {
     db.exec(`INSERT INTO decisions${suffix} (decision_id, text, scope, source, event_id) VALUES (1, 'go on', '[${MERGED}]', 'owner', ${cameBack}); UPDATE owner_waits${suffix} SET state = 'open', answer = NULL`)
   }
   db.exec(`DELETE FROM projection_dirty; DELETE FROM projection_watermarks WHERE ${RULES_MARK}`)
+}
+
+function closeBench(live: Bench): void {
+  live.db.close()
+  opened.splice(opened.indexOf(live.db), 1)
+}
+
+function busOfAnEarlierVersion(archivedDecisions: number[]): Bench {
+  const live = emptyBus()
+  for (const decisionId of [1, 2, 3])
+    decide(live.db, decisionId, [])
+  reduced(live.db)
+  live.db.exec(`ALTER TABLE decisions ADD COLUMN state TEXT NOT NULL DEFAULT 'in-force'; UPDATE decisions SET state = 'archived' WHERE decision_id IN (${archivedDecisions.join(', ')})`)
+  return live
+}
+
+function columnsOfDecisions(db: DatabaseSync): unknown[] {
+  return valuesOf(db, `SELECT name FROM pragma_table_info('decisions') ORDER BY cid`)
 }
 
 function startedAgain(live: Bench): Bench {
@@ -796,6 +815,60 @@ describe('a rebuild of the projections brings nothing ended back', () => {
       expect(events(db, { types: [DECISION_EXPIRED] }).map(event => event.data)).toEqual([1, 2].map(decision_id => ({ decision_id, reason: 'archived' })))
       db.close()
     }
+  })
+
+  it('an upgraded bus has the columns of this code and its replay matches it', () => {
+    const live = busOfAnEarlierVersion([1, 2])
+    const born = columnsOfDecisions(emptyBus().db)
+    expect(columnsOfDecisions(live.db)).not.toEqual(born)
+    closeBench(live)
+
+    const first = SUPERVISOR_BUS.openBus(live.busPath)
+    opened.push(first)
+    expect(columnsOfDecisions(first)).toEqual(born)
+    expect(valuesOf(first, 'SELECT decision_id FROM decisions')).toEqual([3])
+    expect(events(first, { types: [DECISION_EXPIRED] }).map(event => event.data)).toEqual([1, 2].map(decision_id => ({ decision_id, reason: 'archived' })))
+    reduced(first)
+    expect(valuesOf(first, 'SELECT decision_id FROM decisions')).toEqual([3])
+    expect(replayDifferences(first, busProjections()).differences).toEqual([])
+    const [dump, last] = [projectionDump(first), lastEventId(first)]
+
+    const second = SUPERVISOR_BUS.openBus(live.busPath)
+    opened.push(second)
+    expect([columnsOfDecisions(second), projectionDump(second), lastEventId(second)]).toEqual([born, dump, last])
+  })
+
+  it('an upgraded bus with no archived decision loses the old column too', () => {
+    const live = busOfAnEarlierVersion([])
+    closeBench(live)
+
+    const db = SUPERVISOR_BUS.openBus(live.busPath)
+    opened.push(db)
+    expect(columnsOfDecisions(db)).toEqual(columnsOfDecisions(emptyBus().db))
+    expect(events(db, { types: [DECISION_EXPIRED] })).toEqual([])
+    reduced(db)
+    expect(valuesOf(db, 'SELECT decision_id FROM decisions')).toEqual([1, 2, 3])
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('the code of a linked worktree leaves the old column of the live bus to main', () => {
+    const live = busOfAnEarlierVersion([])
+    closeBench(live)
+    const home = path.dirname(live.busPath)
+    const busPath = machineBusPath(home)
+    const [main, linked] = [path.join(home, 'main'), path.join(home, 'linked')]
+    for (const dir of [path.dirname(busPath), path.join(main, '.git'), linked])
+      mkdirSync(dir, { recursive: true })
+    renameSync(live.busPath, busPath)
+    writeFileSync(path.join(linked, '.git'), 'gitdir: elsewhere')
+    const columnsOpenedFrom = (codeDir: string): unknown[] => {
+      const db = SUPERVISOR_BUS.openBus(busPath, { home, codeDir })
+      opened.push(db)
+      return columnsOfDecisions(db)
+    }
+
+    expect(columnsOpenedFrom(linked)).toContain('state')
+    expect(columnsOpenedFrom(main)).not.toContain('state')
   })
 
   it('a closed wait of an archived card, or of the pull request of a dropped one, does not open again', () => {

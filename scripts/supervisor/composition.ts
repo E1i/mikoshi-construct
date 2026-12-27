@@ -15,7 +15,7 @@ import type { PrOrderTick } from '../core/order/turn.js'
 import type { Derived, MayRequeue, QueuedTask, QueueSource } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
 import type { ReportBus } from '../core/report.js'
-import type { DecisionJournal, DecisionPort, DecisionRepository, OwnerDecision } from '../core/repositories/decision-repository.js'
+import type { DecisionJournal, DecisionPort, DecisionRepository } from '../core/repositories/decision-repository.js'
 import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { CardsSelected, NodeCandidates, QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { RoundPort } from '../core/repositories/round-repository.js'
@@ -66,7 +66,7 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { closeOpenWaitsOfCard, foldsOver, followedBy, waitClosedBefore, waitRowsOf } from '../core/card-wait-rows.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
-import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, headPassed, inTransaction, lastBoardBeat, liftHeldAtOpen, mergeOfPr, openBoardBeatWriter, openBus as openBusFile, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
+import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, headPassed, inTransaction, lastBoardBeat, liftHeldAtOpen, mergeOfPr, openBoardBeatWriter, openBus as openBusFile, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration, schemaIsLeftToMain } from '../core/db.js'
 import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, BY_CARD, BY_PR, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, eventsSince, lastEventId, lastMainSha, lastPer, lastPrLifecycleEvent, lastStatusSetOnHead, lastTsPerActor, latest, latestPrInTheBus, latestTs, mergeRecordOf, ofCard, ofPr, openPrsAmong, processBeats, REVIEWS_OF_A_PR, reviewsOfPr, shardUsedByRun, signStampsSince, unanswered, unendedWindowShardRows, unspentShardRows } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
@@ -86,7 +86,7 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
-import { decisionJournalOf, decisionRepositoryOf, endDecisionsArchivedByAnEarlierVersion } from '../core/repositories/decision-repository.js'
+import { decisionJournalOf, decisionRepositoryOf, dropTheStateOfAnEarlierVersion, endDecisionsArchivedByAnEarlierVersion } from '../core/repositories/decision-repository.js'
 import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
 import { nodeRepositoryOf } from '../core/repositories/node-repository.js'
 import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
@@ -110,7 +110,7 @@ import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../nodes/launch/card-lives.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
-import { BusDecisions, DECISION_FOLDS, recordDecision as recordDecisionIn } from '../policy/decisions/index.js'
+import { BusDecisions, DECISION_FOLDS } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
 import { activeWindowShards, cardDecisionCommand, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
@@ -160,6 +160,8 @@ export type BusConnection = ReturnType<typeof openBusFile>
 function openBus(...bus: Parameters<typeof openBusFile>): BusConnection {
   const db = openBusFile(...bus)
   endDecisionsArchivedByAnEarlierVersion(db, { appendEvent, netwatch: NETWATCH, inTransaction, reduceTheEnds: bus => void reduce(bus, 'pending', busProjections()) }, new Date())
+  if (!schemaIsLeftToMain(...bus))
+    dropTheStateOfAnEarlierVersion(db, { inTransaction })
   return db
 }
 
@@ -415,7 +417,6 @@ const decisionsInTheFolds = (db: BusConnection): DecisionRepository => decisionR
 export function decisionsOfTheBus(db: BusConnection): DecisionJournal {
   return decisionJournalOf(db, DECISION_EVENT_READS)
 }
-export const recordDecision = (db: BusConnection, decision: OwnerDecision): void => recordDecisionIn(decisionsOfTheBus(db), decision)
 
 function cardWaitParts(): OnAConnection<CardWaitParts> {
   const folds = busCardFolds()

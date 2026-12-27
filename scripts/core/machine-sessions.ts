@@ -8,7 +8,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isModelName, LIMIT_FILE_NAME, MACHINE_DIR_NAME_VARIABLE, machineDirOf } from '../ports/machine-limit-file.js'
-import { sessionLiveness } from '../ports/session-liveness.js'
+import { sessionGroupLives } from '../ports/session-liveness.js'
 
 export const MACHINE_DIR_VARIABLE = MACHINE_DIR_NAME_VARIABLE
 export const MACHINE_LIMIT_FILE = LIMIT_FILE_NAME
@@ -358,7 +358,7 @@ export function machineFileOf(dir: string, name: string): unknown {
 }
 
 export function machineSessions(exists: ProcessExists, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir(), load: MachineLoad = MEASURED_LOAD): MachineSessions {
-  return new MachineSessions(machineDir(env, home), sessionLiveness(exists), os.availableParallelism(), () => new Date(), load)
+  return new MachineSessions(machineDir(env, home), sessionGroupLives(exists), os.availableParallelism(), () => new Date(), load)
 }
 
 export function machineVitalsWriter(dir: () => string = machineDir): (at: Date, vitals: object) => void {
