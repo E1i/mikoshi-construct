@@ -43,7 +43,7 @@ export type Concept = {
   title: string
   owner: string
   axis: Axis
-  lore: string | null
+  word: string
   detectors: readonly Detector[]
 } & (BuiltOwner | ProposedOwner)
 
@@ -157,21 +157,19 @@ export function assertOwnersExport(concepts: readonly Concept[], root: string): 
     throw new Error(`a concept's owner exports the name it declares: ${faults.join('; ')}`)
 }
 
-export type LoreConflicts = Readonly<Record<string, readonly string[]>>
+export type WordConflicts = Readonly<Record<string, readonly string[]>>
 
-export function loreConflicts(concepts: readonly Pick<Concept, 'id' | 'lore'>[]): LoreConflicts {
+export function wordConflicts(concepts: readonly Pick<Concept, 'id' | 'word'>[]): WordConflicts {
   const holders = new Map<string, string[]>()
-  for (const { id, lore } of concepts) {
-    if (lore !== null)
-      holders.set(lore, [...holders.get(lore) ?? [], id])
-  }
+  for (const { id, word } of concepts)
+    holders.set(word, [...holders.get(word) ?? [], id])
   return Object.fromEntries([...holders].filter(([, ids]) => ids.length > 1).sort(([a], [b]) => a.localeCompare(b)))
 }
 
-export function assertNoLoreConflict(concepts: readonly Pick<Concept, 'id' | 'lore'>[]): void {
-  const conflicts = Object.entries(loreConflicts(concepts))
+export function assertNoWordConflict(concepts: readonly Pick<Concept, 'id' | 'word'>[]): void {
+  const conflicts = Object.entries(wordConflicts(concepts))
   if (conflicts.length > 0)
-    throw new Error(`one lore name per concept: ${conflicts.map(([lore, ids]) => `${lore} is held by ${ids.join(', ')}`).join('; ')}`)
+    throw new Error(`one word per concept: ${conflicts.map(([word, ids]) => `${word} is held by ${ids.join(', ')}`).join('; ')}`)
 }
 
 const PROCESS_TABLE_OWNER = 'scripts/ports/process-table.ts'
@@ -390,7 +388,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'OsProcessTable',
     axis: 'architecture',
-    lore: null,
+    word: 'process table',
     detectors: [programCall(PROCESS_TABLE_PROGRAMS), declaredFunction(/^parsePs$/)],
   },
   {
@@ -400,7 +398,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'pidAlive',
     axis: 'architecture',
-    lore: null,
+    word: 'pid alive',
     detectors: [pidProbe()],
   },
   {
@@ -410,7 +408,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'liveSessionIn',
     axis: 'architecture',
-    lore: null,
+    word: 'live session',
     detectors: [
       declaredFunction(/^liveSession(?!s$)/),
       declaredFunction(/^(?:sessionGroupLives|markedSessionRuns|sessionLiveness|isSessionAlive)$/),
@@ -424,7 +422,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'layersOf',
     axis: 'architecture',
-    lore: null,
+    word: 'layer',
     detectors: [declaredFunction(/^(?:(?:declared)?[lL]ayers?(?:Id)?(?:In|Of)(?:[A-Z]\w*)?|layersReachedBy\w+)$/)],
   },
   {
@@ -434,7 +432,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'inForceDecisions',
     axis: 'architecture',
-    lore: null,
+    word: 'decision',
     detectors: [
       literal(text => text === 'owner-decisions.md', 'the file name owner-decisions.md'),
       called(['parseDecisions', 'decisionsFileOf']),
@@ -449,7 +447,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'statusOf',
     axis: 'architecture',
-    lore: null,
+    word: 'handoff status',
     detectors: [
       regexLiteral(HANDOFF_STATUS_LINE, 'a regex over the STATUS line'),
       literal(text => text === 'STATUS', 'the label STATUS'),
@@ -465,7 +463,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'ciOf',
     axis: 'architecture',
-    lore: null,
+    word: 'CI reading',
     detectors: [
       declaredFunction(/^(?:ciOf|ciOfRuns|failedChecksOf|failedJobLog|ciLogForPrompt)$/),
       propertyRead('statusCheckRollup'),
@@ -482,7 +480,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'GENERATED_FILES',
     axis: 'architecture',
-    lore: null,
+    word: 'generated file',
     detectors: [literal(text => GENERATED_PATH_SET.has(text.replace(LEADING_PARENTS, '')), 'a generated path by its literal')],
   },
   {
@@ -492,7 +490,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'pnpmCommand',
     axis: 'interface',
-    lore: null,
+    word: 'owner command',
     detectors: [
       outside(COMMANDS_A_GENERATED_REPOSITORY_RUNS, toldToTheOwner(literal(text => PNPM_COMMAND.test(text), 'a pnpm command in a string'))),
       outside(COMMANDS_A_GENERATED_REPOSITORY_RUNS, toldToTheOwner(literal(namesAConstructCommand, 'a construct command in a string'))),
@@ -505,7 +503,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'processGit',
     axis: 'architecture',
-    lore: null,
+    word: 'git',
     detectors: [outside(GIT_BEYOND_THE_PORT, programCall(['git']))],
   },
   {
@@ -515,7 +513,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'BusRead',
     axis: 'architecture',
-    lore: null,
+    word: 'bus read',
     detectors: [exceptOwnersOwnTables(literal(readsABusTable, 'SQL reading a bus table'))],
   },
   {
@@ -525,7 +523,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'dispatchRequest',
     axis: 'architecture',
-    lore: null,
+    word: 'window request',
     detectors: [entriesOfTable(WINDOW_REQUESTS, 'executors', 'a request kind inside the class:')],
   },
   {
@@ -535,7 +533,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'AnswerOutcomes',
     axis: 'architecture',
-    lore: null,
+    word: 'duty',
     detectors: [
       declaredIn(ANSWER_EXECUTOR, 'choosing the source', ['sourceOf', 'redWitness', 'boundDecisions', 'closedWaitLines', 'dirtyOnHead', 'conflict']),
       declaredIn(ANSWER_EXECUTOR, 'publishing', ['published', 'leftDirty', 'leftNothing']),
@@ -554,7 +552,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'Card',
     axis: 'architecture',
-    lore: null,
+    word: 'card',
     detectors: [],
   },
   {
@@ -564,7 +562,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'TASKS_PROJECTION',
     axis: 'architecture',
-    lore: null,
+    word: 'task',
     detectors: [],
   },
   {
@@ -574,7 +572,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'chooseLane',
     axis: 'architecture',
-    lore: null,
+    word: 'lane',
     detectors: [],
   },
   {
@@ -584,7 +582,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'activeWindowShards',
     axis: 'architecture',
-    lore: null,
+    word: 'shard',
     detectors: [],
   },
   {
@@ -594,7 +592,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'runSupervisor',
     axis: 'architecture',
-    lore: null,
+    word: 'Ghost',
     detectors: [],
   },
   {
@@ -604,7 +602,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'waitRowsOf',
     axis: 'architecture',
-    lore: null,
+    word: 'wait',
     detectors: [],
   },
   {
@@ -614,7 +612,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExists: true,
     ownerExport: 'STOP_REASONS',
     axis: 'architecture',
-    lore: null,
+    word: 'stop',
     detectors: [],
   },
 ]

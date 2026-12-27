@@ -244,7 +244,7 @@ export interface BusFailure {
   behind?: boolean
 }
 
-export interface BusWait {
+export interface BusDelay {
   reason: string
   until: string
 }
@@ -301,7 +301,7 @@ export interface BusDecisionWait {
 export interface BusTaskContract<Q extends string, T> {
   assertHeld: (db: DatabaseSync, lease: BusLease<Q>) => void
   completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<Q>, outcome: BusEventDraft[]) => void
-  waitTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<Q>, wait: BusWait, context?: BusEventDraft[]) => BusQueued
+  delayTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<Q>, wait: BusDelay, context?: BusEventDraft[]) => BusQueued
   failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<Q>, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
   releaseTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<Q>, reason: string, context?: BusEventDraft[]) => void
   isStaleLease: (error: unknown) => boolean

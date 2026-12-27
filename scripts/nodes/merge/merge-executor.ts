@@ -1,5 +1,5 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusAfterFailure, BusContract, BusDecisionWait, BusEventDraft, BusFailure, BusLease, BusNeedsUpdate, BusOwnerAsk, BusQuestionOpen, BusTaskContract, BusWait, BusWaitLift, WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusContract, BusDecisionWait, BusDelay, BusEventDraft, BusFailure, BusLease, BusNeedsUpdate, BusOwnerAsk, BusQuestionOpen, BusTaskContract, BusWaitLift, WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
 import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { MergePr, MergeRepository } from '../../core/repositories/merge-repository.js'
 import type { CardFields } from '../../intake/card-contract.js'
@@ -99,7 +99,7 @@ export interface MergeTasks {
   complete: (ts: string, lease: Lease, outcome: BusEventDraft[]) => void
   fail: (ts: string, lease: Lease, failure: BusFailure, context: BusEventDraft[]) => BusAfterFailure
   release: (ts: string, lease: Lease, reason: string, context: BusEventDraft[]) => void
-  wait: (ts: string, lease: Lease, wait: BusWait, context: BusEventDraft[]) => void
+  wait: (ts: string, lease: Lease, wait: BusDelay, context: BusEventDraft[]) => void
   append: (event: BusEventDraft) => void
   openOwnerWait: (closedWaits: readonly string[], ts: string, actor: string, ask: MergeOwnerAsk) => void
 }

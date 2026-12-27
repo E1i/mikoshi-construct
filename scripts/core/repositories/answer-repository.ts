@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusContract, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease, BusOwnerAsk, BusQueued, BusWait } from '../bus-contract.js'
+import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusContract, BusDelay, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease, BusOwnerAsk, BusQueued } from '../bus-contract.js'
 import type { HoldBus, QueueTaskRow } from '../card-hold.js'
 import type { CardBus, CardBusTask, CardReads, EitherJournal, EventsWhere } from '../card-reads.js'
 import type { NobodyHoldsBus } from '../cards-nobody-holds.js'
@@ -55,7 +55,7 @@ export type AnswerTaskRow = QueueTaskRow & { state: string }
 export interface AnswerTaskBus {
   assertHeld: (db: DatabaseSync, lease: AnswerLease) => void
   completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: AnswerLease, outcome: BusEventDraft[], inTheSameCommit?: (db: DatabaseSync) => void) => void
-  waitTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: AnswerLease, wait: BusWait) => BusQueued
+  delayTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: AnswerLease, wait: BusDelay) => BusQueued
   failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: AnswerLease, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
   releaseTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: AnswerLease, reason: string, context?: BusEventDraft[], tree?: BusCarriedTree) => void
   supersedeLease: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: AnswerLease, context?: BusEventDraft[]) => BusAfterFailure
@@ -176,7 +176,7 @@ export interface AnswerRounds extends AnswerReadings {
   isStaleLease: (error: unknown) => boolean
   cutByRestart: (lease: AnswerLease) => boolean
   completeTask: (ts: string, lease: AnswerLease, outcome: BusEventDraft[], dutyInTheSameCommit?: () => void) => void
-  waitTask: (ts: string, lease: AnswerLease, wait: BusWait) => void
+  delayTask: (ts: string, lease: AnswerLease, wait: BusDelay) => void
   failTask: (ts: string, lease: AnswerLease, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
   releaseTask: (ts: string, lease: AnswerLease, reason: string, context?: BusEventDraft[], tree?: BusCarriedTree) => void
   supersedeLease: (ts: string, lease: AnswerLease, context?: BusEventDraft[]) => BusAfterFailure
@@ -358,7 +358,7 @@ export function answerRoundsOf(db: DatabaseSync, { cards, decisionsShardAt }: An
     isStaleLease: bus.isStaleLease,
     cutByRestart: lease => bus.cutByRestart(db, lease),
     completeTask: (ts, lease, outcome, dutyInTheSameCommit = () => {}) => bus.completeTask(db, cards, ts, lease, outcome, () => dutyInTheSameCommit()),
-    waitTask: (ts, lease, wait) => void bus.waitTask(db, cards, ts, lease, wait),
+    delayTask: (ts, lease, wait) => void bus.delayTask(db, cards, ts, lease, wait),
     failTask: (ts, lease, failure, silentMs, context) => bus.failTask(db, cards, ts, lease, failure, silentMs, context),
     releaseTask: (ts, lease, reason, context, tree) => bus.releaseTask(db, cards, ts, lease, reason, context, tree),
     supersedeLease: (ts, lease, context) => bus.supersedeLease(db, cards, ts, lease, context),
