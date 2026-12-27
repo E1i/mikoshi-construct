@@ -8,7 +8,7 @@ import { RISK_PREFIX } from '../../src/card/risk.js'
 import { CARD_ADMITTED } from '../core/events.js'
 import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE, UNREGISTERED_TWINS } from '../core/generated-files.js'
 import { CHANGESET_COMPANION, createdPaths, isRegisteredDerived, neverFollows, pathsOutside, reaches, withinTouches } from '../policy/touch-scope.js'
-import { portGit } from '../ports/git.js'
+import { retriedGit } from '../ports/git.js'
 
 export const OWNER_PLANS = ['owner-patch', 'owner-merge'] as const
 
@@ -201,7 +201,7 @@ function readOrNull(file: string): string | null {
 
 function listedOrNone(root: string): string[] {
   try {
-    return portGit(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(file => file !== '')
+    return retriedGit(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(file => file !== '')
   }
   catch {
     return []
