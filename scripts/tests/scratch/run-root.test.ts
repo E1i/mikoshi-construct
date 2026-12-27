@@ -10,7 +10,7 @@ import { reapOrphanRoots, reapVitestLeftovers, RUN_ROOT_PREFIX, RUN_ROOT_VARIABL
 import { inOwnOrInheritedRoot, inRunRoot, survivedTheRun } from '../../scratch/run.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const TSX = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const RUN = path.join(REPO_ROOT, 'scripts/scratch/run.ts')
 const RUN_ROOT_MODULE = path.join(REPO_ROOT, 'scripts/scratch/run-root.ts')
 const VITEST = path.join(REPO_ROOT, 'node_modules/vitest/vitest.mjs')
@@ -154,7 +154,7 @@ describe('a process that opened its own root', () => {
 
 describe('run.ts, the root quality runs in', () => {
   const run = (...argv: string[]): ReturnType<typeof spawnSync> =>
-    spawnSync(process.execPath, [TSX, RUN, 'sh', '-c', ...argv], { env: outsideEveryRunRoot(), encoding: 'utf8' })
+    spawnSync(process.execPath, ['--import', TSX_LOADER, RUN, 'sh', '-c', ...argv], { env: outsideEveryRunRoot(), encoding: 'utf8' })
   const rootIn = (stdout: unknown): string => String(stdout).trim().split('\n').at(-1)!
 
   it('passes and leaves nothing when the command creates temp directories inside the root', () => {
@@ -229,7 +229,7 @@ describe('pnpm test', () => {
     writeFileSync(path.join(project, 'vitest.config.mjs'), `export default ${JSON.stringify({ test: { globals: true, include: ['ok.test.mjs'] } })}\n`)
 
     inOwnTmpdir((outer) => {
-      const result = spawnSync(process.execPath, [TSX, RUN, process.execPath, VITEST, 'run', '--root', project, '--config', path.join(project, 'vitest.config.mjs')], { env: outsideEveryRunRootIn(outer), encoding: 'utf8' })
+      const result = spawnSync(process.execPath, ['--import', TSX_LOADER, RUN, process.execPath, VITEST, 'run', '--root', project, '--config', path.join(project, 'vitest.config.mjs')], { env: outsideEveryRunRootIn(outer), encoding: 'utf8' })
 
       expect(result.status, `${result.stdout}${result.stderr}`).toBe(0)
       expect(vitestDirsIn(outer)).toEqual([])

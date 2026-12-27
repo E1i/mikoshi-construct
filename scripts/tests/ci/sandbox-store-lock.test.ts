@@ -45,7 +45,20 @@ function readingOf(message: string): OutsideReading {
   return outsideTheChange([`${TREE_CUT_TESTS} > cuts`], outcomes, { reaches: () => false, witnesses: [WITNESS], overloaded: false })
 }
 
-function tracedInAChild(stderr: string): TraceLine[] {
+function failingOnItsOwn(stderr: string): string {
+  return `try { execFileSync(process.execPath, ['-e', ${JSON.stringify(`process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = 1`)}], { stdio: 'pipe' }) }`
+}
+
+function refusedToStart(root: string, message: string, code: string): string {
+  const refuser = path.join(root, 'refuser.mjs')
+  writeFileSync(refuser, [
+    `import childProcess from 'node:child_process'`,
+    `childProcess.execFileSync = () => { throw Object.assign(new Error(${JSON.stringify(message)}), { code: ${JSON.stringify(code)} }) }`,
+  ].join('\n'))
+  return pathToFileURL(refuser).href
+}
+
+function tracedInAChild(stderr: string, refusal?: { message: string, code: string }): TraceLine[] {
   const root = mkdtempSync(path.join(tmpdir(), 'sandbox-store-lock-'))
   roots.push(root)
   const trace = path.join(root, 'trace.jsonl')
@@ -54,10 +67,11 @@ function tracedInAChild(stderr: string): TraceLine[] {
   writeFileSync(starter, [
     `import { execFileSync } from 'node:child_process'`,
     `import process from 'node:process'`,
-    `try { execFileSync(process.execPath, ['-e', ${JSON.stringify(`process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = 1`)}], { stdio: 'pipe' }) }`,
+    failingOnItsOwn(stderr),
     `catch { process.exitCode = 7 }`,
   ].join('\n'))
-  const run = spawnSync(process.execPath, ['--import', pathToFileURL(CHILD_PRELOAD).href, starter], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', SANDBOX_TRACE: trace, SANDBOX_TRACE_FILE: TREE_CUT_TESTS, SANDBOX_TRACE_TEST: 'cuts' } })
+  const before = refusal === undefined ? [] : ['--import', refusedToStart(root, refusal.message, refusal.code)]
+  const run = spawnSync(process.execPath, [...before, '--import', pathToFileURL(CHILD_PRELOAD).href, starter], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', SANDBOX_TRACE: trace, SANDBOX_TRACE_FILE: TREE_CUT_TESTS, SANDBOX_TRACE_TEST: 'cuts' } })
   expect(run.status, run.stderr).toBe(7)
   return readFileSync(trace, 'utf8').split('\n').filter(line => line !== '').map(line => JSON.parse(line) as TraceLine)
 }
@@ -97,4 +111,10 @@ it('the line filter of the trace passes the line that carries the code', () => {
 it('the trace of a child process records the store lock pnpm was refused, and no other pnpm error', () => {
   expect(tracedInAChild(SANDBOX_TEXT)).toEqual([{ file: TREE_CUT_TESTS, test: 'cuts', refused: CODE_LINE }])
   expect(tracedInAChild('Error: ERR_PNPM_OUTDATED_LOCKFILE\n')).toEqual([])
+})
+
+it('the trace of a child process records a program the sandbox did not let execFileSync start, and no other failure to start', () => {
+  expect(tracedInAChild('', { message: 'spawnSync ps EPERM', code: 'EPERM' })).toEqual([{ file: TREE_CUT_TESTS, test: 'cuts', refused: 'spawnSync ps EPERM' }])
+  expect(tracedInAChild('', { message: 'spawnSync EPERM-reader ENOENT', code: 'ENOENT' })).toEqual([])
+  expect(tracedInAChild('EPERM: a line the program printed itself\n')).toEqual([])
 })

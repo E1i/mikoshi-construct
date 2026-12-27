@@ -12,7 +12,7 @@ const LOADER = path.join(SCRIPTS, 'core/sqlite.ts')
 const PRODUCT_OPENER = path.join(SCRIPTS, 'core/read-only-bus.ts')
 const PRODUCT_READER = path.join(REPO_ROOT, 'src/commands/cost/bus.ts')
 const DB_MODULE = path.join(SCRIPTS, 'core/db.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const OTHER_WARNING = 'a warning that is not about SQLite'
 const SQLITE_VALUE_IMPORT = /^import \{[^}]*\} from 'node:sqlite'|require\('node:sqlite'\)|getBuiltinModule\('node:sqlite'\)/m
 const PRODUCT_OPENER_IMPORT = /['"`][^'"`\n]*\/read-only-bus\.js['"`]/
@@ -32,7 +32,7 @@ function runOpeningTheBus(): ReturnType<typeof spawnSync> {
     `openBus(${JSON.stringify(path.join(root, 'bus.db'))}).close()`,
     `process.emitWarning(${JSON.stringify(OTHER_WARNING)})`,
   ].join('\n'))
-  return spawnSync(process.execPath, [TSX_CLI, script], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', NODE_NO_WARNINGS: '' } })
+  return spawnSync(process.execPath, ['--import', TSX_LOADER, script], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', NODE_NO_WARNINGS: '' } })
 }
 
 function productSources(dir: string): string[] {

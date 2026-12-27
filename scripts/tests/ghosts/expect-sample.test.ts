@@ -9,7 +9,7 @@ import { parseExpect } from '../../ladder/expect.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const EXPECT_SAMPLE = path.join(REPO_ROOT, 'scripts/ladder/expect-sample.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const DASH = String.fromCharCode(8212)
 const APPROX = String.fromCharCode(8776)
 const HEAD = '/implement x\nSketch: sketch/t @ 0123456789abcdef0123456789abcdef01234567'
@@ -62,7 +62,7 @@ function repositoryWith(ledger: string[]): string {
 }
 
 function cli(root: string, args: string[]): string[] {
-  const result = spawnSync(process.execPath, [TSX_CLI, EXPECT_SAMPLE, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root } })
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, EXPECT_SAMPLE, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root } })
   expect(result.status).toBe(0)
   return result.stdout.trimEnd().split('\n')
 }

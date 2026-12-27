@@ -11,7 +11,7 @@ import { approvalEvent, revokeEvent } from '../../ladder/approval.js'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const WORLD = path.join(REPO_ROOT, 'scripts/tests/ghosts/fixtures/world.sh')
 const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch-entry.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const CARD = 902
 const OTHER_HASH = 'b'.repeat(64)
 
@@ -61,7 +61,7 @@ function morseEvent(w: string, overrides: { card?: number, sha256?: string } = {
 }
 
 function launch(w: string, answer: string, args: string[] = []): { status: number | null, output: string } {
-  const result = spawnSync(process.execPath, [TSX_CLI, LAUNCH, '--tasks', path.join(w, 'tasks.json'), ...args], {
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, LAUNCH, '--tasks', path.join(w, 'tasks.json'), ...args], {
     input: `${answer}\n`,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(w, 'bin')}:${process.env.PATH}`, HOME: mkdtempSync(path.join(tmpdir(), 'ghosts-morse-home-')), CONSTRUCT_HANDOFF_DIR: path.join(w, 'handoff'), [BUS_DB_VARIABLE]: busPathOf(w) },
