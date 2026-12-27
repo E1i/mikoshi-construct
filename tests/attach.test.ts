@@ -417,6 +417,7 @@ describe('a carrier path that appears after the collision check is never overwri
       projectName: () => Promise.resolve(undefined),
       review: () => Promise.resolve(undefined),
       lanes: () => Promise.resolve(3),
+      mutations: () => Promise.resolve('off'),
       harnessCommand: () => Promise.resolve(HARNESS),
       confirm: () => {
         mkdirSync(path.dirname(path.join(dir, target)), { recursive: true })
@@ -653,6 +654,7 @@ describe('the commit guard: attach installs one entry in the untracked settings 
       projectName: () => Promise.resolve(undefined),
       review: () => Promise.resolve(undefined),
       lanes: () => Promise.resolve(3),
+      mutations: () => Promise.resolve('off'),
       harnessCommand: () => Promise.resolve(HARNESS),
       confirm: () => {
         writeSettings(dir, '{ nope')
@@ -698,6 +700,7 @@ function racingPrompter(beforeConfirm: () => void): Prompter {
     projectName: () => Promise.resolve(undefined),
     review: () => Promise.resolve(undefined),
     lanes: () => Promise.resolve(3),
+    mutations: () => Promise.resolve('off'),
     harnessCommand: () => Promise.resolve(HARNESS),
     confirm: () => {
       beforeConfirm()

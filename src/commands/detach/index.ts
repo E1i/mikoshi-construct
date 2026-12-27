@@ -178,6 +178,8 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
       ui.line(`  ${ui.lore.detachAlreadyAbsent(target)}`)
     if (entry === 'absent')
       ui.line(`  ${ui.lore.detachAlreadyAbsent(entryLabel)}`)
+    for (const target of ofKind(classified, 'edited'))
+      ui.line(`  ${ui.lore.detachEditedStays(target)}`)
     for (const target of leftBehind)
       ui.line(`  ${ui.lore.detachLeftBehind(target)}`)
     ui.line(ui.theme.dim(`  ${ui.lore.detachBookkeeping}`))

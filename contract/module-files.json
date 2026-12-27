@@ -2649,6 +2649,7 @@
     "tests/attach-handoff-guard.test.ts",
     "tests/attach-harness-required-check.test.ts",
     "tests/attach-harness.test.ts",
+    "tests/attach-mutations.test.ts",
     "tests/attach-no-tracked-writes.test.ts",
     "tests/attach-rerun-required-check.test.ts",
     "tests/attach-rules-every-start.test.ts",

@@ -119,6 +119,7 @@ function scripted(script: Script): { prompter: Prompter, asked: string[] } {
       projectName: () => answer('name'),
       review: () => answer('review'),
       lanes: () => answer('lanes'),
+      mutations: () => Promise.resolve(undefined),
       confirm: () => answer('confirm'),
       harnessCommand: () => Promise.resolve(null),
     },
