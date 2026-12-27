@@ -83,7 +83,7 @@ export class LaunchNode extends Node<LaunchStep> {
 
   constructor({ db, ...parts }: LaunchNodeParts, repository: NodeRepository) {
     super(LAUNCH_NODE.kind, { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs })
-    this.duty = new LaunchDuty(LAUNCH_BUS, { actor: this.actor, cards: () => this.supply.cards, waitOn: (lease, reason, until) => this.waitOn(lease, reason, until) }, { ...parts, launches: LAUNCH_BUS.launches(db) }, [new StoredProcessTable(machineProcesses(), undefined, Date.now), Date.now])
+    this.duty = new LaunchDuty(LAUNCH_BUS, { actor: this.actor, cards: () => this.supply.cards, delayOn: (lease, reason, until) => this.delayOn(lease, reason, until) }, { ...parts, launches: LAUNCH_BUS.launches(db) }, [new StoredProcessTable(machineProcesses(), undefined, Date.now), Date.now])
     this.declare(LAUNCH_NODE)
   }
 

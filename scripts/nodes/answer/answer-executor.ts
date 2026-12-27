@@ -338,7 +338,7 @@ export class AnswerExecutor {
   private waitingForTheLiveSession(lease: Lease, live: string): AnswerOutcome {
     const until = holdRecheckAt(this.parts.clock())
     console.log(`${PREFIX}card #${lease.cardId}: ${live}; the answer waits until ${until} and goes once that session ends`)
-    this.answers.waitTask(this.ts(), lease, { reason: LIVE_SESSION_IN_THE_TREE, until })
+    this.answers.delayTask(this.ts(), lease, { reason: LIVE_SESSION_IN_THE_TREE, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason: LIVE_SESSION_IN_THE_TREE, until }
   }
 

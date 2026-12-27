@@ -109,7 +109,7 @@ export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract
     storeOf(db).events({ types: [type], card }).filter(event => admits(event.data ?? {})).at(-1)
   return {
     ...contract,
-    ...tasks as unknown as Pick<AnswerBus, 'assertHeld' | 'completeTask' | 'waitTask' | 'failTask' | 'releaseTask' | 'supersedeLease' | 'cutByRestart' | 'liftHeldAtOpen'>,
+    ...tasks as unknown as Pick<AnswerBus, 'assertHeld' | 'completeTask' | 'delayTask' | 'failTask' | 'releaseTask' | 'supersedeLease' | 'cutByRestart' | 'liftHeldAtOpen'>,
     unmergedDependenciesOf: tasks.unmergedDependenciesOf,
     events: (db, query) => storeOf(db).events(query),
     latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
@@ -248,8 +248,8 @@ export class AnswerNodeOnFakeStore extends QueueNodeOnFakeStore {
     const { amendNotFolded, verdictNotRecorded } = this.wiring.reasons
     const untilTheNextTick = new Date(this.answer.clock().getTime() + this.wiring.supply.cadence.tickMs).toISOString()
     if (this.wiring.bodyNotFoldedYet(this.wiring.contract, this.db, lease.cardId))
-      return this.waitOn(lease, amendNotFolded, untilTheNextTick)
-    return this.verdictNotRecordedYet(lease) ? this.waitOn(lease, verdictNotRecorded, untilTheNextTick) : null
+      return this.delayOn(lease, amendNotFolded, untilTheNextTick)
+    return this.verdictNotRecordedYet(lease) ? this.delayOn(lease, verdictNotRecorded, untilTheNextTick) : null
   }
 
   private verdictNotRecordedYet(lease: Lease): boolean {
