@@ -9,12 +9,12 @@ import { cardChain } from '../../cli/card-chain.js'
 import { runSlot } from '../../cli/slot.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_STARTED, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
+import { runTaskStart } from '../../ladder/task-start.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { runTaskStart } from '../../ports/task-start.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const FILES_WITH_A_REPOSITORY = ['scripts/ports/netwatch.ts', 'scripts/ports/task-start.ts', 'scripts/cli/card-chain.ts', 'scripts/cli/slot.ts']
+const FILES_WITH_A_REPOSITORY = ['scripts/ports/netwatch.ts', 'scripts/ladder/task-start.ts', 'scripts/cli/card-chain.ts', 'scripts/cli/slot.ts']
 const OPEN_PR = 900
 const GONE_PR = 899
 const CARD = '#41 task-41 [implement/ghosts/S/cheap/auto] · depends — · blocks —'

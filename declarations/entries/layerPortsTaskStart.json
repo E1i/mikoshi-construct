@@ -1,7 +1,7 @@
 {
   "entry": "layerPortsTaskStart",
   "group": null,
-  "path": "scripts/ports/task-start.ts",
+  "path": "scripts/ladder/task-start.ts",
   "layer": "ghosts",
   "lists": []
 }

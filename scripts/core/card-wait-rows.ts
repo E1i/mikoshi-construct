@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Fold, StoredEvent } from './stored-event.js'
 import { DROPPED_CARD } from './card-automaton.js'
-import { CLOSED_WAIT, OPEN_WAIT } from './stored-event.js'
+import { CLOSED_WAIT, OPEN_WAIT, OWNER_WAITS } from './stored-event.js'
 
 export interface StandingWaitAsk {
   id: string
@@ -90,6 +90,16 @@ const CLOSED = `UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, eve
 const CLOSED_WHERE_OPEN = `${CLOSED} WHERE state = '${OPEN_WAIT}'`
 const ANSWERED = `${CLOSED_WHERE_OPEN} AND (event_id IN (SELECT value FROM json_each(?)) OR (need IN ('decision', 'command') AND card_id IN (SELECT value FROM json_each(?)) AND (json_array_length(?) = 0 OR id IN (SELECT value FROM json_each(?)))))`
 const ON_PRS_OF_THE_DROPPED_CARD = `${CLOSED_WHERE_OPEN} AND pr IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM cards WHERE card_id = ? AND state = '${DROPPED_CARD}')`
+const A_WAIT_CLOSED_BEFORE = `SELECT 1 FROM ${OWNER_WAITS} WHERE id = ? AND state = '${CLOSED_WAIT}' AND event_id < ? LIMIT 1`
+const OPEN_WAITS_OF_A_CARD_CLOSED = `UPDATE ${OWNER_WAITS} SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ?`
+
+export function waitClosedBefore(db: DatabaseSync, id: string, eventId: number): boolean {
+  return db.prepare(A_WAIT_CLOSED_BEFORE).get(id, eventId) !== undefined
+}
+
+export function closeOpenWaitsOfCard(db: DatabaseSync, cardId: number, answer: string, eventId: number): void {
+  db.prepare(OPEN_WAITS_OF_A_CARD_CLOSED).run(answer, eventId, cardId)
+}
 
 function standingBeside(db: DatabaseSync, { id, card, need, text, prefix }: StandingWaitAsk): StandingWait | null {
   const standing = db.prepare(STANDING_WAIT).get(id, id, card, card, need, text, prefix) as { id: string, same_id: number } | undefined
