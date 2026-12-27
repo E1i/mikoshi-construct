@@ -1,7 +1,7 @@
 import type { QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { SessionStart } from '../../nodes/launch/session-continuation.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from './merge-bench.js'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
@@ -109,7 +109,7 @@ async function sessionAtLine(cardId: number, options: LineOptions = {}): Promise
       return { kind: 'started', card: { ...from, session: `${from.session}-c${continued}` } }
     },
   }
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, atContextLine: () => true, warned: () => true, committed: () => true, collected: () => options.missing ?? null, reportOf: () => options.report ?? null, spendStopped: () => options.spendStopped ?? false, buildHandoff: () => order.push('built'), publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })

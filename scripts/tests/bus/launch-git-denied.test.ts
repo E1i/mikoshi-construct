@@ -1,5 +1,5 @@
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,7 +67,7 @@ async function deniedCard(cardId: number, report: string = REPORT): Promise<{ ma
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   made.tick()
-  const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => report, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), machine: machine(made), thermal: fixedThermal('nominal'), lanes: () => 4 })
   await once(node)
   made.tick()

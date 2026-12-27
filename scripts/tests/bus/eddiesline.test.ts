@@ -1,7 +1,7 @@
 import type { CardStart, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
@@ -90,7 +90,7 @@ async function launchedAtLine(made: MergeBench, cardId: number, wired = true): P
   made.tick()
   const starter = new ContinuingStarter()
   const published: string[] = []
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ...(wired ? { continuer: starter } : {}), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })

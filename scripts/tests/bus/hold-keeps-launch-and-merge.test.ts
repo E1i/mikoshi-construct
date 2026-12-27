@@ -1,6 +1,6 @@
 import type { QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -232,7 +232,7 @@ function launchNodeOn(made: MergeBench, options: SessionOptions): Omit<ExitedSes
       return { kind: 'started', card: { ...from, session: `${from.session}-c${continued}` } }
     },
   }
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, atContextLine: () => options.atContextLine ?? false, collected: () => null, reportOf: () => null, buildHandoff: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   return { node, started: () => startedSessions, bodiesAtContinuation }
 }

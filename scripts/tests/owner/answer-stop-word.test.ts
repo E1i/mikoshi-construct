@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { Executed, RequestPayload } from '../../window/requests/request.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { spawn } from 'node:child_process'
@@ -96,7 +96,7 @@ function running(made: Room): boolean {
   return made.child !== null && made.child.exitCode === null && made.child.signalCode === null
 }
 
-function processes(made: Room): ProcessTable {
+function processes(made: Room): ProcessControl {
   return { commandLine: pid => running(made) && pid === made.child!.pid ? `${process.execPath} -e setInterval ${SESSION}` : null, signalGroup: REAL_PROCESSES.signalGroup }
 }
 

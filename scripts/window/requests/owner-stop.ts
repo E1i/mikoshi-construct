@@ -1,4 +1,4 @@
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { RequestContext, RequestExecutor, RequestSlices } from './context.js'
 import type { Executed } from './request.js'
 import { launchProcess, REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
@@ -36,7 +36,7 @@ interface LeasedSession {
 
 interface StopAsked {
   context: RequestContext
-  processes: ProcessTable
+  processes: ProcessControl
   cardId: number
   reason: string | null
   ts: string
@@ -146,7 +146,7 @@ function stopLeasedSession(asked: StopAsked, held: LeasedSession): Executed {
   return { done: true, why: detail }
 }
 
-export function ownerStopExecutor(processes: ProcessTable): RequestExecutor {
+export function ownerStopExecutor(processes: ProcessControl): RequestExecutor {
   return ownerMoveExecutor('owner.stop', ({ context, cardId, payload, ts }) => {
     const asked: StopAsked = { context, processes, cardId, reason: text(payload.reason), ts }
     const start = context.openSessionOf(cardId)
