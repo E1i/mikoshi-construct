@@ -1,5 +1,5 @@
 import type { QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { RequestOutcome } from '../../window/window-requests.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -85,7 +85,7 @@ function launchNode(made: Room): LaunchNodeOnFakeStore {
     start: (card: QueuedCard): { kind: 'started', card: StartedCard } => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' } }),
     stop: () => {},
   }
-  const table: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const table: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   return new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: () => false, collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
 }
 

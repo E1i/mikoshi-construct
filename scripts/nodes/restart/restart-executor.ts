@@ -4,7 +4,7 @@ import type { ChainRow, ChainState } from '../../core/chain.js'
 import type { ChainRepository } from '../../core/repositories/chain-repository.js'
 import type { Role } from '../../core/roles.js'
 import type { reviewCandidates } from '../../supervisor/derive-queues.js'
-import type { ProcessTable } from './chain-process.js'
+import type { ProcessControl } from './chain-process.js'
 import { CLOSED_CARD, DROPPED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { messageOf } from '../../core/errors.js'
 import { CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
@@ -40,7 +40,7 @@ export interface RestartParts {
   chains: ChainRepository
   cards: Pick<CardReads, 'cardStatesAmong'>
   tasks: RestartTasks
-  processes: ProcessTable
+  processes: ProcessControl
   launchSwitchedOn: () => boolean
   clock: () => Date
 }
