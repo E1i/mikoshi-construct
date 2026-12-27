@@ -29,7 +29,8 @@ script, the acceptance check the skill runs before the ladder, the browser witne
 runner, the `browser-lab` skill and its script, the commit guard
 `.construct/commit-guard.mjs` and the shell parser it reads the command line through,
 `.construct/shell-parser.mjs`. It hides them, and `.construct/`, through a block in
-`.git/info/exclude`, so `git status` stays empty. It records what it created, with a hash per file, in
+`.git/info/exclude`, so `git status` stays empty, with one exception: the answer `ci` to the question
+about [the mutations](#mutations-in-the-ci). It records what it created, with a hash per file, in
 `.construct/attach.json`, beside how many parallel lanes the bus runs here: asked in a terminal,
 `--lanes <count>` otherwise, 3 by default.
 
@@ -48,9 +49,28 @@ absolute path, with no `~` or `$HOME`, because the entry matches the text of the
 attach added and keeps one you already had.
 
 It leaves alone every tracked file, `CLAUDE.md` and `AGENTS.md`, your lint, test and workspace
-configuration, and CI. It writes no `construct.json`, no model and no discovery markers. `.git/info/`
+configuration, and CI, unless you answer `ci` to the question about the mutations. It writes no
+`construct.json`, no model and no discovery markers. Without that answer, `.git/info/`
 and the entry in `.claude/settings.local.json` are the only places outside the fourteen files and
 `.construct/` that it touches, and nothing there is committed.
+
+## Mutations in the CI
+
+In a terminal attach asks one question, whether the CI of this repository runs the mutations: `off`,
+chosen first, or `ci`. `--mutations <ci|off>` answers it, and under `--yes` without the flag the answer is
+`off`, which changes nothing git sees. `--mutation-minutes <n>` sets how long the mutations of a pull
+request may take, 15 by default.
+
+For `ci` attach writes one file, `.github/workflows/mutations.yml`. A workflow git does not see never runs,
+so this file is not hidden: `git status` shows it, and it runs only after a person commits it. attach
+commits nothing. The workflow installs with pnpm and reads the Node version from `.nvmrc`; read it before
+you commit it, and change those steps when your repository installs another way. No merge waits for it.
+
+A file of that name that is already there, or that git tracks, is left as it is, and the answer is recorded
+as `off`. On a remote that is not GitHub attach does not ask and writes no workflow. `detach`
+removes the workflow only while it is as attach wrote it and git does not track it; otherwise it stays, and
+detach names it. `attach --upgrade` keeps the answer and renews the file, committed or not, only while it
+is as attach wrote it; commit the renewed file for the CI to run it.
 
 **The harness command is never guessed.** Pass the command your repository already uses to check a
 change, whatever its package manager: `npm test`, `yarn check`, `bun run ci`. Under `--yes`
@@ -112,6 +132,7 @@ not, for you to remove by hand.
 | adopted | you committed it (`git add -f`) | it is yours now; it stays, with its directory |
 | already absent | you deleted it | nothing to do; it is named |
 | changed | you edited it | detach refuses and removes nothing |
+| edited workflow | you edited `.github/workflows/mutations.yml` | it is yours; it stays and is named, and detach goes on |
 | to remove | untouched since attach | removed |
 
 **When detach says a file changed**, the edit is yours and detach will not throw it away. Restore the

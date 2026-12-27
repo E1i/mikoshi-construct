@@ -16,6 +16,7 @@ const ENUMERABLE_FLAG_OPTIONS: Record<string, readonly string[]> = {
   'init review': REVIEW_PROVIDERS,
   'init mutations': MUTATIONS_RUNS,
   'attach ai': AI_TARGETS,
+  'attach mutations': MUTATIONS_RUNS,
   'mutate judge format': REPORT_FORMATS,
 }
 

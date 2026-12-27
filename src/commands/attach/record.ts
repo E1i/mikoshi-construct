@@ -1,4 +1,5 @@
-import type { ServeRecord, VisualRecord } from '../../presets/index.js'
+import type { MutationsRecord } from '../../manifest.js'
+import type { MutationsRun, ServeRecord, VisualRecord } from '../../presets/index.js'
 import type { FactoryBeside } from './beside.js'
 import type { SettingsHook } from './settings.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,6 +10,8 @@ export { ATTACH_RECORD_FILE }
 export const ATTACH_LEDGER_DIR = '.construct'
 export const ATTACH_RECORD_VERSION = 4
 export const NO_HARNESS = 'none'
+export const MUTATIONS_WORKFLOW_FILE = '.github/workflows/mutations.yml'
+export const DEFAULT_ATTACH_MUTATIONS_RUN: MutationsRun = 'off'
 
 export type PushPolicy = 'none' | 'bus'
 
@@ -36,6 +39,7 @@ export interface AttachRecord {
   push?: PushPolicy
   serve?: ServeRecord
   visual?: VisualRecord
+  mutations?: MutationsRecord
 }
 
 function isHttpUrl(url: string): boolean {
