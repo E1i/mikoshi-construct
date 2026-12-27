@@ -1,6 +1,6 @@
 import type { BusWorkerIdentity } from '../../core/bus-contract.js'
 import type { RoleRepository } from '../../core/roles.js'
-import type { ProcessTable } from './chain-process.js'
+import type { ProcessControl } from './chain-process.js'
 import type { DeadChain, Lease, RestartOutcome, RestartParts, RestartTasks } from './restart-executor.js'
 import type { RoleReturned, RoleToOwner } from './role.js'
 import { switchedOn } from '../../supervisor/workers.js'
@@ -26,7 +26,7 @@ export interface RestartRepositories extends Pick<RestartParts, 'chains' | 'card
 }
 
 export interface RestartWorkerParts extends RestartRepositories {
-  processes: ProcessTable
+  processes: ProcessControl
   launchSwitchedOn: () => boolean
   clock: () => Date
   session: string
@@ -35,7 +35,7 @@ export interface RestartWorkerParts extends RestartRepositories {
 
 export interface RestartRun {
   busPath: string
-  processes: ProcessTable
+  processes: ProcessControl
   launchSwitchedOn: () => boolean
   session: string
   pause: (ms: number) => Promise<unknown>

@@ -1,6 +1,6 @@
 import type { OwnerMove } from '../../core/owner-commands.js'
 import type { QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { Executed } from '../../window/requests/request.js'
 import type { RequestOutcome } from '../../window/window-requests.js'
 import type { MergeBench } from '../bus/merge-bench.js'
@@ -134,7 +134,7 @@ function launchNode(made: Room): { node: LaunchNodeOnFakeStore, started: () => n
       made.live.delete(card.pid)
     },
   }
-  const table: ProcessTable = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
+  const table: ProcessControl = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: pid => made.live.has(pid), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   return { node, started: () => started }
 }
@@ -156,12 +156,12 @@ function answerRoundLeased(made: Room): { taskKey: string } {
   return { taskKey: lease!.taskKey }
 }
 
-function answerTable(): { processes: ProcessTable, signalled: number[] } {
+function answerTable(): { processes: ProcessControl, signalled: number[] } {
   const signalled: number[] = []
   return { signalled, processes: { commandLine: pid => pid === ANSWER_PGID && signalled.length === 0 ? 'node vitest run' : null, signalGroup: leader => signalled.push(leader) } }
 }
 
-function stopRun(made: Room, processes: ProcessTable): Executed {
+function stopRun(made: Room, processes: ProcessControl): Executed {
   const request = requestOf(['owner.stop', '--card', String(CARD)])!
   requestFromWindow(WINDOW_REQUEST_BUS, made.bench.db, now(made), 'window-1', request)
   const id = (made.bench.db.prepare('SELECT id FROM events WHERE type = ? ORDER BY id DESC LIMIT 1').get(WINDOW_REQUEST) as { id: number }).id

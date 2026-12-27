@@ -1,6 +1,6 @@
 import type { Card } from '../../../src/card/grammar.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeBench } from './merge-bench.js'
@@ -161,7 +161,7 @@ describe('moving a ladder card to cheap releases it', () => {
   it('a ladder card that waits for ladder.approval and is moved to cheap is withdrawn and queues again', async () => {
     const made = mergeBench()
     benches.push(made)
-    const gone: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const gone: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const ladder = new LadderStarter()
     const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: gone, resulted: () => true, disk: roomy, isolation: sandboxed })
     admit(made, 'ladder', 'first')
@@ -186,7 +186,7 @@ describe('moving a ladder card to cheap releases it', () => {
     const made = mergeBench()
     benches.push(made)
     let live = true
-    const processes: ProcessTable = { commandLine: () => (live ? `sh -c claude -p --session-id s-${CARD_ID}` : null), signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => (live ? `sh -c claude -p --session-id s-${CARD_ID}` : null), signalGroup: () => {} }
     const ladder = new LadderStarter(() => {
       live = false
     })
@@ -209,7 +209,7 @@ describe('moving a ladder card to cheap releases it', () => {
   it('a ladder card whose latest admission still says ladder is left running', async () => {
     const made = mergeBench()
     benches.push(made)
-    const processes: ProcessTable = { commandLine: () => `sh -c claude -p --session-id s-${CARD_ID}`, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => `sh -c claude -p --session-id s-${CARD_ID}`, signalGroup: () => {} }
     const ladder = new LadderStarter()
     const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     admit(made, 'ladder', 'first')

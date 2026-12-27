@@ -2,7 +2,7 @@ import type { LaunchStep } from '../../nodes/launch/launch-duty-contract.js'
 import type { CardStart, CardStarter, ChildExit, QueuedCard, QueuedLaunch, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { DetachedSpawn, SessionContinuer, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { NextCardDecision } from '../../nodes/launch/overlap.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { Lease } from './bus-fake.js'
@@ -520,7 +520,7 @@ describe('the launch node', () => {
     admit(made, 976, 'lane-a')
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-976' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-976' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
 
     await once(node)
@@ -545,7 +545,7 @@ describe('the launch node', () => {
     admit(made, 978, 'lane-a')
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-978' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-978' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
 
     for (let death = 1; death <= SESSION_DEATH_CAP; death++) {
@@ -571,7 +571,7 @@ describe('the launch node', () => {
     const starter = new FakeStarter()
     admit(made, 977, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
 
     await once(node)
@@ -586,7 +586,7 @@ describe('the launch node', () => {
     made.tick()
     let alive979 = true
     const signalled: number[] = []
-    const processes: ProcessTable = { commandLine: pid => pid === 979 ? (alive979 ? 'sh -c claude -p --session-id s-979' : null) : 'sh -c claude -p --session-id s-980', signalGroup: pgid => signalled.push(pgid) }
+    const processes: ProcessControl = { commandLine: pid => pid === 979 ? (alive979 ? 'sh -c claude -p --session-id s-979' : null) : 'sh -c claude -p --session-id s-980', signalGroup: pgid => signalled.push(pgid) }
     const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: card.cardId, pgid: card.cardId } }), stop: card => signalled.push(card.pgid) }
     const live = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(live)
@@ -607,7 +607,7 @@ describe('the launch node', () => {
       const made = bench()
       admit(made, 981, 'lane-a')
       made.tick()
-      const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+      const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
       const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: (_card, start) => left === 'pull-request' && start.cardId === 981, disk: roomy, isolation: sandboxed })
       await once(node)
       made.tick()
@@ -626,7 +626,7 @@ describe('the launch node', () => {
     admit(made, 1077, 'lane-a')
     made.tick()
     const result = 'result: stopped at the gate — witnesses green; quality red outside the touches'
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, endedWith: start => start.cardId === 1077 ? result : null, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -643,7 +643,7 @@ describe('the launch node', () => {
     const made = bench()
     admit(made, 1302, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -666,7 +666,7 @@ describe('the launch node', () => {
     admit(made, 1304, 'lane-a')
     made.tick()
     const starter = new FakeStarter()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -711,7 +711,7 @@ describe('the launch node', () => {
     const made = bench()
     admit(made, cardId, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: start => start.cardId === cardId ? report : null, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -774,7 +774,7 @@ describe('the launch node', () => {
     made.tick()
     const starter = new TreeStarter(tree)
     const report = `#${cardId} card-${cardId}\nresult: stopped before PR\nno PR\n${questionBlock(question, paths.length === 0 ? {} : { kind: 'outside-touches', paths })}\n`
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => report, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -894,7 +894,7 @@ describe('the launch node', () => {
     admit(made, cardId, 'lane-a')
     made.tick()
     const published: string[] = []
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, warned: () => warned, publish: (card) => {
       published.push(card.worktree)
       publish(made)
@@ -945,7 +945,7 @@ describe('the launch node', () => {
     admitTouching(1102, 'lane-a', ['tests/**', 'src/atlas/**', 'src/ui/lore.ts', 'CONTRIBUTING.md', '.changeset/**'])
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-1102' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-1102' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     admitTouching(1103, 'lane-b', ['src/ui/lore.ts', 'tests/lore.test.ts'])
@@ -972,7 +972,7 @@ describe('the launch node', () => {
     }
     admitRunning(1104, 'lane-a', ['scripts/bus/a.ts', shared], `Do the card.\n\ncorrected: touches — (absent) → ${shared} — ${COVERING_REASON}`)
     made.tick()
-    const processes: ProcessTable = { commandLine: () => 'sh -c claude -p --session-id s-1104', signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => 'sh -c claude -p --session-id s-1104', signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     admitRunning(1105, 'lane-b', ['scripts/bus/b.ts', shared], `Do the card.\n\n${runsLine([shared])}`)
@@ -986,7 +986,7 @@ describe('the launch node', () => {
     admit(made, 982, 'lane-a')
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-982' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-982' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1024,7 +1024,7 @@ describe('the launch node', () => {
     const made = bench()
     admit(made, 985, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1038,7 +1038,7 @@ describe('the launch node', () => {
     admit(made, cardId, 'lane-a')
     made.tick()
     const starter = new ContinuingStarter()
-    const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: (_card, start) => start.cardId === cardId, disk: roomy, isolation: sandboxed })
     return { node, starter }
   }
@@ -1095,7 +1095,7 @@ describe('the launch node', () => {
       treeFile: () => null,
     }
     const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
-    const processes: ProcessTable = { commandLine: () => live.size === 0 ? null : `sh -c claude -p --session-id ${[...live].at(-1)}`, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => live.size === 0 ? null : `sh -c claude -p --session-id ${[...live].at(-1)}`, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
     return { node, spawned, live }
   }
@@ -1229,7 +1229,7 @@ describe('the launch node', () => {
     made.tick()
     const starter = new TreeContinuingStarter(tree)
     const report = `#${cardId} a-card\nresult: stopped before PR\nno PR\n${questionBlock('the sandbox cannot reinstall node_modules; may the owner restore it?')}\n`
-    const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, atContextLine: () => true, reportOf: start => start.cardId === cardId ? report : null, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1281,7 +1281,7 @@ describe('the launch node', () => {
     admit(made, 1125, 'lane-a')
     made.tick()
     const starter = new ContinuingStarter()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1296,7 +1296,7 @@ describe('the launch node', () => {
     admit(made, 1126, 'lane-a')
     made.tick()
     const signalled: number[] = []
-    const processes: ProcessTable = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: pgid => signalled.push(pgid) }
+    const processes: ProcessControl = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: pgid => signalled.push(pgid) }
     const starter = new FakeStarter()
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(node)
@@ -1318,7 +1318,7 @@ describe('the launch node', () => {
       starter.stop(card)
       alive = false
     } }
-    const processes: ProcessTable = { commandLine: () => alive ? `sh -c claude -p --session-id s-${cardId}` : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? `sh -c claude -p --session-id s-${cardId}` : null, signalGroup: () => {} }
     return { node: new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: stopping, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed }), starter }
   }
 
@@ -1536,7 +1536,7 @@ describe('the launch node in ladder mode', () => {
   })
 
   it('a ladder session that ends with no result gives card.stopped and the card is queued again; the sessionless launch step does not', async () => {
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     for (const [approved, step, stops] of [[false, 'brief', 1], [true, 'launch', 0]] as const) {
       const made = bench()
       const world = approved ? approvedWorld(made) : ladderWorld(made, null)
@@ -1559,7 +1559,7 @@ describe('the launch node in ladder mode', () => {
     const world = ladderWorld(made, null)
     admit(made, LADDER_CARD, 'lane-x', [], 'ladder')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), ladder: world.starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     expect(eventsOf(made.db, CARD_STARTED)).toMatchObject([{ step: 'brief', contour: 'ladder' }])
@@ -1574,7 +1574,7 @@ describe('the launch node in ladder mode', () => {
     const world = ladderWorld(made, null)
     admit(made, LADDER_CARD, 'lane-x', [], 'ladder')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), ladder: world.starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1909,7 +1909,7 @@ describe('a session that ends on the account usage limit', () => {
 
   function limitedBench(made: MergeBench, limited: readonly number[]): { node: ProbedLaunchNode, starter: ContinuingStarter, reset: string } {
     const starter = new ContinuingStarter()
-    const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const reset = new Date(Math.ceil((made.clock.now().getTime() + RESET_AFTER_MS) / 1000) * 1000).toISOString()
     const machineDir = mkdtempSync(path.join(tmpdir(), 'usage-limit-machine-'))
     roots.push(machineDir)
@@ -2013,7 +2013,7 @@ describe('the launch node picks the next card when one ends', () => {
   }
 
   function nodeOn(made: MergeBench): LaunchNode {
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, atContextLine: card => card.session === 'at-the-line', disk: roomy, isolation: sandboxed, lanes: () => 4 })
   }
 
@@ -2243,7 +2243,7 @@ describe('the launch node picks the next card when one ends', () => {
     admitTouching(made, ENDING, [LAUNCH_WORKER])
     made.tick()
     const { starter: shift, spawned } = takingRig()
-    const gone: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const gone: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const busDir = mkdtempSync(path.join(tmpdir(), 'taking-bus-'))
     roots.push(busDir)
     const run = shiftLaunchRun(shift, { busPath: path.join(busDir, 'bus.db'), session: 'node-1', pause: async () => {}, isolation: sandboxed, launchDir: path.join(busDir, 'launch') })

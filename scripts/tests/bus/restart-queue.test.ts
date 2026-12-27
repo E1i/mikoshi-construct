@@ -1,6 +1,6 @@
 import type { ChainObservation } from '../../core/chain.js'
 import type { RoleStop } from '../../core/roles.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { RestartWorkerTasks } from '../../nodes/restart/restart-worker.js'
 import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -51,7 +51,7 @@ function restartBench(tasksOver: (tasks: RestartWorkerTasks) => RestartWorkerTas
   const dead = new Set<number>()
   const reused = new Set<number>()
   let launchOn = () => false
-  const processes: ProcessTable = {
+  const processes: ProcessControl = {
     commandLine: pid => dead.has(pid) ? null : reused.has(pid) ? 'vim notes.txt' : `node /opt/runner.js ${DIR} ${pid}`,
     signalGroup: leader => signalled.push(leader),
   }

@@ -3,7 +3,7 @@ import type { MachineSessions } from '../../core/machine-sessions.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
-import type { ProcessTable } from '../restart/chain-process.js'
+import type { ProcessControl } from '../restart/chain-process.js'
 import type { SlotFiller } from './filler.js'
 import type { LaunchHost } from './host-gate.js'
 import type { CardStarter, LaunchOutcome, Lease, StartedCard } from './launch-executor.js'
@@ -31,7 +31,7 @@ export interface LaunchDutyParts {
   session: string
   mode: 'shadow' | 'live'
   env: NodeJS.ProcessEnv
-  processes?: ProcessTable
+  processes?: ProcessControl
   pidAlive?: PidAlive
   resulted?: (card: StartedCard, start: SessionStart) => boolean
   endedWith?: (start: SessionStart) => string | null
