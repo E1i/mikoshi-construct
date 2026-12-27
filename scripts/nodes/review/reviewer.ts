@@ -19,7 +19,8 @@ import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/co
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { sessionSpawner, streamReading } from '../../ports/session.js'
-import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
+import { joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
+import { pidAlive } from '../../quality/pid-alive.js'
 import { reviewOf } from './review-record.js'
 import { missedCeilingAlarmLine, osDescendants, PREFIX, raiseCeilingAlarm, REVIEW_CEILING_MS, reviewSession, watchingDescendants } from './review-session.js'
 import { mutatedPaths } from './review-trees.js'
@@ -235,7 +236,7 @@ function renewedWhileHeld(records: ReviewStartRecords, now: () => number): (leas
 
 export function realReviewStart(records: ReviewStartRecords, env: NodeJS.ProcessEnv, table: ProcessTable, clock: () => Date, client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
   const { append, busPath } = records
-  return { env, gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(records, () => clock().getTime()), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(table), children: records.children(spawnedIdentity(table, 'joins-the-spawner', clock), clock, env), atCeiling: (lease, session) => raiseCeilingAlarm(append, clock().toISOString(), lease, session), began: (lease, session, stamp) => {
+  return { env, gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(pidAlive) }), keep: renewedWhileHeld(records, () => clock().getTime()), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(table), children: records.children(spawnedIdentity(table, 'joins-the-spawner', clock), clock, env), atCeiling: (lease, session) => raiseCeilingAlarm(append, clock().toISOString(), lease, session), began: (lease, session, stamp) => {
     const gauges = reviewSessionGauges(client, process.cwd(), session)
     recordReviewSessionBegan(append, clock().toISOString(), lease, session, gauges, stamp)
   } }

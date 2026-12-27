@@ -161,8 +161,6 @@ export async function withQualityLock(deps: LockDeps): Promise<number> {
   return exitCode
 }
 
-export { pidAlive as isAlive }
-
 function canWrite(dir: string): boolean {
   try {
     mkdirSync(dir, { recursive: true })

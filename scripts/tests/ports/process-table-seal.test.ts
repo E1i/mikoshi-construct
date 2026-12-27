@@ -145,7 +145,7 @@ describe('the seal of the process table', () => {
     const excused = [...new Set(known.filter(site => JUDGEMENT_EXCUSED_BY_KIND[site.kind] !== undefined).map(site => site.file))]
     const judgingWithoutTheirEntry = excused.filter(file => judgesByThePort(sources, known.filter(site => site.file !== file)).includes(file))
 
-    expect(judgingWithoutTheirEntry).toContain('scripts/nodes/review/reviewer.ts')
+    expect(judgingWithoutTheirEntry).toContain('scripts/supervisor/recorded-worker.ts')
     expect(judgesByThePort(sources, known)).toEqual([])
   })
 
