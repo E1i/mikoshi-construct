@@ -1,12 +1,13 @@
 import type { UnspentShardRow } from '../core/rule-reads.js'
 import type { InForceDecision } from './decisions/index.js'
 import type { CleanUpdate } from './decisions/read.js'
-import { liveQueueReaders } from './live-decision.js'
+import { liveDecisionOf } from './live-decision.js'
 import { ENDED_CARD_STATES, ownerPrDecisionOf } from './policy.js'
 import { roundLimitDecisionOf } from './round-limit-decision.js'
 import { unspentShard } from './shards.js'
 
 export interface DecisionUseReads {
+  queues: readonly string[]
   cards: () => { cardsWithAState: () => ReadonlyMap<number, string> }
   openPullRequests: () => readonly { pr: number, card_id: number | null, head: string | null }[]
   unspentShardRows: (cardId: number, pr: number | null) => readonly UnspentShardRow[]
@@ -54,7 +55,7 @@ function pullRequestReaders(reads: DecisionUseReads): MechanismReader[] {
 
 function mechanismReaders(reads: DecisionUseReads): MechanismReader[] {
   return [
-    ...liveQueueReaders().map(({ queue, live }) => ({ stops: `the ${queue} queue no longer runs live`, decides: live })),
+    ...reads.queues.map((queue): MechanismReader => ({ stops: `the ${queue} queue no longer runs live`, decides: decisions => liveDecisionOf(decisions, queue) !== null })),
     ...cardReaders(reads),
     ...pullRequestReaders(reads),
     { stops: 'the bus no longer merges an owner pull request without a shard', decides: decisions => ownerPrDecisionOf(decisions) !== null },

@@ -102,6 +102,7 @@ export interface WindowRequestReads {
   latestAnswerOf: (db: DatabaseSync, cardId: number) => QueueTaskRow & { state: string } | null
   latestTurnIdOf: (db: DatabaseSync, cardId: number) => number | null
   unspentShardRows: ShardPort['unspentShardRows']
+  queues: readonly string[]
   failuresToStop: number
   launch: LaunchReads & LaunchBinding
   windowActor: string
@@ -206,6 +207,7 @@ export interface WindowRequestRepository extends AnswerPullReads, SessionTurnRep
   pullRequestOf: (pr: number) => PrRow | null
   openPullRequests: () => PrRow[]
   unspentShardRows: ShardRules['unspentShardRows']
+  queues: readonly string[]
   failuresToStop: number
   windowActor: string
   inTransaction: <T>(work: () => T) => T
@@ -297,6 +299,7 @@ function requestReadsOf(db: DatabaseSync, port: WindowRequestPort) {
     pullRequestOf: pr => prs.ofPr(db, pr),
     openPullRequests: () => prs.open(db),
     unspentShardRows: (cardId, pr) => port.unspentShardRows(db, cardId, pr),
+    queues: port.queues,
     failuresToStop: port.failuresToStop,
     windowActor: port.windowActor,
   } satisfies Partial<WindowRequestRepository>

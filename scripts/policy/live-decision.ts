@@ -1,6 +1,5 @@
 import type { InForceDecision } from './decisions/index.js'
 import { commandFor, quotedWords } from '../core/consumer-commands.js'
-import { QUEUES } from '../core/identifiers.js'
 import { checkoutDecisionCommand, decisionCommand, OWNER_SOURCE } from './decisions/decisions.js'
 
 const OWNER_PREFIX = `${OWNER_SOURCE.replace(/[[\]]/g, '\\$&')} `
@@ -16,10 +15,6 @@ export function namesQueueLive(text: string, queue: string): boolean {
 
 export function liveDecisionOf(decisions: readonly InForceDecision[], queue: string): number | null {
   return decisions.find(decision => namesQueueLive(decision.text, queue))?.decisionId ?? null
-}
-
-export function liveQueueReaders(): { queue: string, live: (decisions: readonly InForceDecision[]) => boolean }[] {
-  return QUEUES.map(queue => ({ queue, live: decisions => liveDecisionOf(decisions, queue) !== null }))
 }
 
 export function allowLiveCommand(queue: string): string {
