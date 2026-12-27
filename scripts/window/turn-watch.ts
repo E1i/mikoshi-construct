@@ -114,7 +114,7 @@ function onceStoreOf(env: NodeJS.ProcessEnv, dir: string): string | null {
   return handoff === null ? null : path.join(path.dirname(handoff), ONCE_STORE)
 }
 
-export function realTurnWatchDeps(busPort: TurnWatchBus, client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
+export function realTurnWatchDeps(busPort: TurnWatchBus, client: SessionOwner, env: NodeJS.ProcessEnv, now: () => number, dir: string = process.cwd()): TurnWatchDeps {
   const tab = tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), busPort.busWorktreeHome))
   const handoff = sessionHandoffOf(env, os.homedir())
   const bus = defaultBusPath()
@@ -126,7 +126,7 @@ export function realTurnWatchDeps(busPort: TurnWatchBus, client: SessionOwner, e
     lastBeat: session => readTurn(busPort.turnAt, bus, turn => turn.lastBeat(session)),
     watchRunning: () => onceStore !== null && watchHeld(onceStore),
     ownCard: () => readTurn(busPort.turnAt, bus, turn => turn.ownCardWithoutPr()),
-    now: () => Date.now(),
+    now,
     err: line => console.error(`${PREFIX}${line}`),
   }
 }

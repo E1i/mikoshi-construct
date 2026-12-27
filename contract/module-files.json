@@ -1884,6 +1884,7 @@
     "scripts/tests/window/turn-watch-needs-a-running-watch.test.ts",
     "scripts/tests/window/widened-paths-survive-an-amend.test.ts",
     "scripts/tests/window/window-board-holds-no-connection.test.ts",
+    "scripts/tests/window/window-clock-and-table-seal.test.ts",
     "scripts/tests/window/window-environment-only-in-roots.test.ts",
     "scripts/tests/window/window-presence-holds-no-connection.test.ts",
     "scripts/tests/window/window-requests-hold-no-connection.test.ts",

@@ -8,11 +8,11 @@ import { TICK_MS } from '../../core/cadence.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, CARD_HELD } from '../../core/events.js'
-import { MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
+import { MACHINE_POLL_MS, machineSessions } from '../../core/machine-sessions.js'
 import { hostAlarmKey } from '../../ports/host-fault.js'
 import { thermalFree } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
-import { snapshotProcesses } from '../restart/chain-process.js'
+import { PROCESSES_NOT_GIVEN } from '../restart/chain-process.js'
 import { cardLives } from './card-lives.js'
 import { EndedSession } from './ended-session.js'
 import { EndedWithQuestions } from './ended-with-questions.js'
@@ -45,7 +45,7 @@ export class LaunchDuty {
   private readonly continuation: SessionContinuation
   private readonly running: RunningSessions
 
-  constructor(rules: LaunchRules, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchDutyParts) {
+  constructor(rules: LaunchRules, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchDutyParts, machineTable: NonNullable<LaunchDutyParts['processes']> = PROCESSES_NOT_GIVEN) {
     this.launches = launchParts.launches
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
@@ -57,7 +57,7 @@ export class LaunchDuty {
       ...parts,
       completed: rules.COMPLETED,
       cards: () => self.cards(),
-      processes: launchParts.processes ?? snapshotProcesses(machineProcesses()),
+      processes: launchParts.processes ?? machineTable,
       pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true),
     })
     this.continuation = new SessionContinuation({
