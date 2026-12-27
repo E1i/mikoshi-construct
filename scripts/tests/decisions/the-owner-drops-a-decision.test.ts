@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { decisionsDropAskOf, decisionsDropCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
 import { OWNER_ITSELF, OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
-import { dropBeforeTheBus, requestDropFromOwnerShell } from '../../policy/decisions-drop.js'
+import { dropBeforeTheBus } from '../../owner/drop-door.js'
+import { requestDropFromOwnerShell } from '../../policy/decisions-drop.js'
 import * as requestsOverARepository from '../../window/window-requests.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { decisionsAdder, decisionsSettler, recordDecision } from '../bus/decisions-on.js'
@@ -68,7 +69,7 @@ interface Said {
 function drop(at: Bench, args: readonly string[], invoker: Invoker = OWNER_ITSELF): Said {
   const [out, err]: [string[], string[]] = [[], []]
   const code = dropBeforeTheBus(args, USAGE, invoker, line => out.push(line), line => err.push(line))
-    ?? requestDropFromOwnerShell(args, USAGE, at.channel, requestRepositoryOn(at.db, REQUEST_BUS), NOW, line => out.push(line), line => err.push(line), requestsOverARepository.runRequest)
+    ?? requestDropFromOwnerShell(args, USAGE, text => sayToOwnerChannel(at.channel, text, NOW), requestRepositoryOn(at.db, REQUEST_BUS), NOW, line => out.push(line), line => err.push(line), requestsOverARepository.runRequest)
   return { code, out: out.join('\n'), err: err.join('\n') }
 }
 

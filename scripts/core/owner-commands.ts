@@ -107,6 +107,7 @@ export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly str
 
 export const DECISIONS_DROP_REQUEST = 'decisions:drop'
 export const YES_FLAG = '--yes'
+export const USAGE_EXIT = 2
 const DECISION_REFERENCE = /^D-([1-9]\d*)$/
 
 export interface DecisionsDropAsk {

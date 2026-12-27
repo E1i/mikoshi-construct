@@ -452,6 +452,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/rule-reads.ts`,
     `${FACTORY_ROOT}/owner/answer-process.ts`,
     `${FACTORY_ROOT}/owner/channel.ts`,
+    `${FACTORY_ROOT}/owner/drop-door.ts`,
     `${FACTORY_ROOT}/owner/inbox.ts`,
     `${FACTORY_ROOT}/owner/say.ts`,
     `${FACTORY_ROOT}/owner/shell-bus.ts`,
