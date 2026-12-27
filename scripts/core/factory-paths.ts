@@ -100,6 +100,8 @@ export const FACTORY_LISTS = {
   layers: ['atlas', 'attach', 'bus', 'bus-core', 'bus:answer', 'bus:close', 'bus:ladder', 'bus:launch', 'bus:merge', 'bus:restart', 'bus:review', 'bus:update', 'bus:witness', 'ci', 'cli', 'composition', 'contract', 'core', 'docs', 'done', 'ghosts', 'harness-command', 'intake', 'ladder', 'model', 'morse', 'nodes', 'owner', 'policy', 'ports', 'privacy', 'quality', 'release', 'release-notes', 'scratch', 'src', 'supervisor', 'window'],
 } as const satisfies Record<string, readonly string[]>
 
+export const WEIGHTS_PATH = 'scripts/ci/test-weights.json'
+
 export function reportPath(dir: string, number: string): string {
   return path.join(dir, `report-${number}.md`)
 }

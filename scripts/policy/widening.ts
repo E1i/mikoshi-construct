@@ -1,4 +1,4 @@
-import { ownerPathsOf } from '../../src/commands/intake/check.js'
+import { ownerPathsOf } from '../../src/card/owner-paths.js'
 
 export function ownerGlobs(ownerMergesText: string): string[] {
   const owner = ownerPathsOf(ownerMergesText)

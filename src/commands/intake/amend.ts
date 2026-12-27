@@ -5,7 +5,7 @@ import type { CardAdmissionsPort } from './index.js'
 import type { SlicedCard } from './slice.js'
 import process from 'node:process'
 import { CARD_ADMITTED } from '../../../scripts/core/events.js'
-import { cardLine, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
+import { cardLine, OWNER_WORDS_PREFIX, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile, PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { RISK_PREFIX, riskLines, riskReading } from '../../card/risk.js'
 import { parseWitnessList, replaceWitnessFieldsLine, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
@@ -55,7 +55,6 @@ const PRIORITY_VALUES: readonly string[] = [...PRIORITIES, NO_PRIORITY]
 const LIST_SEPARATOR = ','
 const LIST_ENTRY_SEPARATOR = /,|\s+(?=[+-])/
 const PROSE_WITNESS_ID = /^W([1-9]\d*)$/
-export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
 export const ADD = '+'
 export const REMOVE = '-'
 const UNCLEAR_REASON_SEPARATOR = ' — '
