@@ -27,7 +27,7 @@
     ["scripts/ports/worktree-home.ts", "bus", ""],
     ["src/commands/attach/record.ts", "project", "ownership only: a shipped src/ file keeps its path"],
     ["src/commands/attach/settings.ts", "project", "ownership only: a shipped src/ file keeps its path"],
-    ["src/commands/attach/daemon-commands.ts", "project", "ownership only: a shipped src/ file keeps its path; the project record's settings vocabulary"],
+    ["src/materialize/daemon-commands.ts", "project", "ownership only: a shipped src/ file keeps its path; the project record's settings vocabulary"],
     ["src/commands/attach/beside.ts", "project", "ownership only: a shipped src/ file keeps its path"],
     ["src/commands/attach/original.ts", "project", "ownership only: a shipped src/ file keeps its path"],
     ["src/commands/detach/index-reader.ts", "project", "ownership only: a shipped src/ file keeps its path"],
