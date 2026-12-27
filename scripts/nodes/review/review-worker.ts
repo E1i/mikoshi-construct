@@ -22,7 +22,7 @@ import { CARD_ADMITTED, REDUCED } from '../../core/events.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { GhFailed, PROCESS_GH_PORT } from '../../ports/gh.js'
-import { prOf } from '../../ports/identifier-shapes.js'
+import { cardIdOfDescription, isFullSha, prBodySha, prOf } from '../../ports/identifier-shapes.js'
 import { plannerProcess, REVIEW_PLAN_FLAG } from '../../ports/review-planner.js'
 import { busVisualSources, busWidenedPaths, catalogOfTheBus, gitReviewPlanner } from './depth-sources.js'
 import { dryRunReviewsDir } from './dry-run-record.js'
@@ -190,6 +190,29 @@ export function dryRunLines(lease: Lease, plan: ReviewPlan, review: Review): str
 export function releasedLines(held: HeldTree): string[] {
   const left = held.release()
   return left === null ? [] : [`${PREFIX}the review tree ${held.path} was not removed: ${left}`]
+}
+
+export type DryRun = (gitHub: GitHub, reviewer: Reviewer, planner: ReviewPlanner, pr: number, cardBodyOf?: CardBodyOf, keep?: KeepDryRun) => Promise<string[]>
+
+export interface DryRunTarget {
+  cardId: number
+  pr: number
+  head: string
+  prBody: string | null
+}
+
+export function dryRunTarget(gitHub: GitHub, pr: number): DryRunTarget {
+  const response = gitHub(`repos/{owner}/{repo}/pulls/${pr}`)
+  if (response.status !== 200)
+    throw new Error(`GitHub answered ${response.status} for pull request #${pr}`)
+  const pull = response.body as { head?: { sha?: unknown }, body?: string | null }
+  const head = pull.head?.sha
+  if (!isFullSha(head))
+    throw new Error(`pull request #${pr} has no head sha on GitHub`)
+  const cardId = cardIdOfDescription(pull.body)
+  if (cardId === null)
+    throw new Error(`the first line of pull request #${pr} names no card`)
+  return { cardId, pr, head, prBody: prBodySha(pull.body) }
 }
 
 export interface ReviewRun<Connection> {

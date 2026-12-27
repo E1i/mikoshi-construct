@@ -7,6 +7,7 @@ import type { Lease } from './answer-source.js'
 import type { AnswererTools } from './answerer-contract.js'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
+import { cardToolsOf } from '../../../src/card/parking.js'
 import { spendStopOf } from '../../core/eddies.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/machine-sessions.js'
 import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
@@ -66,6 +67,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     held: busLeaseHeld(bus, busPath),
     pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, clock, measureCardSession(client, env)),
     cardText,
+    cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
     available: card => hasClientTranscript(env, card.worktree, card.session),
     remoteHead,
     localHead,

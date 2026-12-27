@@ -9,7 +9,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { cardToolsOf } from '../../../src/card/parking.js'
 import { busCheckCatalog } from '../../ci/card-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { defaultBusDir, defaultBusPath } from '../../core/bus-path.js'
@@ -204,7 +203,6 @@ async function main(): Promise<number> {
     busPath,
     answerer: claudeAnswerer(ANSWERS_DIR, {
       ...tools,
-      cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
       greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, catalogs, busPath),
       catalog: () => busCheckCatalog(catalogs, busPath),
     }),
