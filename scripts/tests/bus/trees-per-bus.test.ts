@@ -55,6 +55,8 @@ function sweptTrees(bus: string, repo: string, tree: string): string[] {
     removeDirectory: () => {},
     prune: () => {},
     park: () => null,
+    take: () => false,
+    forgetDeadMoves: () => {},
   }
   try {
     cardTreeSweep(closeRepositoriesOnTheFake(CLOSE_BUS, db), {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()

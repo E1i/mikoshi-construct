@@ -1,6 +1,6 @@
 import type { GitCommand, GitRunner } from './git.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processGit } from './git.js'
@@ -25,6 +25,11 @@ export const FETCH_MAIN_OVER_HTTPS = ['-c', 'url.https://github.com/.insteadOf=g
 const UNABLE_TO_CREATE = /unable to create file (.+?): /g
 const ADD_FOUND_ANOTHER_CUT = /already exists/
 export const FREE_TREES = '.free'
+export const LEAVING_TREES = '.leaving'
+const GIT_POINTER = /^gitdir:(.+)$/m
+const LOCK = 'locked'
+const MOVING = 'the tree pool is moving this tree\n'
+const LONGEST_MOVE_MS = 10 * 60 * 1000
 const CLEAN_ALL_BUT_INSTALLED = ['clean', '-fdxq', '-e', 'node_modules']
 const LINK_FROM_THE_SHARED_STORE = '--config.packageImportMethod=hardlink'
 const START_NO_BUILD = '--ignore-scripts'
@@ -151,26 +156,92 @@ export function treeText(worktree: string, file: string): string | null {
   return existsSync(where) ? readFileSync(where, 'utf8') : null
 }
 
-function freeTreesIn(git: GitCommand, repo: string, home: string): string[] {
-  const inside = realOrAsWritten(home)
+function registeredTrees(git: GitCommand, repo: string): string[] {
   return git(repo, ['worktree', 'list', '--porcelain'])
     .split('\n')
     .filter(line => line.startsWith('worktree '))
     .map(line => line.slice('worktree '.length))
-    .filter(tree => existsSync(tree) && path.dirname(realpathSync(tree)) === inside)
+}
+
+function freeTreesIn(registered: readonly string[], home: string): string[] {
+  const inside = realOrAsWritten(home)
+  return registered.filter(tree => path.dirname(realOrAsWritten(tree)) === inside && existsSync(tree))
+}
+
+export function gitDirOf(tree: string): string | null {
+  const pointer = path.join(tree, '.git')
+  const found = lstatSync(pointer, { throwIfNoEntry: false })
+  if (found === undefined || found.isDirectory())
+    return found === undefined ? null : pointer
+  const named = GIT_POINTER.exec(treeText(tree, '.git') ?? '')?.[1]?.trim()
+  return named === undefined ? pointer : realOrAsWritten(path.resolve(tree, named))
+}
+
+function moveStartedAt(lock: string): number | null {
+  try {
+    return readFileSync(lock, 'utf8') === MOVING ? statSync(lock).mtimeMs : null
+  }
+  catch {
+    return null
+  }
+}
+
+export function forgetDeadMove(gitDir: string, startedBefore = Number.POSITIVE_INFINITY): void {
+  const lock = path.join(gitDir, LOCK)
+  const startedAt = moveStartedAt(lock)
+  if (startedAt !== null && startedAt < startedBefore)
+    rmSync(lock, { force: true })
+}
+
+export function forgetDeadMoves(git: GitCommand, repo: string): void {
+  const records = path.join(git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'worktrees')
+  if (!existsSync(records))
+    return
+  for (const record of readdirSync(records))
+    forgetDeadMove(path.join(records, record), Date.now() - LONGEST_MOVE_MS)
+}
+
+function movedSafeFromPrune(git: GitCommand, repo: string, from: string, to: string): boolean {
+  if (existsSync(to))
+    return false
+  const gitDir = gitDirOf(from)
+  if (gitDir === null) {
+    renameSync(from, to)
+    return true
+  }
+  const lock = path.join(gitDir, LOCK)
+  writeFileSync(lock, MOVING, { flag: 'wx' })
+  try {
+    git(repo, ['worktree', 'move', '--force', '--force', from, to])
+    return true
+  }
+  finally {
+    rmSync(lock, { force: true })
+  }
+}
+
+function moved(git: GitCommand, repo: string, from: string, to: string): boolean {
+  try {
+    return movedSafeFromPrune(git, repo, from, to)
+  }
+  catch {
+    return false
+  }
 }
 
 export function parkTree(git: GitCommand, repo: string, tree: string, capacity: number): string | null {
   const home = freeTreeHome(tree)
-  if (freeTreesIn(git, repo, home).length >= capacity)
+  const registered = registeredTrees(git, repo)
+  if (freeTreesIn(registered, home).length >= capacity)
     return null
   mkdirSync(home, { recursive: true })
   const parked = path.join(home, path.basename(tree))
+  if (registered.includes(realSpelling(parked)))
+    return null
   git(tree, ['reset', '--hard', '-q'])
   git(tree, ['checkout', '-q', '--detach'])
   git(tree, CLEAN_ALL_BUT_INSTALLED)
-  git(repo, ['worktree', 'move', tree, parked])
-  return parked
+  return moved(git, repo, tree, parked) ? parked : null
 }
 
 function settled(git: GitCommand, tree: string, settle: (tree: string) => void): boolean {
@@ -184,19 +255,16 @@ function settled(git: GitCommand, tree: string, settle: (tree: string) => void):
   }
 }
 
-function moved(git: GitCommand, repo: string, from: string, to: string): boolean {
-  try {
-    git(repo, ['worktree', 'move', from, to])
-    return true
-  }
-  catch {
-    return false
-  }
+export function takeParkedTree(git: GitCommand, repo: string, parked: string, target: string): boolean {
+  return moved(git, repo, parked, target)
 }
 
 export function takeFreeTree(git: GitCommand, repo: string, target: string, settle: (tree: string) => void): boolean {
-  for (const free of freeTreesIn(git, repo, freeTreeHome(target))) {
-    if (!moved(git, repo, free, target))
+  const registered = registeredTrees(git, repo)
+  if (registered.includes(realSpelling(target)))
+    return false
+  for (const free of freeTreesIn(registered, freeTreeHome(target))) {
+    if (!takeParkedTree(git, repo, free, target))
       continue
     if (settled(git, target, settle))
       return true
