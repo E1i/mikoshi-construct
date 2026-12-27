@@ -6,15 +6,15 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
-import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore, ownerFile } from '../../core/repositories/watch-cursor-repository.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore, ownerFile } from '../../window/watch-cursor-repository.js'
 import { ONCE, parentGoneLine, WATCHING_FROM_CURSOR } from '../../window/watch.js'
 import { waitFor } from '../wait-for.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch-root.ts')
-const STORE_MODULE = pathToFileURL(path.join(REPO_ROOT, 'scripts', 'core', 'repositories', 'watch-cursor-repository.ts')).href
+const STORE_MODULE = pathToFileURL(path.join(REPO_ROOT, 'scripts', 'window', 'watch-cursor-repository.ts')).href
 const DEADLINE_MS = 15_000
 const HELD = 'held'
 
@@ -51,7 +51,7 @@ function storeOf(dir: string): string {
 }
 
 function openStore(dir: string): OnceStore {
-  return OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(dir), { file: path.join(dir, 'none.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(dir), { file: path.join(dir, 'none.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
 }
 
 function output(child: ReturnType<typeof spawn>): { stdout: () => string, stderr: () => string } {
@@ -82,7 +82,7 @@ async function holdLock(dir: string, parent: number, releaseAfterMs?: number): P
   const script = [
     `const { OnceStore } = await import(${JSON.stringify(STORE_MODULE)})`,
     `const { DatabaseSync } = await import('node:sqlite')`,
-    `const store = OnceStore.open(file => new DatabaseSync(file), ${JSON.stringify(storeOf(dir))}, { file: 'none.json', text: undefined }, () => ({ offset: 0, busId: 0 }), { pid: process.pid, parent: ${parent} })`,
+    `const store = OnceStore.open(file => new DatabaseSync(file), ${JSON.stringify(storeOf(dir))}, { file: 'none.json', text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now, { pid: process.pid, parent: ${parent} })`,
     `process.stdout.write(${JSON.stringify(`${HELD}\n`)})`,
     releaseAfterMs === undefined ? 'setInterval(() => {}, 1000)' : `setTimeout(() => store.close(), ${releaseAfterMs}); setInterval(() => {}, 1000)`,
   ].join('\n')

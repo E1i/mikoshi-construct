@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as holds from '../../core/card-hold.js'
 import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, EVENT_PAYLOADS, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
-import { ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
+import { ONCE_STORE, OnceStore } from '../../window/watch-cursor-repository.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as watchStore from '../../window/watch-store.js'
@@ -109,7 +109,7 @@ function beat(bus: Bus, process: string, at: number): void {
 
 async function onceLines(bus: Bus): Promise<string[]> {
   const emitted: string[] = []
-  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
   try {
     await deliverOnce(store, depsOf(bus, emitted), () => NOW)
   }
@@ -319,7 +319,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const bus = aBus()
     write(bus, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
     const emitted: string[] = []
-    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
     try {
       await deliverOnce(store, depsOf(bus, emitted), Date.now)
     }
@@ -333,7 +333,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
   it('each --once wake of the window is written to the bus as window.woken, and that event wakes nothing', async () => {
     const bus = aBus()
     write(bus, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
-    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
     try {
       await deliverOnce(store, depsOf(bus), Date.now)
     }
@@ -357,7 +357,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const card = aBus()
     vi.stubEnv(MACHINE_DIR_VARIABLE, card.dir)
     write(card, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
-    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(card.dir, ONCE_STORE), { file: path.join(card.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(card.dir, ONCE_STORE), { file: path.join(card.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
     try {
       await deliverOnce(store, depsOf(card), Date.now, CARD)
     }
@@ -451,7 +451,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     release(bus)
     release(bus)
     const emitted: string[] = []
-    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
     try {
       await deliverOnce(store, depsOf(bus, emitted), Date.now)
     }
@@ -543,7 +543,7 @@ function fakeDeps(bus: BusEvent[], quiet: boolean, extra: { stuck?: StuckPr[], s
 
 async function quietOnce(fake: Fake, card?: number): Promise<void> {
   const dir = aDir()
-  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => FROM_START)
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
   try {
     await deliverOnce(store, fake.deps, () => QUIET_NOW, card)
   }
