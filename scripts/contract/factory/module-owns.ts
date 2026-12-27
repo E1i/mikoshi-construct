@@ -224,6 +224,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/client-record.ts',
     'src/commands/ci/state.ts',
     'src/card/command-word.ts',
+    'src/commands/command-on-path.ts',
   ],
   'pr': [
     `${FACTORY_ROOT}/nodes/review/pr-close.ts`,
@@ -670,6 +671,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     'src/client-record.ts',
     'src/commands/ci/state.ts',
     'src/card/command-word.ts',
+    'src/commands/command-on-path.ts',
   ],
   'pr': [
     `${FACTORY_ROOT}/core/cards-nobody-holds.ts`,

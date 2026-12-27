@@ -24,8 +24,6 @@ function importsOf(file: string): string[] {
 it('the readers of a witness command stand in src/card, and the two ports import no command', () => {
   expect(IN_THE_CARD.filter(stands)).toEqual(IN_THE_CARD)
   expect(IN_THE_COMMANDS.filter(stands)).toEqual([])
-  for (const port of PORTS) {
-    expect(importsOf(port)).toContain('src/card/command-word.js')
+  for (const port of PORTS)
     expect(importsOf(port).filter(file => file.startsWith(COMMANDS_FOLDER))).toEqual([])
-  }
 })

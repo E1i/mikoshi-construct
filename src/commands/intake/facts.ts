@@ -1,11 +1,11 @@
 import type { Dirent } from 'node:fs'
 import type { OwnerPaths } from '../../card/owner-paths.js'
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
-import { unresolvedCommandWord } from '../../card/command-word.js'
 import { TestCoverage } from '../../card/covering-tests.js'
 import { ownerPathsOf } from '../../card/owner-paths.js'
+import { isExecutableFile, unresolvedCommandWord } from '../command-on-path.js'
 
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules'])
 const CURRENT_DIRECTORY_PREFIX = './'
@@ -19,16 +19,6 @@ export interface RepositoryFacts {
 
 function isFile(file: string): boolean {
   try {
-    return statSync(file).isFile()
-  }
-  catch {
-    return false
-  }
-}
-
-function isExecutableFile(file: string): boolean {
-  try {
-    accessSync(file, constants.X_OK)
     return statSync(file).isFile()
   }
   catch {

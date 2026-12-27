@@ -376,6 +376,7 @@
     "contract/factory/ports.modules~ch.jsonl",
     "contract/factory/ports.modules~ci.jsonl",
     "contract/factory/ports.modules~cl.jsonl",
+    "contract/factory/ports.modules~co.jsonl",
     "contract/factory/ports.modules~d.jsonl",
     "contract/factory/ports.modules~g.jsonl",
     "contract/factory/ports.modules~h.jsonl",
@@ -1723,6 +1724,7 @@
     "scripts/tests/ports/ci-reading.test.ts",
     "scripts/tests/ports/client/role-policy.test.ts",
     "scripts/tests/ports/codex-outside-sandbox.test.ts",
+    "scripts/tests/ports/command-on-path.test.ts",
     "scripts/tests/ports/commands-start-through-the-port.test.ts",
     "scripts/tests/ports/contract-starts-through-the-port.test.ts",
     "scripts/tests/ports/cut-tree-reuses-a-branch-at-main.test.ts",
@@ -2620,6 +2622,7 @@
     "scripts/ports/client/contract.ts",
     "scripts/ports/client/index.ts",
     "scripts/ports/client/role-policy.ts",
+    "scripts/ports/command-on-path.ts",
     "scripts/ports/decisions-disk.ts",
     "scripts/ports/diff.ts",
     "scripts/ports/disk.ts",
@@ -2652,7 +2655,8 @@
     "scripts/ports/worktree.ts",
     "src/card/command-word.ts",
     "src/client-record.ts",
-    "src/commands/ci/state.ts"
+    "src/commands/ci/state.ts",
+    "src/commands/command-on-path.ts"
   ],
   "pr": [
     "scripts/core/cards-nobody-holds.ts",
