@@ -34,7 +34,7 @@ import { outputOf } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { contourSchemaNames, readContourSchema, schemaId } from './contours.js'
 import { commandFromHelp, listsCommands, usageCommands } from './help.js'
-import { cliArgs, cliEnv, failureLine, HEAD_CLI, headJson, tagCli, tagJsonKeys } from './json-samples.js'
+import { cliArgs, cliEnv, failureLine, HEAD_CLI, headJson, tagCli, tagJsonKeys, typescriptLoader } from './json-samples.js'
 import { isUnbaselined, unbaselined } from './semantic-diff.js'
 import { headCommands, ownCommands, unknownFlagRefusals } from './surface-observed.js'
 import { JSON_FLAG, renderScriptsTable, scriptRegistry, scriptSurfaces, UNDECLARED_FLAG_PROBE } from './surface-scripts.js'
@@ -329,7 +329,7 @@ export function commandsFromHelp(cli: ObservedCli, programs?: Programs): Record<
 }
 
 function availablePresets(cli: ObservedCli, programs?: Programs): string[] {
-  const listed = JSON.parse(outputOf(process.execPath, [path.join(cli.root, 'node_modules/tsx/dist/cli.mjs'), '--eval', AVAILABLE_PRESETS], { cwd: cli.root }, programs)) as unknown
+  const listed = JSON.parse(outputOf(process.execPath, [...typescriptLoader(), '--eval', AVAILABLE_PRESETS], { cwd: cli.root }, programs)) as unknown
   if (!Array.isArray(listed) || !listed.every(id => typeof id === 'string'))
     throw new Error('the tag\'s PRESET_LIST is not a list of presets with ids')
   return listed as string[]

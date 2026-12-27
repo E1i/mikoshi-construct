@@ -6,5 +6,9 @@
     "scripts/core/owner-commands.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/consumer-commands.ts",
+    "scripts/core/owner-commands.ts"
+  ]
 }

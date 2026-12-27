@@ -116,7 +116,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
   const writeReport = report === '' ? '' : `mkdir -p .construct\nprintf '%s\\n' ${shellWord(report)} > ${shellWord(treeReportPath(worktree))}\n`
   const claude = script(path.join(root, 'claude-stub.sh'), `#!/bin/sh\ncat > /dev/null\nprintf 'green\\n' > x.txt\n${writeReport}exit ${claudeExit}\n`)
 
-  const treePr = `${shellWord(path.join(REPO, 'node_modules', '.bin', 'tsx'))} ${shellWord(path.join(REPO, 'scripts', 'nodes', 'launch', 'tree-pr-cli.ts'))}`
+  const treePr = `${shellWord(process.execPath)} --import ${shellWord(import.meta.resolve('tsx'))} ${shellWord(path.join(REPO, 'scripts', 'nodes', 'launch', 'tree-pr-cli.ts'))}`
   vi.stubEnv(BUS_DB_VARIABLE, busPath)
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` }
   const starter = new ShiftCardStarter(

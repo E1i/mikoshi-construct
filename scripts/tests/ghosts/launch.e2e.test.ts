@@ -28,7 +28,7 @@ afterEach(() => {
 
 function launch(worldDir: string, answer: string, env: NodeJS.ProcessEnv = {}): { status: number | null } {
   const bin = path.join(worldDir, 'bin')
-  const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), LAUNCH, '--tasks', path.join(worldDir, 'tasks.json')], {
+  const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), LAUNCH, '--tasks', path.join(worldDir, 'tasks.json')], {
     input: `${answer}\n`,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, [BUS_DB_VARIABLE]: path.join(worldDir, 'bus.db'), ...env },
@@ -39,7 +39,7 @@ function launch(worldDir: string, answer: string, env: NodeJS.ProcessEnv = {}): 
 
 function launchFrom(worldDir: string, cwd: string, answer: string): { status: number | null, output: string } {
   const bin = path.join(worldDir, 'bin')
-  const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), LAUNCH, '--tasks', path.join(worldDir, 'tasks.json')], {
+  const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), LAUNCH, '--tasks', path.join(worldDir, 'tasks.json')], {
     cwd,
     input: `${answer}\n`,
     encoding: 'utf8',
@@ -50,7 +50,7 @@ function launchFrom(worldDir: string, cwd: string, answer: string): { status: nu
 
 function launchSealed(worldDir: string, answer: string): { status: number | null } {
   const sealedPath = readFileSync(path.join(worldDir, '.world', 'sealed-path'), 'utf8').trim()
-  const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), LAUNCH, '--tasks', path.join(worldDir, 'tasks.json')], {
+  const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), LAUNCH, '--tasks', path.join(worldDir, 'tasks.json')], {
     input: `${answer}\n`,
     encoding: 'utf8',
     env: { ...process.env, PATH: sealedPath, [BUS_DB_VARIABLE]: path.join(worldDir, 'bus.db') },

@@ -15,7 +15,7 @@ import { listing } from './repository-listing.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const CLI = path.join(REPO_ROOT, 'src/cli.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const PROTOCOL = readFileSync(path.join(REPO_ROOT, 'templates/attach/entry.md'), 'utf8')
 
 function capturing(name: 'plain' | 'arasaka'): { ui: Ui, output: () => string } {
@@ -36,7 +36,7 @@ function repository(): string {
 describe('attach --entry', () => {
   it('prints the subtitle, a blank line and the protocol whole, in a directory that is not a repository', () => {
     const bare = mkdtempSync(path.join(tmpdir(), 'construct-entry-bare-'))
-    const child = spawnSync(process.execPath, [TSX_CLI, CLI, 'attach', '--entry', '--plain', '--dir', bare], { encoding: 'utf8' })
+    const child = spawnSync(process.execPath, ['--import', TSX_LOADER, CLI, 'attach', '--entry', '--plain', '--dir', bare], { encoding: 'utf8' })
     expect(child.status).toBe(0)
     expect(child.stdout).toBe(`${PLAIN_LORE.subtitle(VERSION)}\n\n${PROTOCOL.trimEnd()}\n`)
     expect(listing(bare)).toEqual([])
@@ -45,7 +45,7 @@ describe('attach --entry', () => {
   it('writes nothing into a repository, even with --yes and --harness given', () => {
     const root = repository()
     const before = listing(root)
-    const child = spawnSync(process.execPath, [TSX_CLI, CLI, 'attach', '--entry', '--plain', '--yes', '--harness', 'true', '--dir', root], { encoding: 'utf8' })
+    const child = spawnSync(process.execPath, ['--import', TSX_LOADER, CLI, 'attach', '--entry', '--plain', '--yes', '--harness', 'true', '--dir', root], { encoding: 'utf8' })
     expect(child.status).toBe(0)
     expect(listing(root)).toEqual(before)
   })

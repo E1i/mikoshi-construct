@@ -10,5 +10,9 @@
     "scripts/cli/release-evidence-root.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/release/changesets.ts",
+    "scripts/release/evidence.ts"
+  ]
 }

@@ -25,7 +25,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const CHILD_PROCESS = /^(?:node:)?child_process$/
 const TREE = '/tag-tree'
-const CLI = [path.join(TREE, 'node_modules/tsx/dist/cli.mjs'), path.join(TREE, 'src/cli.ts')]
+const LOADED = ['--import', import.meta.resolve('tsx')]
+const CLI = [...LOADED, path.join(TREE, 'src/cli.ts')]
 const TAG = { root: TREE, holdsHeadInvariants: false }
 const ROOT_HELP = 'A tool (construct v1)\n\nUSAGE construct doctor\n'
 const DOCTOR_HELP = 'Checks (construct doctor v1)\n\nOPTIONS\n\n  --json  Print JSON\n'
@@ -89,7 +90,7 @@ describe('scripts/contract starts its programs through the port', () => {
     })
     const reading = tagSurfaceReading(TREE, programs)
     const [presets, init, copy] = programs.calls
-    expect(presets).toMatchObject({ program: process.execPath, args: [CLI[0], '--eval', expect.stringContaining('PRESET_LIST')], options: { cwd: TREE } })
+    expect(presets).toMatchObject({ program: process.execPath, args: [...LOADED, '--eval', expect.stringContaining('PRESET_LIST')], options: { cwd: TREE } })
     expect(init).toMatchObject({ program: process.execPath, args: [...CLI, 'init', '--yes', '--preset', 'node-library', '--dir', expect.stringContaining('init-node-library')], options: UNSEEN })
     expect(copy).toMatchObject({ program: 'cp', args: ['-R', path.join(ROOT, 'tests/fixtures/existing-monorepo'), expect.stringContaining('attach')], options: { errors: 'shown' } })
     expect(reading.formats).toEqual({ unbaselined: expect.stringMatching(/^init and attach could not be observed from the tag: Command failed: cp -R /) })
@@ -111,7 +112,7 @@ describe('scripts/contract starts its programs through the port', () => {
   it('the observed CLI of the head is the one of this repository', () => {
     const programs = new InMemoryPrograms(helpAnswer)
     commandsFromHelp(HEAD_CLI, programs)
-    expect(programs.calls[0]?.args[1]).toBe(path.join(ROOT, 'src/cli.ts'))
+    expect(programs.calls[0]?.args[LOADED.length]).toBe(path.join(ROOT, 'src/cli.ts'))
   })
 
   it('the ratchet unpacks the base with tar under the time limit of its git reads', () => {
