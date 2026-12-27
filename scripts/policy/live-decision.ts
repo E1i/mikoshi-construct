@@ -1,4 +1,4 @@
-import type { InForceDecision } from './decisions/index.js'
+import type { ScopedDecision } from '../core/decision-tables.js'
 import { commandFor, quotedWords } from '../core/consumer-commands.js'
 import { checkoutDecisionCommand, decisionCommand, OWNER_SOURCE } from './decisions/decisions.js'
 
@@ -13,7 +13,7 @@ export function namesQueueLive(text: string, queue: string): boolean {
   return new RegExp(`^(?:${OWNER_PREFIX})?${allowLiveText(queue)}(?:${UNTIL_TAIL})?$`).test(text.trim())
 }
 
-export function liveDecisionOf(decisions: readonly InForceDecision[], queue: string): number | null {
+export function liveDecisionOf(decisions: readonly ScopedDecision[], queue: string): number | null {
   return decisions.find(decision => namesQueueLive(decision.text, queue))?.decisionId ?? null
 }
 

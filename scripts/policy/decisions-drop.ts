@@ -1,6 +1,6 @@
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { Invoker } from '../owner/channel.js'
 import type { DecisionUseReads, DropPlan } from './decisions-in-use.js'
-import type { InForceDecision } from './decisions/index.js'
 import { DECISIONS_DROP_REQUEST, decisionsDropArguments, decisionsDropAskOf, decisionsDropCommand, pnpmCommand } from '../core/owner-commands.js'
 import { asksForHelp, sayToOwnerChannel } from '../owner/channel.js'
 import { REFUSED_EXIT, refusedOutsideTheOwner } from '../owner/say.js'
@@ -13,7 +13,7 @@ const USAGE_EXIT = 2
 type Say = (line: string) => void
 
 export interface DropRequests extends DecisionUseReads {
-  decisionsInForceAt: (now: Date) => InForceDecision[]
+  decisionsInForceAt: (now: Date) => ScopedDecision[]
 }
 
 export type DropRequestRun<Requests> = (requests: Requests, argv: readonly string[], now: Date, session: string, out: Say) => number

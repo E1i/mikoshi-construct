@@ -1,5 +1,5 @@
+import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { MainAdvance } from '../../core/repositories/supervisor-repository.js'
-import type { InForceDecision } from '../../policy/decisions/index.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess } from '../../supervisor/bg.js'
 import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { BusCode, Drain, SupervisingParts } from '../../supervisor/supervisor-process.js'
@@ -548,7 +548,7 @@ describe('the supervisor starts the launch node in the mode an owner decision al
     const busDir = mkdtempSync(path.join(tmpdir(), 'supervisor-live-'))
     roots.push(busDir)
     switchWorker(busDir, 'launch', true)
-    const argsOf = (decisions: InForceDecision[]): string[] => wantedLaunches(busDir, reviewLaunch(() => []), decisions).find(launch => launch.script === 'bus:launch')!.args
+    const argsOf = (decisions: ScopedDecision[]): string[] => wantedLaunches(busDir, reviewLaunch(() => []), decisions).find(launch => launch.script === 'bus:launch')!.args
 
     expect(argsOf([])).not.toContain('--live')
     expect(argsOf([{ decisionId: 5, text: 'allow-live review', cards: [] }])).not.toContain('--live')
