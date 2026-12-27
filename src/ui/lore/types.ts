@@ -384,6 +384,22 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardTabFlow: string
   boardHeaderReadings: { model: string, ui: string, refresh: string }
   boardTabBacklog: string
+  boardTabBlindSpots: string
+  boardTabBlindSpotsHint: string
+  boardBlindSpots: {
+    columns: { contour: string, open: string, pack: string, unchecked: string, closed: string }
+    find: string
+    none: string
+    survivors: string
+    replacement: string
+    unchecked: string
+    change: string
+    removed: string
+    from: (card: string) => string
+    pack: (card: string | null) => string
+    reason: (reason: string) => string
+    failed: string
+  }
   boardTable: { find: string, same: string }
   boardTabServices: string
   boardFlowColumns: string[]

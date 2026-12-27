@@ -1377,7 +1377,8 @@ describe('the answer, launch and board readings of the fake answer as the real o
 
   it('the board reads the panel, the slots, the pulses and the last reduced lists', () => {
     const db = seeded()
-    const read = ({ board, cursorReads, staleTicks, periodMs, version }: typeof REAL_BOARD): unknown => [
+    const mutationsOf = ({ mutations }: ReturnType<typeof REAL_BOARD['views']>): unknown[][] => [mutations.openRecords(), mutations.uncheckedRecords(), mutations.closedCounts()]
+    const read = ({ board, cursorReads, views, staleTicks, periodMs, version }: typeof REAL_BOARD): unknown => [
       panelOf({ ...board.busPanelRow(db, PANEL) }),
       board.lastSlotsPerQueue(db, 'process.heartbeat'),
       board.lastObjectFieldPerCard(db, CARD_PULSE, 'step'),
@@ -1391,13 +1392,16 @@ describe('the answer, launch and board readings of the fake answer as the real o
       cursorReads(db).eventsSince(3, 2),
       [...cursorReads(db).serviceEvents].sort(),
       [staleTicks, periodMs, version],
+      mutationsOf(views(db)),
     ]
     expect(read(FAKE_BOARD)).toEqual(read(REAL_BOARD))
     for (const step of ALARM_STEPS) {
       appendEvent(db, step)
       expect(panelOf({ ...FAKE_BOARD.board.busPanelRow(db, PANEL) }), step.dedupeKey).toEqual(panelOf({ ...REAL_BOARD.board.busPanelRow(db, PANEL) }))
     }
+    STORE_STEPS[A_MUTATION_STEP]!.forEach(step => appendEvent(db, step))
     reduce(db, 'pending', busProjections())
+    expect(mutationsOf(REAL_BOARD.views(db)).map(rows => rows.length)).toEqual([1, 1, 0])
     expect(read(FAKE_BOARD)).toEqual(read(REAL_BOARD))
     db.close()
   })

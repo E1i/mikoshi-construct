@@ -271,10 +271,30 @@ describe('the mutation repository', () => {
     expect(mutations.openRecords().map(({ file, line }) => [file, line])).toEqual([['src/a.ts', 3], ['src/a.ts', 20], ['src/b.ts', 1]])
   })
 
+  it('the killed and the gone records are counted together, by module and file, and no other state is', () => {
+    const { mutations, folded } = bench()
+    const seen = (changes: Partial<Survivor>): string => {
+      const survivor = { ...SURVIVOR, ...changes }
+      mutations.survived(TS, ACTOR, HEAD, survivor)
+      return mutationIdOf(survivor)
+    }
+    const [first, second, unowned] = [seen({ source: 'one' }), seen({ source: 'two' }), seen({ file: 'src/b.ts', module: null })]
+    seen({ source: 'still open' })
+    mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, source: 'never judged', reason: REASON })
+    folded()
+    expect(mutations.closedCounts()).toEqual([])
+    mutations.killed(TS, ACTOR, NEXT_HEAD, first)
+    mutations.gone(TS, ACTOR, NEXT_HEAD, second)
+    mutations.gone(TS, ACTOR, NEXT_HEAD, unowned)
+    expect(folded()).toBe(0)
+
+    expect(mutations.closedCounts()).toEqual([{ module: 'quality', file: 'src/a.ts', closed: 2 }, { module: null, file: 'src/b.ts', closed: 1 }])
+  })
+
   it('the repository hands out no connection and no SQL', () => {
     const { mutations } = bench()
 
-    expect(Object.keys(mutations).sort()).toEqual(['gone', 'killed', 'lastRun', 'openRecords', 'record', 'survived', 'unchecked', 'uncheckedRecords'])
+    expect(Object.keys(mutations).sort()).toEqual(['closedCounts', 'gone', 'killed', 'lastRun', 'openRecords', 'record', 'survived', 'unchecked', 'uncheckedRecords'])
     expect(Object.values(mutations).every(member => typeof member === 'function')).toBe(true)
   })
 })
