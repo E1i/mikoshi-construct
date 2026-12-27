@@ -13,13 +13,13 @@ import * as holds from '../../core/card-hold.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
-import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { noPullRequestDetail } from '../../nodes/launch/ended-session.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
+import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-cursor-repository.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
@@ -747,7 +747,7 @@ describe('pnpm miko:watch --once keeps its cursor in a SQLite file that one cons
   }
 
   function seed(file: string, cursor: { offset: number, busId: number }): void {
-    OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(file), { file: path.join(path.dirname(file), LEGACY_CURSOR), text: JSON.stringify(cursor) }, () => cursor).close()
+    OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(file), { file: path.join(path.dirname(file), LEGACY_CURSOR), text: JSON.stringify(cursor) }, () => cursor, Date.now).close()
   }
 
   async function runOnceToEnd(file: string, extra: string[] = []): Promise<{ code: number | null, stdout: string, stderr: string }> {

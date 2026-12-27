@@ -1,5 +1,6 @@
 import type { BusCardTransitions, BusEventDraft } from '../../core/bus-contract.js'
 import type { LaunchRepository, LaunchRules, LaunchTask } from '../../core/repositories/launch-repository.js'
+import type { PidAlive } from '../../quality/pid-alive.js'
 import type { ProcessControl } from '../restart/chain-process.js'
 import type { Contour } from './card-lives.js'
 import type { LatestSessionStart } from './launch-candidates.js'
@@ -25,7 +26,6 @@ export const SESSIONLESS_LADDER_STEP = 'launch'
 
 const runsOnUntilTheOwnerStops = (cardId: number): string => `the session runs on and is not stopped; only the owner's stop ends it: ${ownerMoveCommand('stop', cardId)}`
 
-export type PidAlive = (pid: number) => boolean
 type StoppedLaunch = Pick<LaunchTask, 'task_key' | 'state' | 'event_id'>
 interface Stall { cause: string, since: string, why: string }
 
