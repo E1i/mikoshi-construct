@@ -146,7 +146,10 @@ function opened(first: BoardPage, storage = new Map<string, string>()): Opened {
   return {
     shown: () => byId('gaps-table')!.querySelectorAll('[data-gaps]').filter(each => !each.hasAttribute('hidden')).map(each => each.children[0]!.textContent),
     row,
-    records: contour => row(contour).querySelector('[data-col="records"]')!.textContent,
+    records: (contour) => {
+      const cell = row(contour).querySelector('[data-col="records"]')!
+      return cell.hasAttribute('data-folded') ? '' : cell.textContent
+    },
     cells: contour => row(contour).children.slice(0, -1).map(cell => cell.getAttribute('data-value')),
     toggle: contour => fire('click', { target: row(contour).querySelector('[data-gaps-fold]') }),
     sort: column => fire('click', { target: byId('gaps-table')!.querySelector(`[data-sort="${column}"]`) }),
@@ -383,5 +386,27 @@ describe('the tab Blind Spots of the board', () => {
       return board.shown()
     }
     expect([found('zet'), found(`#${PACK}`), found('second'), found('packed'), found('')]).toEqual([['zeta'], ['web'], ['api'], [], ['zeta', 'api', 'web']])
+  })
+
+  it('find still matches the loaded records of a collapsed contour, also after an update moved them', () => {
+    const page = pageOf(mutationsOf({ open: [recordOf(), recordOf({ module: 'web', file: 'src/web/a.ts', source: 'never opened' })] }))
+    const board = opened(page)
+    board.toggle('api')
+    board.answer(recordsOf(page, 'api'))
+    board.find('left ===')
+    expect(board.shown()).toEqual(['api'])
+    board.toggle('api')
+    expect([board.shown(), board.records('api')]).toEqual([['api'], ''])
+    board.update(page)
+    expect([board.shown(), board.records('api'), board.recordLoads().length]).toEqual([['api'], '', 1])
+    const moved = pageOf(mutationsOf({ open: [recordOf({ source: 'later one' }), recordOf({ module: 'web', file: 'src/web/a.ts', source: 'never opened' })] }))
+    board.update(moved)
+    expect(board.recordLoads()).toHaveLength(2)
+    board.answer(recordsOf(moved, 'api'))
+    expect([board.shown(), board.records('api')]).toEqual([[], ''])
+    board.find('later one')
+    expect(board.shown()).toEqual(['api'])
+    board.find('never opened')
+    expect(board.shown()).toEqual([])
   })
 })

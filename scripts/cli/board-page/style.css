@@ -817,7 +817,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   & td { padding: 0.3rem 0.625rem; border-block-end: 1px solid var(--panel-raised); color: var(--dim); }
   & td[data-col="contour"] { color: var(--text); }
   & td[data-col="records"] { grid-column: 1 / -1; padding: var(--space-s) var(--space-m); }
-  & td[data-col="records"]:empty { display: none; }
+  & td[data-col="records"]:is(:empty, [data-folded]) { display: none; }
 }
 .gaps-fold { color: var(--text); font: 600 0.75rem var(--font-mono); text-align: start; }
 .gaps-fold::before { content: '▸ '; color: var(--wire); }

@@ -4,6 +4,7 @@
     const asked = {}
     const failed = {}
     const waiting = {}
+    const seen = {}
     let marks = {}
     const templateOf = key => document.getElementById(names.templatePrefix + key)
     const recordsOf = (key) => {
@@ -42,11 +43,18 @@
       if (button)
         button.setAttribute('aria-expanded', open ? 'true' : 'false')
       if (open)
+        seen[key] = true
+      if (seen[key])
         fetchRecords(key)
-      const html = open ? recordsOf(key) + (failed[key] ? `<p class="gaps-failed" role="status">${names.failed}</p>` : '') : ''
+      const failure = open && failed[key] ? `<p class="gaps-failed" role="status">${names.failed}</p>` : ''
+      const html = seen[key] ? recordsOf(key) + failure : ''
       if (row.drawnGaps !== html || Boolean(cell.firstChild) !== (html !== ''))
         cell.innerHTML = html
       row.drawnGaps = html
+      if (open)
+        cell.removeAttribute('data-folded')
+      else
+        cell.setAttribute('data-folded', '')
     }
     function show() {
       const table = names ? document.getElementById(names.table) : null
