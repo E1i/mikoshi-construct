@@ -13,6 +13,7 @@ import { DEFAULT_LANES, isLaneCount, MANIFEST_FILE } from '../../../src/manifest
 import { DEFERRED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { ownerHoldGroundOn } from '../../core/card-hold.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, OPEN_PLAN, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
+import { isRebuiltOnUpdate } from '../../core/generated-files.js'
 import { effectivePaths, orderDeclarationsAt } from '../../core/order/overlap.js'
 import { processGit } from '../../ports/git.js'
 import { prOf } from '../../ports/identifier-shapes.js'
@@ -178,7 +179,7 @@ function declarationsAt(root: string): OverlapDeclarations {
 const CONTRACT_FILE = /^contract\/[^/]+\.json$/
 
 export function withoutDerived(task: ShiftTask): ShiftTask {
-  return { ...task, touches: effectivePaths(task.touches.filter(entry => !CONTRACT_FILE.test(entry)), declarationsAt(process.cwd())) }
+  return { ...task, touches: effectivePaths(task.touches.filter(entry => !CONTRACT_FILE.test(entry) && !isRebuiltOnUpdate(entry)), declarationsAt(process.cwd())) }
 }
 
 function laneTouches(task: ShiftTask): ShiftTask {

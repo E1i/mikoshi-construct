@@ -110,6 +110,6 @@ describe('the gate budget holds for every size, M and L too', () => {
   })
 
   it('the window budget line names the size, the plan and every test file left to CI', () => {
-    expect(budgetLine('window', { trimmed: ['x.test.ts'], seconds: 470.2, limit: 480, size: 'M' })).toBe('window: the M card\'s gate is planned at 470.2 s of its 480 s budget by the measured test weights, the card\'s witnesses kept; 1 test files over it are left to CI: x.test.ts')
+    expect(budgetLine('window', { trimmed: ['x.test.ts'], seconds: 470.2, limit: 480, size: 'M' })).toBe('window: the M card\'s gate is planned at 470.2 s of its 480 s budget by the measured test weights, the card\'s witnesses first; 1 test files over it are left to CI: x.test.ts')
   })
 })
