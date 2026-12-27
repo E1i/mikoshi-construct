@@ -87,7 +87,7 @@ export function pendingRequests(bus: WindowRequestRepository): StoredEvent[] {
   return bus.unanswered(WINDOW_REQUEST, ANSWERED_REQUEST).map(({ id, ts, type, actor, card_id, pr, head, dedupe_key, payload }) => ({ id, ts, type, actor, card_id, pr, head, dedupe_key, payload }))
 }
 
-export class WindowRequests {
+export class WindowRequestRunner {
   private readonly context: RequestContext
 
   constructor(private readonly bus: WindowRequestRepository, clock: () => Date, private readonly tools: RequestTools, ownerChannel: string = ownerChannelOf(os.homedir()), releaseVersion: () => string | null = () => readReleaseVersion(), repository: string = process.cwd(), gitHub: GitHub = ghApi(repository)) {

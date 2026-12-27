@@ -17,7 +17,6 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
-  { word: 'WindowRequests', file: 'scripts/window/window-requests.ts' },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
   { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
 ]
@@ -29,6 +28,7 @@ const WORDS_WITH_NO_ROW_LEFT = {
   'git': ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit'],
   'live-session': ['isSessionAlive', 'sessionLiveness'],
   'process-table': ['ProcessTable'],
+  'window-requests': ['WindowRequests'],
 }
 
 const OWNERS: Readonly<Record<string, string>> = {

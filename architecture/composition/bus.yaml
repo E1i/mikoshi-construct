@@ -46,7 +46,7 @@ nodes:
     path: scripts/supervisor/release-waits.ts
     boundary: fold
   - id: requests
-    label: WindowRequests.run · the window requests
+    label: WindowRequestRunner.run · the window requests
     path: scripts/window/window-requests.ts
     boundary: fold
   - id: reduce
