@@ -1,0 +1,128 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+
+interface Place { word: string, file: string }
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const SCRIPTS = 'scripts'
+const SRC = 'src'
+const TESTS = 'scripts/tests/'
+const SOURCE_FILE = /\.[cm]?[jt]s$/
+const GIT_PORT = 'scripts/ports/git.ts'
+
+const SECOND_WORDS: readonly Place[] = [
+  { word: 'BusReadOnlyPort', file: 'scripts/core/bus-contract.ts' },
+  { word: 'BusReader', file: 'src/commands/board/bus.ts' },
+  { word: 'CiState', file: 'scripts/ports/ci-reading.ts' },
+  { word: 'CiState', file: 'src/commands/ci/state.ts' },
+  { word: 'GitRead', file: 'scripts/release/changesets.ts' },
+  { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
+  { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
+  { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
+  { word: 'ProcessTable', file: 'scripts/nodes/restart/chain-process.ts' },
+  { word: 'WindowRequests', file: 'scripts/window/window-requests.ts' },
+  { word: 'execGit', file: GIT_PORT },
+  { word: 'isAlive', file: 'scripts/quality/lock.ts' },
+  { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
+  { word: 'isSessionAlive', file: 'scripts/ports/session-liveness.ts' },
+  { word: 'portGit', file: GIT_PORT },
+  { word: 'recordDecision', file: 'scripts/policy/decisions/index.ts' },
+  { word: 'recordDecision', file: 'scripts/supervisor/composition.ts' },
+  { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
+]
+
+const WORDS_WITH_NO_ROW_LEFT = ['GitRun', 'GitRunner', 'TreeGit']
+
+const OWNERS: Readonly<Record<string, string>> = {
+  GitRead: GIT_PORT,
+  GitRunner: GIT_PORT,
+  ProcessTable: 'scripts/ports/process-table.ts',
+}
+
+const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...WORDS_WITH_NO_ROW_LEFT])
+
+function declaredName(node: ts.Node): ts.Node | undefined {
+  if (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
+    return node.name
+  if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node) || ts.isExportSpecifier(node) || ts.isNamespaceExport(node))
+    return node.name
+  return undefined
+}
+
+function wordsIn(file: string, text: string): string[] {
+  const words = new Set<string>()
+  const visit = (node: ts.Node): void => {
+    const name = declaredName(node)
+    if (name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && WATCHED.has(name.text))
+      words.add(name.text)
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true))
+  return [...words]
+}
+
+function sorted(places: readonly Place[]): string[] {
+  return places.map(({ word, file }) => `${word}: ${file}`).sort()
+}
+
+function filesOf(folder: string, tree: string): string[] {
+  return readdirSync(folder, { recursive: true, encoding: 'utf8' })
+    .map(file => `${tree}/${file.split(path.sep).join('/')}`)
+    .filter(file => SOURCE_FILE.test(file) && !file.startsWith(TESTS))
+}
+
+function secondWordsUnder(root: string): string[] {
+  const files = [...filesOf(path.join(root, SCRIPTS), SCRIPTS), ...filesOf(path.join(root, SRC), SRC)]
+  return sorted(files.flatMap(file => wordsIn(file, readFileSync(path.join(root, file), 'utf8'))
+    .filter(word => OWNERS[word] !== file)
+    .map(word => ({ word, file }))))
+}
+
+function secondWordsOfTree(files: Readonly<Record<string, string>>): string[] {
+  const root = mkdtempSync(path.join(tmpdir(), 'second-words-'))
+  try {
+    for (const [file, text] of Object.entries({ 'scripts/a.ts': '', 'src/a.ts': '', ...files })) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+      writeFileSync(path.join(root, file), text)
+    }
+    return secondWordsUnder(root)
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+describe('the second words of a concept', () => {
+  it('the second words still in the code are exactly the listed ones', () => {
+    expect(secondWordsUnder(REPO_ROOT)).toEqual(sorted(SECOND_WORDS))
+  })
+
+  it('a second word declared in a new file is red', () => {
+    expect(secondWordsOfTree({
+      'scripts/ports/git.ts': 'export interface GitRunner {}\nexport type GitRead = () => string\n',
+      'scripts/ports/process-table.ts': 'export interface ProcessTable {}\n',
+      'scripts/tests/fake.ts': 'export type GitRun = () => string\n',
+      'scripts/uses.ts': 'import type { GitRunner } from \'./ports/git.js\'\nexport const run = (git: GitRunner): GitRunner => git\n',
+    })).toEqual([])
+    expect(secondWordsOfTree({
+      'scripts/ports/worktree.ts': 'export type GitRun = () => string\n',
+      'scripts/ladder/sketch.ts': 'type GitRunner = () => string\n',
+      'scripts/ports/hands-on.ts': 'export type { GitRunner } from \'./git.js\'\n',
+      'scripts/quality/lock.ts': 'export { pidAlive as isAlive }\n',
+      'scripts/ports/main-merge.ts': 'export interface TreeGit {}\n',
+      'src/new.ts': 'export function recordDecision() {}\nexport const portGit = 1\nexport class WindowRequests {}\n',
+    })).toEqual([
+      'GitRun: scripts/ports/worktree.ts',
+      'GitRunner: scripts/ladder/sketch.ts',
+      'GitRunner: scripts/ports/hands-on.ts',
+      'TreeGit: scripts/ports/main-merge.ts',
+      'WindowRequests: src/new.ts',
+      'isAlive: scripts/quality/lock.ts',
+      'portGit: src/new.ts',
+      'recordDecision: src/new.ts',
+    ])
+  })
+})

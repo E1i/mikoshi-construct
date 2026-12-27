@@ -1,4 +1,5 @@
 import type { CheckRunner } from '../../ladder/regenerated.js'
+import type { GitRead } from '../../ports/git.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,7 +42,7 @@ function approvedThenMainMoved(): Sketches {
   return { repo, approved, main }
 }
 
-function runner(repo: string): (args: string[]) => string {
+function runner(repo: string): GitRead {
   return args => git(repo, ...args)
 }
 

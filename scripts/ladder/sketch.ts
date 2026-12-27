@@ -1,3 +1,5 @@
+import type { GitRead } from '../ports/git.js'
+
 export type Sketch
   = | { kind: 'branch', branch: string, sha: string }
     | { kind: 'none', reason: string }
@@ -33,8 +35,6 @@ export type RangeDiffVerdict
   = | { ok: true, regenerated?: string[] }
     | { ok: false, reason: string }
 
-export type GitRunner = (args: string[]) => string
-
 const PAIR_LINE = /^ {0,3}(?:\d+|-):\s+(?:[0-9a-f]+|-+)\s+([=!<>])\s+(?:\d+|-):/
 
 export function pairMarkers(rangeDiffOutput: string): string[] {
@@ -53,12 +53,12 @@ function excluding(paths: readonly string[]): string[] {
   return paths.length === 0 ? [] : ['--', '.', ...paths.map(file => `:!${file}`)]
 }
 
-function touchedPaths(git: GitRunner, paths: readonly string[], ranges: [string, string][]): string[] {
+function touchedPaths(git: GitRead, paths: readonly string[], ranges: [string, string][]): string[] {
   const touched = new Set(ranges.flatMap(([from, to]) => git(['diff', '--name-only', from, to, '--', ...paths]).split('\n')))
   return paths.filter(file => touched.has(file))
 }
 
-export function rangeDiffVerdict(git: GitRunner, approved: string, launched: string, originMain: string, regenerated: readonly string[] = []): RangeDiffVerdict {
+export function rangeDiffVerdict(git: GitRead, approved: string, launched: string, originMain: string, regenerated: readonly string[] = []): RangeDiffVerdict {
   const unable = (why: string): RangeDiffVerdict => ({ ok: false, reason: `git range-diff cannot compare the approved sketch ${approved.slice(0, 7)} with ${launched.slice(0, 7)} (${why}); re-approve the brief` })
   try {
     git(['cat-file', '-e', `${approved}^{commit}`])

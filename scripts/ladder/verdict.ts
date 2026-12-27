@@ -1,6 +1,7 @@
 import type { Buffer } from 'node:buffer'
 import type { RiskLevel } from '../../src/card/risk.js'
 import type { GhostJournal } from '../core/journal.js'
+import type { GitRead } from '../ports/git.js'
 import type { ReviewStatus, StatusPublisher } from '../ports/github-status.js'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -220,7 +221,7 @@ export function fetchVerdictFromRef(ref: string, repo: string, verdictInRef: str
   }
 }
 
-function gitIn(repo: string): (args: string[]) => string {
+function gitIn(repo: string): GitRead {
   return args => processGit.read(repo, args).trim()
 }
 
