@@ -285,7 +285,7 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
     const root = checkout([{ pr: 0, files: [], events: {
       'probe.unsorted': event('probe.unsorted', 'PROBE_UNSORTED', ['b', 'a']),
       'probe.twice': event('probe.twice', 'CARD_ADMITTED', []),
-      'probe.beside': event('probe.beside', 'CARD_WAITS', []),
+      'probe.beside': event('probe.beside', 'CARD_OBSTACLES', []),
       'probe.lower': event('probe.lower', 'probeLower', []),
     } }])
     writeFileSync(path.join(root, READINGS, 'probes.json'), JSON.stringify({ reading: 'probes', constant: 'PROBES', reducedInOrder: true, types: ['probe.absent'], foldedOnAppend: null }))
@@ -309,7 +309,7 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
     ]))
     expect(problems).toEqual(expect.arrayContaining([
       'declarations/events/probe.unsorted.json: payload is neither null nor a sorted list of distinct non-empty keys',
-      'declarations/events/probe.beside.json: constant "CARD_WAITS" is a name the event catalog writes beside the events',
+      'declarations/events/probe.beside.json: constant "CARD_OBSTACLES" is a name the event catalog writes beside the events',
       'declarations/events/probe.lower.json: constant is not an upper-case identifier',
       'constant CARD_ADMITTED is named by declarations/events/card.admitted.json, declarations/events/probe.twice.json; one declaration names it',
       'declarations/readings/probes.json: reads probe.absent, which declarations/events/ does not declare',

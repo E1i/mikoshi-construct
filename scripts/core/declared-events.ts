@@ -36,7 +36,7 @@ export const READINGS_CATALOG = generatedPathOf(READINGS_ROW)
 const CONSTANT = /^[A-Z][A-Z0-9_]*$/
 const CORE_MODULE = /^\.\/[a-z][a-z0-9-]*\.js$/
 
-const WRITTEN_BESIDE_THE_EVENTS = ['CARD_WAITS', 'CLOSED_PLAN', 'DEFERRED_TARGET', 'DROPPED_LANE', 'EVENT_PAYLOADS', 'JOURNAL_HISTORY_ENDS', 'OPEN_PLAN', 'OPEN_QUESTION', 'OUTSIDE_TOUCHES', 'REVIVE_SOURCE', 'TERMINAL_LANES', 'WAIT_LIFTERS']
+const WRITTEN_BESIDE_THE_EVENTS = ['CARD_OBSTACLES', 'CLOSED_PLAN', 'DEFERRED_TARGET', 'DROPPED_LANE', 'EVENT_PAYLOADS', 'JOURNAL_HISTORY_ENDS', 'OPEN_PLAN', 'OPEN_QUESTION', 'OUTSIDE_TOUCHES', 'REVIVE_SOURCE', 'TERMINAL_LANES', 'WAIT_LIFTERS']
 
 function where(kind: string, key: string): string {
   return `${DECLARATIONS_FOLDER}/${kind}/${key}${DECLARATION_SUFFIX}`
@@ -114,20 +114,20 @@ const LANES_AND_WAITS = [
   '',
   'export type WaitLifter = typeof WAIT_LIFTERS[number]',
   '',
-  'export interface WaitTerm {',
+  'export interface ObstacleTerm {',
   '  lifter: WaitLifter',
   '  deadlineMinutes: number',
   '}',
   '',
-  'export const CARD_WAITS = {',
+  'export const CARD_OBSTACLES = {',
   '  depends: { lifter: \'bus\', deadlineMinutes: 1440 },',
   '  lane: { lifter: \'bus\', deadlineMinutes: 120 },',
   '  launch: { lifter: \'bus\', deadlineMinutes: 30 },',
   '  owner: { lifter: \'owner\', deadlineMinutes: 720 },',
   '  stopped: { lifter: \'window\', deadlineMinutes: 60 },',
-  '} as const satisfies Record<string, WaitTerm>',
+  '} as const satisfies Record<string, ObstacleTerm>',
   '',
-  'export type WaitKind = keyof typeof CARD_WAITS',
+  'export type ObstacleKind = keyof typeof CARD_OBSTACLES',
   '',
   'export const JOURNAL_HISTORY_ENDS = \'2026-10-12T17:04:00.000Z\'',
   '',
