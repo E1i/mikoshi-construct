@@ -95,6 +95,7 @@ function slotsBench() {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
     }) }),
     whenInFlight: (count: number): Promise<void> => {

@@ -142,6 +142,7 @@ async function answerWith(rounds: Round[], moves: boolean): Promise<Answering> {
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: () => {
       published += 1
     },

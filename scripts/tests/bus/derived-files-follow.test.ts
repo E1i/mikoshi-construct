@@ -284,6 +284,7 @@ async function answer(name: ScenarioName, decide: (made: MergeBench) => void = (
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: () => {
       published += 1
     },

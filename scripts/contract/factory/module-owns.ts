@@ -590,7 +590,6 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/review/bus-tail-intake.ts`,
     `${FACTORY_ROOT}/nodes/review/depth-sources.ts`,
     `${FACTORY_ROOT}/nodes/review/divergence-alarm.ts`,
-    `${FACTORY_ROOT}/nodes/review/review-depth.ts`,
     `${FACTORY_ROOT}/nodes/review/review-session.ts`,
     `${FACTORY_ROOT}/nodes/review/review-trees.ts`,
     `${FACTORY_ROOT}/nodes/review/reviewer.ts`,

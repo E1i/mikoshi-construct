@@ -297,9 +297,9 @@ function startServer(command: string, cwd: string, programs: Programs): RunningS
   return { program, exited: () => exited, stderr: () => stderr.trim() }
 }
 
-async function notAnswering(server: RunningServer, serve: ServeRecord, patienceMs: number): Promise<string | null> {
-  const deadline = Date.now() + patienceMs
-  while (Date.now() < deadline) {
+async function notAnswering(server: RunningServer, serve: ServeRecord, patienceMs: number, clock: () => Date): Promise<string | null> {
+  const deadline = clock().getTime() + patienceMs
+  while (clock().getTime() < deadline) {
     if (server.exited())
       return `the serve command "${serve.command}" exited before ${serve.url} answered: ${server.stderr() || 'no output'}`
     if (await answers(serve.url))
@@ -596,7 +596,7 @@ export class WitnessExecutor {
       throw new ServeAddressTaken(serve.url)
     const server = startServer(serve.command, cwd, this.parts.programs ?? processPrograms)
     try {
-      const notReady = await notAnswering(server, serve, patienceMs)
+      const notReady = await notAnswering(server, serve, patienceMs, this.parts.clock)
       if (notReady === null)
         return await run(command, cwd)
       throw new WitnessCouldNotCheck(`${notReady}, so "${command}" did not run`)

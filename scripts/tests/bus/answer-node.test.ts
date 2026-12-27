@@ -619,6 +619,7 @@ describe('the answer node', () => {
           return 0
         },
         newSession: () => 'new-session-1',
+        now: Date.now,
         publish: card => published.push(card.branch),
       })
       const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
@@ -645,6 +646,7 @@ describe('the answer node', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
       pulse: busSessionPulseOn(HEARTBEAT_BUS, made.db.location()!, made.clock.now, () => ({})),
     })
@@ -741,6 +743,7 @@ describe('the answer node', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
       context: session => contexts.get(session) ?? null,
       contextWarn: () => 200_000,
@@ -821,6 +824,7 @@ describe('the answer node', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
     })
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })

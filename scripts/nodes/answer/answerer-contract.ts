@@ -83,7 +83,7 @@ export interface AnswererTools {
   followed?: (lease: Lease, paths: readonly string[]) => void
   listWidened?: (pr: number, widened: readonly WidenedPath[]) => void
   localHead?: (card: CardSession) => string | null
-  now?: () => number
+  now: () => number
   machine?: MachineGate
   children?: AnswerChildren
   underLoad?: Pick<AnswererBus, 'timeoutUnderLoadOutside' | 'machineOverloadedLine'>
