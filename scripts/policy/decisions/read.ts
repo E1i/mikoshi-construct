@@ -1,6 +1,6 @@
+import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { EventType } from '../../core/events.js'
 import type { Decision } from './decisions.js'
-import type { InForceDecision } from './index.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { PR_OBSERVED, PR_OPENED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
@@ -54,14 +54,14 @@ export function headsWithTheSameDiff(head: string, cleanUpdates: readonly CleanU
   }
 }
 
-export function decisionUnder(marker: string, decisions: readonly InForceDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
+export function decisionUnder(marker: string, decisions: readonly ScopedDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
   if (!isFullSha(head))
     return null
   const heads = headsWithTheSameDiff(head, cleanUpdates)
   return decisions.find(decision => heads.some(decided => namesPrAtHeadUnder(marker, decision.text, pr, decided)))?.decisionId ?? null
 }
 
-export function continueFixesDecisionOf(decisions: readonly InForceDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
+export function continueFixesDecisionOf(decisions: readonly ScopedDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
   return decisionUnder(CONTINUE_FIXES, decisions, pr, head, cleanUpdates)
 }
 
