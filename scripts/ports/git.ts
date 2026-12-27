@@ -355,10 +355,12 @@ function settled(error: unknown, outcome: GitOutcome, attempts: number): unknown
   return error
 }
 
-const UNPORTED = new WeakMap<GitCommand, GitCommand>()
+interface PortedGitCommand extends GitCommand {
+  readonly unported?: GitCommand
+}
 
-function unported(run: GitCommand): GitCommand {
-  return UNPORTED.get(run) ?? run
+function unported(run: PortedGitCommand): GitCommand {
+  return run.unported ?? run
 }
 
 export function syncThroughPort(run: GitCommand, cwd: string, args: string[], backoff: Backoff = GIT_BACKOFF): string {
@@ -381,8 +383,7 @@ export function syncThroughPort(run: GitCommand, cwd: string, args: string[], ba
 export function throughGitPort(run: GitCommand, backoff: Backoff = GIT_BACKOFF): GitCommand {
   const raw = unported(run)
   const ported: GitCommand = (cwd, args) => SYNC.has(args[0] ?? '') ? syncThroughPort(raw, cwd, args, backoff) : raw(cwd, args)
-  UNPORTED.set(ported, raw)
-  return ported
+  return Object.assign(ported, { unported: raw })
 }
 
 export const portGit: GitCommand = throughGitPort((cwd, args) => processGit.read(cwd, args))
