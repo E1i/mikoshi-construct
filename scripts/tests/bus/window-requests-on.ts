@@ -5,8 +5,10 @@ import type { WindowRequestBus, WindowRequestRepository } from '../../window/req
 import type { RequestInvocation, RequestTools } from '../../window/window-requests.js'
 import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { requestToolRecordsOf } from '../../core/repositories/window-request-repository.js'
+import { realProcesses } from '../../nodes/restart/chain-process.js'
 import { decisionWritesOfBus } from '../../policy/decisions/projection.js'
 import { decisionsDisk } from '../../ports/decisions-disk.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { RequestContext as ContextOverARepository } from '../../window/requests/context.js'
 import { realRequestTools as realToolsOver } from '../../window/window-request-tools.js'
 import * as requests from '../../window/window-requests.js'
@@ -49,6 +51,6 @@ export function runRequest(bus: WindowRequestBus, argv: readonly string[], db: D
   return requests.runRequest(requestRepositoryOn(db, bus), argv, now, session, out, invocation)
 }
 
-export function realRequestTools(bus: RequestToolsPort, db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: DecisionProjections, decisionReads: DecisionPort, programs?: Parameters<typeof realToolsOver>[5]): RequestTools {
-  return realToolsOver(requestToolRecordsOf(db, bus), decisionWritesOfBus(decisionRepositoryOf(db, decisionReads), decisionsDisk, busPath, () => new Date(), projections), busPath, repo, env, programs)
+export function realRequestTools(bus: RequestToolsPort, db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: DecisionProjections, decisionReads: DecisionPort, programs?: Parameters<typeof realToolsOver>[7]): RequestTools {
+  return realToolsOver(requestToolRecordsOf(db, bus), decisionWritesOfBus(decisionRepositoryOf(db, decisionReads), decisionsDisk, busPath, () => new Date(), projections), busPath, repo, env, () => new Date(), realProcesses(new OsProcessTable()), programs)
 }

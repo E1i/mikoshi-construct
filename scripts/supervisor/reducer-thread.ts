@@ -4,9 +4,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { parentPort } from 'node:worker_threads'
 import { eventsWakerOf, reducerRecordsOf } from '../core/repositories/bus-run-repository.js'
 import { requestToolRecordsOf } from '../core/repositories/window-request-repository.js'
+import { realProcesses } from '../nodes/restart/chain-process.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { requestRepositoryOver, WindowRequestRunner } from '../window/window-requests.js'
 import { busProjections, composeBus, decisionsOfTheBus, SUPERVISOR_BUS, windowRequestBus } from './composition.js'
@@ -20,7 +22,7 @@ function composeReducerPass(db: BusConnection, busPath: string, home: string, en
   const clock = (): Date => new Date()
   const projections = busProjections()
   const requestBus = windowRequestBus()
-  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), decisionsDisk, busPath, clock, projections), busPath, process.cwd(), env)
+  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), decisionsDisk, busPath, clock, projections), busPath, process.cwd(), env, clock, realProcesses(new OsProcessTable()))
   return composeReducerPassOn({
     records: reducerRecordsOf(db, SUPERVISOR_BUS, projections),
     waker: eventsWakerOf(db, SUPERVISOR_BUS),

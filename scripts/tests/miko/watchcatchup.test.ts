@@ -78,7 +78,7 @@ describe('watch --once catches up a lagging cursor', () => {
     const store = storeAt(handoff, CURSOR)
     const emitted: string[] = []
     try {
-      await deliverOnce(store, memoryDeps(stale, () => TAIL_ID, emitted))
+      await deliverOnce(store, memoryDeps(stale, () => TAIL_ID, emitted), Date.now)
       expect(emitted).toEqual([[caughtUpLine(CURSOR, TAIL_ID), busLine(stale[1]!), busLine(stale[3]!), busLine(stale[4]!)].join('\n')])
       expect(store.cursor()).toEqual({ offset: 0, busId: TAIL_ID })
     }

@@ -2096,13 +2096,17 @@ A run the ladder finished more than 12 hours ago, a run followed by a later run 
 a closed pull request are hidden and shown by `--all`; when any row is hidden the `merged:` line ends with `   (older: --all)`, and with no merged
 pull request it reads `merged: —   (older: --all)`.
 
+Where the mutations are off, the board prints one more line above all this, `mutations are off` and what turns them
+on: the CI records no test gap in this repository. The setting is `mutations` in `construct.json`, else in
+`.construct/attach.json`, and a repository with neither reads as off. For `ci` the board prints no such line.
+
 With nothing open the board prints two lines in place of the table. The first names what was read: the
 ladder runs in `.construct/runs.jsonl` when this repository has `/implement`, and the pull requests,
 or that they were not read together with the `gh` command to run. The second says how to start one in Claude
 Code, or that this repository has no `/implement` and the board lists pull requests only.
 
 `--json` prints one object with `schemaVersion`, `format` (`user-board/1`, the format of this
-output), `summary`, `sources`, `rows` (every row, hidden ones included, as `task`, `path`, `stage`,
+output), `summary`, `mutations` (`ci` or `off`), `sources`, `rows` (every row, hidden ones included, as `task`, `path`, `stage`,
 `state`, `at`, `next`, `tone`, `stale` and `shown`) and `unknown`. `unknown` tallies what could not
 be read, as the keys `.construct/runs.jsonl` (counting 1 when absent, and 1 for each malformed line)
 and `pull requests` (counting 1 when `--prs` is missing or unreadable), and is empty when everything
@@ -2140,6 +2144,11 @@ code and its replacement, the card it came from, and the pack or, for an uncheck
 judged. The headings sort this table and its own find field searches the contour, the pack and the records you have
 opened. A test gap is not a card, so no count of the Backlog includes it. With nothing recorded the tab says
 only that: it does not mean that the tests cover everything.
+
+Where the mutations are off, the tab starts with the line `mutations are off` instead: the CI looks for no gap
+in this repository, so an empty tab says nothing about the tests. The line names what turns them on:
+`construct init --mutations ci`, which records the key `mutations` in `construct.json`, or in an attached
+repository `construct detach`, then `construct attach --mutations ci`. Records from an earlier time stay under it.
 
 Its QUEUE panel shows the launch lanes as a tree, each lane with its cards in the order they start: `●` runs,
 `○` waits, `✕` stopped. A waiting card carries its reason: the card and the file it waits for, as the launch node

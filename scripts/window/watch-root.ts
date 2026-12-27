@@ -166,7 +166,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     if (args.tail)
       console.log(runTail(handoff, deps))
     else
-      await (args.once ? runOnce(handoff, deps, args.card) : watchForever(deps))
+      await (args.once ? runOnce(handoff, deps, Date.now, args.card) : watchForever(deps, Date.now))
   }
   catch (error) {
     if (!(error instanceof WatchRefusal || error instanceof WatchCursorRefusal))
