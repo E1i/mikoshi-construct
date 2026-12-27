@@ -27,6 +27,7 @@ const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CARD = 1784
 const SESSION = 's-1784'
 const SESSION_PID = 31784
+const NO_PROCESS: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
 const BODY = `card: #${CARD} rejected-start [implement/construct/S/cheap/owner] · depends — · blocks —\n\nA rejected start.\n`
 
 interface Room {
@@ -64,7 +65,7 @@ function asked(made: Room, argv: string[]): RequestOutcome {
     throw new Error('the owner moves call no other tool')
   }
   requestFromWindow(WINDOW_REQUEST_BUS, made.bench.db, now(made), 'window-1', requestOf(argv)!)
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel(made), () => null, made.root, made.bench.gitHub.client).run()
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [], processes: NO_PROCESS }, WINDOW_REQUEST_BUS, channel(made), () => null, made.root, made.bench.gitHub.client).run()
   reduce(made.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
@@ -85,8 +86,7 @@ function launchNode(made: Room): LaunchNodeOnFakeStore {
     start: (card: QueuedCard): { kind: 'started', card: StartedCard } => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' } }),
     stop: () => {},
   }
-  const table: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
-  return new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: () => false, collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  return new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: NO_PROCESS, pidAlive: () => false, collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
 }
 
 function sessionEnds(made: Room): string[] {

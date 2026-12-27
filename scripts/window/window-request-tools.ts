@@ -1,5 +1,6 @@
 import type { PushPolicy } from '../../src/commands/attach/record.js'
 import type { RequestToolRecords } from '../core/repositories/window-request-repository.js'
+import type { ProcessControl } from '../nodes/restart/chain-process.js'
 import type { Programs } from '../ports/child-process.js'
 import type { GitHub, GitHubPut } from '../ports/github.js'
 import type { CardTask, RequestTools } from './requests/request.js'
@@ -67,15 +68,15 @@ function causeHoldsIn(records: RequestToolRecords, repo: string, treeOf: (cardId
   }
 }
 
-export function realRequestTools(records: RequestToolRecords, decisions: DecisionWrites, busPath: string, repo: string, env: NodeJS.ProcessEnv, programs: Programs = processPrograms): RequestTools {
+export function realRequestTools(records: RequestToolRecords, decisions: DecisionWrites, busPath: string, repo: string, env: NodeJS.ProcessEnv, clock: () => Date, processes: ProcessControl, programs: Programs = processPrograms): RequestTools {
   const gitHub = ghApi(repo)
   const patch = ghApiPatch(repo)
   const pushPolicy = (): PushPolicy => pushPolicyOf(readThroughPort, repo)
   const repository = records.pullRequests
-  const closer = new PrCloser(repository, gitHub, patch, () => new Date(), pushPolicy)
-  const reopener = new PrReopener(repository, gitHub, patch, () => new Date(), pushPolicy)
+  const closer = new PrCloser(repository, gitHub, patch, clock, pushPolicy)
+  const reopener = new PrReopener(repository, gitHub, patch, clock, pushPolicy)
   const treeOf = (cardId: number): string => records.cardTree(env, busPath, String(cardId))
-  const parts = { repository, gitHub, clock: () => new Date(), pushPolicy }
+  const parts = { repository, gitHub, clock, pushPolicy }
   const rerunner = new CiRerunner(parts, ghApiPost(repo), patch)
   const bodyAppender = new PrBodyFileAppender(parts, patch, treeOf)
   return {
@@ -96,6 +97,7 @@ export function realRequestTools(records: RequestToolRecords, decisions: Decisio
     },
     appendBodyFile: (attempt, pr, file) => bodyAppender.append(attempt, pr, file),
     rerunCi: (attempt, pr) => rerunner.rerun(attempt, pr),
+    processes,
   }
 }
 

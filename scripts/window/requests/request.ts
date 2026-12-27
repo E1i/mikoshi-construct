@@ -1,4 +1,5 @@
 import type { RequestTask } from '../../core/repositories/window-request-repository.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { CloseOutcome, CloseRequest, DryRunRecord } from './reach.js'
 import path from 'node:path'
 import { BUS_REQUEST_COMMAND, ownerOptionForm } from '../../core/owner-commands.js'
@@ -57,6 +58,7 @@ export interface RequestTools {
   appendBodyFile?: (attempt: string, pr: number, file: string) => Executed
   rerunCi?: (attempt: string, pr: number) => Executed
   settleDecisions?: () => void
+  processes?: ProcessControl
 }
 
 export type RequestOutcome

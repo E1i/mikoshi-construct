@@ -3,6 +3,7 @@ import type { OpenWindowPresence, WindowPresenceRepository } from '../core/repos
 import type { Programs } from '../ports/child-process.js'
 import type { ClientAdapter, Refusal, Role, RoleStamp, WindowCommand } from '../ports/client/contract.js'
 import type { ClientConfig } from '../ports/client/index.js'
+import type { ProcessTable } from '../ports/process-table.js'
 import type { WindowMode } from '../ports/session.js'
 import type { ProcessRow } from './exit.js'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -18,7 +19,6 @@ import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMM
 import { roleStampOf } from '../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../ports/child-process.js'
 import { ClientPort } from '../ports/client/index.js'
-import { OsProcessTable } from '../ports/process-table.js'
 import { factoryText } from '../ports/repository-text.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
@@ -132,12 +132,16 @@ export function requestEndsSession(table: ProcessRow[] | null, requester: number
   return requester === sessionPid || ancestors(table, requester).some(row => row.pid === sessionPid)
 }
 
-function readTable(): ProcessRow[] | null {
-  try {
-    return chainRowsOf(new OsProcessTable())
-  }
-  catch {
-    return null
+export type ReadTable = () => ProcessRow[] | null
+
+export function readerOf(table: ProcessTable): ReadTable {
+  return () => {
+    try {
+      return chainRowsOf(table)
+    }
+    catch {
+      return null
+    }
   }
 }
 
@@ -235,7 +239,7 @@ export function doubleCtrlCWindowOf(env: NodeJS.ProcessEnv): number {
   return Number.isInteger(ms) && ms > 0 ? ms : DOUBLE_CTRL_C_WINDOW_MS
 }
 
-export function doubleCtrlCWatcher(now: () => number = Date.now, windowMs: number = DOUBLE_CTRL_C_WINDOW_MS): { press: () => void, seen: () => boolean, presses: () => number } {
+export function doubleCtrlCWatcher(now: () => number, windowMs: number = DOUBLE_CTRL_C_WINDOW_MS): { press: () => void, seen: () => boolean, presses: () => number } {
   let last = Number.NEGATIVE_INFINITY
   let seen = false
   let presses = 0
@@ -378,7 +382,7 @@ function askToEnd(pid: number | null): void {
   }
 }
 
-export async function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, pollMs: number = EXIT_POLL_MS, stampOf: () => RoleStamp = windowRoleStamp, programs: Programs = processPrograms): Promise<SessionEnd> {
+export async function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, readTable: ReadTable, pollMs: number = EXIT_POLL_MS, stampOf: () => RoleStamp = windowRoleStamp, programs: Programs = processPrograms): Promise<SessionEnd> {
   rmSync(request, { force: true })
   const client = unlessRefused(programs.start('sh', claudeArgv(command, prompt), { input: 'terminal', output: 'terminal', errors: 'terminal', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env), [LOADED_ROLE_VARIABLE]: JSON.stringify(stampOf()) } }))
   const watcher = setInterval(() => {
