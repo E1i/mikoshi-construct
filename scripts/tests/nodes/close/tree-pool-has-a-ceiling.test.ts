@@ -3,7 +3,7 @@ import type { ProcessCwds } from '../../../ports/client/contract.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -19,7 +19,7 @@ import { CloseExecutor } from '../../../nodes/close/close-executor.js'
 import { closeScopeOf } from '../../../nodes/close/close-worker.js'
 import { cardTreeSweep, gitWorktrees, recordEndedTrees, TREE_HOLDS_WORK, TREE_POOL_CEILING } from '../../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../../nodes/node-rows.js'
-import { SetupTurns, withWorktree, withWorktreeAsync } from '../../../ports/worktree.js'
+import { SetupTurns, takeFreeTree, withWorktree, withWorktreeAsync } from '../../../ports/worktree.js'
 import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
 import { closeRepositoriesOnTheFake, detectClose } from '../../bus/close-detection.js'
@@ -133,6 +133,20 @@ function closeNode(ceiling: Partial<PoolCeiling>, cwds: () => ProcessCwds = NO_L
     const node = new CloseNodeOnFakeStore(CLOSE_WIRING, { silentMs: 60_000, db: bench.db, reported: () => 'run', clock: bench.clock.now, session: 'node-1', parking: path.join(root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null }, endedTrees: () => sweep.free() })
     await node.run({ pause: async () => {}, signal: AbortSignal.abort() })
   }
+}
+
+function launchTakes(cardId: number): { tree: string, taken: boolean } {
+  const tree = path.join(busDir, 'worktrees', String(cardId))
+  return { tree, taken: takeFreeTree(git, repo, tree, taken => git(taken, ['checkout', '-q', '-f', '--detach', 'origin/main'])) }
+}
+
+function leaving(): string[] {
+  const place = path.join(busDir, 'worktrees', '.leaving')
+  return existsSync(place) ? readdirSync(place).map(name => path.join(place, name)) : []
+}
+
+function linkedTrees(): string {
+  return git(repo, ['worktree', 'list', '--porcelain'])
 }
 
 function removals(): unknown[] {
@@ -370,6 +384,78 @@ describe('what the ceiling never takes', () => {
   })
 })
 
+describe('a parked tree has one taker', () => {
+  it('a launch cannot take a parked tree while the pool removes it', async () => {
+    const parkedTree = parked('1', 90)
+    const real = gitWorktrees(repo)
+    const launches: { tree: string, taken: boolean }[] = []
+    const interrupted = { ...real, remove: (tree: string) => {
+      rmSync(path.join(tree, 'README.md'))
+      launches.push(launchTakes(31))
+      real.remove(tree)
+    } }
+
+    await closeNode({ trees: 0 }, NO_LIVE_SESSION, interrupted)()
+
+    expect(launches.map(launch => launch.taken)).toEqual([false])
+    expect(launches.map(launch => launch.tree).filter(existsSync)).toEqual([])
+    expect(removals()).toEqual([parkedTree])
+    expect(alarms()).toEqual([])
+    expect(leaving()).toEqual([])
+    expect(linkedTrees()).not.toContain(busDir)
+  })
+
+  it.each(['before the pool looks for work in it', 'before the pool moves it'])('a tree the launch moved first, %s, is whole after the pass and gives no alarm', async (moment) => {
+    parked('1', 90)
+    const launches: { tree: string, taken: boolean }[] = []
+    const launch = (): void => {
+      if (launches.length === 0)
+        launches.push(launchTakes(32))
+    }
+    const real = gitWorktrees(repo)
+    const beforeTheWork = moment === 'before the pool looks for work in it'
+    const raced = { ...real, take: (tree: string, target: string) => {
+      launch()
+      return real.take(tree, target)
+    } }
+    const cwds = (): ProcessCwds => {
+      launch()
+      return NO_LIVE_SESSION()
+    }
+
+    await closeNode({ trees: 0 }, beforeTheWork ? cwds : NO_LIVE_SESSION, beforeTheWork ? real : raced)()
+
+    const tree = path.join(busDir, 'worktrees', '32')
+    expect(launches).toEqual([{ tree, taken: true }])
+    expect(git(tree, ['status', '--porcelain'])).toBe('')
+    expect(['README.md', path.join('node_modules', 'installed.bin')].map(file => existsSync(path.join(tree, file)))).toEqual([true, true])
+    expect(linkedTrees()).toContain(tree)
+    expect(removals()).toEqual([])
+    expect(alarms()).toEqual([])
+  })
+
+  it('a tree a dead close node left in the place of the pool is removed by the next pass and never offered to a launch', async () => {
+    const place = path.join(busDir, 'worktrees', '.leaving')
+    const moved = treeAt(path.join(place, '1-moved'), 1)
+    const halfDeleted = path.join(place, '2-half')
+    mkdirSync(halfDeleted)
+    writeFileSync(path.join(halfDeleted, 'README.md'), 'the rest is gone\n')
+    const from = parked('3', 1)
+    const record = readFileSync(path.join(from, '.git'), 'utf8').replace('gitdir:', '').trim()
+    const midMove = path.join(place, '3-mid')
+    renameSync(from, midMove)
+    writeFileSync(path.join(record, 'locked'), 'the tree pool is moving this tree\n')
+
+    expect(launchTakes(33).taken).toBe(false)
+    await closeNode({})()
+
+    expect([moved, halfDeleted, midMove].map(existsSync)).toEqual([false, false, false])
+    expect(removals()).toEqual(expect.arrayContaining([moved, halfDeleted, midMove]))
+    expect(alarms()).toEqual([])
+    expect(linkedTrees()).not.toContain(busDir)
+  })
+})
+
 describe('how the ceiling is kept', () => {
   it('the age of a tree is its last git activity, not the age of its folder alone', async () => {
     const reused = parked('1', 10)
@@ -409,20 +495,28 @@ describe('how the ceiling is kept', () => {
   it('a tree that cannot be deleted raises tree_left and still counts, and a failed pass is named', async () => {
     const stuck = parked('1', 90)
     const next = parked('2', 80)
+    const isStuck = (tree: string): boolean => path.basename(tree).startsWith('1-')
     const refusing = { ...gitWorktrees(repo), remove: (tree: string) => {
-      if (tree === stuck)
+      if (isStuck(tree))
         throw new Error('fatal: busy')
       gitWorktrees(repo).remove(tree)
     }, removeDirectory: (tree: string) => {
-      if (tree === stuck)
+      if (isStuck(tree))
         throw new Error('EBUSY')
+      gitWorktrees(repo).removeDirectory(tree)
     } }
 
     await closeNode({ trees: 1 }, NO_LIVE_SESSION, refusing)()
 
-    expect([stuck, next].map(existsSync)).toEqual([true, false])
+    const kept = leaving()
+    expect(kept).toHaveLength(1)
+    expect([stuck, next, ...kept].map(existsSync)).toEqual([false, false, true])
     expect(removals()).toEqual([next])
-    expect(alarms()).toEqual([{ reason: CLOSE_BUS.treeLeft, path: stuck, detail: 'fatal: busy; EBUSY' }])
+    expect(alarms()).toEqual([{ reason: CLOSE_BUS.treeLeft, path: kept[0], detail: 'fatal: busy; EBUSY' }])
+
+    const third = parked('3', 70)
+    await closeNode({ trees: 1 }, NO_LIVE_SESSION, refusing)()
+    expect([third, ...kept].map(existsSync)).toEqual([false, true])
 
     let asked = 0
     const failing = { ...gitWorktrees(repo), linked: () => {

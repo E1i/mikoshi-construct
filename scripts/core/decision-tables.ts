@@ -140,6 +140,7 @@ const REMOVE = 'DELETE FROM decisions WHERE decision_id = ?'
 const STATE_OF_AN_EARLIER_VERSION = 'state'
 const COLUMN_OF_THIS_VERSION = 'standing'
 const COLUMNS = `SELECT name FROM pragma_table_info('decisions')`
+const DROP_THE_STATE = `ALTER TABLE decisions DROP COLUMN ${STATE_OF_AN_EARLIER_VERSION}`
 const ARCHIVED_BY_AN_EARLIER_VERSION = `SELECT decision_id FROM decisions WHERE ${STATE_OF_AN_EARLIER_VERSION} = 'archived' ORDER BY decision_id`
 
 function numbersIn(list: string | null | undefined): number[] {
@@ -192,8 +193,15 @@ export function removeDecision(db: DatabaseSync, decisionId: number): void {
   db.prepare(REMOVE).run(decisionId)
 }
 
-export function decisionsArchivedByAnEarlierVersion(db: DatabaseSync): number[] {
+export function keepsTheStateOfAnEarlierVersion(db: DatabaseSync): boolean {
   const columns = (db.prepare(COLUMNS).all() as { name: string }[]).map(column => column.name)
-  const upgraded = [STATE_OF_AN_EARLIER_VERSION, COLUMN_OF_THIS_VERSION].every(column => columns.includes(column))
-  return upgraded ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []
+  return [STATE_OF_AN_EARLIER_VERSION, COLUMN_OF_THIS_VERSION].every(column => columns.includes(column))
+}
+
+export function decisionsArchivedByAnEarlierVersion(db: DatabaseSync): number[] {
+  return keepsTheStateOfAnEarlierVersion(db) ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []
+}
+
+export function dropTheStateColumn(db: DatabaseSync): void {
+  db.exec(DROP_THE_STATE)
 }

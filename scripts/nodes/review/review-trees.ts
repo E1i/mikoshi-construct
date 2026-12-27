@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { processGit, syncThroughPort } from '../../ports/git.js'
 import { failureOf, prepareTree } from '../../ports/prepare-tree.js'
-import { FREE_TREE_CAPACITY, FREE_TREES, gitIn, parkTree, takeFreeTree } from '../../ports/worktree.js'
+import { forgetDeadMove, FREE_TREE_CAPACITY, FREE_TREES, gitDirOf, gitIn, LEAVING_TREES, parkTree, takeFreeTree } from '../../ports/worktree.js'
 
 export const HEAD_MOVED = 'HEAD'
 
@@ -102,9 +102,14 @@ export class ReviewTrees {
 
   clearLeftovers(): LeftoverTree[] {
     const inside = canonical(this.dir) + path.sep
-    const free = canonical(path.join(this.dir, FREE_TREES)) + path.sep
-    const leftovers = this.tools.worktrees(this.repo).filter(tree => canonical(tree).startsWith(inside) && !canonical(tree).startsWith(free) && !this.held.has(canonical(tree)))
-    const cleared = leftovers.map(tree => ({ path: tree, left: this.remove(tree) }))
+    const ofThePool = [FREE_TREES, LEAVING_TREES].map(name => canonical(path.join(this.dir, name)) + path.sep)
+    const leftovers = this.tools.worktrees(this.repo).filter(tree => canonical(tree).startsWith(inside) && !ofThePool.some(place => canonical(tree).startsWith(place)) && !this.held.has(canonical(tree)))
+    const cleared = leftovers.map((tree) => {
+      const gitDir = gitDirOf(tree)
+      if (gitDir !== null)
+        forgetDeadMove(gitDir)
+      return { path: tree, left: this.remove(tree) }
+    })
     this.tools.git(this.repo, ['worktree', 'prune'])
     return cleared
   }
