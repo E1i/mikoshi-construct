@@ -164,8 +164,6 @@ function globSource(glob: string): string {
   return source
 }
 
-const MATCHERS = new Map<string, (file: string) => boolean>()
-
 function matcherOf(entry: string): (file: string) => boolean {
   if (isExact(entry))
     return file => file === entry
@@ -176,12 +174,7 @@ function matcherOf(entry: string): (file: string) => boolean {
 }
 
 export function matches(entry: string, file: string): boolean {
-  let matcher = MATCHERS.get(entry)
-  if (matcher === undefined) {
-    matcher = matcherOf(entry)
-    MATCHERS.set(entry, matcher)
-  }
-  return matcher(file)
+  return matcherOf(entry)(file)
 }
 
 export interface Ownership {
@@ -189,31 +182,24 @@ export interface Ownership {
   tied: readonly string[]
 }
 
-function excluded(module: ModuleDeclaration, file: string): boolean {
-  return module.exclude.some(entry => matches(entry, file))
+function ownershipIn(modules: readonly ModuleDeclaration[]): (file: string) => Ownership {
+  const compiled = modules.map(module => ({
+    name: module.module,
+    excludes: module.exclude.map(matcherOf),
+    claims: [...module.paths, ...module.shared].map(entry => ({ rank: specificityOf(entry), covers: matcherOf(entry) })),
+  }))
+  return (file) => {
+    const claims = compiled
+      .filter(({ excludes }) => !excludes.some(covers => covers(file)))
+      .flatMap(({ name, claims }) => claims.filter(({ covers }) => covers(file)).map(({ rank }) => ({ name, rank })))
+    const best = Math.max(...claims.map(({ rank }) => rank))
+    const named = [...new Set(claims.filter(({ rank }) => rank === best).map(({ name }) => name))].sort()
+    return named.length === 1 ? { owner: named[0]!, tied: [] } : { owner: null, tied: named }
+  }
 }
 
 export function ownershipOf(modules: readonly ModuleDeclaration[], file: string): Ownership {
-  let best = -1
-  let holders = new Set<string>()
-  for (const module of modules) {
-    if (excluded(module, file))
-      continue
-    for (const entry of [...module.paths, ...module.shared]) {
-      if (!matches(entry, file))
-        continue
-      const rank = specificityOf(entry)
-      if (rank > best) {
-        best = rank
-        holders = new Set([module.module])
-      }
-      else if (rank === best) {
-        holders.add(module.module)
-      }
-    }
-  }
-  const named = [...holders].sort()
-  return named.length === 1 ? { owner: named[0]!, tied: [] } : { owner: null, tied: named }
+  return ownershipIn(modules)(file)
 }
 
 function where(kind: string, key: string): string {
@@ -272,8 +258,10 @@ function ownerRefusalOf(modules: readonly ModuleDeclaration[], file: string, cov
   return { path: file, owner, modules: named, add }
 }
 
+const isChangeset = matcherOf(PENDING_CHANGESETS)
+
 export function isPendingChangeset(file: string): boolean {
-  return file !== CHANGESETS_README && matches(PENDING_CHANGESETS, file)
+  return file !== CHANGESETS_README && isChangeset(file)
 }
 
 function moduleFilesAmong(tracked: readonly string[]): string[] {
@@ -501,7 +489,7 @@ export function readDeclarations(root: string = REPO_ROOT): Declarations {
 }
 
 function filesUnder(entry: string, tracked: readonly string[]): string[] {
-  return tracked.filter(file => matches(entry, file))
+  return tracked.filter(matcherOf(entry))
 }
 
 function moduleProblems(modules: readonly ModuleDeclaration[], tracked: readonly string[], roots: readonly string[]): string[] {
@@ -510,7 +498,8 @@ function moduleProblems(modules: readonly ModuleDeclaration[], tracked: readonly
     const at = where(MODULES_KIND, module.module)
     for (const entry of module.paths.filter(entry => filesUnder(entry, tracked).length === 0))
       problems.push(`${at}: paths entry "${entry}" matches no tracked file`)
-    for (const entry of module.exclude.filter(entry => !tracked.some(file => matches(entry, file) && module.paths.some(own => matches(own, file)))))
+    const own = module.paths.map(matcherOf)
+    for (const entry of module.exclude.filter(entry => !filesUnder(entry, tracked).some(file => own.some(covers => covers(file)))))
       problems.push(`${at}: exclude entry "${entry}" removes no file its own paths match`)
     for (const entry of module.shared.filter(entry => !tracked.includes(entry)))
       problems.push(`${at}: shared path "${entry}" is not a tracked file`)
@@ -527,8 +516,9 @@ function moduleProblems(modules: readonly ModuleDeclaration[], tracked: readonly
     if (naming.length > 0)
       problems.push(`shared path "${file}" of ${holders[0]!} is named by ${naming.join(', ')} as well`)
   }
+  const ownership = ownershipIn(modules)
   for (const file of tracked) {
-    const { owner, tied } = ownershipOf(modules, file)
+    const { owner, tied } = ownership(file)
     if (owner === null && (tied.length > 0 || !roots.includes(file)))
       problems.push(tied.length === 0 ? `${file}: no module owns it` : `${file}: ${tied.join(', ')} match it with equal specificity`)
   }
@@ -545,6 +535,7 @@ function areaProblems(areas: readonly ContentionArea[], modules: readonly Module
 
 function rowProblemsOver(rows: readonly GeneratedRow[], modules: readonly ModuleDeclaration[], tracked: readonly string[]): string[] {
   const names = new Set(modules.map(module => module.module))
+  const ownership = ownershipIn(modules)
   return rows.flatMap((row) => {
     const at = where(GENERATED_KIND, row.id)
     if (!names.has(row.module))
@@ -552,7 +543,7 @@ function rowProblemsOver(rows: readonly GeneratedRow[], modules: readonly Module
     const files = filesUnder(row.path, tracked)
     if (files.length === 0)
       return [`${at}: path "${row.path}" is no tracked file`]
-    return files.filter(file => ownershipOf(modules, file).owner !== row.module).map(file => `${at}: ${file} is not owned by the generator's module ${row.module}`)
+    return files.filter(file => ownership(file).owner !== row.module).map(file => `${at}: ${file} is not owned by the generator's module ${row.module}`)
   })
 }
 
@@ -569,7 +560,7 @@ function factoryImportProblems(at: string, entries: readonly string[], tracked: 
     if (!FACTORY_IMPORT.test(entry))
       return [`${at}: factory import "${entry}" is neither a .js module nor a folder ending in /`]
     const source = `scripts/${entry.endsWith(FOLDER_END) ? entry : entry.replace(/\.js$/, SOURCE_SUFFIX)}`
-    return tracked.some(file => matches(source, file)) ? [] : [`${at}: factory import "${entry}" names no tracked file under scripts/`]
+    return tracked.some(matcherOf(source)) ? [] : [`${at}: factory import "${entry}" names no tracked file under scripts/`]
   })
 }
 
@@ -741,8 +732,9 @@ export function renderEslintEdges(edges: EslintEdges): string {
 
 export function moduleFilesOf(modules: readonly ModuleDeclaration[], tracked: readonly string[]): Record<string, string[]> {
   const files: Record<string, string[]> = Object.fromEntries([...modules].map(module => module.module).sort().map(name => [name, []]))
+  const ownership = ownershipIn(modules)
   for (const file of moduleFilesAmong(tracked).sort()) {
-    const { owner } = ownershipOf(modules, file)
+    const { owner } = ownership(file)
     if (owner !== null)
       files[owner]!.push(file)
   }
