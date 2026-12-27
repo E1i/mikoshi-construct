@@ -135,10 +135,10 @@ import { REVIEW_BUS as REVIEW_NODE_BUS, reviewCardsSelected, reviewQueueRow, rev
 import { derivedHolds as derivedHoldsUnder, ratchetThresholdSets as ratchetThresholdSetsIn, UPDATE_BUS as UPDATE_NODE_BUS, updateParts as updatePartsUnder, updateQueueRow, updatesDue } from './composition-update.js'
 import { witnessParts as witnessPartsUnder, witnessQueueRow } from './composition-witness.js'
 import { derivedQueues, dueAgainSource, restartSource, settleSource } from './derive-queues.js'
-import { storedMachineIdentities } from './environment-root.js'
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
+import { storedMachineIdentities } from './machine-table.js'
 import { mergeOnGitHub } from './merge-on-github.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
@@ -300,7 +300,8 @@ function endedCardBusOf(db: BusConnection): EndedCardBus {
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: BusConnection, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
-export { liveMachineTable, liveThenStoredMachineTable, PROCESS_ENVIRONMENT } from './environment-root.js'
+export { PROCESS_ENVIRONMENT } from './environment-root.js'
+export { liveMachineTable, liveThenStoredMachineTable } from './machine-table.js'
 
 export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT

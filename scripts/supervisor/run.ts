@@ -7,7 +7,6 @@ import type { BoardThreadDown, CardStanding, ComposedTickOn, NetWatchReading, Re
 import process from 'node:process'
 import { startBoardTimer } from '../cli/board-page.js'
 import { unprovenHolderQuestion } from '../core/bus-questions.js'
-import { machineProcesses } from '../core/machine-sessions.js'
 import { all as pullRequests } from '../core/pr-readings.js'
 import { setStepStatuses } from '../core/pr-status.js'
 import { busRunRepositoryOf, cardStandingsOf, eventsWakerOf, reducerRecordsOf } from '../core/repositories/bus-run-repository.js'
@@ -20,12 +19,13 @@ import { ownerChannelOfBus } from '../owner/channel.js'
 import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
-import { OsProcessTable, StoredProcessTable } from '../ports/process-table.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { requestRepositoryOver, WindowRequestRunner } from '../window/window-requests.js'
 import { alive, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
 import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, LEASE_HOLDER_BUS, NETWATCH_BUS, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
+import { tickTables } from './machine-table.js'
 import { ReducerPass } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, BusTickOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, QUIET_REDUCED_MS, reducerLoopOn, startBoardThreadOn, startBusOn, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
 
@@ -107,8 +107,7 @@ export function composeBusTick(db: BusConnection, busPath: string, gitHub: GitHu
     netWatch: new NetWatch(NETWATCH_BUS, pullRequestObservationRepositoryOf(db, NETWATCH_BUS), sessionBeatsOfTheBus(db), gitHub, clock, RUN_SCRIPT, () => requiredCheckAt()),
     deriveQueues: ts => deriveQueuesOfTheBus(db, ts),
     setStatuses: () => setStepStatuses(STATUS_BUS, db, post, clock),
-    table: new OsProcessTable(clientAdapterOfTheBus().processes),
-    sampledTable: new StoredProcessTable(machineProcesses()),
+    ...tickTables(clientAdapterOfTheBus()),
     stalledRounds: stalledRoundsOf(db, cardTransitions()),
     deadEnds: deadEndParts(db),
     spools,

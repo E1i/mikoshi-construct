@@ -376,7 +376,7 @@ describe('k1a [needs ps]: every record writer', () => {
     expect(foreign).toMatchObject({ pgid: null, lstart: TS })
   })
 
-  it('composition.workerIdentity proves its row by pid and reads the real table by default', () => {
+  it('composition.workerIdentity proves its row by pid through the reader it is given', () => {
     const start = { pid: process.pid, started: TS }
     const own = ownIdentity(table)!
     expect(workerIdentity('worker:restart:r', start, { [INSTANCE_VARIABLE]: 'r-1' }, () => ownIdentity(table))).toMatchObject({ pid: process.pid, pgid: own.pgid, lstart: own.lstart, instance: 'r-1' })

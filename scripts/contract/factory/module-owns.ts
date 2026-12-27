@@ -854,6 +854,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/supervisor/gate-run-spool.ts`,
     `${FACTORY_ROOT}/supervisor/generation-handover.ts`,
     `${FACTORY_ROOT}/supervisor/liveness-judge.ts`,
+    `${FACTORY_ROOT}/supervisor/machine-table.ts`,
     `${FACTORY_ROOT}/supervisor/merge-on-github.ts`,
     `${FACTORY_ROOT}/supervisor/package-generation.ts`,
     `${FACTORY_ROOT}/supervisor/process-groups.ts`,

@@ -11,7 +11,7 @@ import { baseOfKey, candidateRows, cardBodyShaOf, LEASE_MS, openCandidates } fro
 import { witnessRepositoryOf } from '../core/repositories/witness-repository.js'
 import * as tasks from '../core/tasks-query.js'
 import { witnessSource } from '../nodes/witness/witness-candidates.js'
-import { storedMachineTable } from './environment-root.js'
+import { storedMachineTable } from './machine-table.js'
 import { detachedChildIdentity } from './recorded-worker.js'
 
 export const WITNESS_BUS = { ...BUS_CONTRACT, Node, runNode, understands: UNDERSTOOD_NOW, baseOfKey, instanceOf, recordChildStarted, recordChildEnded, witnessBudgetMs: LEASE_MS - RENEW_MS } as const

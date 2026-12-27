@@ -3715,6 +3715,7 @@
     "scripts/supervisor/liveness-judge.ts",
     "scripts/supervisor/liveness-sites.known.json",
     "scripts/supervisor/liveness-sites.ts",
+    "scripts/supervisor/machine-table.ts",
     "scripts/supervisor/merge-on-github.ts",
     "scripts/supervisor/netwatch-root.ts",
     "scripts/supervisor/package-generation.ts",

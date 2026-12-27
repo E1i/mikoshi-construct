@@ -16,6 +16,7 @@ const TREES = ['scripts', 'src']
 const CODE_FILE = /\.[cm]?[jt]s$/
 const TEST_FILE = /(?:^|\/)tests\/|\.(?:test|spec|e2e)\.[cm]?[jt]s$/
 const TABLES: ReadonlySet<string> = new Set(['OsProcessTable', 'StoredProcessTable'])
+const BUILDERS_FILE = 'scripts/supervisor/machine-table.ts'
 const PLANTED = 'scripts/supervisor/planted.ts'
 
 function textOf(file: string): string {
@@ -33,11 +34,21 @@ function parsed(file: string, text: string): ParsedFile {
   return { file, source: ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true) }
 }
 
+function machineTableBuilders(): ReadonlySet<string> {
+  const { source } = parsed(BUILDERS_FILE, textOf(BUILDERS_FILE))
+  const declared = source.statements.filter(ts.isVariableStatement).flatMap(({ declarationList }) => [...declarationList.declarations])
+  return new Set(declared.filter(({ initializer }) => initializer !== undefined && ts.isArrowFunction(initializer)).map(({ name }) => name.getText()))
+}
+
+const BUILDERS = machineTableBuilders()
+
 function tableMadeBy(node: ts.Node): string | null {
+  if (ts.isIdentifier(node))
+    return BUILDERS.has(node.text) ? node.text : null
   if (!ts.isNewExpression(node))
     return null
   const made = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText()
-  return TABLES.has(made) ? made : null
+  return TABLES.has(made) ? `new ${made}` : null
 }
 
 function defaultsIn({ file, source }: ParsedFile): string[] {
@@ -45,7 +56,7 @@ function defaultsIn({ file, source }: ParsedFile): string[] {
   const visit = (node: ts.Node, inParameter: boolean): void => {
     const made = inParameter ? tableMadeBy(node) : null
     if (made !== null)
-      found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: new ${made}`)
+      found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${made}`)
     ts.forEachChild(node, child => visit(child, inParameter || ts.isParameter(node)))
   }
   visit(source, false)
@@ -54,10 +65,10 @@ function defaultsIn({ file, source }: ParsedFile): string[] {
 
 it('no parameter in scripts or src has a made process table as its default', () => {
   const files = sourceFiles()
-  const namingATable = files.map(file => ({ file, text: textOf(file) })).filter(({ text }) => [...TABLES].some(table => text.includes(table)))
+  const namingATable = files.map(file => ({ file, text: textOf(file) })).filter(({ text }) => [...TABLES].some(table => text.includes(table)) || [...BUILDERS].some(builder => text.includes(builder)))
 
   expect(files).toEqual(expect.arrayContaining(['scripts/contract/factory/concepts.ts', 'scripts/supervisor/recorded-worker.ts', 'src/cli.ts']))
-  expect(namingATable.map(({ file }) => file)).toEqual(expect.arrayContaining(['scripts/ports/process-table.ts', 'scripts/supervisor/environment-root.ts']))
+  expect(namingATable.map(({ file }) => file)).toEqual(expect.arrayContaining(['scripts/ports/process-table.ts', 'scripts/supervisor/machine-table.ts']))
   expect(namingATable.flatMap(({ file, text }) => defaultsIn(parsed(file, text)))).toEqual([])
 })
 
@@ -87,6 +98,23 @@ it('a default with either table is found and a table made in a body is not', () 
     `${PLANTED}:4: new OsProcessTable`,
     `${PLANTED}:5: new StoredProcessTable`,
     `${PLANTED}:7: new OsProcessTable`,
+  ])
+  expect(defaultsIn(parsed(PLANTED, lawful))).toEqual([])
+})
+
+it('a default that names a machine table builder is found, and a builder called by a root is not', () => {
+  const unlawful = [
+    'export function live(table: ProcessTable = liveMachineTable()) { return table }',
+    'export function stored(own: () => Identity = () => storedMachineIdentities().ownIdentity()) { return own() }',
+    'export function named(make: () => ProcessTable = storedMachineTable) { return make() }',
+  ].join('\n')
+  const lawful = 'supervise(busDir, sampledMachineTable(liveMachineTable()))'
+
+  expect([...BUILDERS].sort()).toEqual(['liveMachineTable', 'liveThenStoredMachineTable', 'storedMachineIdentities', 'storedMachineTable', 'tickTables'])
+  expect(defaultsIn(parsed(PLANTED, unlawful))).toEqual([
+    `${PLANTED}:1: liveMachineTable`,
+    `${PLANTED}:2: storedMachineIdentities`,
+    `${PLANTED}:3: storedMachineTable`,
   ])
   expect(defaultsIn(parsed(PLANTED, lawful))).toEqual([])
 })
