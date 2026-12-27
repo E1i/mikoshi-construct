@@ -5,7 +5,9 @@
 # night     — on the default branch: what the pull requests left unchecked. By hand it also takes a range
 #             of merged pull requests, such as 12-40, whose mutations are generated again.
 #
-# The minutes come from `mutations` in construct.json; `construct sync --apply` brings this file up to it.
+# With a construct.json the minutes come from its `mutations`, and `construct sync --apply` brings this
+# file up to it. Where the construct is only attached, they come from .construct/attach.json, and
+# `construct attach --upgrade` renews this file as long as it is not edited.
 
 name: Mutations
 

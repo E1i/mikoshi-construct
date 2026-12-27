@@ -307,6 +307,7 @@ describe('the record version detach reads', () => {
       projectName: () => Promise.resolve(undefined),
       review: () => Promise.resolve(undefined),
       lanes: () => Promise.resolve(3),
+      mutations: () => Promise.resolve('off'),
       harnessCommand: () => Promise.resolve(null),
       confirm: () => Promise.resolve(true),
     }

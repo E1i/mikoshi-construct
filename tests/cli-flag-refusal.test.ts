@@ -17,6 +17,7 @@ const ENUMERABLE_FLAGS: Array<[command: string, flag: string, options: readonly 
   ['init', 'review', REVIEW_PROVIDERS],
   ['init', 'mutations', MUTATIONS_RUNS],
   ['attach', 'ai', AI_TARGETS],
+  ['attach', 'mutations', MUTATIONS_RUNS],
   ['mutate judge', 'format', REPORT_FORMATS],
 ]
 

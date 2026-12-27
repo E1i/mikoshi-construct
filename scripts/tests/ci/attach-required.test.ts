@@ -72,6 +72,7 @@ function choosingFirst(): Prompter {
     projectName: () => Promise.resolve(undefined),
     review: () => Promise.resolve(undefined),
     lanes: () => Promise.resolve(3),
+    mutations: () => Promise.resolve('off'),
     harnessCommand: candidates => Promise.resolve(candidates[0]),
     confirm: () => Promise.resolve(true),
   }
