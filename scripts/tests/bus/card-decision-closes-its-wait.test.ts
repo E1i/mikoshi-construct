@@ -10,7 +10,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUES
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
-import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
+import { heldSessionStop } from '../../nodes/launch/launch-holds.js'
 import { sameDecisionWords, sayToOwnerChannel } from '../../owner/channel.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { questionRecord } from '../nodes/question-report.js'
