@@ -30,7 +30,7 @@ import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAU
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
 const { queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const { cardBodyShaOfCard } = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 
@@ -73,6 +73,7 @@ function liveSession(made: MergeBench, root: string): { node: LaunchNodeOnFakeSt
       return 5150 + spawned.length
     },
     pgidOf: pid => pid,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => {
       sessions += 1

@@ -102,7 +102,7 @@ class Bench {
   }
 
   launchable(): number[] {
-    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, Date.now).map(candidate => candidate.cardId)
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): this {

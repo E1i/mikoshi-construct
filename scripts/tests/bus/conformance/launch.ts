@@ -67,11 +67,11 @@ import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRA
 import { ACTOR, answerOf, at, benchesClosedAfterEach, CARD, CARDS, event, FAKE_SUPPLY, FAKE_TASK_BUS, HEAD, NODE_RUNS, NOW, onPr, onTheFixedTime, portAt, scratchHome, seeded, SILENT_MS, storedEvents, withoutTheProcessOfTheNode } from './shared.js'
 
 export function launchSourceOnTheFake(): ReturnType<typeof launchSource<DatabaseSync>> {
-  return launchSource(FAKE_LAUNCH.launches)
+  return launchSource(FAKE_LAUNCH.launches, () => Date.now())
 }
 
 export function launchWaitsOnTheFake(db: DatabaseSync): ReturnType<typeof launchWaitsOf> {
-  return launchWaitsOf(FAKE_LAUNCH.launches(db))
+  return launchWaitsOf(FAKE_LAUNCH.launches(db), Date.now)
 }
 
 export function launchNodes(): NodeOnBothBuses {
