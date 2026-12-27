@@ -98,6 +98,7 @@ const BOARD_IN_MEMORY: BoardPageRepository = {
   withArchivedCards: facts => facts,
   decisions: () => ({ stale: null, rows: [], at: 0 }),
   launch: { planned: () => [], released: () => [], ownerWaiting: () => [] },
+  mutations: { openRecords: () => [], uncheckedRecords: () => [], closedCounts: () => [] },
 }
 
 function filesInMemory(): { files: BoardFiles, texts: Map<string, string> } {

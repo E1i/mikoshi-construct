@@ -4,7 +4,7 @@
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
-  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {} }
+  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {}, gaps: {} }
   let written = document.body.dataset.written
   let period = Number(document.body.dataset.tickMs)
   let due = null
@@ -23,7 +23,7 @@
   try {
     const stored = JSON.parse(localStorage.getItem(names.viewKey) || '{}')
     const [text, number, object] = [value => typeof value === 'string', value => typeof value === 'number', value => value !== null && typeof value === 'object']
-    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text, tables: object }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
+    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text, tables: object, gaps: object }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
   }
   catch {}
   const stampWaits = () => {
@@ -39,7 +39,7 @@
     view.waitsTab = radio.dataset.waitsTab
     save()
   })
-  const tables = window.BOARD_TABLES(names.tables, view.tables, save)
+  const [tables, gaps] = [window.BOARD_TABLES(names.tables, view.tables, save), window.BOARD_GAPS_VIEW(names.gaps, view.gaps, { load, save, shown: () => tables.show() })]
   let boardFilters = null
   const showFilter = (hash) => {
     const backlog = document.getElementById(names.backlog)
@@ -118,6 +118,7 @@
       if (Object.hasOwn(view.trees, node.dataset.tree))
         node.open = view.trees[node.dataset.tree]
     })
+    gaps.show()
   }
   document.addEventListener('toggle', ({ target }) => {
     if (!target.dataset || !target.dataset.tree || view.trees[target.dataset.tree] === target.open)
@@ -215,8 +216,9 @@
     else if (!dialog.open)
       view.open = null
   }
-  const takeMarks = (next) => {
-    if (next === null || typeof next !== 'object')
+  const takeMarks = ({ dialogs: next, gaps: records }) => {
+    gaps.take(records)
+    if (!next || typeof next !== 'object')
       return
     Object.keys(marks).filter(name => !Object.hasOwn(next, name)).forEach(name => delete marks[name])
     Object.assign(marks, next)
@@ -235,7 +237,7 @@
       dialog.close()
   })
   document.addEventListener('click', (event) => {
-    if (tapDaemon(event))
+    if (tapDaemon(event) || gaps.click(event.target))
       return
     const fold = event.target.closest && event.target.closest('[data-fold]')
     if (fold) {
@@ -602,7 +604,7 @@
       if (typeof stamp.tickMs === 'number' && stamp.tickMs > 0)
         period = stamp.tickMs
       written = stamp.written
-      takeMarks(stamp.dialogs)
+      takeMarks(stamp)
       const changed = Object.keys(stamp.hashes).filter(name => held[name] !== stamp.hashes[name])
       const gone = Object.keys(held).filter(name => !Object.hasOwn(stamp.hashes, name))
       const got = {}
@@ -631,7 +633,7 @@
       const board = window.BOARD
       if (ok && readable(board)) {
         held = board.hashes !== null && typeof board.hashes === 'object' ? Object.fromEntries(Object.entries(board.hashes).filter(([name]) => typeof board.slots[name] === 'string')) : null
-        takeMarks(board.dialogs)
+        takeMarks(board)
       }
       if (ok)
         receive(board)
