@@ -15,7 +15,7 @@ import { CARD_ADMITTED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../cor
 import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as busIntake from '../../intake/bus-intake.js'
-import { runTaskStart } from '../../ports/task-start.js'
+import { runTaskStart } from '../../ladder/task-start.js'
 import { busOnFakeStore, cardTreeOf, intakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
