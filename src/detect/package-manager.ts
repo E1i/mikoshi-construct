@@ -36,16 +36,11 @@ export function detectPackageManager(dir: string): PackageManager {
   return existsSync(path.join(dir, 'package.json')) ? 'npm' : 'none'
 }
 
-let pnpmVersionCache: string | null | undefined
-
 export function detectPnpmVersion(): string | null {
-  if (pnpmVersionCache !== undefined)
-    return pnpmVersionCache
   try {
-    pnpmVersionCache = execFileSync('pnpm', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
+    return execFileSync('pnpm', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
   }
   catch {
-    pnpmVersionCache = null
+    return null
   }
-  return pnpmVersionCache
 }

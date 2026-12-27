@@ -1650,6 +1650,7 @@
     "scripts/tests/policy/decisions-home.test.ts",
     "scripts/tests/policy/decisions-seal.test.ts",
     "scripts/tests/policy/foreign-table-sql-closed.test.ts",
+    "scripts/tests/policy/four-modules-hold-no-state.test.ts",
     "scripts/tests/policy/merge-rights-live-path.test.ts",
     "scripts/tests/policy/moved-line-is-not-a-new-command.test.ts",
     "scripts/tests/policy/no-foreign-table-sql.test.ts",
