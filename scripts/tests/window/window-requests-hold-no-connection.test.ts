@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, POLICY_DENIED, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
 import { releasingTakeoverOnPush } from '../../window/takeover-push-release.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestFromWindow, requestOf, WindowRequestRunner } from '../../window/window-requests.js'
 import { SESSION_JOURNAL, startStillOpen, WindowSessionEnds } from '../../window/window-session-end.js'
 
 const WINDOW_DIR = path.join(import.meta.dirname, '../../window')
@@ -68,7 +68,7 @@ describe('the requests of a window are given a repository', () => {
   it('a hold is requested through a repository that has no database behind it', () => {
     const { repository, written, transactions } = requestsInMemory()
     const request = requestFromWindow(repository, AT, SESSION, requestOf(['hold', '--card', String(CARD), '--reason', 'the owner waits'])!)
-    const outcomes = new WindowRequests(repository, () => new Date(LATER), TOOLS, 'owner', () => null, 'repository', () => ({ status: 404, body: null }) as never).run()
+    const outcomes = new WindowRequestRunner(repository, () => new Date(LATER), TOOLS, 'owner', () => null, 'repository', () => ({ status: 404, body: null }) as never).run()
 
     expect(outcomes).toEqual([{ kind: 'done', request, detail: `${CARD_HELD} #${CARD}: the owner waits` }])
     expect(written.map(({ type, actor, cardId, dedupeKey }) => ({ type, actor, cardId, dedupeKey: type === WINDOW_REQUEST ? null : dedupeKey }))).toEqual([
@@ -82,7 +82,7 @@ describe('the requests of a window are given a repository', () => {
   it('a request of an unknown kind is refused in memory, once', () => {
     const { repository, written } = requestsInMemory()
     requestFromWindow(repository, AT, SESSION, { kind: 'nothing.known' })
-    const requests = new WindowRequests(repository, () => new Date(LATER), TOOLS, 'owner', () => null, 'repository', () => ({ status: 404, body: null }) as never)
+    const requests = new WindowRequestRunner(repository, () => new Date(LATER), TOOLS, 'owner', () => null, 'repository', () => ({ status: 404, body: null }) as never)
 
     expect(requests.run()).toMatchObject([{ kind: 'refused' }])
     expect(requests.run()).toEqual([])
