@@ -110,6 +110,11 @@ describe('a judge runs when the change meets its paths', () => {
         expect(trimmed.filter(test => !said.includes(test))).toEqual([])
         const plan = windowPlan(windowRun, [changed], graph, { size, witnesses: [] }, WEIGHTS, undefined, judges)
         expect(secondsOf(plan.run.tests), `window ${size} ${changed}`).toBeLessThanOrEqual(budgetOf(size))
+        const witnesses = [...graph.keys()].filter(isTest)
+        expect(secondsOf(witnesses)).toBeGreaterThan(budgetOf(size))
+        const { run: witnessed, skipped: left } = gateSelection([changed], graph, cardOf(size, witnesses), textOf, undefined, LISTS, NO_BASE, 'tier')
+        expect(secondsOf(witnessed.tests), `witnesses ${size} ${changed}`).toBeLessThanOrEqual(budgetOf(size))
+        expect([...witnessed.tests, ...left!.budget!.trimmed].sort()).toEqual([...witnesses].sort())
       }
     }
   }, GATES_TIMEOUT)

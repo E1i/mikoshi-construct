@@ -165,28 +165,24 @@ export interface SizedBudget {
 
 export function budgetLine(gate: string, budget: SizedBudget): string {
   const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
-  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept; ${over}`
-}
-
-function secondsOf(tests: readonly string[], weights: TestWeights): number {
-  return tests.reduce((sum, test) => sum + weightOf(test, weights), 0)
+  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses first; ${over}`
 }
 
 function tenths(seconds: number): number {
   return Math.round(seconds * 10) / 10
 }
 
-export function budgetPlan(tests: readonly string[], always: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS, next: readonly string[] = []): BudgetPlan {
-  const kept = tests.filter(test => always.includes(test))
-  let seconds = secondsOf(kept, weights)
-  const groups = [preferred, next].map(group => new Set(group))
+export function budgetPlan(tests: readonly string[], first: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS, next: readonly string[] = []): BudgetPlan {
+  const groups = [first, preferred, next].map(group => new Set(group))
   const rank = (test: string): number => {
     const at = groups.findIndex(group => group.has(test))
     return at === -1 ? groups.length : at
   }
-  const rest = tests.filter(test => !always.includes(test)).sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
+  const ordered = [...tests].sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
+  const kept: string[] = []
   const trimmed: string[] = []
-  for (const test of rest) {
+  let seconds = 0
+  for (const test of ordered) {
     const weight = weightOf(test, weights)
     if (seconds + weight > budget) {
       trimmed.push(test)

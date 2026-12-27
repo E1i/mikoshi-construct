@@ -230,7 +230,7 @@ describe('a test this repository does not have yet', () => {
     expect(planned(all).run.tests).toEqual([heavier, known, near, wide, rest].sort())
     const wideLeft = planned({ ...all, [wide]: 70 })
     expect(wideLeft.skipped?.budget).toEqual({ trimmed: [wide], seconds: 250, limit: budgetOf('S'), size: 'S' })
-    expect(budgetLine('prepush', wideLeft.skipped!.budget!)).toContain(`planned at 250 s of its ${budgetOf('S')} s budget by the measured test weights, the card's witnesses kept; 1 test files over it are left to CI: ${wide}`)
+    expect(budgetLine('prepush', wideLeft.skipped!.budget!)).toContain(`planned at 250 s of its ${budgetOf('S')} s budget by the measured test weights, the card's witnesses first; 1 test files over it are left to CI: ${wide}`)
     expect(planned({ ...all, [wide]: 60 }).skipped?.budget?.trimmed).toEqual([rest])
     expect(planned({ ...all, [heavier]: 160, [wide]: 140 }).skipped?.budget?.trimmed).toEqual([heavier])
   })

@@ -43,7 +43,7 @@ function selected(size: string | undefined, width: GateWidth, lists: SessionList
   return gateSelection([SUBJECT], GRAPH, cardOf(size), NO_TEXT, MAP, lists, NO_BASE, width)
 }
 
-describe('the seals are never trimmed', () => {
+describe('the seals go first in the budget', () => {
   it('an M card whose tier is over its budget keeps every seal and trims other tests', () => {
     expect(secondsOf(registryTier(GRAPH, NO_TEXT))).toBeGreaterThan(budgetOf('M'))
     const { run, skipped } = selected('M', 'tier')
@@ -110,17 +110,20 @@ describe('the seals are never trimmed', () => {
     expect(tests).toEqual([first, second].sort())
     expect(budget).toEqual({ trimmed: [NEAR], seconds: 400.3, limit: 480, size: 'M' })
     const line = budgetLine('prepush', budget)
-    expect(line).toContain(`planned at 400.3 s of its 480 s budget by the measured test weights, the card's witnesses kept; 1 test files over it are left to CI: ${NEAR}`)
+    expect(line).toContain(`planned at 400.3 s of its 480 s budget by the measured test weights, the card's witnesses first; 1 test files over it are left to CI: ${NEAR}`)
     expect(line).not.toContain('beside')
     expect(skippedLines({ sandbox: [], slow: [], budget })).toEqual([line])
   })
 
-  it('only witnesses and seals heavier than the budget by themselves take the plan over it', () => {
+  it('witnesses and seals heavier than the budget do not take the plan over it, and the ones that do not fit are named', () => {
     const [first, second] = SEAL_TESTS as [string, string]
     const graph: Graph = new Map<string, string[]>([[NEAR, []], [first, []], [second, []]])
-    const { tests, budget } = planWithSeals([NEAR], graph, { size: 'S', witnesses: [] }, [NEAR], { [NEAR]: 1, [first]: 200, [second]: 200 })
-    expect(tests).toEqual([first, second].sort())
-    expect(budget).toEqual({ trimmed: [NEAR], seconds: 400, limit: 300, size: 'S' })
+    const { tests, budget } = planWithSeals([NEAR], graph, { size: 'S', witnesses: [] }, [NEAR], { [NEAR]: 150, [first]: 200, [second]: 210 })
+    expect(tests).toEqual([first])
+    expect(budget).toEqual({ trimmed: [NEAR, second].sort(), seconds: 200, limit: 300, size: 'S' })
+    const witnessed = planWithSeals([NEAR], graph, { size: 'S', witnesses: [NEAR] }, [], { [NEAR]: 301, [first]: 100, [second]: 100 })
+    expect(witnessed.tests).toEqual([first, second].sort())
+    expect(budgetLine('prepush', witnessed.budget)).toContain(`1 test files over it are left to CI: ${NEAR}`)
   })
 
   it('a graph that holds no seal gets none, and its budget line names none', () => {
