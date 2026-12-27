@@ -1,5 +1,6 @@
 import type { BusEventDraft as BusEvent, WindowDecisionOf } from '../../core/bus-contract.js'
 import type { AnswerRounds } from '../../core/repositories/answer-repository.js'
+import type { AnsweredCause } from '../../core/repositories/answered-cause.js'
 import type { WaitLift } from '../../core/stored-event.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { IsolationReader } from '../../ports/isolation.js'
@@ -161,6 +162,10 @@ export function strandedUnpublishedLine(cardId: number, stranded: StrandedAnswer
   return `card #${cardId} was answered at ${stranded.to} with no pull request, and the bus could not publish ${card.branch}: the tree has no committed work ahead, or tree-pr opened no pull request; decide it: publish the branch by hand, amend the card or drop it`
 }
 
+export function answeredCauseLine(cardId: number, { cause, push, head }: AnsweredCause): string {
+  return `card #${cardId}: ${cause} is older than the push ${push} that answered it with ${head}; no session runs on an answered cause and no failure is counted`
+}
+
 export class AnswerExecutor {
   private readonly answers: AnswerRounds
   private readonly outcomes: AnswerOutcomes
@@ -188,7 +193,10 @@ export class AnswerExecutor {
     try {
       this.answers.assertHeld(lease)
       if (this.answers.onAnOldCardBody(lease))
-        return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended before this lease was taken; no session runs on the old body`)
+        return this.outcomes.superseded(lease, 'old_card_body', `the body of card #${lease.cardId} was amended before this lease was taken; no session runs on the old body`)
+      const answeredCause = this.answers.answeredCauseOf(lease, this.parts.clock())
+      if (answeredCause !== null)
+        return this.outcomes.superseded(lease, 'answered_cause', answeredCauseLine(lease.cardId, answeredCause))
       if (this.answers.cards().downgradeWaitOpenOn(lease.cardId))
         return this.outcomes.denied(lease, { kind: 'technical', reason: this.answers.downgradeWaitOpen, detail: `card #${lease.cardId} waits on the owner's witness downgrade decision; no answer round runs until that wait closes` })
       closeWaitOfAWidenStopTheAmendLifted(this.answers, () => this.ts(), lease.actor, lease.cardId)

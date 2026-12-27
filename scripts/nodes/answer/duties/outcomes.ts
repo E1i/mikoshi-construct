@@ -14,7 +14,9 @@ import { askedText, wideningAsked } from '../answer-questions.js'
 import { admittedScopeOf } from '../answer-source.js'
 import { namesAnOwnerPath } from './stale-question.js'
 
-export type AnswerTechnicalReason = 'nothing_to_answer' | 'no_card_tree' | 'card_tree_gone' | 'answer_failed' | 'left_nothing' | 'held_for_owner' | 'outside_touches' | 'repeated_stop' | 'old_card_body' | 'closed_wait' | DowngradeWaitOpen
+export type SupersededReason = 'old_card_body' | 'answered_cause'
+
+export type AnswerTechnicalReason = 'nothing_to_answer' | 'no_card_tree' | 'card_tree_gone' | 'answer_failed' | 'left_nothing' | 'held_for_owner' | 'outside_touches' | 'repeated_stop' | 'closed_wait' | SupersededReason | DowngradeWaitOpen
 
 export interface AnswerDenial {
   kind: 'technical'
@@ -121,8 +123,8 @@ export class AnswerOutcomes {
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 
-  superseded(lease: Lease, detail: string): AnswerOutcome {
-    const denial: AnswerDenial = { kind: 'technical', reason: 'old_card_body', detail }
+  superseded(lease: Lease, reason: SupersededReason, detail: string): AnswerOutcome {
+    const denial: AnswerDenial = { kind: 'technical', reason, detail }
     return { kind: 'denied', taskKey: lease.taskKey, denial, next: this.answers.supersedeLease(this.ts(), lease, [this.denialEvent(lease, denial)]) }
   }
 
