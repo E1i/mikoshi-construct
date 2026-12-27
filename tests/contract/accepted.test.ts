@@ -1,6 +1,9 @@
+import type { AcceptedConcepts } from '../../scripts/contract/factory.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { conceptsSection } from '../../scripts/contract/factory.js'
+import { CONCEPTS } from '../../scripts/contract/factory/concepts.js'
 import { mergePolicy } from '../../scripts/policy/policy.js'
 import { cardBody } from '../../scripts/tests/bus/github-fake.js'
 
@@ -29,8 +32,28 @@ describe('the accepted model', () => {
   it('the record holds its version and the concepts the owner ratified', () => {
     expect(JSON.parse(readFileSync(path.join(REPO_ROOT, ACCEPTED), 'utf8'))).toEqual({
       acceptedVersion: 1,
-      concepts: { 'generated-files': { owner: 'scripts/core/generated-files.ts', decision: 'D-335' } },
+      concepts: {
+        'answer-duties': { owner: 'scripts/nodes/answer/duties/', decision: 'D-1231' },
+        'bus-read': { owner: 'scripts/core/bus-read/', decision: 'D-1231' },
+        'ci-reading': { owner: 'src/commands/ci/state.ts', decision: 'D-1231' },
+        'generated-files': { owner: 'scripts/core/generated-files.ts', decision: 'D-335' },
+        'git': { owner: 'scripts/ports/git.ts', decision: 'D-1231' },
+        'handoff-status': { owner: 'scripts/core/handoff-status.ts', decision: 'D-1231' },
+        'layers': { owner: 'scripts/core/layer-map.ts', decision: 'D-1231' },
+        'live-session': { owner: 'scripts/ports/session-liveness.ts', decision: 'D-1231' },
+        'owner-commands': { owner: 'scripts/core/owner-commands.ts', decision: 'D-1231' },
+        'owner-decisions': { owner: 'scripts/policy/decisions/', decision: 'D-1231' },
+        'pid-liveness': { owner: 'scripts/quality/pid-alive.ts', decision: 'D-1231' },
+        'process-table': { owner: 'scripts/ports/process-table.ts', decision: 'D-1231' },
+        'window-requests': { owner: 'scripts/window/requests/', decision: 'D-1231' },
+      },
     })
+  })
+
+  it('every concept of the table has its owner accepted by a decision', () => {
+    const { concepts } = JSON.parse(readFileSync(path.join(REPO_ROOT, ACCEPTED), 'utf8')) as { concepts: AcceptedConcepts }
+    const statuses = Object.entries(conceptsSection(concepts)).map(([id, concept]) => [id, concept.status])
+    expect(statuses).toEqual(CONCEPTS.map(({ id }) => [id, 'accepted']))
   })
 
   it('the accepted model is an owner-merged path', () => {

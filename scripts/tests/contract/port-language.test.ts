@@ -82,7 +82,7 @@ describe('the language each port speaks in contract/factory.json', () => {
       [{ functions: { rows: '(db: DatabaseSync): number[]' } }, 'database'],
       [{ types: { Reader: 'type Reader = (stdoutPath: string) => string' } }, 'stdout'],
       [{ constants: ['GH_TIMEOUT_SECONDS'] }, 'gh'],
-      [{ reexports: ['execGit'] }, 'git'],
+      [{ reexports: ['gitReader'] }, 'git'],
       [{ functions: { GHClient: '(): void' } }, 'gh'],
     ]
 
