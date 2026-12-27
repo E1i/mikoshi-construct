@@ -118,7 +118,7 @@ export class OnceStore {
         return OnceStore.lock(openStore, file, legacy, ends, owner, waitMs)
       }
       catch (error) {
-        if (!(error instanceof ConsumerWaits && !watchHeld(file) && Date.now() < deadline))
+        if (!(error instanceof ConsumerWaits && deadOwner(recordedOwner(file)) && Date.now() < deadline))
           throw error
       }
     }

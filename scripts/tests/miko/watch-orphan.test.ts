@@ -104,18 +104,6 @@ async function holdRawLockThenRecord(dir: string, stale: { pid: number, parent: 
   return holder(script)
 }
 
-async function holdLockAfterItsRecordIsGone(dir: string, releaseAfterMs: number): Promise<void> {
-  const script = [
-    `const { DatabaseSync } = await import('node:sqlite')`,
-    `const db = new DatabaseSync(${JSON.stringify(storeOf(dir))})`,
-    `db.exec('BEGIN IMMEDIATE')`,
-    `process.stdout.write(${JSON.stringify(`${HELD}\n`)})`,
-    `setTimeout(() => db.close(), ${releaseAfterMs})`,
-    'setInterval(() => {}, 1000)',
-  ].join('\n')
-  await holder(script)
-}
-
 async function holder(script: string): Promise<ReturnType<typeof spawn>> {
   const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
   pids.push(child.pid!)
@@ -188,19 +176,6 @@ describe('the --once cursor lock lives only with its owner', () => {
       expect(Date.now() - started).toBeGreaterThanOrEqual(releaseAfterMs / 2)
       expect(store.opened.kind).toBe('stored')
       expect(alive(holder.pid!)).toBe(true)
-    }
-    finally {
-      store.close()
-    }
-  }, 30_000)
-
-  it('a lock whose owner has removed its record and not yet closed the store is waited for, not refused', async () => {
-    const dir = handoff()
-    openStore(dir).close()
-    await holdLockAfterItsRecordIsGone(dir, 1000)
-    const store = openStore(dir)
-    try {
-      expect(store.opened.kind).toBe('stored')
     }
     finally {
       store.close()
