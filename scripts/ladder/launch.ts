@@ -49,7 +49,7 @@ function sketchRefusals(repo: string, taskId: string, baseSha: string, sketch: S
     return refused(`sketch ${sketch.sha.slice(0, 7)} does not contain origin/main ${baseSha.slice(0, 7)}; rebase ${sketch.branch} onto origin/main and re-approve the brief`)
   if (approvedSketch === sketch.sha)
     return { refusals: [], rangeDiff: 'identical', regenerated: [] }
-  const verdict = rangeDiffVerdict(args => git(repo, args), approvedSketch, sketch.sha, baseSha, REGENERATED_PATHS)
+  const verdict = rangeDiffVerdict(args => git(repo, [...args]), approvedSketch, sketch.sha, baseSha, REGENERATED_PATHS)
   if (!verdict.ok)
     return refused(verdict.reason)
   const regenerated = verdict.regenerated ?? []

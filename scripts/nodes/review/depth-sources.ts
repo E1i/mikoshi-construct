@@ -2,7 +2,7 @@ import type { BusCatalog } from '../../ci/card-runs.js'
 import type { BusEventDraft, BusLease } from '../../core/bus-contract.js'
 import type { ReviewReader, ReviewReadings } from '../../core/repositories/review-repository.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
-import type { Backoff } from '../../ports/git.js'
+import type { Backoff, GitCommand } from '../../ports/git.js'
 import type { reviewCandidates } from '../../supervisor/derive-queues.js'
 import type { CardDiffSource } from './carried-verdict.js'
 import type { CardScope, DepthSources, ReviewedTask, ReviewPlanner, VisualSources } from './review-depth.js'
@@ -29,9 +29,7 @@ export type ReviewTask = ReturnType<typeof reviewCandidates>[number]
 
 export type Lease = BusLease<ReviewTask['queue']>
 
-export type GitRun = (repo: string, args: string[]) => string
-
-function fetchPr(run: GitRun, repo: string, pr: number, backoff: Backoff): void {
+function fetchPr(run: GitCommand, repo: string, pr: number, backoff: Backoff): void {
   syncThroughPort(run, repo, ['fetch', '--quiet', 'origin', 'main', `pull/${pr}/head`], backoff)
 }
 
@@ -73,14 +71,14 @@ type GreenWitnesses = Pick<ReviewReadings, 'witnessGreenOnHead'>
 
 export type TestSource = (head: string, file: string) => string | null
 
-export function gitCardDiff(repo: string, run: GitRun = git): CardDiffSource {
+export function gitCardDiff(repo: string, run: GitCommand = git): CardDiffSource {
   return (head) => {
     const base = run(repo, ['merge-base', MAIN, head]).trim()
     return createHash('sha256').update(run(repo, ['diff', '--no-renames', '--raw', '--no-abbrev', '-z', base, head])).digest('hex')
   }
 }
 
-export function gitTestSource(repo: string, run: GitRun = git): TestSource {
+export function gitTestSource(repo: string, run: GitCommand = git): TestSource {
   return (head, file) => {
     try {
       return run(repo, ['show', `${head}:${file}`])
@@ -203,7 +201,7 @@ export function catalogOfTheBus(bus: CatalogBus): CatalogReader {
   return () => busCheckCatalog(catalogs)
 }
 
-export function gitChangedFiles(repo: string, run: GitRun = git): DepthSources['changed'] {
+export function gitChangedFiles(repo: string, run: GitCommand = git): DepthSources['changed'] {
   return (from, to) => run(repo, ['diff', '--no-renames', '--name-only', '-z', from, to]).split('\0').filter(file => file !== '')
 }
 
@@ -219,7 +217,7 @@ function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: num
   return { touches, creates: createdPaths(parsed.parked.creates), ...cardReadingOf(touches, runsOf(body), layerMasksOf(body), catalog()) }
 }
 
-export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, run: GitRun = git, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
+export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, run: GitCommand = git, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
   return {
     base: head => run(repo, ['merge-base', MAIN, head]).trim(),
     changed: gitChangedFiles(repo, run),
@@ -235,11 +233,11 @@ export function geometryGreenOn(reviews: GreenWitnesses, lease: ReviewedTask, ca
   return card !== null && geometryWitnessOf(witnessesOf(card)) !== null && reviews.witnessGreenOnHead(lease)
 }
 
-export function busVisualSources(read: ReviewReader, treeOf: (cardId: number) => string, repo: string, bodyOf: CardBodyReader, run: GitRun = git): VisualSources {
+export function busVisualSources(read: ReviewReader, treeOf: (cardId: number) => string, repo: string, bodyOf: CardBodyReader, run: GitCommand = git): VisualSources {
   return gitVisualSources(repo, lease => read<boolean>(false, reviews => geometryGreenOn(reviews, lease, bodyOf(lease.cardId))), treeOf, run)
 }
 
-export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, widenedOf: WidenedReader, run: GitRun = git, backoff: Backoff = GIT_BACKOFF, visual?: VisualSources): ReviewPlanner {
+export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, widenedOf: WidenedReader, run: GitCommand = git, backoff: Backoff = GIT_BACKOFF, visual?: VisualSources): ReviewPlanner {
   const sources = { ...gitDepthSources(repo, journal, bodyOf, catalog, run, widenedOf), ...(visual === undefined ? {} : { visual }) }
   return (lease, earlier) => {
     if (lease.pr !== null)
