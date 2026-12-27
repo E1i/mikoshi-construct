@@ -17,7 +17,6 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
-  { word: 'WindowRequests', file: 'scripts/window/window-requests.ts' },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
   { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
   { word: 'isSessionAlive', file: 'scripts/ports/session-liveness.ts' },
@@ -28,7 +27,7 @@ const DECISION_RECORDER = 'recordDecision'
 
 const GIT_WORDS_WITH_NO_ROW_LEFT = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
 const CI_AND_BUS_READ_WORDS = ['BusReadOnlyPort', 'BusReader', 'CiState']
-const WORDS_WITH_NO_ROW_LEFT = [...GIT_WORDS_WITH_NO_ROW_LEFT, ...CI_AND_BUS_READ_WORDS, 'ProcessTable']
+const WORDS_WITH_NO_ROW_LEFT = [...GIT_WORDS_WITH_NO_ROW_LEFT, ...CI_AND_BUS_READ_WORDS, 'ProcessTable', 'WindowRequests']
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -95,6 +94,10 @@ function secondWordsOfTree(files: Readonly<Record<string, string>>): string[] {
 describe('the second words of a concept', () => {
   it('the second words still in the code are exactly the listed ones', () => {
     expect(secondWordsUnder(REPO_ROOT)).toEqual(sorted(SECOND_WORDS))
+  })
+
+  it('window-requests has no second word left in the code', () => {
+    expect(secondWordsUnder(REPO_ROOT).filter(place => place.startsWith('WindowRequests: '))).toEqual([])
   })
 
   it('process-table has no second word left in the code', () => {
