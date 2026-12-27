@@ -14,8 +14,9 @@ import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
 import { MergeNode, mergeRepositoriesOf } from '../../../nodes/merge/merge-root.js'
 import { DECISIONS_SCOPE } from '../../../policy/shards.js'
 import { prBodySha } from '../../../ports/identifier-shapes.js'
-import { busContract, busProjections, cardTransitions, openComposedBus, recordDecision, RESTART_BUS, SUPERVISOR_BUS, windowRequestBus } from '../../../supervisor/composition.js'
+import { busContract, busProjections, cardTransitions, DECISION_EVENT_READS, openComposedBus, RESTART_BUS, SUPERVISOR_BUS, windowRequestBus } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { recordDecision } from '../../bus/decisions-on.js'
 import { cardBody, Clock, FakeGitHub, MAIN_1, sha } from '../../bus/github-fake.js'
 import { benchOrderTick, benchOverlaps } from '../../bus/merge-bench.js'
 import { benchNetWatch } from '../../bus/net-watch-bench.js'
@@ -283,7 +284,7 @@ describe('what the merge binding reads and asks of the bus', () => {
 
   it('M14: a decision the owner recorded is in force', () => {
     const made = bench()
-    recordDecision(made.db, { ts: made.ts(), decisionId: 121, text: '[owner] allow-live merge', cards: [] })
+    recordDecision(made.db, { ts: made.ts(), decisionId: 121, text: '[owner] allow-live merge', cards: [] }, DECISION_EVENT_READS)
     made.reduce()
 
     expect(made.merge.decisionsInForce(made.clock.now())).toMatchObject([{ decisionId: 121, text: '[owner] allow-live merge' }])
