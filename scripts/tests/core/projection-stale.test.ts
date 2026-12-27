@@ -11,8 +11,8 @@ import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUEST
 import { runInboxOn } from '../../core/inbox.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
 import { watermarkOf } from '../../core/watermark.js'
-import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, decisionFoldsOfTheBus, openComposedBus, recordDecision } from '../../supervisor/composition.js'
-import { inForceDecisions } from '../bus/decisions-on.js'
+import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { inForceDecisions, recordDecision } from '../bus/decisions-on.js'
 import { runInbox } from '../bus/merge-bench.js'
 import { openOwnerWaitInWords as openOwnerWait } from '../bus/worded-wait.js'
 
@@ -64,7 +64,7 @@ describe('a reader of a projection behind its events', () => {
     cardStarted(db)
     reduce(db, 'pending', busProjections())
     const reduced = watermarkOf(db, SNAPSHOT)
-    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] })
+    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] }, DECISION_EVENT_READS)
     expect(inForceDecisions(db)).toEqual([])
     expect(readCurrent(db, [DECISIONS], () => inForceDecisions(db))).toEqual({ stale: { projection: DECISIONS, type: DECISION_RECORDED, latest: lastId(db), through: reduced } })
     expect(staleProjection(db, CARDS)).toEqual({ projection: CARDS, type: DECISION_RECORDED, latest: lastId(db), through: reduced })
@@ -119,7 +119,7 @@ describe('a reader of a projection behind its events', () => {
     const db = bus()
     const wait = waitForTheOwner(db)
     cardStarted(db)
-    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] })
+    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] }, DECISION_EVENT_READS)
     const decided = lastId(db)
     reduce(db, 'pending', busProjections())
     expect([watermarkOf(db, OWNER_WAITS), watermarkOf(db, DECISIONS)]).toEqual([watermarkOf(db, SNAPSHOT), watermarkOf(db, SNAPSHOT)])

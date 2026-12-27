@@ -29,8 +29,9 @@ import { expireDecisions } from '../../policy/decisions/index.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mutationSurvivorsWatch, ownerOfPull } from '../../supervisor/composition-merge.js'
-import { busProjections, decisionsOfTheBus, LAUNCH_BUS, recordDecision, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, decisionsOfTheBus, LAUNCH_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
+import { recordDecision } from '../bus/decisions-on.js'
 import { sha } from '../bus/github-fake.js'
 
 const ENDED_AT = '2026-11-04T10:00:00.000Z'
@@ -508,7 +509,7 @@ describe('what the archive keeps live and what still reads it', () => {
     reduce(live.db, 'pending', busProjections())
     expect(cardLives(LAUNCH_BUS.launches(live.db)).get(7100)).toMatchObject({ closed: false })
 
-    recordDecision(live.db, { ts: ENDED_AT, decisionId: 74, text: 'allow-live launch', cards: [] })
+    recordDecision(live.db, { ts: ENDED_AT, decisionId: 74, text: 'allow-live launch', cards: [] }, DECISION_EVENT_READS)
     reduce(live.db, 'pending', busProjections())
     expect(cardLives(LAUNCH_BUS.launches(live.db)).get(7100)).toMatchObject({ closed: true })
   })
@@ -664,7 +665,7 @@ function answerWait(db: DatabaseSync, id: string, answer: string): void {
 }
 
 function decide(db: DatabaseSync, decisionId: number, cards: number[], text = 'go on', ts: string = ENDED_AT): void {
-  recordDecision(db, { ts, decisionId, text, cards })
+  recordDecision(db, { ts, decisionId, text, cards }, DECISION_EVENT_READS)
 }
 
 function emptyBus(): Bench {
