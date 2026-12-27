@@ -3,6 +3,7 @@ import type { HoldReads, StopRow } from '../core/card-hold.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
+import type { WindowOverhead } from '../window/board.js'
 import type { BoardPageRepository } from './board-page/bus-port.js'
 import { outsideTouchesStopsOn } from '../core/card-hold.js'
 import { holdReason, questionReleasedLine, unexplainedStall } from '../nodes/launch/launch-holds.js'
@@ -12,7 +13,6 @@ import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
-import { WindowOverhead } from '../window/board.js'
 import { holdsReadBy } from '../window/watch-holds.js'
 import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
@@ -128,20 +128,10 @@ export function stallLines(board: Pick<BoardPageRepository, 'lastEventsOfCardsIn
   return stalledOf(cards, pulse ?? undefined, now.getTime()).map(stall => stallLine(stall, now.getTime()))
 }
 
-type OverheadBoard = Pick<BoardPageRepository, 'overhead'>
-
-const OVERHEADS = new WeakMap<OverheadBoard, WindowOverhead>()
-
-export function windowOverheadOf(board: OverheadBoard): WindowOverhead {
-  const overhead = OVERHEADS.get(board) ?? new WindowOverhead(board.overhead())
-  OVERHEADS.set(board, overhead)
-  return overhead
-}
-
-export function plannedStallLines(board: OverheadBoard & Pick<BoardPageRepository, 'launch'>, now: Date): string[] {
+export function plannedStallLines(board: Pick<BoardPageRepository, 'launch'>, overhead: WindowOverhead, now: Date): string[] {
   const { launch } = board
   const stalls = readOr(() => launch.planned(now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => launch.released(now.getTime()), []).map(questionReleasedLine), ...readOr(() => launch.ownerWaiting(now.getTime()), []).map(ownerWaitingLine), ...readOr(() => windowOverheadOf(board).warningLinesAt(now), [])]
+  return [...stalls, ...readOr(() => launch.released(now.getTime()), []).map(questionReleasedLine), ...readOr(() => launch.ownerWaiting(now.getTime()), []).map(ownerWaitingLine), ...readOr(() => overhead.warningLinesAt(now), [])]
 }
 
 function protectionStrict(meter: Meter): boolean {
@@ -179,6 +169,6 @@ export function savingOff(env: NodeJS.ProcessEnv, main: MainUpToDate): boolean {
   return readOr(() => rerunModeOf(env) === 'by-layers' && main.required(), false)
 }
 
-export function overheadBusFacts(board: OverheadBoard & Pick<BoardPageRepository, 'facts'>, now: Date): BusFacts {
-  return board.facts(now, at => windowOverheadOf(board).readingAt(at))
+export function overheadBusFacts(board: Pick<BoardPageRepository, 'facts'>, overhead: WindowOverhead, now: Date): BusFacts {
+  return board.facts(now, at => overhead.readingAt(at))
 }

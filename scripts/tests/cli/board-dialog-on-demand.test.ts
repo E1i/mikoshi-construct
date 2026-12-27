@@ -11,7 +11,7 @@ import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 import { dialogFileOf, dialogScript } from '../../cli/board-page/sections.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { boardOnTheFake } from '../bus/board-on-fake.js'
+import { boardMemory, boardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -174,7 +174,7 @@ describe('a drill-down is rendered on demand', () => {
     const db = openBus(busPath)
     CARDS.forEach(card => admit(db, card))
     const files = new MemoryFiles()
-    const projection = boardProjection(boardOnTheFake(db), busPath, TICK_MS, files, path.join(root, 'handoff.md'))
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, TICK_MS, files, path.join(root, 'handoff.md'))
     projection.project(NOW)
     const names = [...CARDS.map(card => `card-${card}`), 'handoff', 'decisions']
     for (const name of names)
@@ -204,7 +204,7 @@ describe('a drill-down is rendered on demand', () => {
     CARDS.forEach(card => admit(db, card))
     const [needed, dependent] = [CARDS[0]!, CARDS[1]!]
     const files = new MemoryFiles()
-    const projection = boardProjection(boardOnTheFake(db), busPath, TICK_MS, files, path.join(root, 'handoff.md'))
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, TICK_MS, files, path.join(root, 'handoff.md'))
     const line = `<p data-drop-dependents>${PLAIN_LORE.boardCardDrop.dependents([`#${dependent}`])}</p>`
     const shownAfter = (tick: number): unknown => {
       touch(db, dependent, tick * TICK_MS - 1)

@@ -351,6 +351,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   'board': [
     `${FACTORY_ROOT}/cli/board-page.ts`,
     `${FACTORY_ROOT}/cli/board-page/board-bus.ts`,
+    `${FACTORY_ROOT}/cli/board-page/board-memory.ts`,
     `${FACTORY_ROOT}/cli/board-page/question-options.ts`,
     `${FACTORY_ROOT}/cli/board-page/timer.ts`,
     'src/commands/board/bus-binding.ts',
@@ -438,6 +439,25 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'cost': [
     'src/commands/cost/index.ts',
+  ],
+  'decisions': [
+    `${FACTORY_ROOT}/core/card-decisions.ts`,
+    `${FACTORY_ROOT}/core/decision-tables.ts`,
+    `${FACTORY_ROOT}/core/inbox.ts`,
+    `${FACTORY_ROOT}/core/rule-reads.ts`,
+    `${FACTORY_ROOT}/owner/answer-process.ts`,
+    `${FACTORY_ROOT}/owner/channel.ts`,
+    `${FACTORY_ROOT}/owner/inbox.ts`,
+    `${FACTORY_ROOT}/owner/say.ts`,
+    `${FACTORY_ROOT}/owner/shell-bus.ts`,
+    `${FACTORY_ROOT}/policy/decisions/add.ts`,
+    `${FACTORY_ROOT}/policy/decisions/decisions.ts`,
+    `${FACTORY_ROOT}/policy/decisions/index.ts`,
+    `${FACTORY_ROOT}/policy/decisions/projection.ts`,
+    `${FACTORY_ROOT}/policy/decisions/read.ts`,
+    `${FACTORY_ROOT}/policy/decisions/wait-folds.ts`,
+    `${FACTORY_ROOT}/policy/decisions/writer.ts`,
+    `${FACTORY_ROOT}/policy/live-decision.ts`,
   ],
   'events': [
     `${FACTORY_ROOT}/core/events.ts`,
