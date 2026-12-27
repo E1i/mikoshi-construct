@@ -38,6 +38,7 @@ export class LaunchDuty {
   private readonly actor: string
   private readonly executor: LaunchExecutor
   private readonly lanes: () => number
+  private readonly now = (): number => this.launchParts.clock().getTime()
   private readonly machine: MachineSessions
   private readonly host: HostGate
   private readonly stops: SessionStops
@@ -83,18 +84,18 @@ export class LaunchDuty {
   expireUnstartedLeases(): string[] { return this.stops.expireUnstartedLeases() }
   executes(): boolean { return this.launchParts.mode === 'live' }
   leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.launches) }
-  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
+  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
 
   candidates(): QueuedLaunch[] {
     if (!this.executes())
-      return launchTasks(this.launches)
+      return launchTasks(this.launches, this.now)
     this.withFiller('settle', filler => filler.settle())
     if (this.host.held() !== null)
       return []
     const ts = this.ts()
     layLanes(this.launches, this.lanes(), ts, this.actor)
     const host = this.host.launchHost(this.lanes)
-    const tasks = launchTasks(this.launches, laneOverlapRecorder(this.launches, ts, this.actor), host)
+    const tasks = launchTasks(this.launches, this.now, laneOverlapRecorder(this.launches, ts, this.actor), host)
     if (tasks.length === 0 && thermalFree(host.machine.free(), host.thermal.level()) > launchesAboutToStart(this.launches))
       this.withFiller('fill', filler => filler.fill())
     return tasks
@@ -115,8 +116,8 @@ export class LaunchDuty {
 
   derivedCandidates(): QueuedLaunch[] {
     if (!this.executes())
-      return launchTasks(this.launches)
-    return this.host.blocks() ? [] : launchTasks(this.launches, undefined, this.host.launchHost(this.lanes))
+      return launchTasks(this.launches, this.now)
+    return this.host.blocks() ? [] : launchTasks(this.launches, this.now, undefined, this.host.launchHost(this.lanes))
   }
 
   handle(held: BusLease): LaunchStep {

@@ -21,7 +21,7 @@ export function busMutationJudged(busPath: string): MutationJudgedPort {
 async function main(): Promise<void> {
   const db = BUS_CONTRACT.open(defaultBusPath())
   try {
-    await runMain(createMain(() => BOARD_BUS, { ...busIntakePorts({ intake: intakeRepositoryOf(db, INTAKE_BUS), decisions: decisionReadsOf(db) }), cardWaits: launchWaitsOf(launchesOf(db)), mutationJudged: busMutationJudged(defaultBusPath()) }), { rawArgs: [MUTATE_SUBCOMMAND, ...process.argv.slice(2)] })
+    await runMain(createMain(() => BOARD_BUS, { ...busIntakePorts({ intake: intakeRepositoryOf(db, INTAKE_BUS), decisions: decisionReadsOf(db) }), cardWaits: launchWaitsOf(launchesOf(db), Date.now), mutationJudged: busMutationJudged(defaultBusPath()) }), { rawArgs: [MUTATE_SUBCOMMAND, ...process.argv.slice(2)] })
   }
   finally {
     db.close()

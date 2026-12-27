@@ -11,7 +11,7 @@ import { MACHINE_DIR_VARIABLE, MACHINE_PROCESSES_FILE, machineProcesses, machine
 import { LISTING_COMMAND } from '../../core/process-listing.js'
 import { Rejection } from '../../core/stored-event.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
-import { psPgid, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { psIdentity, psPgid } from '../../nodes/launch/launch-starter.js'
 import { chainProcess, commandLineOf, launchStillRuns, NotListedYet, snapshotProcesses, stopChain } from '../../nodes/restart/chain-process.js'
 import { osDescendants } from '../../nodes/review/review-session.js'
 import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, spawnedIdentity, StoredProcessTable, storedRowsOf, userProcessCount } from '../../ports/process-table.js'
@@ -220,8 +220,8 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
     expect(realAnswererTools(ANSWER_BUS, claudeClient, bus, () => null, process.env).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
     expect(snapshotSessionPorts().pulseOf('s-1')).toBe('4200')
-    expect(psPgid(4200)).toBe(4200)
-    expect(ShiftCardStarter.prototype.identify(spawned)?.pgid).toBe(spawned)
+    expect(psPgid(4200, machineProcessTable())).toBe(4200)
+    expect(psIdentity(spawned, machineProcessTable()).pgid).toBe(spawned)
     expect(spawnedIdentity(machineProcessTable(), 'joins-the-spawner')(spawned)?.pgid).toBe(4100)
     expect(osDescendants().table.snapshot().readable).toBe(true)
 
