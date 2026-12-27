@@ -54,7 +54,7 @@ const composeBus = composeBusOnFakeStore({
 })
 const SOURCES: Readonly<Record<string, BusQueueSource>> = {
   answer: ANSWER_QUEUE_SOURCE,
-  launch: launchSource(LAUNCH_BUS.launches),
+  launch: launchSource(LAUNCH_BUS.launches, () => Date.now()),
 }
 const CANDIDATES: readonly NodeCandidates[] = [
   ...Object.entries(SOURCES).map(([node, source]): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),

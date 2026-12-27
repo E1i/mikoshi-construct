@@ -6,7 +6,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const REMAINING_SEAMS = [
   'scripts/ports/card-tree.ts',
   'scripts/ports/netwatch.ts',
-  'scripts/ports/task-start.ts',
+  'scripts/ladder/task-start.ts',
   'scripts/intake/bus-intake.ts',
   'scripts/intake/intake.ts',
   'scripts/intake/import.ts',

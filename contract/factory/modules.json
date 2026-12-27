@@ -23,7 +23,7 @@
     "scripts/supervisor/slot-root.ts",
     "scripts/ports/netwatch.ts",
     "scripts/cli/task-start.ts",
-    "scripts/ports/task-start.ts",
+    "scripts/ladder/task-start.ts",
     "scripts/ci/prepush-entry.ts",
     "scripts/cli/card-root.ts",
     "scripts/cli/mutate-root.ts",

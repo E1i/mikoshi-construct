@@ -1032,6 +1032,7 @@
           "scripts/ladder/status.ts",
           "scripts/ladder/supersede.ts",
           "scripts/ladder/supervise.ts",
+          "scripts/ladder/task-start.ts",
           "scripts/ladder/tree.ts",
           "scripts/ladder/verdict.ts",
           "scripts/ladder/watch-ledger.ts",
@@ -1060,7 +1061,7 @@
         "id": "ports",
         "contour": ".",
         "name": "Ports",
-        "purpose": "The ways a session reaches git, GitHub and the bus: task start, netwatch and the rest",
+        "purpose": "The ways a session reaches git, GitHub and the bus: netwatch and the rest",
         "files": [
           "scripts/ports/card-tree.ts",
           "scripts/ports/diff.ts",
@@ -1076,7 +1077,6 @@
           "scripts/ports/result.ts",
           "scripts/ports/session.ts",
           "scripts/ports/snapshot.ts",
-          "scripts/ports/task-start.ts",
           "scripts/ports/witnesses.ts",
           "scripts/ports/worktree-home.ts",
           "scripts/ports/worktree.ts"

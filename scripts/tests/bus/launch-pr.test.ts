@@ -13,8 +13,9 @@ import { treeReportPath } from '../../core/places.js'
 import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
-import { killQuietly, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
+import { killQuietly, psIdentity, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { sessionEnv } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
@@ -25,6 +26,7 @@ const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ARRIVAL_GUARD_MS = 25_000
+const table = new OsProcessTable()
 
 const roots: string[] = []
 const groups: number[] = []
@@ -131,7 +133,8 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
         groups.push(pid)
         return pid
       },
-      pgidOf: psPgid,
+      pgidOf: pid => psPgid(pid, table),
+      identityOf: pid => psIdentity(pid, table),
       kill: killQuietly,
       uuid: () => `session-${CARD_ID}`,
       envOf: id => sessionEnv(claudeClient, env, id),

@@ -14,13 +14,12 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
-import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
-import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
+import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { clientInvocation, withAccountToken } from '../../ports/session.js'
 import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
@@ -47,6 +46,7 @@ export interface StarterPorts {
   base: (worktree: string) => string
   spawnDetached: (spawn: DetachedSpawn) => number
   pgidOf: (pid: number) => number
+  identityOf: (pid: number) => ProcessIdentity | null
   kill: (target: number) => void
   uuid: () => string
   envOf: (cardId: number, stamp?: RoleStamp) => NodeJS.ProcessEnv
@@ -191,7 +191,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
   }
 
   identify(pid: number): ProcessIdentity | null {
-    return psIdentity(pid)
+    return this.ports.identityOf(pid)
   }
 
   continueFrom(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
@@ -397,7 +397,7 @@ interface FreedSession {
 export class SessionTaking implements CardStarter, SessionContinuer {
   private freed: FreedSession[] = []
 
-  constructor(private readonly starter: ShiftCardStarter, private readonly nextCard: NextCardOf, private readonly now: () => number = Date.now) {}
+  constructor(private readonly starter: ShiftCardStarter, private readonly nextCard: NextCardOf, private readonly now: () => number) {}
 
   start(card: QueuedCard, ended?: ChildExit): CardStart {
     const taker = card.continueIn === undefined ? this.takerOf(card.cardId) : null
@@ -482,10 +482,10 @@ export function gitChangedPaths(worktree: string): string[] {
   return paths.filter(each => each !== '')
 }
 
-function psIdentity(pid: number, table: ProcessTable = new StoredProcessTable(machineProcesses())): ProcessIdentity {
+export function psIdentity(pid: number, table: ProcessTable): ProcessIdentity {
   return spawnedIdentity(table, 'leads-its-group')(pid)!
 }
 
-export function psPgid(pid: number, table?: ProcessTable): number {
+export function psPgid(pid: number, table: ProcessTable): number {
   return psIdentity(pid, table).pgid
 }

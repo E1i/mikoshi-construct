@@ -324,6 +324,7 @@ function starterOf(bench: MergeBench, launchDir: string, worktree: string, chang
       return 4242
     },
     pgidOf: pid => pid,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => 'sess-weights',
     envOf: () => ({}),

@@ -114,8 +114,8 @@ describe('a queued p0 starts before any other card, whatever its lane', () => {
   it('is not held outside the lane count that holds every other card back', () => {
     const lanes = new Lanes().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [], 'p0')
     expect(lanes.candidates(0, LANES)).toEqual([2])
-    expect(startHold(LAUNCH_BUS.launches(lanes.db), 1, 0, IDLE_MACHINE)).toMatchObject({ kind: 'lane-outside' })
-    expect(startHold(LAUNCH_BUS.launches(lanes.db), 2, 0, IDLE_MACHINE)).not.toMatchObject({ kind: 'lane-outside' })
+    expect(startHold(LAUNCH_BUS.launches(lanes.db), 1, 0, IDLE_MACHINE, Date.now())).toMatchObject({ kind: 'lane-outside' })
+    expect(startHold(LAUNCH_BUS.launches(lanes.db), 2, 0, IDLE_MACHINE, Date.now())).not.toMatchObject({ kind: 'lane-outside' })
     const heads = laneHeadHolds(LAUNCH_BUS.launches(lanes.db), () => false, Date.now, [], () => 0, IDLE_MACHINE)
     expect(heads.filter(head => head.hold.kind === 'lane-outside').map(head => head.cardId)).toEqual([1])
   })

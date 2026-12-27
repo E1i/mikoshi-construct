@@ -16,11 +16,11 @@ import { taskStartsAt } from '../scripts/core/repositories/task-start-repository
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
+import { runTaskStart } from '../scripts/ladder/task-start.js'
 import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { cardWitnessesOf } from '../scripts/policy/witness-denial.js'
-import { runTaskStart } from '../scripts/ports/task-start.js'
 import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BusDecisions, recordDecision } from '../scripts/tests/bus/decisions-on.js'
@@ -42,7 +42,7 @@ const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejecti
 const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardAdmissions, busCardEvents } = INTAKE
-const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
   isOpen: (db, release) => intake.isOpenRelease(INTAKE.repositoryOf(db), release),
@@ -497,7 +497,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const candidates = (): number[] => {
       const db = openBus(busOf(w))
       try {
-        return launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)
+        return launchCandidates(LAUNCH_BUS.launches(db), () => false, Date.now).map(candidate => candidate.cardId)
       }
       finally {
         db.close()
