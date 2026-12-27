@@ -9,7 +9,7 @@ import process from 'node:process'
 import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../../../src/ui/limit-lore.js'
 import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
 import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineFileOf, machineLimits, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
-import { sessionLiveness } from '../../ports/session-liveness.js'
+import { sessionGroupLives } from '../../ports/session-liveness.js'
 import { REVIEW_MODEL_VARIABLE } from '../../ports/session.js'
 import { budgetDirs, grantedWorkers, startsIn, writtenBeforeStart } from '../../quality/lock.js'
 import { escaped } from './session-card.js'
@@ -128,7 +128,7 @@ export function liveBySupervisor(dir: string, cores: number, recorded: RecordedS
   if (recorded === null)
     return null
   const files = claimFiles(dir)
-  return new MachineSessions(dir, claim => sessionLiveness(pid => recorded.has(pid) && !claimedBeforeStart(files.get(claimantKey(claim)), recorded.get(pid)))(claim), cores).live()
+  return new MachineSessions(dir, claim => sessionGroupLives(pid => recorded.has(pid) && !claimedBeforeStart(files.get(claimantKey(claim)), recorded.get(pid)))(claim), cores).live()
 }
 
 export function busyBySupervisor(reads: readonly string[], recorded: RecordedStarts): number | null {
