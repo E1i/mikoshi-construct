@@ -237,6 +237,7 @@
     "src/card/complexity.ts",
     "src/card/downgrade-asked.ts",
     "src/card/grammar.ts",
+    "src/card/owner-paths.ts",
     "src/card/parking.ts",
     "src/card/risk.ts",
     "src/card/task-file.ts",
@@ -1183,6 +1184,7 @@
     "scripts/tests/contract/lines-lore.test.ts",
     "scripts/tests/contract/lines-supervisor.test.ts",
     "scripts/tests/contract/low-folders/daemon-commands.test.ts",
+    "scripts/tests/contract/low-folders/policy.test.ts",
     "scripts/tests/contract/low-folders/watch-cursor.test.ts",
     "scripts/tests/contract/may-use-is-used.test.ts",
     "scripts/tests/contract/module-contract-seal.test.ts",
@@ -1295,6 +1297,7 @@
     "scripts/tests/core/run-node-reads-events-stamp.test.ts",
     "scripts/tests/core/session-beat-repository.test.ts",
     "scripts/tests/core/session-marks.test.ts",
+    "scripts/tests/core/slot.test.ts",
     "scripts/tests/core/supervisor-repository.test.ts",
     "scripts/tests/core/task-start-repository.test.ts",
     "scripts/tests/core/update-repository.test.ts",
@@ -1697,8 +1700,8 @@
     "scripts/tests/policy/decisions-home.test.ts",
     "scripts/tests/policy/decisions-seal.test.ts",
     "scripts/tests/policy/foreign-table-sql-closed.test.ts",
-    "scripts/tests/policy/four-modules-hold-no-state.test.ts",
     "scripts/tests/policy/merge-rights-live-path.test.ts",
+    "scripts/tests/policy/module-state-seal.test.ts",
     "scripts/tests/policy/moved-line-is-not-a-new-command.test.ts",
     "scripts/tests/policy/no-foreign-table-sql.test.ts",
     "scripts/tests/policy/placement-concepts.test.ts",
@@ -2398,7 +2401,8 @@
     "scripts/core/generated-update.ts",
     "scripts/core/handoff-dir.ts",
     "scripts/core/known-sites.ts",
-    "scripts/core/session-marks.ts"
+    "scripts/core/session-marks.ts",
+    "scripts/core/slot.ts"
   ],
   "model": [
     "architecture/model.md",

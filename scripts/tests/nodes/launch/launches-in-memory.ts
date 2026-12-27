@@ -1,5 +1,6 @@
 import type { BusEventDraft, BusEventRow } from '../../../core/bus-contract.js'
 import type { LaunchEventsQuery, LaunchRepository, LaunchSlices } from '../../../core/repositories/launch-repository.js'
+import { NO_DECLARATIONS } from '../../../core/order/overlap.js'
 
 function answers(row: BusEventRow, { types, card, legacy = false }: LaunchEventsQuery): boolean {
   return (types === undefined || types.includes(row.type)) && (card === undefined || row.card_id === card) && (legacy === 'either' || row.legacy === legacy)
@@ -74,6 +75,7 @@ export function launchesInMemory(rows: readonly BusEventRow[], over: Partial<Lau
     inForceDecisions: () => [],
     decisionRecordedAfter: () => false,
     busName: () => 'in-memory',
+    overlapDeclarations: () => NO_DECLARATIONS,
     ...over,
   }
   return { launches, appended }

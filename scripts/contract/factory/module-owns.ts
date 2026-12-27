@@ -52,6 +52,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/card/complexity.ts',
     'src/card/closed.ts',
     'src/card/downgrade-asked.ts',
+    'src/card/owner-paths.ts',
     `${FACTORY_ROOT}/core/downgrade-wait.ts`,
     `${FACTORY_ROOT}/policy/touch-scope.ts`,
     `${FACTORY_ROOT}/policy/derived-files.ts`,
@@ -168,6 +169,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/handoff-dir.ts`,
     `${FACTORY_ROOT}/core/session-marks.ts`,
     `${FACTORY_ROOT}/core/errors.ts`,
+    `${FACTORY_ROOT}/core/slot.ts`,
   ],
   'model': [
     'src/model/**',
@@ -412,6 +414,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     'src/card/complexity.ts',
     'src/card/downgrade-asked.ts',
     'src/card/grammar.ts',
+    'src/card/owner-paths.ts',
     'src/card/parking.ts',
     'src/card/risk.ts',
     'src/card/task-file.ts',
@@ -514,6 +517,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/handoff-dir.ts`,
     `${FACTORY_ROOT}/core/known-sites.ts`,
     `${FACTORY_ROOT}/core/session-marks.ts`,
+    `${FACTORY_ROOT}/core/slot.ts`,
   ],
   'model': [
     'src/model/ability.ts',
