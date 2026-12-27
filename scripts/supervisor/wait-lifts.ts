@@ -9,6 +9,7 @@ import { liftHoldsOn, outsideTouchesLift } from '../core/card-hold.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, SHARD_ISSUED } from '../core/events.js'
 import { isWaitLift } from '../core/stored-event.js'
 import { AlarmClears } from './alarm-clears.js'
+import { DEAD_END_ACTOR, DEAD_END_LIFTS } from './dead-ends.js'
 import { renewalOf, renewalOfTermEnd, renewedShardAnswer, SHARD_TERM_ACTOR } from './shard-term.js'
 
 type ClosedWaitReads = Pick<WaitRepository, 'events' | 'closedWaitIds'>
@@ -24,11 +25,18 @@ const AMEND_LIFT: WaitLift = { on: ['amend'] }
 export const MERGE_WAIT_LIFT: WaitLift = { on: ['pr-merged'] }
 export const MERGES_ASKED_PER_STEP = 5
 export const ASK_AGAIN_MS = 6 * 3_600_000
+const STATES_A_LIFTED_STOP_QUEUES: readonly string[] = ['stopped', 'queued']
+const ANSWER_ACTOR_PREFIX = 'worker:answer:'
 
 export interface UnliftedWait {
   actor: string | null
   text: string
   card: number | null
+}
+
+export interface UnliftedWaitRow {
+  recognises: (wait: UnliftedWait) => boolean
+  lift: WaitLift
 }
 
 export interface LiftedStop {
@@ -42,10 +50,10 @@ export interface WaitLiftParts {
   waits: WaitLiftRepository
   decidedForTheCardSince: (card: number, eventId: number) => boolean
   unmergedDependencies: (card: number) => readonly number[]
-  liftOfAnUnliftedWait: (wait: UnliftedWait) => WaitLift | null
+  unliftedWaitRows: readonly UnliftedWaitRow[]
   cardMerged: (card: number) => boolean
   pathsOutsideTheTouches: (card: number, paths: readonly string[]) => readonly string[]
-  taskAfterALiftedStop: (stop: LiftedStop) => QueuedTask | null
+  launchGenerationOf: (card: number) => string | null
   holds: HoldBus
   liveShards?: () => readonly ShardOnTerm[]
 }
@@ -58,7 +66,29 @@ export interface OpenedWait {
   lift: WaitLift | null
 }
 
+export interface LiftedStopReadings {
+  waits: Pick<WaitLiftRepository, 'cardsWithAState' | 'currentHeadOf'>
+  launchGenerationOf: WaitLiftParts['launchGenerationOf']
+}
+
 type Lifting = (wait: OpenedWait) => string | null
+
+const DEAD_END_ROW: UnliftedWaitRow = { recognises: wait => wait.actor === DEAD_END_ACTOR, lift: { on: DEAD_END_LIFTS } }
+
+export function liftOfAWaitOpenedBeforeLifts(wait: UnliftedWait, rows: readonly UnliftedWaitRow[]): WaitLift | null {
+  return [DEAD_END_ROW, ...rows].find(row => row.recognises(wait))?.lift ?? null
+}
+
+export function taskAfterALiftedStop(stop: LiftedStop, { waits, launchGenerationOf }: LiftedStopReadings): QueuedTask | null {
+  if (!STATES_A_LIFTED_STOP_QUEUES.includes(waits.cardsWithAState().get(stop.card) ?? ''))
+    return null
+  if (stop.actor?.startsWith(ANSWER_ACTOR_PREFIX) === true) {
+    const head = stop.pr === null ? null : waits.currentHeadOf(stop.pr)
+    return { queue: 'answer', cardId: stop.card, ...(stop.pr === null ? {} : { pr: stop.pr }), ...(head === null ? {} : { head }), stop: stop.event }
+  }
+  const generation = launchGenerationOf(stop.card)
+  return generation === null ? null : { queue: 'launch', cardId: stop.card, generation }
+}
 
 function namedPaths(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
@@ -199,7 +229,7 @@ export class WaitLifts {
     }
     return [...latest].flatMap(([card, stop]) => {
       const answer = this.liftOf({ event: stop.id, id: `stop ${stop.id}`, card, pr: stop.pr, lift: this.liftOfAStop(card, stop) })
-      const task = answer === null ? null : this.parts.taskAfterALiftedStop({ event: stop.id, card, pr: stop.pr, actor: stop.actor })
+      const task = answer === null ? null : taskAfterALiftedStop({ event: stop.id, card, pr: stop.pr, actor: stop.actor }, this.parts)
       if (task === null || !this.waits.queueTask(ts, task))
         return []
       return [`stop ${stop.id} #${card} ${answer}; queued: ${task.queue}`]
@@ -226,7 +256,7 @@ export class WaitLifts {
     if (typeof id !== 'string')
       return null
     const lift = event.data?.lift
-    const carried = isWaitLift(lift) ? lift : isMergeWait(event) ? MERGE_WAIT_LIFT : this.parts.liftOfAnUnliftedWait({ actor: event.actor, text: String(event.data?.text ?? ''), card: event.card_id })
+    const carried = isWaitLift(lift) ? lift : isMergeWait(event) ? MERGE_WAIT_LIFT : liftOfAWaitOpenedBeforeLifts({ actor: event.actor, text: String(event.data?.text ?? ''), card: event.card_id }, this.parts.unliftedWaitRows)
     return { event: event.id, id, card: event.card_id, pr: event.pr, lift: carried }
   }
 

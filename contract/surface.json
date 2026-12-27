@@ -41,6 +41,16 @@
         "lanes": {
           "type": "string"
         },
+        "mutationMinutes": {
+          "type": "string"
+        },
+        "mutations": {
+          "options": [
+            "ci",
+            "off"
+          ],
+          "type": "enum"
+        },
         "plain": {
           "type": "boolean"
         },

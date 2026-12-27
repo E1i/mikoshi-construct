@@ -1,3 +1,4 @@
+import type { MutationsRecord } from '../../manifest.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore, Notice } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
@@ -6,6 +7,7 @@ import type { AttachHarness } from './record.js'
 import type { AttachRefusal, AttachRefusalReason } from './refusals.js'
 import type { Rollback } from './rollback.js'
 import type { LocalExclusion, RoleEnvironment, SettingsHook } from './settings.js'
+import type { WorkflowObstacle } from './write.js'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -13,7 +15,7 @@ import process from 'node:process'
 import { CONSTRUCT_HOME_DIR, isOwnerCheckout, repoIdOf, repositoryRoot } from '../../../scripts/core/bus-path.js'
 import { DECISIONS_FILE } from '../../../scripts/policy/decisions/decisions.js'
 import { CODEX_READ_ONLY_WRAPPER } from '../../client-record.js'
-import { DEFAULT_LANES, sha256 } from '../../manifest.js'
+import { DEFAULT_LANES, isMutationMinutes, isMutationsRun, mutationsOf, sha256 } from '../../manifest.js'
 import { AI_TARGETS } from '../../presets/index.js'
 import { parseLaneCount } from '../../ui/prompts.js'
 import { VERSION } from '../../version.js'
@@ -25,12 +27,12 @@ import { LEDGER_DIR, readExcludeBlockPaths, writeExcludeBlock } from './exclude.
 import { hostWithoutFactory } from './forge.js'
 import { fileEditingMarks, harnessCandidates, jobRunning, throughPackageRunners } from './harness.js'
 import { dropOriginal, keepOriginal } from './original.js'
-import { ATTACH_LEDGER_DIR, ATTACH_RECORD_FILE, ATTACH_RECORD_VERSION, attachedVersionOf, carriersReading, DEFAULT_PUSH_POLICY, NO_HARNESS, readAttachRecord, serveFromFlags, writeAttachRecord } from './record.js'
+import { ATTACH_LEDGER_DIR, ATTACH_RECORD_FILE, ATTACH_RECORD_VERSION, attachedVersionOf, carriersReading, DEFAULT_ATTACH_MUTATIONS_RUN, DEFAULT_PUSH_POLICY, MUTATIONS_WORKFLOW_FILE, NO_HARNESS, readAttachRecord, serveFromFlags, writeAttachRecord } from './record.js'
 import { harnessRefusal, refusalFor, unresolvableCheckRefusal } from './refusals.js'
 import { rollbackAttach } from './rollback.js'
 import { browserLabExcludedCommand, excludedBrowserLabLocally, HOME_PREFIX, installHookEntries, isSettingsHook, PROJECT_SETTINGS_FILE, readSettings, roleEnvironmentAt, SETTINGS_FILE, settledSettingsText, withExclusionRecorded, wroteLocally } from './settings.js'
 import { shellWord } from './shell-word.js'
-import { planCarrierUpgrade, planWindowHooks, rewriteCarrier, writeCarriersExclusively } from './write.js'
+import { mutationsWorkflowObstacle, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow } from './write.js'
 
 export { planCarriers } from './carriers.js'
 export { printEntryProtocol } from './earlier.js'
@@ -51,6 +53,8 @@ export interface AttachOptions {
   lanes?: string
   serve?: string
   serveUrl?: string
+  mutations?: string
+  mutationMinutes?: string
   yes: boolean
   env?: NodeJS.ProcessEnv
 }
@@ -59,7 +63,7 @@ export type AttachUpgradeRefusalReason = 'upgrade-flags' | 'not-attached' | 'rec
 
 export interface AttachResult {
   status: 'done' | 'refused' | 'aborted'
-  refusal?: AttachRefusalReason | AttachUpgradeRefusalReason
+  refusal?: AttachRefusalReason | AttachUpgradeRefusalReason | 'mutations-unwritable'
   created: string[]
   rewritten?: string[]
   rolledBack: string[]
@@ -121,6 +125,23 @@ function explained(ui: Ui, notice: Notice): void {
   ])
 }
 
+function printRollback(ui: Ui, rollback: Rollback): void {
+  ui.line(ui.theme.dim(`  ${ui.lore.attachRolledBack(rollback.removed.length)}`))
+  for (const target of rollback.removed)
+    ui.line(`  ${ui.theme.dim('-')} ${ui.theme.dim(target)}`)
+  if (rollback.excludeKept)
+    ui.glitch(ui.lore.attachBlockKept)
+}
+
+const WORKFLOW_HELD_LINE: Record<WorkflowObstacle, (lore: Lore, file: string) => string> = {
+  'exists': (lore, file) => lore.attachMutationsHeld(file),
+  'exists-tracked': (lore, file) => lore.attachMutationsHeldTracked(file),
+  'exists-index-unreadable': (lore, file) => lore.attachMutationsHeldUnread(file),
+  'tracked': (lore, file) => lore.attachMutationsTracked(file),
+  'not-plain-directories': (lore, file) => lore.attachMutationsNotPlain(file),
+  'index-unreadable': (lore, file) => lore.attachMutationsIndexUnreadable(file),
+}
+
 function refused(ui: Ui, refusal: AttachRefusal, rollback: Rollback = { removed: [], excludeKept: false }): AttachResult {
   const reading = REFUSAL_LINE[refusal.reason](ui.lore, refusal)
   ui.flatline(typeof reading === 'string' ? reading : reading.what)
@@ -131,14 +152,17 @@ function refused(ui: Ui, refusal: AttachRefusal, rollback: Rollback = { removed:
     const reading = refusal.collision == null ? '' : `  ${label == null ? ui.lore.attachCollisionForeign : ui.lore.attachCollisionEarlier(label.date)}`
     ui.line(`    ${ui.theme.dim(target)}${reading}`)
   })
-  if (refusal.rolledBack === true) {
-    ui.line(ui.theme.dim(`  ${ui.lore.attachRolledBack(rollback.removed.length)}`))
-    for (const target of rollback.removed)
-      ui.line(`  ${ui.theme.dim('-')} ${ui.theme.dim(target)}`)
-    if (rollback.excludeKept)
-      ui.glitch(ui.lore.attachBlockKept)
-  }
+  if (refusal.rolledBack === true)
+    printRollback(ui, rollback)
   return { status: 'refused', refusal: refusal.reason, created: [], rolledBack: rollback.removed }
+}
+
+function refusedUnwritableWorkflow(ui: Ui, file: string, why: string, rollback: Rollback): AttachResult {
+  const notice = ui.lore.attachMutationsUnwritable(file, why)
+  ui.flatline(notice.what)
+  explained(ui, notice)
+  printRollback(ui, rollback)
+  return { status: 'refused', refusal: 'mutations-unwritable', created: [], rolledBack: rollback.removed }
 }
 
 function aborted(): AttachResult {
@@ -191,12 +215,24 @@ function checkedHarness(ui: Ui, command: string, searchPath: string): AttachRefu
   return null
 }
 
+const WHOLE_FROM_ONE = /^[1-9]\d*$/
+
+function mutationsFromFlags(run: string | undefined, minutes: string | undefined, lore: Lore): Partial<MutationsRecord> {
+  if (run != null && !isMutationsRun(run))
+    throw new Error(lore.mutationsRunUnknown(run))
+  const count = minutes != null && WHOLE_FROM_ONE.test(minutes) ? Number(minutes) : undefined
+  if (minutes != null && !isMutationMinutes(count))
+    throw new Error(lore.mutationMinutesInvalid(minutes))
+  return { run, minutes: count }
+}
+
 export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Prompter): Promise<AttachResult> {
   const root = path.resolve(options.dir)
   if (options.ai != null && !(AI_TARGETS as readonly string[]).includes(options.ai))
     throw new Error(`unknown AI target "${options.ai}" (claude | cursor | both)`)
   const lanesGiven = options.lanes == null ? undefined : parseLaneCount(options.lanes)
   const serve = serveFromFlags(options.serve, options.serveUrl)
+  const mutationsGiven = mutationsFromFlags(options.mutations, options.mutationMinutes, ui.lore)
 
   const carriedByItsConstruct = carriersItsConstructTracks(root)
   const refusal = refusalFor(root, options, carriedByItsConstruct)
@@ -231,10 +267,21 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   if (lanes == null)
     return aborted()
 
+  const mutationsWanted = mutationsGiven.run ?? (interactive == null ? DEFAULT_ATTACH_MUTATIONS_RUN : undefined)
+  if (forgeHost != null && mutationsWanted !== 'off')
+    ui.line(`  ${ui.lore.attachMutationsOffGitHub(forgeHost)}`)
+  const mutationsRun = forgeHost != null ? 'off' : mutationsWanted ?? await interactive?.mutations(DEFAULT_ATTACH_MUTATIONS_RUN)
+  if (mutationsRun == null)
+    return aborted()
+  const mutations = { run: mutationsRun, minutes: mutationsGiven.minutes ?? mutationsOf(null).minutes }
+  const workflow = mutations.run === 'ci' ? planMutationsWorkflow(mutations) : null
+
   const ops = [...planCarriers(root, harness, carriedByItsConstruct), ...planWindowHooks()]
   const targets = ops.map(op => op.target)
   for (const target of targets)
     ui.line(`  ${ui.theme.ok('+')} ${target}`)
+  if (workflow != null && mutationsWorkflowObstacle(root) == null)
+    ui.line(`  ${ui.theme.ok('+')} ${workflow.target}`)
   ui.line(`  ${ui.lore.attachSettingsPlan(readSettings(root).kind === 'absent')}`)
   if (carriedByItsConstruct.length > 0)
     ui.line(`  ${ui.lore.attachItsConstructCarries(carriedByItsConstruct.length)}`)
@@ -248,13 +295,20 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   const browserHeld = browserEntriesHeldAtAttach(root)
   const exclude = writeExcludeBlock(root, [...targets, SETTINGS_FILE])
   const directories = directoriesToCreate(root, targets).filter(directory => directory !== ATTACH_LEDGER_DIR)
-  const rollbackDirectories = ledgerCreated ? [ATTACH_LEDGER_DIR, ...directories] : directories
+  const carrierRollbackDirectories = ledgerCreated ? [ATTACH_LEDGER_DIR, ...directories] : directories
   const write = writeCarriersExclusively(root, ops)
   if (write.collided != null) {
-    const rollback = rollbackAttach(root, { written: write.written, directories: rollbackDirectories, separator: exclude.separator })
+    const rollback = rollbackAttach(root, { written: write.written, directories: carrierRollbackDirectories, separator: exclude.separator })
     return refused(ui, { reason: 'collision', paths: [write.collided], rolledBack: true }, rollback)
   }
-  const written = write.written
+  const workflowWrite = workflow == null ? null : writeMutationsWorkflow(root, workflow)
+  if (workflow != null && workflowWrite?.kind === 'failed') {
+    const rollback = rollbackAttach(root, { written: write.written, directories: [...carrierRollbackDirectories, ...workflowWrite.directories], separator: exclude.separator })
+    return refusedUnwritableWorkflow(ui, workflow.target, workflowWrite.why, rollback)
+  }
+  const workflowDirectories = workflowWrite?.kind === 'written' ? workflowWrite.directories : []
+  const written = workflow != null && workflowWrite?.kind === 'written' ? [...write.written, workflow] : write.written
+  const rollbackDirectories = [...carrierRollbackDirectories, ...workflowDirectories]
   const reading = readSettings(root)
   const kept = reading.kind === 'read' ? keepOriginal(root, reading.bytes) : null
   if (kept?.kind === 'failed') {
@@ -279,7 +333,7 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
     attachedAt: new Date().toISOString(),
     harness,
     files: Object.fromEntries(written.map(op => [op.target, sha256(op.content)])),
-    directories,
+    directories: [...directories, ...workflowDirectories],
     excludeCreated: exclude.created,
     excludeSeparator: exclude.separator,
     ledgerCreated,
@@ -290,6 +344,7 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
     factoryBeside,
     push: DEFAULT_PUSH_POLICY,
     serve,
+    mutations: workflowWrite?.kind === 'written' ? mutations : { ...mutations, run: 'off' },
   })
 
   ui.ok(ui.lore.attached)
@@ -302,6 +357,8 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
     ['Detach', ui.lore.attachDetach],
   ])
   ui.line(ui.theme.dim(`  ${ui.lore.attachLedgerExcluded}`))
+  if (workflow != null && workflowWrite != null)
+    ui.line(`  ${workflowWrite.kind === 'held' ? WORKFLOW_HELD_LINE[workflowWrite.obstacle](ui.lore, workflow.target) : ui.lore.attachMutationsToCommit(workflow.target)}`)
   return { status: 'done', created: written.map(op => op.target), rolledBack: [] }
 }
 
@@ -313,7 +370,7 @@ function refusedUpgrade(ui: Ui, reason: AttachUpgradeRefusalReason, line: string
 }
 
 function flagsTheRecordHolds(options: AttachOptions): string[] {
-  const given: Array<[string, string | undefined]> = [['--harness', options.harness], ['--required-check', options.requiredCheck], ['--ai', options.ai], ['--lanes', options.lanes], ['--serve', options.serve], ['--serve-url', options.serveUrl]]
+  const given: Array<[string, string | undefined]> = [['--harness', options.harness], ['--required-check', options.requiredCheck], ['--ai', options.ai], ['--lanes', options.lanes], ['--serve', options.serve], ['--serve-url', options.serveUrl], ['--mutations', options.mutations], ['--mutation-minutes', options.mutationMinutes]]
   return given.filter(([, value]) => value != null).map(([flag]) => flag)
 }
 
@@ -378,7 +435,11 @@ export async function runAttachUpgrade(ui: Ui, options: AttachOptions, prompter?
   if (upgrade.collided.length > 0)
     return refusedUpgrade(ui, 'carrier-collision', ui.lore.attachUpgradeRefusedCollision(upgrade.collided.length), upgrade.collided)
 
-  const written = [...upgrade.rewrite, ...upgrade.create]
+  const renewal = planWorkflowRenewal(root, record)
+  const rewrite = renewal?.state === 'renew' ? [...upgrade.rewrite, renewal.op] : upgrade.rewrite
+  if (renewal?.state === 'left')
+    ui.line(`  ${ui.lore.attachUpgradeMutationsLeft(renewal.op.target)}`)
+  const written = [...rewrite, ...upgrade.create]
   if (written.length === 0 && attachedVersion === VERSION) {
     ui.ok(ui.lore.attachUpgradeCurrent(VERSION))
     const settingsHook = upgradedSettingsHook(ui, root, record.settingsHook)
@@ -391,7 +452,7 @@ export async function runAttachUpgrade(ui: Ui, options: AttachOptions, prompter?
     ui.glitch(ui.lore.attachUpgradeNeedsTerminal)
     return aborted()
   }
-  for (const { target } of upgrade.rewrite)
+  for (const { target } of rewrite)
     ui.line(`  ${ui.theme.ok('~')} ${target}`)
   for (const { target } of upgrade.create)
     ui.line(`  ${ui.theme.ok('+')} ${target}`)
@@ -409,7 +470,7 @@ export async function runAttachUpgrade(ui: Ui, options: AttachOptions, prompter?
       rmSync(path.join(root, op.target))
     return refusedUpgrade(ui, 'carrier-collision', ui.lore.attachUpgradeRefusedCollision(1), [creation.collided])
   }
-  for (const op of upgrade.rewrite)
+  for (const op of rewrite)
     rewriteCarrier(root, op)
   writeAttachRecord(root, {
     ...record,
@@ -425,11 +486,13 @@ export async function runAttachUpgrade(ui: Ui, options: AttachOptions, prompter?
   ui.line(ui.theme.dim(`  ${ui.lore.attachUpgradeKept}`))
   if (upgrade.adopted.length > 0)
     ui.line(ui.theme.dim(`  ${ui.lore.attachUpgradeAdopted(upgrade.adopted)}`))
-  const current = new Set(ops.map(op => op.target))
+  if (renewal?.state === 'renew')
+    ui.line(`  ${ui.lore.attachUpgradeMutationsRenewed(renewal.op.target)}`)
+  const current = new Set([...ops.map(op => op.target), MUTATIONS_WORKFLOW_FILE])
   const retired = Object.keys(record.files).filter(target => !current.has(target) && !index.tracked.has(target))
   if (retired.length > 0)
     ui.line(ui.theme.dim(`  ${ui.lore.attachUpgradeRetired(retired)}`))
   if (record.settingsHook?.window == null)
     ui.glitch(ui.lore.attachUpgradeHooksOlder)
-  return { status: 'done', created, rewritten: upgrade.rewrite.map(op => op.target), rolledBack: [] }
+  return { status: 'done', created, rewritten: rewrite.map(op => op.target), rolledBack: [] }
 }

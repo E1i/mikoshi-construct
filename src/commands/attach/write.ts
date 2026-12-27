@@ -1,11 +1,17 @@
+import type { MutationsRecord } from '../../manifest.js'
 import type { FileOp } from '../../materialize/plan.js'
+import type { AttachRecord } from './record.js'
 import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { sha256 } from '../../manifest.js'
+import { mutationsOf, mutationsWorkflowVars, sha256 } from '../../manifest.js'
 import { strategyFor } from '../../materialize/strategies.js'
-import { listTemplateFiles } from '../../materialize/templates.js'
-import { ATTACH_WINDOW_HOOKS } from '../../presets/index.js'
+import { listTemplateFiles, render } from '../../materialize/templates.js'
+import { ATTACH_WINDOW_HOOKS, mutationsGroups } from '../../presets/index.js'
+import { VERSION } from '../../version.js'
+import { readTrackedPaths } from '../detach/index-reader.js'
+import { directoriesToCreate } from './carriers.js'
+import { MUTATIONS_WORKFLOW_FILE } from './record.js'
 
 export function planWindowHooks(): FileOp[] {
   const wanted: string[] = [ATTACH_WINDOW_HOOKS.target, ATTACH_WINDOW_HOOKS.rules]
@@ -86,6 +92,68 @@ function carrierOnDisk(root: string, target: string): CarrierOnDisk {
   if (!lstatSync(absolute).isFile())
     return { kind: 'not-a-carrier' }
   return { kind: 'file', sha: sha256(readFileSync(absolute, 'utf8')) }
+}
+
+export function planMutationsWorkflow(mutations: MutationsRecord): FileOp {
+  const template = mutationsGroups('ci').flatMap(listTemplateFiles).find(file => file.target === MUTATIONS_WORKFLOW_FILE)
+  if (template == null)
+    throw new Error(`the mutations workflow is missing from the templates: ${MUTATIONS_WORKFLOW_FILE}`)
+  const content = render(readFileSync(template.source, 'utf8'), { constructVersion: VERSION, ...mutationsWorkflowVars(mutations) })
+  return { target: template.target, strategy: strategyFor(template.target), action: 'create', content }
+}
+
+export type WorkflowObstacle = 'exists' | 'exists-tracked' | 'exists-index-unreadable' | 'tracked' | 'not-plain-directories' | 'index-unreadable'
+
+function throughPlainDirectories(root: string, target: string): boolean {
+  const parents = target.split('/').slice(0, -1).map((_, index, segments) => path.join(root, ...segments.slice(0, index + 1)))
+  return parents.every(parent => !presentAt(parent) || lstatSync(parent).isDirectory())
+}
+
+export function mutationsWorkflowObstacle(root: string): WorkflowObstacle | null {
+  if (!throughPlainDirectories(root, MUTATIONS_WORKFLOW_FILE))
+    return 'not-plain-directories'
+  const present = presentAt(path.join(root, MUTATIONS_WORKFLOW_FILE))
+  const index = readTrackedPaths(root)
+  if ('unreadable' in index)
+    return present ? 'exists-index-unreadable' : 'index-unreadable'
+  if (index.tracked.has(MUTATIONS_WORKFLOW_FILE))
+    return present ? 'exists-tracked' : 'tracked'
+  return present ? 'exists' : null
+}
+
+export type WorkflowWrite
+  = | { kind: 'written', directories: string[] }
+    | { kind: 'held', obstacle: WorkflowObstacle }
+    | { kind: 'failed', directories: string[], why: string }
+
+export function writeMutationsWorkflow(root: string, op: FileOp): WorkflowWrite {
+  const directories = directoriesToCreate(root, [op.target])
+  try {
+    const obstacle = mutationsWorkflowObstacle(root)
+    if (obstacle != null)
+      return { kind: 'held', obstacle }
+    return writeCarriersExclusively(root, [op]).collided == null ? { kind: 'written', directories } : { kind: 'held', obstacle: 'exists' }
+  }
+  catch (error) {
+    return { kind: 'failed', directories, why: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export interface WorkflowRenewal {
+  op: FileOp
+  state: 'current' | 'renew' | 'left'
+}
+
+export function planWorkflowRenewal(root: string, record: AttachRecord): WorkflowRenewal | null {
+  const mutations = mutationsOf(record)
+  const recordedSha = record.files[MUTATIONS_WORKFLOW_FILE]
+  if (mutations.run === 'off' || recordedSha === undefined)
+    return null
+  const op = planMutationsWorkflow(mutations)
+  const disk = carrierOnDisk(root, op.target)
+  if (disk.kind !== 'file' || disk.sha !== recordedSha)
+    return { op, state: 'left' }
+  return { op, state: disk.sha === sha256(op.content) ? 'current' : 'renew' }
 }
 
 export function planCarrierUpgrade(root: string, ops: FileOp[], recorded: Readonly<Record<string, string>>, tracked: ReadonlySet<string>): CarrierUpgrade {

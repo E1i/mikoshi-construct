@@ -1,6 +1,6 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { SessionStart } from '../../nodes/launch/launch-worker.js'
+import type { SessionStart } from '../../nodes/launch/session-continuation.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
