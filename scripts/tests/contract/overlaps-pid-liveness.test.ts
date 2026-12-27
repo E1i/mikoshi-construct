@@ -4,9 +4,7 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites, siteLine } from '../../contract/factory/overlaps.js'
-import { isAlive as lockAlive } from '../../quality/lock.js'
 import { PID_ALIVE, pidAlive } from '../../quality/pid-alive.js'
-import { isAlive as runRootAlive } from '../../scratch/run-root.js'
 import { alive as bgAlive } from '../../supervisor/bg.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -31,8 +29,8 @@ describe('whether a pid is alive is probed only by its one owner', () => {
     expect(text).toMatch(/import \{ pidAlive \} from '[./]+(?:quality\/)?pid-alive\.js'/)
   })
 
-  it('the probes the sites export are the owner\'s', () => {
-    expect([lockAlive, runRootAlive, bgAlive]).toEqual([pidAlive, pidAlive, pidAlive])
+  it('the probe scripts/supervisor/bg.ts exports is the owner\'s', () => {
+    expect(bgAlive).toBe(pidAlive)
   })
 
   it('answers alive for this process and dead for a pid past the table', () => {

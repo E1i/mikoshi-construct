@@ -16,7 +16,7 @@ import { startOverheadOf } from '../../ports/client/claude/adapter.js'
 import { clientTranscript, hasClientTranscript } from '../../ports/client/claude/transcript.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
-import { isAlive } from '../../quality/lock.js'
+import { pidAlive } from '../../quality/pid-alive.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, sessionGauges } from '../../window/eddies-measure.js'
 import { listWidenedOnPr, worktreeCoverage } from '../launch/tree-pr-widening.js'
@@ -63,7 +63,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     client,
     env,
     underLoad: bus,
-    machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
+    machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(pidAlive) }),
     held: busLeaseHeld(bus, busPath),
     pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, clock, measureCardSession(client, env)),
     cardText,

@@ -22,7 +22,7 @@ import { machineHoldLine, machineSessions } from '../../core/machine-sessions.js
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { OWNER_MERGES } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
-import { isAlive } from '../../quality/lock.js'
+import { pidAlive } from '../../quality/pid-alive.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
 import { ARCHIVED_CARDS, cardLives, cardSet, cardsInStates, droppedCards, fallCounts, FALLS_BEFORE_CUT, MERGED_CARDS, NO_LONGER_CANDIDATES, runs, settledCards, withAssignedLanes } from './card-lives.js'
 import { dependsReach, holderOf, HoldRule, pullRequestHold, unclearField } from './holders.js'
@@ -220,7 +220,7 @@ export type StartableHold
     | { kind: 'outside-touches', stop: number, paths: string[] }
 
 export type MachineReader = Pick<MachineSessions, 'free' | 'held' | 'waiting'>
-export const machineHere = (): MachineReader => machineSessions(isAlive)
+export const machineHere = (): MachineReader => machineSessions(pidAlive)
 export const freeMachineSlots = (): number => machineHere().free()
 
 export const UNEXPLAINED_HOLD = 'no holder found: it can start and has not, and the scheduler names no reason'
