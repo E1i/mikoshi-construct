@@ -1,7 +1,7 @@
 import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
 import type { AnswerRounds, AnswerSlices } from '../../core/repositories/answer-repository.js'
 import type { Lease } from '../../nodes/answer/answer-source.js'
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

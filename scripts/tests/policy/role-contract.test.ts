@@ -18,7 +18,9 @@ import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-re
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { sessionParams } from '../../ladder/supervise.js'
-import { claudeAnswerer, ownerQuestionPath, proofsPath } from '../../nodes/answer/answerer.js'
+import { ownerQuestionPath } from '../../nodes/answer/answer-prompts.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { proofsPath } from '../../nodes/answer/finding-proofs.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -84,7 +86,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
     accepts: ['card', 'bus-verdict', 'answer', 'handoff'],
     returns: ['question', 'proofs', 'handoff'],
     instruction: [
-      ...inTheFactory('nodes/answer/duties/prompt.ts', 'nodes/answer/duties/source.ts', 'nodes/answer/answerer.ts', 'ports/wide-vitest-guard.ts', 'core/card-decisions.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
+      ...inTheFactory('nodes/answer/duties/prompt.ts', 'nodes/answer/duties/source.ts', 'nodes/answer/answer-prompts.ts', 'nodes/answer/finding-proofs.ts', 'ports/wide-vitest-guard.ts', 'core/card-decisions.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
       'src/commands/ci/state.ts',
     ],
   },

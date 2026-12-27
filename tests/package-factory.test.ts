@@ -65,7 +65,7 @@ const SPAWNED_BY_THE_FACTORY: Record<string, string> = {
   'scripts/ladder/brief-finish-entry.ts': 'scripts/ladder/ladder-starter.ts',
   'scripts/nodes/launch/tree-pr-cli.ts': 'scripts/nodes/launch/launch-starter.ts',
   'scripts/attach/earlier-carriers.ts': 'scripts/ports/witnesses.ts',
-  'scripts/ci/prepush-entry.ts': 'scripts/nodes/answer/answerer.ts',
+  'scripts/ci/prepush-entry.ts': 'scripts/nodes/answer/answer-prompts.ts',
   'scripts/ci/sandbox-trace.ts': 'scripts/ci/sandbox-liveness.ts',
 }
 

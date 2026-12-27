@@ -47,7 +47,7 @@ const GROWTH_JUDGEMENT = /\b(?:derivedGrowthLine|derivedHoldOf|derivedSplit|answ
 const NODES_THAT_ASK_ABOUT_GROWTH: Record<string, { files: readonly string[], readsTheCard: RegExp }> = {
   launch: { files: ['scripts/nodes/launch/tree-pr.ts', 'scripts/nodes/launch/tree-pr-widening.ts'], readsTheCard: /growthToAsk\(verdict\.grown, allowances, closedWaitTexts\)/ },
   update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-root.ts', 'scripts/supervisor/composition-update.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
-  answer: { files: ['scripts/nodes/answer/answerer.ts'], readsTheCard: /request\.allowances/ },
+  answer: { files: ['scripts/nodes/answer/answer-tree-scope.ts'], readsTheCard: /request\.allowances/ },
 }
 const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(TREES, REAL_BUS\.busPath\),\s+closedWaitTexts: busClosedWaitTexts\(TREES, REAL_BUS\.busPath\)/ }
 const JUDGES = ['scripts/policy/derived-files.ts', 'scripts/policy/touch-scope.ts']

@@ -1,5 +1,5 @@
 import type { AnswerStep } from '../../nodes/answer/answer-worker.js'
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Lease } from './bus-fake.js'
 import type { AnswerNodePartsOnTheBus } from './fake/answer.js'
