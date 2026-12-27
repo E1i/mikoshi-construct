@@ -29,6 +29,6 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   }
 }
 
-export function realRoleStopObserver(open: OpenWindowRoles, err: (line: string) => void): (stop: RoleStop) => void {
-  return roleStopObserver({ open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
+export function realRoleStopObserver(open: OpenWindowRoles, now: () => Date, err: (line: string) => void): (stop: RoleStop) => void {
+  return roleStopObserver({ open, busPath: defaultBusPath(), pid: process.pid, now, err })
 }

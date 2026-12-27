@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { chainProcess, launchProcess, REAL_PROCESSES, stopChain } from '../../nodes/restart/chain-process.js'
+import { chainProcess, launchProcess, realProcesses, stopChain } from '../../nodes/restart/chain-process.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { waitFor } from '../wait-for.js'
 import { MAIN_1 } from './github-fake.js'
 
@@ -56,7 +57,7 @@ describe('stopping a running chain before its restart', () => {
     await waitFor(() => existsSync(childFile) && readFileSync(childFile, 'utf8').trim() !== '', () => `the child pid in ${childFile}`, ARRIVAL_GUARD_MS)
     const child = Number(readFileSync(childFile, 'utf8').trim())
 
-    stopChain(chainRow(dir, leader.pid!), REAL_PROCESSES)
+    stopChain(chainRow(dir, leader.pid!), realProcesses(new OsProcessTable()))
 
     await exited
     await waitFor(() => !pidAlive(child), () => `child ${child} of the signalled group to exit`, ARRIVAL_GUARD_MS)

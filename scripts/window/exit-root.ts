@@ -47,7 +47,7 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
     handoff,
     status: () => statusOfFile(handoff) ?? null,
     raised: raisedByTheBus(process.env),
-    observeStop: realRoleStopObserver(roles, line => console.error(`${PREFIX}${line}`)),
+    observeStop: realRoleStopObserver(roles, () => new Date(), line => console.error(`${PREFIX}${line}`)),
     endWindow: windowEndObserver({ open: roles, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
     liveAgents: () => liveAgentsOf(root, process.env, stoppedTasksIn(transcript())),
