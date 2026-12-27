@@ -2,7 +2,7 @@ import type { AnswerRounds } from '../../../core/repositories/answer-repository.
 import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { Isolation, IsolationReader } from '../../../ports/isolation.js'
 import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
-import type { Answered } from '../answerer.js'
+import type { Answered } from '../answerer-contract.js'
 import type { AnswerDenial, AnswerOutcome, AnswerOutcomes, CardPaths, Widened } from './outcomes.js'
 import type { AnswerPublishing } from './publishing.js'
 import type { Answering, AnswerSources } from './source.js'

@@ -1,4 +1,4 @@
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
 import type { DetachedSpawn, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'

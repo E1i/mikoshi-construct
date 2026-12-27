@@ -540,6 +540,8 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/answer/answer-candidates.ts`,
     `${FACTORY_ROOT}/nodes/answer/answered-stop-route.ts`,
     `${FACTORY_ROOT}/nodes/answer/answerer.ts`,
+    `${FACTORY_ROOT}/nodes/answer/answerer-contract.ts`,
+    `${FACTORY_ROOT}/nodes/answer/answerer-tools.ts`,
     `${FACTORY_ROOT}/nodes/answer/duties/source.ts`,
   ],
   'node-close': [

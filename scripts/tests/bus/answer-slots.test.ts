@@ -1,5 +1,5 @@
 import type { Lease } from '../../nodes/answer/answer-source.js'
-import type { Answered, AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { Answered, AnswerRequest } from '../../nodes/answer/answerer-contract.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
