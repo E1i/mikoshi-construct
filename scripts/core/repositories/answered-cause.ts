@@ -13,7 +13,7 @@ export interface AnsweredCause {
 const STOP_OF_THE_KEY = /:stop-([1-9]\d*)$/
 const VERDICT_OF_THE_KEY = /:act-verdict-([1-9]\d*)$/
 
-type CauseReads = Pick<AnswerReadings, 'events' | 'decisionOfKey' | 'decisionsInForceAt' | 'decisionRecordedAfter'>
+type CauseReads = Pick<AnswerReadings, 'events' | 'slices' | 'decisionOfKey' | 'decisionsInForceAt' | 'decisionRecordedAfter'>
 
 function causeOf(answers: CauseReads, { taskKey, pr, head }: AnsweredTask): { name: string, since: number } | null {
   if (answers.decisionOfKey(taskKey) !== undefined)
@@ -29,7 +29,7 @@ function causeOf(answers: CauseReads, { taskKey, pr, head }: AnsweredTask): { na
 }
 
 function reopenedAfter(answers: CauseReads, cardId: number, push: number, now: Date): boolean {
-  return answers.events({ types: [CARD_ADMITTED], card: cardId }).some(admitted => admitted.id > push && AMENDING_SOURCES.has(admitted.data?.source))
+  return answers.slices().where({ card: cardId, from: push + 1 }).slice(CARD_ADMITTED, ['source']).some(admitted => AMENDING_SOURCES.has(admitted.fields.source))
     || answers.decisionsInForceAt(now).some(decision => decision.cards.includes(cardId) && answers.decisionRecordedAfter(decision.decisionId, push))
 }
 
@@ -37,9 +37,9 @@ export function answeredCauseOf(answers: CauseReads, task: AnsweredTask, now: Da
   const cause = causeOf(answers, task)
   if (cause === null)
     return null
-  const push = answers.events({ types: [CARD_ANSWERED], card: task.cardId, newestFirst: true })
-    .find(({ id, data }) => id > cause.since && typeof data?.to === 'string' && data.to !== data.from)
-  const head = push?.data?.to
+  const answered = answers.slices().where({ card: task.cardId, from: cause.since + 1 }).slice(CARD_ANSWERED, ['from', 'to'])
+  const push = answered.filter(({ fields }) => typeof fields.to === 'string' && fields.to !== fields.from).at(-1)
+  const head = push?.fields.to
   if (push === undefined || typeof head !== 'string')
     return null
   const judgesThePush = VERDICT_OF_THE_KEY.test(task.taskKey) && head === task.head

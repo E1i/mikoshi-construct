@@ -2,6 +2,7 @@ import type { BusAfterFailure, BusEventDraft as BusEvent, WindowDecisionOf } fro
 import type { EventPayload } from '../../../core/events.js'
 import type { Question } from '../../../core/question.js'
 import type { AnswerRounds, DowngradeWaitOpen } from '../../../core/repositories/answer-repository.js'
+import type { AnsweredCause } from '../../../core/repositories/answered-cause.js'
 import type { WaitLift } from '../../../core/stored-event.js'
 import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { AdmittedScope, Lease } from '../answer-source.js'
@@ -126,6 +127,10 @@ export class AnswerOutcomes {
   superseded(lease: Lease, reason: SupersededReason, detail: string): AnswerOutcome {
     const denial: AnswerDenial = { kind: 'technical', reason, detail }
     return { kind: 'denied', taskKey: lease.taskKey, denial, next: this.answers.supersedeLease(this.ts(), lease, [this.denialEvent(lease, denial)]) }
+  }
+
+  supersededOnAnAnsweredCause(lease: Lease, { cause, push, head }: AnsweredCause): AnswerOutcome {
+    return this.superseded(lease, 'answered_cause', `card #${lease.cardId}: ${cause} is older than the push ${push} that answered it with ${head}; no session runs on an answered cause and no failure is counted`)
   }
 
   heldForTheOwner(lease: Lease, detail: string): AnswerOutcome {
