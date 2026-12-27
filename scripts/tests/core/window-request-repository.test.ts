@@ -2,6 +2,7 @@ import type { WindowRequestRepository } from '../../core/repositories/window-req
 import type { MergeBench } from '../bus/merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_HELD, REQUEST_DONE, WINDOW_REQUEST } from '../../core/events.js'
+import { latestTurnIdOf, openOwnerStopOf } from '../../core/repositories/window-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { pendingRequests, requestFromWindow } from '../../window/window-requests.js'
 import { windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
@@ -66,6 +67,13 @@ describe('the repository of the window requests', () => {
       shards: repository.windowShardsAt(new Date(AT)),
       decisionsShard: repository.decisionsShardAt(new Date(AT)),
     }).toEqual({ body: null, unfolded: false, pull: null, pulls: [], head: null, linked: [], task: null, decisions: [], words: [], rounds: 0, cleanUpdates: [], heads: [], closed: false, shards: [], decisionsShard: null })
+  })
+
+  it('the open owner stop and the latest turn are read by the query they are given, and no card reads nothing', () => {
+    const { bench } = opened()
+    const stopOfCard = 'SELECT id, payload FROM (SELECT 4 AS id, \'{}\' AS payload, 3160 AS card) WHERE card = ?'
+    expect([CARD, CARD + 1, null].map(card => openOwnerStopOf(bench.db, card, stopOfCard)?.id)).toEqual([4, undefined, undefined])
+    expect([CARD, CARD + 1].map(card => latestTurnIdOf(bench.db, card, given => `(SELECT 9 WHERE ${given} = 3160)`))).toEqual([9, null])
   })
 
   it('a move of the order and a suspension are recorded once for one request', () => {

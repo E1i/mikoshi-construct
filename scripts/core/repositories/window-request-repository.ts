@@ -256,6 +256,14 @@ export interface RequestToolRecords {
 
 export const EITHER_JOURNAL: EitherJournal = 'either'
 
+export function openOwnerStopOf(db: DatabaseSync, cardId: number | null, stopOfCard: string): OpenOwnerStop | undefined {
+  return db.prepare(stopOfCard).get(cardId) as OpenOwnerStop | undefined
+}
+
+export function latestTurnIdOf(db: DatabaseSync, cardId: number, turnOf: (card: string) => string): number | null {
+  return (db.prepare(`SELECT ${turnOf('?')} AS id`).get(cardId) as { id: number | null }).id
+}
+
 function requestReadsOf(db: DatabaseSync, port: WindowRequestPort) {
   return {
     ...answerPullReadsOf(db),
