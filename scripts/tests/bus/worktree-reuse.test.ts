@@ -225,24 +225,97 @@ describe('a tree in the middle of its move keeps its git record', () => {
     expect(existsSync(path.join(recordOf(second.worktree), 'locked'))).toBe(false)
   })
 
-  it('a tree another move or a person locked is not taken, and the lock of a move that died is', () => {
+  const MOVING = 'the tree pool is moving this tree\n'
+  const LONG_AGO = new Date(Date.now() - 60 * 60 * 1000)
+
+  it('a tree another move or a person locked is not taken, and a pass of the close node frees the tree of a move that died', () => {
     const first = cut(FIRST).worktree
     const parked = parkTree(git, repo, first, FREE_TREE_CAPACITY)!
     const target = path.join(home, String(SECOND))
     const take = (): boolean => takeFreeTree(git, repo, target, () => {})
     const lock = path.join(recordOf(parked), 'locked')
-    const longAgo = new Date(Date.now() - 60 * 60 * 1000)
 
     writeFileSync(lock, 'kept by a person\n')
-    utimesSync(lock, longAgo, longAgo)
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    sweep()
     expect(take()).toBe(false)
-    writeFileSync(lock, 'the tree pool is moving this tree\n')
+    writeFileSync(lock, MOVING)
+    sweep()
     expect(take()).toBe(false)
     expect(existsSync(parked)).toBe(true)
 
-    utimesSync(lock, longAgo, longAgo)
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    sweep()
     expect(take()).toBe(true)
     expect(existsSync(lock)).toBe(false)
+  })
+
+  it('a taker that loses leaves the lock of the winner in place, however the two interleave', () => {
+    const parked = parkTree(git, repo, cut(FIRST).worktree, FREE_TREE_CAPACITY)!
+    const lock = path.join(recordOf(parked), 'locked')
+    const winner = path.join(home, String(SECOND))
+    const losers: boolean[] = []
+    const racing = (cwd: string, args: string[]): string => {
+      if (args[0] === 'worktree' && args[1] === 'move') {
+        const loserMoves = (loserCwd: string, loserArgs: string[]): string => {
+          if (loserArgs[0] === 'worktree' && loserArgs[1] === 'move')
+            throw new Error('the winner has the tree')
+          return git(loserCwd, loserArgs)
+        }
+        losers.push(takeFreeTree(loserMoves, repo, path.join(home, '1703'), () => {}))
+        expect(readFileSync(lock, 'utf8')).toBe(MOVING)
+        utimesSync(lock, LONG_AGO, LONG_AGO)
+        losers.push(takeFreeTree(loserMoves, repo, path.join(home, '1703'), () => {}))
+        expect(readFileSync(lock, 'utf8')).toBe(MOVING)
+        return pruningMidMove(cwd, args)
+      }
+      return git(cwd, args)
+    }
+
+    expect(takeFreeTree(racing, repo, winner, () => {})).toBe(true)
+    expect(losers).toEqual([false, false])
+    expect(listed(repo)).toContain(winner)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  it('a move that died on its way to a card path does not block the next cut of that path', () => {
+    const { worktree } = cut(FIRST)
+    const lock = path.join(recordOf(worktree), 'locked')
+    git(worktree, ['checkout', '-q', '--detach'])
+    writeFileSync(lock, MOVING)
+    expect(() => gitWorktrees(repo).remove(worktree)).toThrow(/locked working tree/)
+    gitWorktrees(repo).removeDirectory(worktree)
+
+    sweep()
+    expect(listed(repo)).toContain(worktree)
+
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    sweep()
+    expect(listed(repo)).not.toContain(worktree)
+    expect(cut(FIRST).how).toContain('cut ')
+  })
+
+  it('an ended card whose tree a dead move left locked is removed by git, with its record', () => {
+    const { worktree } = cut(FIRST)
+    const lock = path.join(recordOf(worktree), 'locked')
+    writeFileSync(lock, MOVING)
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    started(FIRST, worktree)
+    closedEvent(FIRST)
+
+    sweep()
+
+    expect(existsSync(worktree)).toBe(false)
+    expect(listed(repo)).not.toContain(worktree)
+  })
+
+  it('the leftover pass of the review removes a tree its dead process left locked in a move', () => {
+    const dir = path.join(root, 'reviews')
+    const tree = path.join(dir, 'session-2')
+    git(repo, ['worktree', 'add', '-q', '--detach', tree])
+    writeFileSync(path.join(recordOf(tree), 'locked'), MOVING)
+    expect(new ReviewTrees(repo, dir, { ...GIT_TREE_TOOLS, prepare: () => {} }).clearLeftovers()).toEqual([{ path: tree, left: null }])
+    expect(listed(repo)).not.toContain(tree)
   })
 
   it('no tree is moved onto a path git holds a record for, even when nothing stands there', () => {

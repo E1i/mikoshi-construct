@@ -1,6 +1,6 @@
 import type { GitCommand, GitRunner } from './git.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processGit } from './git.js'
@@ -177,35 +177,38 @@ export function gitDirOf(tree: string): string | null {
   return named === undefined ? pointer : realOrAsWritten(path.resolve(tree, named))
 }
 
-function lockOn(gitDir: string): { byAMove: boolean, since: number } | null {
-  const lock = path.join(gitDir, LOCK)
+function moveStartedAt(lock: string): number | null {
   try {
-    return { byAMove: readFileSync(lock, 'utf8') === MOVING, since: statSync(lock).mtimeMs }
+    return readFileSync(lock, 'utf8') === MOVING ? statSync(lock).mtimeMs : null
   }
   catch {
     return null
   }
 }
 
-export function treeIsLocked(gitDir: string): boolean {
-  const lock = lockOn(gitDir)
-  return lock !== null && !(lock.byAMove && Date.now() - lock.since > LONGEST_MOVE_MS)
+export function forgetDeadMove(gitDir: string, startedBefore = Number.POSITIVE_INFINITY): void {
+  const lock = path.join(gitDir, LOCK)
+  const startedAt = moveStartedAt(lock)
+  if (startedAt !== null && startedAt < startedBefore)
+    rmSync(lock, { force: true })
 }
 
-export function forgetDeadMove(gitDir: string): void {
-  if (lockOn(gitDir)?.byAMove === true)
-    rmSync(path.join(gitDir, LOCK), { force: true })
+export function forgetDeadMoves(git: GitCommand, repo: string): void {
+  const records = path.join(git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'worktrees')
+  if (!existsSync(records))
+    return
+  for (const record of readdirSync(records))
+    forgetDeadMove(path.join(records, record), Date.now() - LONGEST_MOVE_MS)
 }
 
 function movedSafeFromPrune(git: GitCommand, repo: string, from: string, to: string): boolean {
-  const gitDir = gitDirOf(from)
-  if (existsSync(to) || (gitDir !== null && treeIsLocked(gitDir)))
+  if (existsSync(to))
     return false
+  const gitDir = gitDirOf(from)
   if (gitDir === null) {
     renameSync(from, to)
     return true
   }
-  forgetDeadMove(gitDir)
   const lock = path.join(gitDir, LOCK)
   writeFileSync(lock, MOVING, { flag: 'wx' })
   try {

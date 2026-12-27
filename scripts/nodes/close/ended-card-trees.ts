@@ -11,7 +11,7 @@ import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
 import { retriedGit as git, processGit } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { liveSessionHolds } from '../../ports/session-liveness.js'
-import { forgetDeadMove, FREE_TREE_CAPACITY, FREE_TREES, gitDirOf, LEAVING_TREES, takeParkedTree, treeIsLocked } from '../../ports/worktree.js'
+import { forgetDeadMove, forgetDeadMoves, FREE_TREE_CAPACITY, FREE_TREES, gitDirOf, LEAVING_TREES, takeParkedTree } from '../../ports/worktree.js'
 import { CARD_TREES, CARD_TREES_BEFORE_THE_BUS, directoriesIn, DRY_RUN_TREES, ENDED_TREE_PATCHES, gib, isOffLimits, measured, PNPM_STORE, removedOrLeft, REVIEW_TREES, rootOfKind } from './artifact-lifetimes.js'
 import { parkedOrNull, treeMayBeReused } from './close-executor.js'
 
@@ -57,6 +57,7 @@ export interface WorktreeGit {
   prune: () => void
   park: (tree: string) => string | null
   take: (parked: string, target: string) => boolean
+  forgetDeadMoves: () => void
 }
 
 export interface EndedTree {
@@ -114,6 +115,7 @@ export function gitWorktrees(repo: string, capacity = FREE_TREE_CAPACITY): Workt
       mkdirSync(path.dirname(target), { recursive: true })
       return takeParkedTree(git, repo, parked, target)
     },
+    forgetDeadMoves: () => forgetDeadMoves(git, repo),
     linked: () => git(repo, ['worktree', 'list', '--porcelain']).split('\n').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length)).slice(1),
     status: tree => git(tree, ['status', '--porcelain']),
     save: saveTree,
@@ -341,7 +343,7 @@ export class TreePool {
   private treeMayGo(tree: Pooled, reads: PoolReads): boolean {
     if (tree.offLimits || this.cwds === undefined)
       return false
-    if (tree.gitDir !== null && (!this.isOfThisRepository(tree.gitDir) || treeIsLocked(tree.gitDir)))
+    if (tree.gitDir !== null && (!this.isOfThisRepository(tree.gitDir) || existsSync(path.join(tree.gitDir, 'locked'))))
       return false
     return this.isOver(tree, reads) && !liveSessionHolds(tree.path, this.cwds)
   }
@@ -380,6 +382,7 @@ export class EndedCardTrees {
   }
 
   free(): EndedTree[] {
+    this.git.forgetDeadMoves()
     const freed = this.git.linked().filter(tree => !isOffLimits(tree) && existsSync(tree)).flatMap((tree) => {
       const cardId = this.endedOwnerOf(canonical(tree))
       return cardId === null ? [] : [{ cardId, path: tree, ...this.freeTree(tree, cardId) }]
