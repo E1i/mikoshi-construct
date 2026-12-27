@@ -50,7 +50,6 @@ function ownerParts(waits = rowsInMemory(), journal: readonly Partial<CardBusEve
 function cardParts(waits = rowsInMemory(), uncovered = false) {
   return {
     waits,
-    archiveSpentDecisions: vi.fn<CardWaitParts['archiveSpentDecisions']>(),
     prRow: vi.fn<CardWaitParts['prRow']>(pr => pr === PR ? { card_id: CARD } : undefined),
     prsOfCard: vi.fn<CardWaitParts['prsOfCard']>(() => [PR]),
     foldCard: vi.fn<CardWaitParts['foldCard']>(),
@@ -177,12 +176,11 @@ describe('the folds of the owner waits work over rows that have no database behi
 })
 
 describe('the folds of the cards close their waits over rows that have no database behind them', () => {
-  it('an ended card folds first, then its waits close and its spent decisions leave', () => {
+  it('an ended card folds first, then its waits close', () => {
     for (const type of [MERGE_DONE, CARD_CLOSED, CARD_MOVED]) {
       const parts = foldCard(type)
       expect(parts.closeWaitsOfAnEndedCard).toHaveBeenCalledExactlyOnceWith(CARD, EVENT)
       expect(parts.foldCard.mock.invocationCallOrder[0]).toBeLessThan(parts.closeWaitsOfAnEndedCard.mock.invocationCallOrder[0]!)
-      expect(parts.closeWaitsOfAnEndedCard.mock.invocationCallOrder[0]).toBeLessThan(parts.archiveSpentDecisions.mock.invocationCallOrder[0]!)
     }
   })
 
@@ -192,7 +190,6 @@ describe('the folds of the cards close their waits over rows that have no databa
     expect(parts.foldCard).toHaveBeenCalledOnce()
     expect(parts.closeWaitsOfAnEndedCard).toHaveBeenCalledExactlyOnceWith(CARD, EVENT)
     expect(parts.waits.closeOnPrsOfTheDroppedCard).toHaveBeenCalledExactlyOnceWith(CARD, [PR], { answer: `card #${CARD} dropped`, event: EVENT })
-    expect(parts.archiveSpentDecisions).toHaveBeenCalledOnce()
     expect(foldCard(CARD_DROPPED).foldCard).toHaveBeenCalledOnce()
     expect(foldCard(CARD_DROPPED, {}, cardParts(), { card_id: null }).waits.closeOnPrsOfTheDroppedCard).not.toHaveBeenCalled()
     for (const children of ['8', [], ['8'], [0], [CARD]])
@@ -225,7 +222,6 @@ describe('the folds of the cards close their waits over rows that have no databa
     const merged = closedBy({ merged: true })
     expect(merged.waits.closeMergesOfPr).toHaveBeenCalledExactlyOnceWith(PR, { answer: `PR #${PR} merged`, event: EVENT })
     expect(merged.closeWaitsOfAnEndedCard).toHaveBeenCalledExactlyOnceWith(CARD, EVENT)
-    expect(merged.archiveSpentDecisions).toHaveBeenCalledOnce()
     expect(closedBy({ merged: false }).waits.closeMergesOfPr).toHaveBeenCalledExactlyOnceWith(PR, { answer: `PR #${PR} closed`, event: EVENT })
     expect(closedBy({}, PR + 1).closeWaitsOfAnEndedCard).toHaveBeenCalledExactlyOnceWith(null, EVENT)
     expect(() => closedBy({}, null)).toThrow('needs a pr')

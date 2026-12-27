@@ -3,8 +3,10 @@
   "constant": "DECISION_RECORDED",
   "payload": [
     "decision_id",
+    "release",
     "scope",
     "source",
+    "standing",
     "supersedes",
     "text"
   ]

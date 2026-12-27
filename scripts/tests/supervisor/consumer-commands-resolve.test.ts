@@ -92,7 +92,7 @@ describe('every command the factory runs or prints in a consumer is one the inst
       'construct-answer Q1 "…"',
       'construct-answer #1 "…"',
       'construct-answer decide #1 "<decision>"',
-      'construct-answer decide "<decision>"',
+      'construct-answer decide --standing "<decision>"',
     ])
     expect(consumerDecisionCommand('go', [3, 4])).toBe('construct-answer decide #3 "go" && construct-answer decide #4 "go"')
   })
@@ -127,8 +127,8 @@ describe('every command the factory runs or prints in a consumer is one the inst
     expect(ownerWaitCommand(wait, MIKO_START)).toBe(MIKO_START)
   })
 
-  it('a decision bound to no card prints the general-decision form of the answer bin', () => {
-    expect(consumerDecisionCommand('allow-live merge')).toBe(`${OWNER_ANSWER_START} ${GENERAL_DECISION_TARGET} "allow-live merge"`)
+  it('a decision bound to no card prints the general-decision form of the answer bin, marked as a standing rule', () => {
+    expect(consumerDecisionCommand('allow-live merge')).toBe(`${OWNER_ANSWER_START} ${GENERAL_DECISION_TARGET} --standing "allow-live merge"`)
   })
 
   it('the sources that open those owner waits take their command from the list', () => {

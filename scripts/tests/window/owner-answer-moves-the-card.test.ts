@@ -361,27 +361,17 @@ describe('an option whose move cannot be made raises no dead end where the card 
   })
 })
 
-describe('an owner answer closing a wait bound to no card writes a general decision', () => {
-  it.each(['decision', 'command'] as const)('an owner answer closing a %s wait with no card writes the owner words as a general decision in force', (need) => {
+describe('an owner answer closing a wait bound to no card writes no decision', () => {
+  it.each(['decision', 'command'] as const)('an owner answer closing a %s wait with no card prints the command that keeps the words as a standing rule', (need) => {
     const at = emptyRoom()
     const wait = cardlessWait(at, need)
 
     const outcome = ownerAnswers(at, wait, LOCK_WORDS)
 
     expect(outcome.kind, outcome.detail).toBe('done')
-    expect(outcome.detail).toContain(`closed ${wait}: option 1; written as a general decision`)
-    expect(decisionsInForce(at)).toEqual([{ cards: [], text: expect.stringContaining(LOCK_WORDS) }])
-  })
-
-  it('a second owner answer with the same words on another cardless wait writes no duplicate decision', () => {
-    const at = emptyRoom()
-    expect(ownerAnswers(at, cardlessWait(at, 'decision'), LOCK_WORDS).kind).toBe('done')
-    const second = cardlessWait(at, 'decision')
-
-    const outcome = ownerAnswers(at, second, LOCK_WORDS)
-
-    expect(outcome.kind, outcome.detail).toBe('done')
-    expect(outcome.detail).toMatch(new RegExp(`closed ${second}: .*a general decision with these words is in force already as D-\\d+`))
-    expect(decisionsInForce(at)).toHaveLength(1)
+    expect(outcome.detail).toContain(`closed ${wait}: option 1; no decision is written: ${wait} names no card`)
+    expect(outcome.detail).toMatch(new RegExp(`construct-answer decide --standing ".*${LOCK_WORDS}`))
+    expect(decisionsInForce(at)).toEqual([])
+    expect(cardBusOnTheFake(at.bench.db).closedWaitIds()).toContain(wait)
   })
 })

@@ -95,17 +95,15 @@ describe('the decisions seal', () => {
     }
   })
 
-  it('a rebuild does not duplicate a line between the file and the archive', () => {
+  it('a rebuild writes the line of a row once, and a line whose words the table does not hold is replaced', () => {
     const line = '- D-342 · 2026-11-01 — [owner] keep the duplicate out · decisions:add'
-    const row: DecisionRow = { number: 342, text: '[owner] keep the duplicate out', cards: [], until: null, inForce: true, written: true, recordedAt: '2026-11-01T00:00:00.000Z', supersededBy: null }
-    const archiveHeader = '# Owner decisions — archive\n\n'
-    const spent = Array.from({ length: 341 }, (_, index) => `- D-${index + 1} · 2026-10-01 — [owner] spent word ${index + 1} · decisions:add\n`).join('')
-    const projected = projectDecisions([row], `# Owner decisions\n\n${line}\n`, `${archiveHeader}${spent}${line}\n`, archiveHeader)
-    const held = [projected.file, projected.archive].flatMap(text => parseDecisions(text).decisions).filter(decision => decision.number === 342)
-    expect(held).toHaveLength(1)
-    expect(parseDecisions(projected.file).decisions.map(decision => decision.number)).toEqual([342])
+    const row: DecisionRow = { number: 342, text: '[owner] keep the duplicate out', cards: [], release: null, standing: false, until: null, written: true, recordedAt: '2026-11-01T00:00:00.000Z' }
     const older = '- D-342 · 2026-09-01 — [owner] an older word under a reused number · decisions:add'
-    const reused = projectDecisions([row], `# Owner decisions\n\n${line}\n`, `${archiveHeader}${spent}${older}\n${line}\n`, archiveHeader)
-    expect(reused.archive.split('\n')).toContain(older)
+    const spent = '- D-7 · 2026-10-01 — [owner] a spent word · decisions:add'
+    for (const held of [[line], [spent, line], [spent, older]]) {
+      const projected = projectDecisions([row], `# Owner decisions\n\n${held.join('\n')}\n`)
+      expect(projected.refusals).toEqual([])
+      expect(parseDecisions(projected.file).decisions.map(decision => [decision.number, decision.body])).toEqual([[342, '[owner] keep the duplicate out']])
+    }
   })
 })

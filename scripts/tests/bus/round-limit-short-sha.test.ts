@@ -101,7 +101,7 @@ describe('decisions:add and the head a round-limit decision names', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'round-limit-channel-'))
     roots.push(root)
     const err: string[] = []
-    expect(requestFromOwnerShell([`[owner] continue-fixes PR #${PR} at d624d0a8`], path.join(root, 'channel'), db, NOW, () => {}, line => err.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(1)
+    expect(requestFromOwnerShell(['--card', '#1737', `[owner] continue-fixes PR #${PR} at d624d0a8`], path.join(root, 'channel'), db, NOW, () => {}, line => err.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(1)
     expect(err.join('\n')).toContain(`the full head is ${HEAD}`)
     expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toEqual([])
   })

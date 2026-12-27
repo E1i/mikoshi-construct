@@ -116,7 +116,7 @@ export const READ_PROJECTIONS: Readonly<Record<string, { inOrder: readonly Event
     inOrder: ['card.admitted', 'card.answered', 'card.closed', 'card.deferred', 'card.dropped', 'card.fell', 'card.moved', 'card.started', 'card.stopped', 'decision.recorded', 'decisions.imported', 'merge.done', 'pr.closed', 'pr.observed', 'pr.opened', 'review.recorded'],
     onAppend: ['card.stopped', 'merge.done', 'review.recorded'],
   },
-  decisions: { inOrder: ['card.closed', 'card.dropped', 'card.moved', 'decision.expired', 'decision.recorded', 'decisions.imported', 'merge.done', 'pr.closed'] },
+  decisions: { inOrder: ['decision.expired', 'decision.recorded', 'decisions.imported'] },
   [OWNER_WAITS_TABLE]: { inOrder: ['card.admitted', 'card.closed', 'card.dropped', 'card.moved', 'card.waiting', 'decision.recorded', 'decisions.imported', 'merge.done', 'owner.wait.closed', 'owner.wait.opened', 'pr.closed'] },
 }
 

@@ -1,4 +1,5 @@
 import type { InForceDecision } from './decisions/index.js'
+import { commandFor, quotedWords } from '../core/consumer-commands.js'
 import { checkoutDecisionCommand, decisionCommand, OWNER_SOURCE } from './decisions/decisions.js'
 
 const OWNER_PREFIX = `${OWNER_SOURCE.replace(/[[\]]/g, '\\$&')} `
@@ -20,6 +21,10 @@ export function allowLiveCommand(queue: string): string {
   return decisionCommand(allowLiveText(queue))
 }
 
+function allowLiveCommandWithoutTheMark(queue: string): string {
+  return `${commandFor('answer-decide', 'installed')} ${quotedWords(allowLiveText(queue))}`
+}
+
 export function allowLiveCommandsEverPrinted(queue: string): string[] {
-  return [allowLiveCommand(queue), checkoutDecisionCommand(allowLiveText(queue))]
+  return [allowLiveCommand(queue), allowLiveCommandWithoutTheMark(queue), checkoutDecisionCommand(allowLiveText(queue))]
 }

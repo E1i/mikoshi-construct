@@ -30,6 +30,7 @@ import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerInbox
 import { MUTATION_FOLDS } from '../../core/mutation-rows.js'
 import { overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
+import { plans as planReadings } from '../../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
@@ -38,7 +39,7 @@ import { roundJournalOf, stalledRoundsOf } from '../../core/repositories/round-r
 import { windowBoardRepositoryOf } from '../../core/repositories/window-board-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
-import { archiveSpentDecisions, DECISION_FOLDS } from '../../policy/decisions/index.js'
+import { DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
@@ -143,8 +144,10 @@ type Folds = Record<string, Fold>
 const decisionReads: DecisionPort = {
   actorOf: (db, eventId) => contract.byId(db, eventId)?.actor ?? null,
   projectedBefore: (db, eventId) => eventsIn(db, { types: [DECISIONS_PROJECTED], legacy: 'either', limit: 1, ...(eventId === undefined ? {} : { before: eventId }) }).length > 0,
-  expiredDecisionIds: db => eventsIn(db, { types: [DECISION_EXPIRED], legacy: 'either' }).map(event => event.data?.decision_id),
-  recordedByTheOwner: db => eventsIn(db, { types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER),
+  expiredDecisionIds: (db, before) => eventsIn(db, { types: [DECISION_EXPIRED], legacy: 'either', before }).map(event => event.data?.decision_id),
+  importedDecisionIds: db => eventsIn(db, { types: [DECISIONS_IMPORTED], legacy: 'either' }).flatMap(({ data }) => Array.isArray(data?.decisions) ? (data.decisions as { decision_id: unknown }[]).map(entry => entry.decision_id) : []),
+  recordedByTheOwner: (db, query = {}) => eventsIn(db, { ...query, types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER),
+  plansInState: (db, state) => planReadings.inState(db, state).map(plan => plan.id),
   tsOf: (db, eventIds) => new Map(eventsIn(db, { ids: eventIds, legacy: 'either' }).map(event => [event.id, event.ts])),
   cardEnded: state => ENDED_CARD_STATES.includes(state),
   waitIdsAmong: (db, ids) => [...cardReadsOf(db, journalOf(db)).waitStatesAmong(ids).keys()],
@@ -197,7 +200,6 @@ export function projectionsOnTheFake(): FakeStoreProjections {
   const cards = cardFolds(contract, PR_STATE)
   const waitParts: OnAConnection<CardWaitParts> = db => ({
     waits: waitRowsOf(db),
-    archiveSpentDecisions: () => archiveSpentDecisions(decisionsOnTheFake(db)),
     prRow: pr => pullOf(db, pr) ?? undefined,
     prsOfCard: cardId => pullsOfCard(db, cardId).map(row => row.pr),
     foldCard: event => cards[event.type]!(db, event),

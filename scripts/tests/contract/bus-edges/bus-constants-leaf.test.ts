@@ -21,8 +21,6 @@ const PORT_SHAPE = /^scripts\/ports\/[\w-]+-shapes\.ts$/
 
 const BUS_SHAPE_DEFINITIONS = [
   /\bexport\s+const\s+BUSY_TIMEOUT_MS\b/,
-  /\bexport\s+const\s+DECISION_IN_FORCE\b/,
-  /\bexport\s+const\s+DECISION_ARCHIVED\b/,
   /\bexport\s+interface\s+BusEvent\b/,
 ]
 const PR_OF_DEFINITION = /\bexport\s+function\s+prOf\b/
@@ -77,8 +75,6 @@ describe('the bus constants live in a leaf off the bus', () => {
     for (const definition of BUS_SHAPE_DEFINITIONS)
       expect(source).toMatch(definition)
     expect(busShapes.BUSY_TIMEOUT_MS).toBe(30_000)
-    expect(busShapes.DECISION_IN_FORCE).toBe('in-force')
-    expect(busShapes.DECISION_ARCHIVED).toBe('archived')
   })
 
   it('identifier-shapes defines prOf, which accepts only a positive integer', () => {

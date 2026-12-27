@@ -405,7 +405,7 @@ function endLiveDecisionsOf(parts: ModeParts, shard: WindowShard, now: Date): { 
     const live = liveDecisionsOfShard(parts, shard, now)
     if (live.length === 0)
       return { code: 0, lines: [] }
-    return parts.addDecision([...live.flatMap(number => ['--supersedes', `D-${number}`]), `${OWNER_SOURCE} ${SHARD_DECIDES_LIVE.map(allowLiveText).join(' and ')} end with the revocation of shard ${shard.id}`])
+    return parts.addDecision([...live.flatMap(number => ['--supersedes', `D-${number}`]), '--until', decisionTerm(shard.until), `${OWNER_SOURCE} ${SHARD_DECIDES_LIVE.map(allowLiveText).join(' and ')} end with the revocation of shard ${shard.id}`])
   }
   catch (error) {
     return { code: 1, lines: [`the live decisions of shard ${shard.id} were not ended: ${messageOf(error)}; they lapse at ${printedTerm(shard.until)}`] }

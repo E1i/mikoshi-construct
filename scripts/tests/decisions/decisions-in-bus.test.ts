@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
-import { archiveOf, runDecisionsRead, sessionCardOf } from '../../policy/decisions/read.js'
+import { runDecisionsRead, sessionCardOf } from '../../policy/decisions/read.js'
 import * as writer from '../../policy/decisions/writer.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
@@ -63,30 +63,34 @@ function mergeDone(made: Bench, card: number): void {
   made.store.reduce('pending', busProjections())
 }
 
+function mergedAndSettled(made: Bench, card: number): void {
+  mergeDone(made, card)
+  made.settle()
+}
+
 function admit(made: Bench, card: number): void {
   made.store.append({ ts: NOW.toISOString(), type: 'card.admitted', actor: 'netwatch', cardId: card, pr: null, head: null, dedupeKey: `card.admitted:${card}`, payload: {}, legacy: false })
   made.store.reduce('pending', busProjections())
 }
 
-function drop(made: Bench, card: number): void {
+function droppedAndSettled(made: Bench, card: number): void {
   made.store.append({ ts: NOW.toISOString(), type: 'card.dropped', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `card.dropped:${card}`, payload: {}, legacy: false })
   made.store.reduce('pending', busProjections())
+  made.settle()
 }
 
 function inForceNumbers(db: DatabaseSync): number[] {
   return inForceDecisions(db).map(decision => decision.decisionId)
 }
 
-function stateOf(db: DatabaseSync, decisionId: number): unknown {
-  return (db.prepare('SELECT state FROM decisions WHERE decision_id = ?').get(decisionId) as { state: unknown } | undefined)?.state
+function expiredIn(db: DatabaseSync): unknown[] {
+  return db.prepare(`SELECT json_extract(payload, '$.decision_id') AS decision, json_extract(payload, '$.reason') AS reason FROM events WHERE type = 'decision.expired' ORDER BY id`).all().map(row => ({ ...row }))
 }
 
 function sessionRead(file: string, card: number | null): string[] {
   const out: string[] = []
   const code = runDecisionsRead([file], {
     decisions: file,
-    history: [],
-    bus: new Map(),
     exists: existsSync,
     read: candidate => readFileSync(candidate, 'utf8'),
     out: line => out.push(line),
@@ -108,14 +112,13 @@ describe('owner decisions live in the bus', () => {
     expect(readFileSync(made.file, 'utf8')).toContain('for the card.')
 
     mergeDone(made, CARD)
-    expect(inForceNumbers(made.db)).toEqual([1, 3])
-    expect(stateOf(made.db, 2)).toBe('archived')
-
+    expect(inForceNumbers(made.db)).toEqual([1, 2, 3])
     made.settle()
+    expect(inForceNumbers(made.db)).toEqual([1, 3])
+    expect(expiredIn(made.db)).toEqual([{ decision: 2, reason: 'cards' }])
     expect(readFileSync(made.file, 'utf8')).not.toContain('for the card.')
-    expect(readFileSync(archiveOf(made.file), 'utf8')).toContain('for the card.')
 
-    mergeDone(made, OTHER_CARD)
+    mergedAndSettled(made, OTHER_CARD)
     expect(inForceNumbers(made.db)).toEqual([1])
   })
 
@@ -129,9 +132,8 @@ describe('owner decisions live in the bus', () => {
 
     made.settle(LATER)
     expect(inForceNumbers(made.db)).toEqual([2])
-    expect(stateOf(made.db, 1)).toBe('archived')
     expect(readFileSync(made.file, 'utf8')).not.toContain('delegated.')
-    expect(readFileSync(archiveOf(made.file), 'utf8')).toContain('delegated.')
+    expect(expiredIn(made.db)).toEqual([{ decision: 1, reason: 'until' }])
   })
 
   it('a term only in the text of a row with no until column value leaves force at its end', () => {
@@ -142,18 +144,11 @@ describe('owner decisions live in the bus', () => {
     made.db.prepare('UPDATE decisions SET until = NULL WHERE decision_id = 1').run()
     made.settle(NOW)
     expect(inForceNumbers(made.db)).toEqual([1, 2])
-    const lineInTheFile = readFileSync(made.file, 'utf8').split('\n').find(line => line.includes('delegated.'))!
-    expect(lineInTheFile).toContain('- D-1 · ')
-    writeFileSync(archiveOf(made.file), `# Archive\n\n${lineInTheFile}\n`)
 
     made.settle(LATER)
     expect(inForceNumbers(made.db)).toEqual([2])
-    expect(stateOf(made.db, 1)).toBe('archived')
     expect(readFileSync(made.file, 'utf8')).not.toContain('delegated.')
-    expect(readFileSync(archiveOf(made.file), 'utf8').match(/- D-1 · /g)).toHaveLength(1)
-
-    const expired = made.db.prepare(`SELECT json_extract(payload, '$.until') AS until FROM events WHERE type = 'decision.expired'`).all() as { until: unknown }[]
-    expect(expired.map(event => event.until)).toEqual([TERM])
+    expect(expiredIn(made.db)).toEqual([{ decision: 1, reason: 'until' }])
   })
 
   it('a session no longer reads a decision whose words end it «до» a term already passed', () => {
@@ -184,8 +179,8 @@ describe('owner decisions live in the bus', () => {
     const word = 'decision '.repeat(1000).trim()
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
     writeFileSync(made.file, '# Owner decisions\n')
-    expect(adder([`[owner] ${word}`]).code).toBe(0)
-    expect(adder([`[owner] ${word} again`]).code).toBe(0)
+    expect(adder(['--standing', `[owner] ${word}`]).code).toBe(0)
+    expect(adder(['--standing', `[owner] ${word} again`]).code).toBe(0)
     made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([1, 2])
     expect(sessionRead(made.file, null)).toHaveLength(2)
@@ -239,20 +234,19 @@ describe('owner decisions live in the bus', () => {
     made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([1])
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
-    expect(readFileSync(archiveOf(made.file), 'utf8')).toContain('allow-live merge')
+    expect(readdirSync(made.root).filter(name => name.endsWith('.md'))).toEqual(['owner-decisions.md'])
   })
 
-  it('a number already given stays given after its decision is archived', () => {
+  it('a number already given stays given after its decision is superseded', () => {
     const made = bench()
     record(made, 1, 'first.')
     record(made, 2, 'second, replacing the first.', [], [1])
     expect(inForceNumbers(made.db)).toEqual([2])
-    expect(stateOf(made.db, 1)).toBe('archived')
     made.settle()
-    expect(readFileSync(archiveOf(made.file), 'utf8')).toMatch(/- D-1 · .*first\..*superseded-by D-2/)
+    expect(readFileSync(made.file, 'utf8')).not.toContain('- D-1 · ')
 
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
-    expect(adder(['[owner] third.']).lines[0]).toContain('- D-3 · ')
+    expect(adder(['--standing', '[owner] third.']).lines[0]).toContain('- D-3 · ')
   })
 
   it('a supersedes tail in the record text retires the old decision in the table, and the rebuild keeps it retired', () => {
@@ -260,14 +254,13 @@ describe('owner decisions live in the bus', () => {
     record(made, 1, 'first.')
     made.settle()
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
-    expect(adder(['[owner] second. · supersedes D-1']).code).toBe(0)
+    expect(adder(['--standing', '[owner] second. · supersedes D-1']).code).toBe(0)
     made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([2])
     made.settle()
     const rebuilt = readFileSync(made.file, 'utf8')
     expect(rebuilt).not.toContain('first.')
     expect(rebuilt).toContain('second.')
-    expect(readFileSync(archiveOf(made.file), 'utf8')).toContain('first.')
   })
 
   it('a card tail and a term in the record text reach the table, so the decision can still be spent', () => {
@@ -283,7 +276,7 @@ describe('owner decisions live in the bus', () => {
     ])
     made.settle(LATER)
     expect(inForceNumbers(made.db)).toEqual([1])
-    mergeDone(made, CARD)
+    mergedAndSettled(made, CARD)
     expect(inForceNumbers(made.db)).toEqual([])
   })
 
@@ -297,7 +290,7 @@ describe('owner decisions live in the bus', () => {
     expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toEqual([])
   })
 
-  it('a file import before the first rebuild keeps a superseded and an expired decision archived', () => {
+  it('a file import before the first rebuild brings neither a superseded nor an expired decision back', () => {
     const made = bench()
     record(made, 1, 'first.')
     record(made, 2, 'second, replacing the first.', [], [1])
@@ -309,8 +302,6 @@ describe('owner decisions live in the bus', () => {
     made.store.append({ ts: NOW.toISOString(), type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'decisions.imported:test', payload: { decisions: imported }, legacy: false })
     made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([2])
-    expect(stateOf(made.db, 1)).toBe('archived')
-    expect(stateOf(made.db, 3)).toBe('archived')
   })
 
   it('a decision leaving force on its own card takes away what it granted and keeps a reservation until that card merges', () => {
@@ -324,12 +315,12 @@ describe('owner decisions live in the bus', () => {
     expect(liveDecisionOf(inForce(), 'merge')).toBe(1)
     expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())?.under).toBe(2)
 
-    mergeDone(made, CARD)
+    mergedAndSettled(made, CARD)
     expect(liveDecisionOf(inForce(), 'merge')).toBeNull()
     expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())).toBeNull()
     expect(inForce().some(decision => reservationOf(OTHER_CARD, decision.text))).toBe(true)
 
-    mergeDone(made, OTHER_CARD)
+    mergedAndSettled(made, OTHER_CARD)
     expect(inForce().some(decision => reservationOf(OTHER_CARD, decision.text))).toBe(false)
   })
 
@@ -339,16 +330,15 @@ describe('owner decisions live in the bus', () => {
     record(made, 1, `#${OTHER_CARD} reserved for the owner.`, [CARD])
     const inForce = (): ReturnType<typeof decisionsInForceAt> => decisionsInForceAt(made.db, NOW)
 
-    mergeDone(made, CARD)
+    mergedAndSettled(made, CARD)
     expect(inForceNumbers(made.db)).toEqual([1])
     expect(inForce().some(decision => reservationOf(OTHER_CARD, decision.text))).toBe(true)
 
-    mergeDone(made, OTHER_CARD)
+    mergedAndSettled(made, OTHER_CARD)
     expect(inForceNumbers(made.db)).toEqual([])
-    expect(stateOf(made.db, 1)).toBe('archived')
   })
 
-  it('a decision archives once its scope and every card its text names have ended, a dropped card and a number that is no card included', () => {
+  it('a decision ends once its scope and every card its text names have ended, a dropped card and a number that is no card included', () => {
     const made = bench()
     const THIRD_CARD = 732
     const PULL_REQUEST = 1421
@@ -357,16 +347,14 @@ describe('owner decisions live in the bus', () => {
     record(made, 1, `#${OTHER_CARD} and #${THIRD_CARD} reserved, as in PR #${PULL_REQUEST}.`, [CARD])
     record(made, 2, `see PR #${PULL_REQUEST}.`, [CARD])
 
-    mergeDone(made, CARD)
-    expect(inForceNumbers(made.db)).toEqual([1])
-    expect(stateOf(made.db, 2)).toBe('archived')
-
-    drop(made, OTHER_CARD)
+    mergedAndSettled(made, CARD)
     expect(inForceNumbers(made.db)).toEqual([1])
 
-    mergeDone(made, THIRD_CARD)
+    droppedAndSettled(made, OTHER_CARD)
+    expect(inForceNumbers(made.db)).toEqual([1])
+
+    mergedAndSettled(made, THIRD_CARD)
     expect(inForceNumbers(made.db)).toEqual([])
-    expect(stateOf(made.db, 1)).toBe('archived')
   })
 
   it('a card in the table with no state yet has not ended and holds the decision that names it', () => {
@@ -375,7 +363,7 @@ describe('owner decisions live in the bus', () => {
     made.db.prepare('UPDATE cards SET state = NULL WHERE card_id = ?').run(OTHER_CARD)
     record(made, 1, `#${OTHER_CARD} reserved for the owner.`, [CARD])
 
-    mergeDone(made, CARD)
+    mergedAndSettled(made, CARD)
     expect(inForceNumbers(made.db)).toEqual([1])
   })
 
@@ -386,13 +374,11 @@ describe('owner decisions live in the bus', () => {
     record(made, 1, 'for the card.', [CARD])
     record(made, 2, `#${OTHER_CARD} reserved for the owner.`, [OTHER_CARD])
 
-    drop(made, CARD)
+    droppedAndSettled(made, CARD)
     expect(inForceNumbers(made.db)).toEqual([2])
-    expect(stateOf(made.db, 1)).toBe('archived')
 
-    drop(made, OTHER_CARD)
+    droppedAndSettled(made, OTHER_CARD)
     expect(inForceNumbers(made.db)).toEqual([])
-    expect(stateOf(made.db, 2)).toBe('archived')
   })
 
   it('a decision with an empty scope stays in force whatever its text names', () => {
@@ -400,7 +386,7 @@ describe('owner decisions live in the bus', () => {
     admit(made, OTHER_CARD)
     record(made, 1, `#${OTHER_CARD} reserved for the owner.`)
 
-    drop(made, OTHER_CARD)
+    droppedAndSettled(made, OTHER_CARD)
     expect(inForceNumbers(made.db)).toEqual([1])
   })
 
@@ -412,7 +398,7 @@ describe('owner decisions live in the bus', () => {
     const text = readFileSync(made.file, 'utf8')
     made.settle()
     expect(readFileSync(made.file, 'utf8')).toBe(text)
-    expect(existsSync(archiveOf(made.file))).toBe(false)
+    expect(readdirSync(made.root).filter(name => name.endsWith('.md'))).toEqual(['owner-decisions.md'])
     expect(count()).toBe(1)
   })
 })

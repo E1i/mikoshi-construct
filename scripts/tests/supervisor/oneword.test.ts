@@ -149,6 +149,8 @@ describe('oneword: the ghost-protocol word is the only owner word', () => {
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     expect(onBus(db => activeWindowShards(db, RULE_READS, NOW))).toEqual([])
     expect(liveAfterReduce()).toEqual([null, null])
+    expect(onBus(db => decisionsInForceAt(db, NOW)).map(decision => decision.text)).toEqual([expect.stringMatching(/end with the revocation of shard shard-1 · until \S+Z$/)])
+    expect(onBus(db => decisionsInForceAt(db, TERM_END))).toEqual([])
   })
 
   it('a window to window switch takes a worker it switches off out of live', () => {
