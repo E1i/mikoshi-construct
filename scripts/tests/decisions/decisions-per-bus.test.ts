@@ -128,7 +128,7 @@ describe('owner decisions belong to the bus of their repository', () => {
 
     clock.advance(TICK_MS)
     sayToOwnerChannel(ownerChannelOfBus(home, repository.path), words, clock.now())
-    const own = requestFromWindow(WINDOW_REQUEST_BUS, repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
+    const own = requestFromWindow(WINDOW_REQUEST_BUS, repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}`, standing: true })
     expect(repository.composed.busTick.run()?.poll.kind).toBe('ticked')
 
     expect(answerOf(repository.db, own).type).toBe(REQUEST_DONE)

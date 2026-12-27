@@ -33,8 +33,8 @@
 {"key":"ci.rerun.requested","value":{"complete":true,"keys":["detail","lease_gen","requested","runs","task_key"]}}
 {"key":"command.executed","value":{"complete":true,"keys":["command","endpoint","error","event_id","lease_gen","ok","run","runs","status","task_key","text"]}}
 {"key":"contention.suspended","value":{"complete":true,"keys":["area","prs","request"]}}
-{"key":"decision.expired","value":{"complete":true,"keys":["decision_id","until"]}}
-{"key":"decision.recorded","value":{"complete":true,"keys":["decision_id","scope","source","supersedes","text"]}}
+{"key":"decision.expired","value":{"complete":true,"keys":["decision_id","reason"]}}
+{"key":"decision.recorded","value":{"complete":true,"keys":["decision_id","release","scope","source","standing","supersedes","text"]}}
 {"key":"decisions.cut-over","value":{"complete":true,"keys":[]}}
 {"key":"decisions.imported","value":{"complete":true,"keys":["decisions","sha256"]}}
 {"key":"decisions.projected","value":{"complete":true,"keys":[]}}
@@ -124,7 +124,7 @@
 {"key":"touches.followed","value":{"complete":true,"keys":["paths","reason"]}}
 {"key":"update.done","value":{"complete":true,"keys":["carried","clean","from","lease_gen","rebuilt","rules_version","task_key","to","tookMain","why"]}}
 {"key":"window.heartbeat","value":{"complete":true,"keys":["context","core","crawlers","error","instruction_sha","instruction_unread","mode","model","reason","role","role_version","root","session","skills","spent","subagents"]}}
-{"key":"window.request","value":{"complete":true,"keys":["add_witness","answer","area","auto_confirm","before","card","cards","clear_unclear","command","depends","dry_run","file","from","gate","goal","head","id","ids","keep_tree","kind","mode","need","op","options","owner_words","plan","pr","priority","reason","recommended","remove_witness","revive","supersedes","task_key","text","title","touches","until","untilMerged","witness"]}}
+{"key":"window.request","value":{"complete":true,"keys":["add_witness","answer","area","auto_confirm","before","card","cards","clear_unclear","command","depends","dry_run","file","from","gate","goal","head","id","ids","keep_tree","kind","mode","need","op","options","owner_words","plan","pr","priority","reason","recommended","release","remove_witness","revive","standing","supersedes","task_key","text","title","touches","until","untilMerged","witness"]}}
 {"key":"window.request.done","value":{"complete":true,"keys":["detail","kind","request"]}}
 {"key":"window.request.refused","value":{"complete":true,"keys":["detail","kind","owner","request"]}}
 {"key":"window.subagent","value":{"complete":true,"keys":["instruction_sha","instruction_unread","phase","role","role_version","session","step","task","tree"]}}

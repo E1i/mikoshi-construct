@@ -20,7 +20,7 @@ import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
-import { decisionReadsOf } from '../../core/repositories/decision-repository.js'
+import { decisionJournalOf } from '../../core/repositories/decision-repository.js'
 import { intakeRepositoryOf } from '../../core/repositories/intake-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
@@ -35,7 +35,7 @@ import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { fastLaneOnTheBus } from '../../window/window-prs.js'
-import { busContractOnFakeStore, cardJournalOnFakeStore, cardOpsOnFakeStore, contractOnFakeStore, decisionRequestsOnFakeStore, detectedOnFakeStore, FAKE_LATER_SHARDS, FAKE_REVIEWS_OF_A_PR, mergeExecutorBusOnFakeStore, mergeReadsOnFakeStore, queueBusOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
+import { busContractOnFakeStore, cardJournalOnFakeStore, cardOpsOnFakeStore, contractOnFakeStore, decisionEventReadsOnFakeStore, decisionRequestsOnFakeStore, detectedOnFakeStore, FAKE_LATER_SHARDS, FAKE_REVIEWS_OF_A_PR, mergeExecutorBusOnFakeStore, mergeReadsOnFakeStore, queueBusOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { activeDecisionsShard, activeWindowShards, bodiesOwnerAmendedFor, changesRoundsOf, decisionsInForceAt, expiredWindowShards, mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, shardActive, unspentShard, withDecisionsHeldAt, witnessDenial, witnessSubjectOf } from './rules-on.js'
 
 export { NO_FAST_LANE } from '../../core/repositories/merge-repository.js'
@@ -46,6 +46,7 @@ export type { MergeOutcome, MergeTechnicalReason } from '../../nodes/merge/merge
 
 const CARD_CONTRACT = path.resolve(import.meta.dirname, '../../../contract/factory/card.json')
 const UNRECORDED_CARD_VERSION = 1
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 function cardVersionOfTheContract(): BusCardVersion {
   const { cardVersion } = JSON.parse(readFileSync(CARD_CONTRACT, 'utf8')) as { cardVersion: number }
@@ -122,7 +123,7 @@ export function cardBusOnTheFake(db: DatabaseSync): CardBus {
       mergedCards: () => mergedCards(db),
       prOf: pr => pullOf(db, pr),
       pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
-      decidedOnTheCardAfter: decisionReadsOf(db).decidedOnTheCardAfter,
+      decidedOnTheCardAfter: decisionJournalOf(db, DECISION_EVENT_READS).decidedOnTheCardAfter,
     }),
   }
 }

@@ -14,7 +14,6 @@ import { projectionsOnTheFake } from './merge-bench.js'
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const FILE = '/d/owner-decisions.md'
-const ARCHIVE = '/d/owner-decisions.archive.md'
 const NOW = new Date('2026-10-10T08:30:00Z')
 const TS = '2026-10-10T08:00:00.000Z'
 const BEFORE = '# Owner decisions\n\n- D-1 · 2026-10-08 — one.\n'
@@ -60,12 +59,8 @@ function add({ db }: BusFakeStore, files: Record<string, string>, args: string[]
     write: (file, text) => {
       state[file] = text
     },
-    remove: (file) => {
-      delete state[file]
-    },
     lock: () => () => {},
     record: decision => recordDecision(db, decision, DECISION_EVENT_READS),
-    settled: () => false,
     out: () => {},
     err: line => err.push(line),
   })
@@ -90,7 +85,7 @@ describe('owner decisions on the bus', () => {
     }])
     expect(rows(bus, 'SELECT * FROM decisions')).toEqual([])
     expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 1, rejected: 0 })
-    expect(rows(bus, 'SELECT * FROM decisions')).toEqual([{ decision_id: 2, text: '#807 stays owner-merged.', scope: '[807]', source: 'owner', event_id: 1, until: null, supersedes: '[]', state: 'in-force' }])
+    expect(rows(bus, 'SELECT * FROM decisions')).toEqual([{ decision_id: 2, text: '#807 stays owner-merged.', scope: '[807]', source: 'owner', event_id: 1, until: null, supersedes: '[]', release: null, standing: null }])
     expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 0, rejected: 0 })
     expect(rows(bus, 'SELECT decision_id FROM decisions')).toEqual([{ decision_id: 2 }])
   })
@@ -113,15 +108,14 @@ describe('owner decisions on the bus', () => {
     const bus = newBus()
     recordDecision(bus.db, { ts: TS, decisionId: 3, text: 'already on the bus', cards: [] }, DECISION_EVENT_READS)
     const before = { [FILE]: '# Owner decisions\n\n- D-1 · 2026-10-08 — one.\n- D-2 · 2026-10-08 — two.\n' }
-    const taken = add(bus, before, ['--supersedes', 'D-1', '[owner] three.'])
+    const taken = add(bus, before, ['--supersedes', 'D-1', '--standing', '[owner] three.'])
     expect(taken.code).toBe(1)
     expect(taken.files).toEqual(before)
     expect(taken.err).toEqual([`[decisions] D-3 not recorded in the bus: decision.recorded:3 is already in the bus; ${FILE} restored as it was`])
-    const archived = { ...before, [ARCHIVE]: '# Owner decisions archive\n\n' }
     bus.db.close()
-    const closed = add(bus, archived, ['--supersedes', 'D-1', '[owner] three.'])
+    const closed = add(bus, before, ['--supersedes', 'D-1', '--standing', '[owner] three.'])
     expect(closed.code).toBe(1)
-    expect(closed.files).toEqual(archived)
+    expect(closed.files).toEqual(before)
     expect(closed.err[0]).toMatch(/^\[decisions\] D-3 not recorded in the bus: .+; \/d\/owner-decisions\.md restored as it was$/)
   })
 

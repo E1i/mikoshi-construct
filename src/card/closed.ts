@@ -59,11 +59,3 @@ export function closedTasks(journal: string | null, bus?: BusCardStates): Map<st
 export function mergedTasks(journal: string | null, bus?: BusCardStates): Set<string> {
   return mergedIn(historyOf(journal, bus), bus)
 }
-
-export function closedFromBus(legacyHistory: readonly JournalEntry[], bus: BusCardStates): Map<string, string> {
-  return closedIn(legacyHistory.filter(writtenBeforeHistoryEnds), bus)
-}
-
-export function mergedFromBus(legacyHistory: readonly JournalEntry[], bus: BusCardStates): Set<string> {
-  return mergedIn(legacyHistory.filter(writtenBeforeHistoryEnds), bus)
-}

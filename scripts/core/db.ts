@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../ports/bus-shapes.js'
+import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { busIdOfPath, codeStandsInLinkedWorktree } from './bus-path.js'
 import { wordedAsk } from './bus-questions.js'
@@ -20,7 +20,7 @@ import { openDatabase } from './sqlite.js'
 import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './stored-event.js'
 
 export { BUS_DB_VARIABLE, defaultBusPath } from './bus-path.js'
-export { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE }
+export { BUSY_TIMEOUT_MS }
 export type { BusEvent }
 
 export function readOnlyBusPortAt(busPath: string): BoundReadOnlyBus {
@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS decisions (
   event_id INTEGER NOT NULL REFERENCES events(id),
   until TEXT,
   supersedes TEXT,
-  state TEXT NOT NULL DEFAULT '${DECISION_IN_FORCE}'
+  release TEXT,
+  standing INTEGER
 );
 CREATE TABLE IF NOT EXISTS owner_waits (
   id TEXT PRIMARY KEY,
@@ -283,7 +284,7 @@ export function retirePreviousGeneration(db: DatabaseSync, generationStart: stri
   })
 }
 
-const ADDED_COLUMNS: readonly (readonly [string, string, string])[] = [['prs', 'body_sha', 'TEXT'], ['plans', 'gate', 'TEXT'], ['decisions', 'until', 'TEXT'], ['decisions', 'supersedes', 'TEXT'], ['decisions', 'state', `TEXT NOT NULL DEFAULT '${DECISION_IN_FORCE}'`], ['mutation_records', 'reason', 'TEXT'], ['mutation_records', 'run', 'INTEGER']]
+const ADDED_COLUMNS: readonly (readonly [string, string, string])[] = [['prs', 'body_sha', 'TEXT'], ['plans', 'gate', 'TEXT'], ['decisions', 'until', 'TEXT'], ['decisions', 'supersedes', 'TEXT'], ['decisions', 'release', 'TEXT'], ['decisions', 'standing', 'INTEGER'], ['mutation_records', 'reason', 'TEXT'], ['mutation_records', 'run', 'INTEGER']]
 
 function addMissingColumns(db: DatabaseSync): void {
   for (const [table, column, type] of ADDED_COLUMNS) {

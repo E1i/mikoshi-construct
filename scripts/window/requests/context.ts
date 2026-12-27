@@ -5,8 +5,8 @@ import type { bodyNotFoldedYet, GitHub, HoldBus } from './reach.js'
 import type { Executed, RequestPayload, RequestTask, RequestTools } from './request.js'
 import { EITHER_JOURNAL } from '../../core/repositories/window-request-repository.js'
 import { startStillOpen } from '../window-session-end.js'
-import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, cardHoldOn, draftHoldOf, holdLayersOn, PR_OBSERVED, REJECTED, sameDecisionWords, settledCards } from './reach.js'
-import { ENDED_CARDS, flagsOf, launchNobodyTookOf, liveTaskOf, messageOf } from './request.js'
+import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, cardHoldOn, draftHoldOf, holdLayersOn, PR_OBSERVED, REJECTED, sameDecisionWords } from './reach.js'
+import { ENDED_CARDS, launchNobodyTookOf, liveTaskOf, messageOf } from './request.js'
 
 export { EITHER_JOURNAL } from '../../core/repositories/window-request-repository.js'
 export type { ArchivedCardEvents, OpenOwnerStop, RequestSlices, WindowRequestRepository } from '../../core/repositories/window-request-repository.js'
@@ -40,10 +40,6 @@ export interface HeldCard {
 export function heldCardIn(cards: CardReads, cardId: number): HeldCard | null {
   const card = cards.cardsAmong([cardId]).get(cardId)
   return card === undefined ? null : { state: card.state }
-}
-
-function cardStatesOf(cards: CardReads): Map<string, string> {
-  return new Map([...cards.cardsWithAState()].map(([card, state]) => [String(card), state]))
 }
 
 export class RequestContext {
@@ -128,11 +124,6 @@ export class RequestContext {
     if (turn?.type === CARD_STARTED && startStillOpen(this.port, cardId, turn.id))
       return `card #${cardId} has a bus route: its session started at event ${turn.id} has not ended`
     return null
-  }
-
-  settledFlags(): string[] {
-    const history = this.port.events({ legacy: true }).flatMap(({ data }) => data === null ? [] : [data])
-    return flagsOf('--settled', [...settledCards(history, cardStatesOf(this.cards))].map(card => `#${card}`))
   }
 
   sameWordsBoundTo(words: string, cards: readonly number[]): number | null {
