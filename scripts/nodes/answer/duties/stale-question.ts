@@ -77,7 +77,7 @@ export class OwnerQuestions {
   staleQuestion(lease: Lease, asked: SessionQuestion): AnswerOutcome | null {
     const question = askedText(asked)
     if (this.answers.onAnOldCardBody(lease))
-      return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended while the answer session ran; no owner question is written, and the answer goes again on the new body. The question was: ${question}`)
+      return this.outcomes.superseded(lease, 'old_card_body', `the body of card #${lease.cardId} was amended while the answer session ran; no owner question is written, and the answer goes again on the new body. The question was: ${question}`)
     const closed = 'refused' in asked ? [] : this.closedWaitsIn(question)
     if (closed.length === 0 || this.deniedOnTheseWaits(lease, closed))
       return null
