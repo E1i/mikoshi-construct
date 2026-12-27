@@ -6,12 +6,12 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
-import { ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
 import { windowTurnAt } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, OWNER_QUESTION_WAITS, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
+import { ONCE_STORE, OnceStore } from '../../window/watch-cursor-repository.js'
 import { WINDOW_BEAT_MS } from '../../window/window-heartbeat.js'
 import { windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -42,7 +42,7 @@ function stopTabIn(dir: string, lastBeat: string | null): { code: number, lines:
 
 function stopTabHeld(lastBeat: string | null): { code: number, lines: string[] } {
   const dir = ownerQuestionHandoff()
-  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
   try {
     return stopTabIn(dir, lastBeat)
   }

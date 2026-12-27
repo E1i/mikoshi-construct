@@ -9,7 +9,6 @@ import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
-import { ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
 import { windowTurnAt, windowTurnOf } from '../../core/repositories/window-watch-repository.js'
 import { RAISED_VARIABLE } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -17,6 +16,7 @@ import { WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.j
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, NOT_A_WINDOW, ownCardHasNoPr, realTurnWatchDeps, runTurnWatch, TAB_CONTINUE, TAB_STOPS, watchIsLive } from '../../window/turn-watch.js'
+import { ONCE_STORE, OnceStore } from '../../window/watch-cursor-repository.js'
 import { WINDOW_BEAT_MS } from '../../window/window-heartbeat.js'
 import { recordWindowHeartbeat } from '../bus/bound-window.js'
 import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
@@ -64,7 +64,7 @@ function lastBeatIn(bus: string, session: string): string | null {
 }
 
 function holdOnceStore(dir: string): OnceStore {
-  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
 }
 
 function run(session: string | null, lastBeat: string | null, running = true): { code: number, lines: string[] } {
