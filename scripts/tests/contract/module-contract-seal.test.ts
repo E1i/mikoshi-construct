@@ -1,4 +1,5 @@
 import type { Graph } from '../../ci/layers.js'
+import type { GateWidth, Selection } from '../../ci/prepush.js'
 import type { ModuleGraphSpec } from '../../contract/factory/modules.js'
 import type { ImportEdge } from '../../contract/module-graph/imports.js'
 import type { ModuleDeclaration } from '../../core/declarations.js'
@@ -6,7 +7,9 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import { NO_BASE, repositoryTests, SEAL_TESTS } from '../../ci/layers.js'
-import { gateSelection } from '../../ci/prepush.js'
+import { GATE_WIDTHS, gateSelection, skippedLines } from '../../ci/prepush.js'
+import { EVERYTHING } from '../../ci/repository-paths.js'
+import { budgetOf } from '../../ci/select.js'
 import { matchesGlob, MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { boundaryReport, graphModules } from '../../contract/module-graph/boundary.js'
 import { ownerOf } from '../../contract/module-graph/ownership.js'
@@ -20,7 +23,7 @@ const REPO_RUN_TIMEOUT = 180_000
 type IdleEntries = Readonly<Record<string, number>>
 type DeclaredContract = Pick<ModuleDeclaration, 'module' | 'contract'>
 
-const ENTRIES_NOBODY_IMPORTS: IdleEntries = { bus: 4, intake: 5, ports: 1, quality: 28, session: 2 }
+const ENTRIES_NOBODY_IMPORTS: IdleEntries = { bus: 4, intake: 5, ports: 1, quality: 30, session: 2 }
 
 function importedFromOutside(spec: ModuleGraphSpec, graph: readonly ImportEdge[]): Map<string, string[]> {
   const imported = new Map<string, Set<string>>()
@@ -111,10 +114,18 @@ it('the gate holds this test as a seal', () => {
   const graph: Graph = new Map([[changed, []], [SELF, []]])
   const textOf = (file: string): string => readFileSync(path.join(REPO_ROOT, file), 'utf8')
   const card = { reading: { layers: [], paths: [], tests: [] }, witnesses: [], touches: [], size: 'XS' }
-  const heavyAndSlow = { failing: [], slow: [SELF], weights: () => ({ [SELF]: 10_000 }) }
+  const selected = (seconds: number, width: GateWidth): Selection =>
+    gateSelection([changed], graph, card, textOf, { files: {}, folders: {} }, { failing: [], slow: [SELF], weights: () => ({ [SELF]: seconds }) }, NO_BASE, width)
+  const overBudget = budgetOf(card.size) + 1
 
   expect(SEAL_TESTS).not.toContain(SELF)
-  expect(repositoryTests(graph, textOf)).toEqual([SELF])
-  for (const width of ['narrow', 'tier', 'closure'] as const)
-    expect(gateSelection([changed], graph, card, textOf, { files: {}, folders: {} }, heavyAndSlow, NO_BASE, width).run.tests, width).toContain(SELF)
+  expect(repositoryTests(graph, textOf)).toEqual(new Map([[SELF, [EVERYTHING]]]))
+  for (const width of GATE_WIDTHS)
+    expect(selected(budgetOf(card.size), width).run.tests, width).toContain(SELF)
+  expect(selected(overBudget, 'closure').run.tests).toContain(SELF)
+  for (const width of ['narrow', 'tier'] as const) {
+    const { skipped } = selected(overBudget, width)
+    expect(skipped?.budget?.trimmed, width).toEqual([SELF])
+    expect(skippedLines(skipped).join('\n'), width).toContain(`left to CI: ${SELF}`)
+  }
 })
