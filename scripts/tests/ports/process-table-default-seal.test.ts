@@ -57,7 +57,7 @@ it('no parameter in scripts or src has a made process table as its default', () 
   const namingATable = files.map(file => ({ file, text: textOf(file) })).filter(({ text }) => [...TABLES].some(table => text.includes(table)))
 
   expect(files).toEqual(expect.arrayContaining(['scripts/contract/factory/concepts.ts', 'scripts/supervisor/recorded-worker.ts', 'src/cli.ts']))
-  expect(namingATable.map(({ file }) => file)).toEqual(expect.arrayContaining(['scripts/ports/process-table.ts', 'scripts/supervisor/supervisor.ts']))
+  expect(namingATable.map(({ file }) => file)).toEqual(expect.arrayContaining(['scripts/ports/process-table.ts', 'scripts/supervisor/environment-root.ts']))
   expect(namingATable.flatMap(({ file, text }) => defaultsIn(parsed(file, text)))).toEqual([])
 })
 
