@@ -1,4 +1,4 @@
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

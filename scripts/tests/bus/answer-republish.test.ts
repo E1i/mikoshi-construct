@@ -1,4 +1,4 @@
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Lease } from './bus-fake.js'

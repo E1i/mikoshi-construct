@@ -10,7 +10,7 @@ import { excludedCommandsWritten, PROCESS_TABLE_COMMAND } from '../../../src/com
 import { MACHINE_DIR_VARIABLE, MACHINE_PROCESSES_FILE, machineProcesses, machineProcessesWriter, PROCESSES_FRESH_MS } from '../../core/machine-sessions.js'
 import { LISTING_COMMAND } from '../../core/process-listing.js'
 import { Rejection } from '../../core/stored-event.js'
-import { realAnswererTools } from '../../nodes/answer/answerer.js'
+import { realAnswererTools } from '../../nodes/answer/answerer-tools.js'
 import { psIdentity, psPgid } from '../../nodes/launch/launch-starter.js'
 import { chainProcess, commandLineOf, launchStillRuns, NotListedYet, snapshotProcesses, stopChain } from '../../nodes/restart/chain-process.js'
 import { osDescendants } from '../../nodes/review/review-session.js'

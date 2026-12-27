@@ -1,5 +1,5 @@
 import type { BoardFiles } from '../../cli/board-page.js'
-import type { CardText } from '../../nodes/answer/answerer.js'
+import type { CardText } from '../../nodes/answer/answerer-contract.js'
 import type { RoleStamp } from '../../ports/client/contract.js'
 import type { Poll } from '../../ports/netwatch.js'
 import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
