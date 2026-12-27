@@ -1,5 +1,5 @@
 import type { MutationJudgedPort } from '../../src/commands/mutate/journal.js'
-import type { OpenIntake } from '../core/repositories/intake-repository.js'
+import type { OpenIntake } from '../intake/intake-repository.js'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { GHOST_LINE } from '../core/events.js'
