@@ -351,6 +351,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   'board': [
     `${FACTORY_ROOT}/cli/board-page.ts`,
     `${FACTORY_ROOT}/cli/board-page/board-bus.ts`,
+    `${FACTORY_ROOT}/cli/board-page/board-memory.ts`,
     `${FACTORY_ROOT}/cli/board-page/question-options.ts`,
     `${FACTORY_ROOT}/cli/board-page/timer.ts`,
     'src/commands/board/bus-binding.ts',

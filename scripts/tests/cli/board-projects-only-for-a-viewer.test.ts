@@ -8,7 +8,7 @@ import { boardProjection, readOnlyBoardProjection } from '../../cli/board-page.j
 import { BOARD_STAMP_FILE, BOARD_VIEWER_FILE, dialogFileOf, FULL_BUILD_MS, sectionFileOf, viewedOnDisk, VIEWER_SEEN_MS } from '../../cli/board-page/sections.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BOARD_PAGE_BUS, boardOnTheFake } from '../bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardMemory, boardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { periodMs: BOARD_TIMER_PERIOD_MS } = BOARD_PAGE_BUS
@@ -78,7 +78,7 @@ describe('the board is projected only while someone views it', () => {
   it(`with no viewer no file is written for ${UNVIEWED_SECONDS} s of shown changes, then one background build carries them`, () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(boardOnTheFake(db), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
     projection.project(new Date(NOW_MS))
     expect(files.renamed).toContain(projection.dataFile)
     const afterStart = files.renamed.length
@@ -95,7 +95,7 @@ describe('the board is projected only while someone views it', () => {
   it(`with no viewer and no new event nothing is written for ${QUIET_MINUTES} minutes`, () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(boardOnTheFake(db), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
     projection.project(new Date(NOW_MS))
     const afterStart = files.renamed.length
     for (let ms = BOARD_TIMER_PERIOD_MS; ms <= QUIET_MINUTES * FULL_BUILD_MS; ms += BOARD_TIMER_PERIOD_MS)
@@ -108,7 +108,7 @@ describe('the board is projected only while someone views it', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
     let viewed = false
-    const projection = boardProjection(boardOnTheFake(db), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => viewed)
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => viewed)
     projection.project(new Date(NOW_MS))
     shown(db, CARDS[1]!, NOW_MS + 1)
     projection.project(new Date(NOW_MS + BOARD_TIMER_PERIOD_MS))
@@ -122,7 +122,7 @@ describe('the board is projected only while someone views it', () => {
   it('the board thread\'s projection asks the disk for a viewer, so with none a shown change rebuilds no card', () => {
     const { busPath, db } = seededBus()
     const startedMs = Date.now()
-    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, BOARD_TIMER_PERIOD_MS)
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, boardMemory(), busPath, BOARD_TIMER_PERIOD_MS)
     const dialog = dialogFileOf(path.dirname(busPath), `card-${CARDS[0]}`)
     try {
       board.projection.project(new Date(startedMs))

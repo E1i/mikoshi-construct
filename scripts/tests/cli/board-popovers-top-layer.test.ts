@@ -100,7 +100,7 @@ function daemonBay(root: string): MikoPanelParts['bay'] {
     writeFileSync(path.join(root, '.construct/daemon', mutation, 'adapter.json'), '{}')
   }
   const commands = daemonCatalog(root, undefined, '').flatMap(entry => entry.commands)
-  return { ...mikoBay(root, [SKILL], LORE, existsSync, '', { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) }, []), config: undefined }
+  return mikoBay(root, [SKILL], LORE, undefined, existsSync, '', { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) }, [])
 }
 
 function mkdtempRoot(): string {

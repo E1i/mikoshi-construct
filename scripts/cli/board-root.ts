@@ -3,14 +3,19 @@ import type { BoardBeatWriter, BoardFormat, BoardRequest, ReadOnlyBoard } from '
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { defaultBusPath } from '../core/bus-path.js'
+import { machineProcesses } from '../core/machine-sessions.js'
+import { StoredProcessTable } from '../ports/process-table.js'
 import * as page from './board-page.js'
 import { BOARD_PAGE_BUS, boardOf } from './board-page/board-bus.js'
+import { BoardMemory } from './board-page/board-memory.js'
 import * as timer from './board-page/timer.js'
 
 export type { BenchBus } from './board-page/board-bus.js'
 export { BENCH_BUS, BOARD_BUS, BOARD_PAGE_BUS, boardOf, cursorReadsOf } from './board-page/board-bus.js'
 
 type BusConnection = ReturnType<typeof BOARD_PAGE_BUS.openReadOnly>
+
+const BOARD_MEMORY = new BoardMemory(new StoredProcessTable(machineProcesses()))
 
 export function busFacts(db: BusConnection, now: Date): BusFacts {
   return boardOf(db).facts(now)
@@ -21,7 +26,7 @@ export function busJson(db: BusConnection, now: Date, liveOnly = false): string 
 }
 
 export function printBoard(busPath: string, now: Date, write: (text: string) => void, handoffFile?: string, format?: BoardFormat, eddiesFile?: string, liveOnly?: boolean): number {
-  return page.printBoard(BOARD_PAGE_BUS, busPath, now, write, handoffFile, format, eddiesFile, liveOnly)
+  return page.printBoard(BOARD_PAGE_BUS, BOARD_MEMORY, busPath, now, write, handoffFile, format, eddiesFile, liveOnly)
 }
 
 export function printPlan(busPath: string, release: string, now: Date, write: (text: string) => void): number {
@@ -43,14 +48,14 @@ export function boardRequestOf(args: readonly string[]): BoardRequest {
 }
 
 export function runBoardCli(busPath: string = defaultBusPath(), args: readonly string[] = process.argv.slice(2)): number {
-  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
+  return page.runBoardCli(BOARD_PAGE_BUS, BOARD_MEMORY, busPath, boardRequestOf(args))
 }
 
 export function readOnlyBoardProjection(busPath: string, periodMs: number, beat?: (writer: BoardBeatWriter) => () => void): ReadOnlyBoard {
-  return page.readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, periodMs, beat)
+  return page.readOnlyBoardProjection(BOARD_PAGE_BUS, BOARD_MEMORY, busPath, periodMs, beat)
 }
 
-await timer.runBoardTimerOfThisThread(BOARD_PAGE_BUS)
+await timer.runBoardTimerOfThisThread(BOARD_PAGE_BUS, BOARD_MEMORY)
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)
   process.exitCode = runBoardCli()

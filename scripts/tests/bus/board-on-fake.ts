@@ -5,12 +5,16 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
 import { printBoard } from '../../cli/board-page.js'
+import { BoardMemory } from '../../cli/board-page/board-memory.js'
 import { boardFactViewsOf } from '../../cli/board-page/bus-port.js'
+import { plannedStallLines } from '../../cli/board-warnings.js'
 import { BUS_PULSE, CARD_PULSE, NETWATCH_SKIPPED, NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/board-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
 import { ownerWaitingOverlaps, questionReleasedOverlaps } from '../../nodes/launch/launch-holds.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 import { boardPageBusOnFakeStore } from './bus-fake.js'
 import { inForceDecisions } from './decisions-on.js'
 import { LAUNCH_BUS } from './merge-bench.js'
@@ -41,6 +45,15 @@ export function boardOnTheFake(db: DatabaseSync): BoardPageRepository {
   return boardRepositoryOf(db, BOARD_PAGE_BUS)
 }
 
+export function boardMemory(): BoardMemory {
+  return new BoardMemory(new StoredProcessTable(machineProcesses()))
+}
+
+export function plannedStallLinesOnTheFake(db: DatabaseSync, now: Date): string[] {
+  const board = boardOnTheFake(db)
+  return plannedStallLines(board, boardMemory().overheadOf(board), now)
+}
+
 export function printBoardOnTheFake(busPath: string, now: Date, write: (text: string) => void, handoffFile?: string, format?: BoardFormat, eddiesFile?: string, liveOnly?: boolean): number {
-  return printBoard(BOARD_PAGE_BUS, busPath, now, write, handoffFile, format, eddiesFile, liveOnly)
+  return printBoard(BOARD_PAGE_BUS, boardMemory(), busPath, now, write, handoffFile, format, eddiesFile, liveOnly)
 }

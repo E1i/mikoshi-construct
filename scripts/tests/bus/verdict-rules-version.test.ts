@@ -17,7 +17,7 @@ import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecut
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { boardOnTheFake } from './board-on-fake.js'
+import { boardMemory, boardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
@@ -49,7 +49,7 @@ function updated(bench: MergeBench): Record<string, unknown>[] {
 function projectedPage(bench: MergeBench): string {
   const written = new Map<string, string>()
   const files: BoardFiles = { write: (file, text) => written.set(file, text), rename: (from, to) => written.set(to, written.get(from)!) }
-  const projection = boardProjection(boardOnTheFake(bench.db), bench.busPath, 1_000, files, path.join(path.dirname(bench.busPath), 'handoff.md'), new MainUpToDate(bench.gitHub.client, () => bench.clock.now().getTime()))
+  const projection = boardProjection(boardOnTheFake(bench.db), boardMemory(), bench.busPath, 1_000, files, path.join(path.dirname(bench.busPath), 'handoff.md'), new MainUpToDate(bench.gitHub.client, () => bench.clock.now().getTime()))
   projection.project(bench.clock.now())
   return projectedScript(projection.dataFile, file => written.get(file))
 }

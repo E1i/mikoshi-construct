@@ -36,7 +36,7 @@ function scratch(): string {
 }
 
 function panel(presence: MikoPresence, hijacked = true): string {
-  const bay = mikoBay(scratch(), [], LORE, file => hijacked && file.endsWith('attach.json'), '')
+  const bay = mikoBay(scratch(), [], LORE, undefined, file => hijacked && file.endsWith('attach.json'), '')
   const parts: MikoPanelParts<typeof WINDOW> = { windows: [WINDOW], bars: () => ({ ctx: CTX_BAR, spent: SPENT_BAR }), presence, now: NOW.toISOString(), words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null, bay }
   return mikoPanel(parts)
 }
