@@ -13,7 +13,7 @@ import { isFullSha } from '../ports/identifier-shapes.js'
 import { busIdOfPath, codeStandsInLinkedWorktree } from './bus-path.js'
 import { wordedAsk } from './bus-questions.js'
 import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
-import { events } from './events-query.js'
+import { events, lastStartedTree } from './events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, REJECTED, REVIEW_RECORDED, WITNESS_RECORDED } from './events.js'
 import { isActor, prOf } from './identifiers.js'
 import { openDatabase } from './sqlite.js'
@@ -25,6 +25,18 @@ export type { BusEvent }
 
 export function readOnlyBusPortAt(busPath: string): BoundReadOnlyBus {
   return readOnlyBusAt(busPath, file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }))
+}
+
+export function busStartedTree(busPath: string, id: string): string | null {
+  if (!existsSync(busPath))
+    return null
+  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  try {
+    return lastStartedTree(db, Number(id))
+  }
+  finally {
+    db.close()
+  }
 }
 
 const IN_MEMORY = ':memory:'
