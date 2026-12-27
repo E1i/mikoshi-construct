@@ -215,8 +215,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const deps = busDeps(file)
     const state = watchState(deps)
     const line = append(file, { event, task: '709' })
-    expect(tick(state, deps)).toEqual([ghost(line)])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([ghost(line)])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('wakes once on each relaunch-stop the bus holds after the watch started, and never on one before it', () => {
@@ -224,10 +224,10 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const events: BusEvent[] = [{ id: 3, type: STOP_EVENT, cardId: null, pr: null, head: null, payload: '{"event":"relaunch-stop"}' }]
     const deps = { ...fileDeps(file, events), lastBusId: () => 3 }
     const state = watchState(deps)
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
     events.push({ id: 7, type: STOP_EVENT, cardId: null, pr: null, head: null, payload: '{"event":"relaunch-stop","reason":"max"}' })
-    expect(tick(state, deps)).toEqual(['bus relaunch-stop card - pr - {"event":"relaunch-stop","reason":"max"}'])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual(['bus relaunch-stop card - pr - {"event":"relaunch-stop","reason":"max"}'])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('an expired lease wakes the window', () => {
@@ -236,8 +236,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const state = watchState(deps)
     const text = JSON.stringify({ task_key: 'review:1110', queue: 'review', lease_gen: 1, reason: 'lease_expired', next: 'queued' })
     events.push({ id: 1, type: TASK_EXPIRED, cardId: 1110, pr: 940, head: 'h1', payload: text })
-    expect(tick(state, deps)).toEqual([`bus ${TASK_EXPIRED} card 1110 pr 940 ${text}`])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${TASK_EXPIRED} card 1110 pr 940 ${text}`])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('an expiry of a lease the timer renews does not wake the window, whatever its reason', () => {
@@ -252,7 +252,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       { id: 2, type: TASK_EXPIRED, cardId: 1110, pr: 940, head: 'h1', payload: slot },
       { id: 3, type: TASK_EXPIRED, cardId: 1110, pr: 940, head: 'h1', payload: dead },
     )
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   function expirySeenBy(reason: string): void {
@@ -261,8 +261,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const state = watchState(deps)
     const text = JSON.stringify({ task_key: 'review:1110', queue: 'review', lease_gen: 1, reason, next: 'queued' })
     events.push({ id: 1, type: TASK_EXPIRED, cardId: 1110, pr: 940, head: 'h1', payload: text })
-    expect(tick(state, deps)).toEqual([`bus ${TASK_EXPIRED} card 1110 pr 940 ${text}`])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${TASK_EXPIRED} card 1110 pr 940 ${text}`])
+    expect(tick(state, deps, Date.now())).toEqual([])
   }
 
   it('a dead holder of a session task wakes the window', () => {
@@ -279,8 +279,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const state = watchState(deps)
     const text = JSON.stringify({ id: 'Q186', need: 'merge', text: 'the pull request is the owner\'s to merge' })
     events.push({ id: 1, type: OWNER_WAIT_OPENED, cardId: 1669, pr: 1418, head: null, payload: text })
-    expect(tick(state, deps)).toEqual([`bus ${OWNER_WAIT_OPENED} card 1669 pr 1418 ${text}`])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${OWNER_WAIT_OPENED} card 1669 pr 1418 ${text}`])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('a board alarm wakes the window', () => {
@@ -289,8 +289,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const state = watchState(deps)
     const text = JSON.stringify({ task_key: 'merge:1669', reason: 'fault', failures: 1, detail: 'withdrawn' })
     events.push({ id: 1, type: BOARD_ALARM, cardId: 1669, pr: 1418, head: 'h1', payload: text })
-    expect(tick(state, deps)).toEqual([`bus ${BOARD_ALARM} card 1669 pr 1418 ${text}`])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${BOARD_ALARM} card 1669 pr 1418 ${text}`])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('a card.stopped for a session that ended with no pull request wakes the window', () => {
@@ -300,8 +300,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const state = watchState(deps)
     const text = JSON.stringify({ reason: 'fault', detail: noPullRequestDetail(1077, 's-1077', 'result: stopped at the gate') })
     events.push({ id: 1, type: CARD_STOPPED, cardId: 1077, pr: null, head: null, payload: text })
-    expect(tick(state, deps)).toEqual([`bus ${CARD_STOPPED} card 1077 pr - ${text}`])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${CARD_STOPPED} card 1077 pr - ${text}`])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it.each(BUS_EVENT_WAKES)('$name in the bus wakes the window: $wakes', ({ type, payload, wakes }) => {
@@ -311,8 +311,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const state = watchState(deps)
     const text = JSON.stringify(payload)
     events.push({ id: 1, type, cardId: null, pr: 801, head: 'h1', payload: text })
-    expect(tick(state, deps)).toEqual(wakes ? [`bus ${type} card - pr 801 ${text}`] : [])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual(wakes ? [`bus ${type} card - pr 801 ${text}`] : [])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('the second event is written only after the watcher says it is watching', async () => {
@@ -343,15 +343,15 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       return text
     }
     const red = observe(1, 801, 'a', 'red')
-    expect(tick(state, deps)).toEqual([`bus ${PR_OBSERVED} card - pr 801 ${red}`])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${PR_OBSERVED} card - pr 801 ${red}`])
     observe(2, 801, 'a', 'red', { verdict_on_head: 'changes' })
     observe(3, 801, 'a', 'red', { mergeable: 'clean' })
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
     const otherPr = observe(4, 802, 'a', 'red')
-    expect(tick(state, deps)).toEqual([`bus ${PR_OBSERVED} card - pr 802 ${otherPr}`])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${PR_OBSERVED} card - pr 802 ${otherPr}`])
     observe(5, 801, 'a', 'pending')
     const again = observe(6, 801, 'a', 'red')
-    expect(tick(state, deps)).toEqual([`bus ${PR_OBSERVED} card - pr 801 ${again}`])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${PR_OBSERVED} card - pr 801 ${again}`])
   })
 
   describe('an event of a superseded head does not wake the window', () => {
@@ -375,7 +375,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       const deps = { ...fileDeps(journal(), events), lastBusId: () => 2 }
       const state = watchState(deps)
       events.push({ id: 3, type, cardId: 1130, pr: 923, head: 'f48dd3b9', payload: JSON.stringify(payload) })
-      expect(tick(state, deps)).toEqual([])
+      expect(tick(state, deps, Date.now())).toEqual([])
       const once = { ...deps, lastBusId: () => 3 }
       expect(selectOnce({ offset: 0, busId: 2 }, once, 1130)).toEqual({ line: null, cursor: { offset: 0, busId: 3 } })
     })
@@ -387,7 +387,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       const current = JSON.stringify({ verdict: 'changes' })
       events.push({ id: 3, type: REVIEW_RECORDED, cardId: 1130, pr: 923, head: '64e26987', payload: current })
       events.push({ id: 4, type: CARD_STOPPED, cardId: 1130, pr: 923, head: 'a1b2c3d4', payload: current })
-      expect(tick(state, deps)).toEqual([`bus ${REVIEW_RECORDED} card 1130 pr 923 ${current}`, `bus ${CARD_STOPPED} card 1130 pr 923 ${current}`])
+      expect(tick(state, deps, Date.now())).toEqual([`bus ${REVIEW_RECORDED} card 1130 pr 923 ${current}`, `bus ${CARD_STOPPED} card 1130 pr 923 ${current}`])
     })
 
     it('a card.stopped written before the new head was observed wakes the window', () => {
@@ -400,7 +400,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       const deps = busDeps(file)
       expect(selectOnce({ offset: 0, busId: 1 }, deps, 1130)).toEqual({ line: `bus ${CARD_STOPPED} card 1130 pr 923 ${stopped}`, cursor: { offset: 0, busId: 2 } })
       const state = watchState({ ...deps, lastBusId: () => 1 })
-      expect(tick(state, deps)).toContain(`bus ${CARD_STOPPED} card 1130 pr 923 ${stopped}`)
+      expect(tick(state, deps, Date.now())).toContain(`bus ${CARD_STOPPED} card 1130 pr 923 ${stopped}`)
     })
 
     it('a merge of a head the PR moved past still wakes the window', () => {
@@ -409,7 +409,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       const state = watchState({ ...deps, lastBusId: () => 2 })
       const merged = JSON.stringify({ commit: '99225d31' })
       events.push({ id: 3, type: MERGE_DONE, cardId: 1130, pr: 923, head: 'f48dd3b9', payload: merged })
-      expect(tick(state, deps)).toEqual([`bus ${MERGE_DONE} card 1130 pr 923 ${merged}`])
+      expect(tick(state, deps, Date.now())).toEqual([`bus ${MERGE_DONE} card 1130 pr 923 ${merged}`])
     })
   })
 
@@ -422,7 +422,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const onB = JSON.stringify({ head: 'b', ci: 'red' })
     events.push({ id: 1, type: PR_OBSERVED, cardId: null, pr: 801, head: 'a', payload: onA })
     events.push({ id: 2, type: PR_OBSERVED, cardId: null, pr: 801, head: 'b', payload: onB })
-    expect(tick(state, deps)).toEqual([`bus ${PR_OBSERVED} card - pr 801 ${onA}`, `bus ${PR_OBSERVED} card - pr 801 ${onB}`])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${PR_OBSERVED} card - pr 801 ${onA}`, `bus ${PR_OBSERVED} card - pr 801 ${onB}`])
   })
 
   it('two red pr.observed of one pull request and head written to the bus wake miko once, with another pull request\'s red between them, and its red on a new head wakes again', async () => {
@@ -523,8 +523,8 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const deps = { ...productionDeps(path.dirname(file), bus, claudeClient), beat: () => {} }
     const state = watchState(deps)
     const refused = writeBusEvent(bus, REQUEST_REFUSED, QUEUE_ACTOR, 'window.request:7:answered', JSON.stringify({ request: 7, kind: 'review', detail: 'the card is not in review' }), 950, null, 1050)
-    expect(tick(state, deps)).toEqual([`bus ${REQUEST_REFUSED} card 1050 pr 950 ${refused}`])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${REQUEST_REFUSED} card 1050 pr 950 ${refused}`])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('a window.request.done wakes the window that made the request, and not a window of another session', () => {
@@ -538,7 +538,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const own = writeBusEvent(bus, REQUEST_DONE, QUEUE_ACTOR, 'window.request:2:answered', JSON.stringify({ request: 2, kind: 'tree.cut', detail: 'cut' }), null, null, 1050)
     writeBusEvent(bus, REQUEST_DONE, QUEUE_ACTOR, 'window.request:3:answered', JSON.stringify({ request: 3, kind: 'tree.cut', detail: 'cut' }), null, null, 1051)
     const fence = writeStop(bus, 2)
-    expect(tick(state, deps)).toEqual([`bus ${REQUEST_DONE} card 1050 pr - ${own}`, `bus ${STOP_EVENT} card - pr - ${fence}`])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${REQUEST_DONE} card 1050 pr - ${own}`, `bus ${STOP_EVENT} card - pr - ${fence}`])
   })
 
   describe('wakesTheWindow wakes the window on what changes on its own card', () => {
@@ -596,7 +596,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     for (const event of ['path', 'start', 'chain', 'review', 'merge-skip', 'budget-stop'])
       append(file, { event, task: '709' })
     append(file, { task: '709' })
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('reads --once and --card <N>, and refuses --pid and anything else', () => {
@@ -820,7 +820,7 @@ describe('pnpm miko:watch --once keeps its cursor in a SQLite file that one cons
       `const { claudeClient } = await import(${JSON.stringify(pathToFileURL(CLAUDE_CLIENT).href)})`,
       'const handoff = process.env.CONSTRUCT_HANDOFF_DIR',
       `const deps = { ...productionDeps(handoff, process.env.CONSTRUCT_BUS_DB, claudeClient), beforeCommit: () => { process.stderr.write(${JSON.stringify(`${pausedBeforeCommit}\n`)}); return new Promise(() => {}) } }`,
-      'await runOnce(handoff, deps)',
+      'await runOnce(handoff, deps, Date.now)',
     ].join('\n')
     const paused = startNode(file, ['--input-type=module', '--eval', script], busOf(file))
     await waitFor(() => paused.stderr().includes(pausedBeforeCommit), () => `"${pausedBeforeCommit}" on stderr (stderr so far: ${JSON.stringify(paused.stderr())})`, DEADLINE_MS)
@@ -1062,15 +1062,15 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const deps = fileDeps(file, events)
     const state = watchState(deps)
     events.push(denial(1, 'no_isolation'))
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
     events.push(denial(2, 'no_isolation'))
-    const lines = tick(state, deps)
+    const lines = tick(state, deps, Date.now())
     expect(lines).toEqual([`bus ${POLICY_DENIED} card 1064 pr 921 second in a row for one task: reason no_isolation; settings ${USER_SETTINGS} ${denial(2, 'no_isolation').payload}`])
     events.push(denial(3, 'no_isolation'), denial(4, 'other'), denial(5, 'no_isolation', 'h2'))
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
     const settings = { ...denial(6, 'no_isolation', 'h2'), payload: JSON.stringify({ command: 'record_verdict', reason: 'no_isolation', settings: '.claude/settings.local.json' }) }
     events.push(settings)
-    expect(tick(state, deps)).toEqual([`bus ${POLICY_DENIED} card 1064 pr 921 second in a row for one task: reason no_isolation; settings .claude/settings.local.json ${settings.payload}`])
+    expect(tick(state, deps, Date.now())).toEqual([`bus ${POLICY_DENIED} card 1064 pr 921 second in a row for one task: reason no_isolation; settings .claude/settings.local.json ${settings.payload}`])
     const offset = 0
     const once = { ...fileDeps(file, events.slice(0, 3)), lastBusId: () => 3 }
     expect(selectOnce({ offset, busId: 1 }, once, 1064)).toEqual({ line: lines[0], cursor: { offset, busId: 2 } })
@@ -1086,9 +1086,9 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
       const deps = fileDeps(journal(), events)
       const state = watchState(deps)
       events.push(denial(1, 'no_isolation'))
-      expect(tick(state, deps)).toEqual([])
+      expect(tick(state, deps, Date.now())).toEqual([])
       events.push(refusal(2))
-      expect(tick(state, deps)).toEqual([line(refusal(2))])
+      expect(tick(state, deps, Date.now())).toEqual([line(refusal(2))])
     })
 
     it('a technical denial with refused true and an authority denial without it wait for the second in a row', () => {
@@ -1098,7 +1098,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
         { id: 2, type: POLICY_DENIED, cardId: 2, pr: 2, head: 'h1', payload: payload({ kind: 'authority', rule: 'reserved' }) },
       ]
       const deps = fileDeps(journal(), events)
-      expect(tick(watchState(deps), deps)).toEqual([])
+      expect(tick(watchState(deps), deps, Date.now())).toEqual([])
     })
 
     it('the same refusal again wakes nothing, and a refusal of a new head wakes again', () => {
@@ -1106,11 +1106,11 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
       const deps = fileDeps(journal(), events)
       const state = watchState(deps)
       events.push(refusal(1))
-      expect(tick(state, deps)).toEqual([line(refusal(1))])
+      expect(tick(state, deps, Date.now())).toEqual([line(refusal(1))])
       events.push(refusal(2))
-      expect(tick(state, deps)).toEqual([])
+      expect(tick(state, deps, Date.now())).toEqual([])
       events.push(refusal(3, 'h2'))
-      expect(tick(state, deps)).toEqual([line(refusal(3, 'h2'))])
+      expect(tick(state, deps, Date.now())).toEqual([line(refusal(3, 'h2'))])
     })
 
     it('a --once wakes on the first refusal, and one restarted past it does not wake on the repeat', () => {
@@ -1129,7 +1129,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const deps = { ...fileDeps(file, [waiting]), lastBusId: () => 2 }
     expect(selectOnce({ offset, busId: 1 }, deps, 9301)).toEqual({ line: `bus ${CARD_WAITING} card 9301 pr - ${waiting.payload}`, cursor: { offset, busId: 2 } })
     const state = watchState({ ...fileDeps(file), lastBusId: () => 1 })
-    expect(tick(state, { ...fileDeps(file, [waiting]), lastBusId: () => 2 })).toEqual([`bus ${CARD_WAITING} card 9301 pr - ${waiting.payload}`])
+    expect(tick(state, { ...fileDeps(file, [waiting]), lastBusId: () => 2 }, Date.now())).toEqual([`bus ${CARD_WAITING} card 9301 pr - ${waiting.payload}`])
   })
 
   it('a worker down past its backoff wakes the window', () => {
@@ -1147,7 +1147,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const deps = { ...fileDeps(file, [down]), lastBusId: () => down.id }
     expect(selectOnce({ offset, busId: down.id - 1 }, deps)).toEqual({ line, cursor: { offset, busId: down.id } })
     const state = watchState({ ...fileDeps(file), lastBusId: () => down.id - 1 })
-    expect(tick(state, deps)).toEqual([line])
+    expect(tick(state, deps, Date.now())).toEqual([line])
   })
 
   it('wakes on card.stopped after a session death', () => {
@@ -1193,7 +1193,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
       },
       stalls: () => calls++ < 2 ? [old] : [old, card(1086, STALL_MS + 60_000)],
     }
-    await deliverOnce(store, once, 1086, () => now)
+    await deliverOnce(store, once, () => now, 1086)
     expect(emitted).toEqual([`stall card 1086: no new event for 21 minutes since card.started at ${at(STALL_MS + 60_000)}, while the bus is alive`])
     expect(cursor).toEqual({ offset: 0, busId: 0 })
   }, 10_000)
@@ -1204,7 +1204,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const deps = { ...fileDeps(file, events), lastBusId: () => 1 }
     const state = watchState(deps)
     events.push(denial(2, 'no_isolation'))
-    const lines = tick(state, deps)
+    const lines = tick(state, deps, Date.now())
     expect(lines).toEqual([`bus ${POLICY_DENIED} card 1064 pr 921 second in a row for one task: reason no_isolation; settings ${USER_SETTINGS} ${denial(2, 'no_isolation').payload}`])
     const offset = 0
     const once = { ...deps, lastBusId: () => 2 }
@@ -1233,7 +1233,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
       },
       stalls: () => calls++ < 1 ? [] : [card(1071), card(1086)],
     }
-    await deliverOnce(store, once, undefined, () => now)
+    await deliverOnce(store, once, () => now)
     expect(emitted).toEqual([[1071, 1086].map(id => `stall card ${id}: no new event for 21 minutes since card.started at ${at(STALL_MS + 60_000)}, while the bus is alive`).join('\n')])
   })
 
@@ -1266,14 +1266,14 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     }
     const line = `stall card 1071: no new event for 21 minutes since card.started at ${at(STALL_MS + 60_000)}, while the bus is alive`
 
-    await deliverOnce(store, deps, undefined, () => now)
+    await deliverOnce(store, deps, () => now)
     expect(emitted).toEqual([line])
     beats = 0
-    await deliverOnce(store, deps, undefined, () => now)
+    await deliverOnce(store, deps, () => now)
     expect(emitted.slice(1)).toEqual([ghost(JSON.stringify({ event: 'fall', task: 'fence-2' }))])
 
     holding = stall(41)
-    await deliverOnce(store, deps, undefined, () => now)
+    await deliverOnce(store, deps, () => now)
     expect(emitted.slice(2)).toEqual([line])
   }, 10_000)
 
@@ -1319,14 +1319,14 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     let windowPrs = [open(920, 1070, 'red', null), open(926, 1079, 'green', null), open(931, 1095, 'pending', 'p0')]
     const deps = { ...fileDeps(journal()), stuck: () => stuckOf(windowPrs) }
     const state = watchState(deps)
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
 
     windowPrs = [open(920, 1070, 'red', null), open(926, 1079, 'red', null), open(931, 1095, 'pending', 'p0', 'stopped')]
-    expect(tick(state, deps)).toEqual([
+    expect(tick(state, deps, Date.now())).toEqual([
       'stuck PR #931 card 1095: card stopped, priority p0; the window moves it before it takes a new card',
       'stuck PR #926 card 1079: red CI, priority -; the window moves it before it takes a new card',
     ])
-    expect(tick(state, deps)).toEqual([])
+    expect(tick(state, deps, Date.now())).toEqual([])
   })
 
   it('an open pull request of the window that turns red wakes a --once, the highest-priority stuck one first', async () => {
@@ -1352,7 +1352,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
       },
       stuck: () => stuckOf(calls++ < 1 ? green : red),
     }
-    await deliverOnce(store, once)
+    await deliverOnce(store, once, Date.now)
     expect(emitted).toEqual([[
       'stuck PR #929 card 1074: red CI, priority p0; the window moves it before it takes a new card',
       'stuck PR #926 card 1079: red CI, priority -; the window moves it before it takes a new card',
@@ -1399,7 +1399,7 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
       emitted,
       run: async () => {
         beats = 0
-        await deliverOnce(store, deps, undefined, () => NOW)
+        await deliverOnce(store, deps, () => NOW)
       },
       fenceLine: () => fence === undefined ? undefined : `bus ${MERGE_DONE} card - pr 1 ${fence.payload}`,
     }

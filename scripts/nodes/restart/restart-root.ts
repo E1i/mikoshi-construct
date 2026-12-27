@@ -13,6 +13,7 @@ import { machineProcesses } from '../../core/machine-sessions.js'
 import { chainRepositoryOf } from '../../core/repositories/chain-repository.js'
 import { roleRepositoryOf } from '../../core/roles.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 import { cardTransitions, nodeLiveness, pullRequests, RESTART_BUS, workerIdentity } from '../../supervisor/composition.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
@@ -136,7 +137,7 @@ export async function runRestartWorker(argv: string[], run: RestartRun): Promise
 
 async function main(): Promise<number> {
   const busDir = defaultBusDir()
-  return runRestartWorker(process.argv.slice(2), { busPath: RESTART_BUS.defaultPath(), processes: snapshotProcesses(machineProcesses()), launchSwitchedOn: () => launchSwitchedOn(busDir), session: randomUUID(), pause: sleep })
+  return runRestartWorker(process.argv.slice(2), { busPath: RESTART_BUS.defaultPath(), processes: snapshotProcesses(new StoredProcessTable(machineProcesses(), undefined, Date.now), Date.now), launchSwitchedOn: () => launchSwitchedOn(busDir), session: randomUUID(), pause: sleep })
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

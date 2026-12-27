@@ -15,8 +15,9 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, COMMAND_EXECUTED, WINDOW_REQ
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
-import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
+import { realProcesses } from '../../nodes/restart/chain-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
@@ -97,7 +98,7 @@ function running(made: Room): boolean {
 }
 
 function processes(made: Room): ProcessControl {
-  return { commandLine: pid => running(made) && pid === made.child!.pid ? `${process.execPath} -e setInterval ${SESSION}` : null, signalGroup: REAL_PROCESSES.signalGroup }
+  return { commandLine: pid => running(made) && pid === made.child!.pid ? `${process.execPath} -e setInterval ${SESSION}` : null, signalGroup: realProcesses(new OsProcessTable()).signalGroup }
 }
 
 function busRuns(made: Room): Executed {

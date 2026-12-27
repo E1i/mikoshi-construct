@@ -51,7 +51,7 @@ describe('the watch of a window is given a repository', () => {
       return { ownCardWithoutPr: () => OWN_CARD, lastBeat: (session: string) => session === 's1' ? BEAT : null, close: () => void calls.push('close') }
     }
     vi.stubEnv('CONSTRUCT_BUS_DB', bus)
-    const deps = realTurnWatchDeps({ turnAt, busWorktreeHome: path.dirname }, claudeClient, {}, root)
+    const deps = realTurnWatchDeps({ turnAt, busWorktreeHome: path.dirname }, claudeClient, {}, Date.now, root)
 
     expect([deps.ownCard(), deps.lastBeat('s1')]).toEqual([null, null])
     expect(calls).toEqual([])
