@@ -11,6 +11,7 @@ import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NO_BASE, repositoryTests, SEAL_TESTS } from '../../ci/layers.js'
 import { gateSelection } from '../../ci/prepush.js'
+import { budgetOf } from '../../ci/select.js'
 import { boardProjection } from '../../cli/board-page.js'
 import { BoardMemory } from '../../cli/board-page/board-memory.js'
 import { CARD_ADMITTED, MACHINE_LIMIT_CHANGED } from '../../core/events.js'
@@ -51,17 +52,42 @@ function madeName(node: ts.Node): string | null {
   return ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : null
 }
 
-function heldBy(expression: ts.Expression): string | null {
-  if (ts.isIdentifier(expression))
-    return expression.text
-  return ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression) || ts.isNonNullExpression(expression) ? heldBy(expression.expression) : null
+function chainOf(expression: ts.Expression): ts.Node[] {
+  if (ts.isPropertyAccessExpression(expression))
+    return [expression.name, ...chainOf(expression.expression)]
+  return ts.isElementAccessExpression(expression) || ts.isNonNullExpression(expression) || ts.isParenthesizedExpression(expression) ? chainOf(expression.expression) : [expression]
 }
 
-function writtenNames(source: ts.SourceFile): Set<string> {
-  return new Set(nodesOf(source).flatMap((node) => {
+function programOf(texts: ReadonlyMap<string, string>): ts.Program {
+  const textAt = (file: string): string | undefined => texts.get(file.slice(1))
+  const options: ts.CompilerOptions = { noLib: true, types: [], target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler }
+  return ts.createProgram([...texts.keys()].map(file => `/${file}`), options, {
+    fileExists: file => textAt(file) !== undefined,
+    readFile: textAt,
+    getSourceFile: (file, language) => {
+      const text = textAt(file)
+      return text === undefined ? undefined : ts.createSourceFile(file, text, language, true)
+    },
+    getDefaultLibFileName: () => '/lib.d.ts',
+    writeFile: () => {},
+    getCurrentDirectory: () => '/',
+    getCanonicalFileName: file => file,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => '\n',
+  })
+}
+
+function writtenDeclarations(sources: readonly ts.SourceFile[], checker: ts.TypeChecker): Set<ts.Node> {
+  const declarationOf = (node: ts.Node): ts.Node[] => {
+    const symbol = checker.getSymbolAtLocation(node)
+    if (symbol === undefined)
+      return []
+    return ((symbol.flags & ts.SymbolFlags.Alias) === 0 ? symbol : checker.getAliasedSymbol(symbol)).declarations ?? []
+  }
+  return new Set(sources.flatMap(source => nodesOf(source)).flatMap((node) => {
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || !WRITES.has(node.expression.name.text))
       return []
-    return heldBy(node.expression.expression) ?? []
+    return chainOf(node.expression.expression).flatMap(declarationOf)
   }))
 }
 
@@ -69,21 +95,26 @@ function holdsACollection(declaration: ts.VariableDeclaration): boolean {
   return declaration.initializer !== undefined && nodesOf(declaration.initializer, node => !ts.isFunctionLike(node)).some(node => COLLECTIONS.has(madeName(node) ?? ''))
 }
 
-function boardStateIn(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
-  const at = (node: ts.Node): string => `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`
-  const written = writtenNames(source)
+function stateIn(source: ts.SourceFile, written: ReadonlySet<ts.Node>): string[] {
+  const at = (node: ts.Node): string => `${source.fileName.slice(1)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`
   const held = source.statements.filter(statement => ts.isVariableStatement(statement)).flatMap(({ declarationList }) => declarationList.declarations.flatMap((declaration) => {
     const name = declaration.name.getText()
     if ((declarationList.flags & ts.NodeFlags.Const) === 0)
       return [`${at(declaration)} let ${name}`]
-    return written.has(name) && holdsACollection(declaration) ? [`${at(declaration)} written ${name}`] : []
+    return written.has(declaration) && holdsACollection(declaration) ? [`${at(declaration)} written ${name}`] : []
   }))
   const tables = nodesOf(source).flatMap((node) => {
     const made = madeName(node)
     return made !== null && TABLES.has(made) ? [`${at(node)} new ${made}`] : []
   })
   return [...held, ...tables]
+}
+
+function boardStateIn(texts: ReadonlyMap<string, string>): string[] {
+  const program = programOf(texts)
+  const sources = [...texts.keys()].map(file => program.getSourceFile(`/${file}`)!)
+  const written = writtenDeclarations(sources, program.getTypeChecker())
+  return sources.flatMap(source => stateIn(source, written))
 }
 
 function textOf(file: string): string {
@@ -139,7 +170,7 @@ describe('the board is given its memory', () => {
   it('no file of the board keeps state at the level of a module or makes a process table', () => {
     const files = filesOfTheBoard()
     expect(files).toEqual(expect.arrayContaining([...BOARD_FILES, `${BOARD_FOLDER}/board-memory.ts`, `${BOARD_FOLDER}/config-tree.ts`]))
-    expect(files.flatMap(file => boardStateIn(file, textOf(file)))).toEqual([])
+    expect(boardStateIn(new Map(files.map(file => [file, textOf(file)])))).toEqual([])
   })
 
   it('a planted let, a planted map that is written to and a table made in place are each found, and a constant table is not', () => {
@@ -160,13 +191,42 @@ describe('the board is given its memory', () => {
       `  return new StoredProcessTable(source).snapshot() ?? new ports.OsProcessTable()`,
       `}`,
     ].join('\n')
-    expect(boardStateIn('planted.ts', planted)).toEqual([
+    expect(boardStateIn(new Map([['planted.ts', planted]]))).toEqual([
       'planted.ts:3 let last',
       'planted.ts:4 written readers',
       'planted.ts:5 written kept',
       'planted.ts:6 written marks',
       'planted.ts:14 new StoredProcessTable',
       'planted.ts:14 new OsProcessTable',
+    ])
+    const acrossFiles = new Map([
+      ['held.ts', [
+        `export const SEEN = new Map<string, number>()`,
+        `export const RENAMED = new Set<string>()`,
+        `export const SPACED = new WeakMap<object, number>()`,
+        `export const PASSED_ON = new Set<string>()`,
+        `export const CONSTANT = new Map([['a', 1]])`,
+      ].join('\n')],
+      ['barrel.ts', `export { PASSED_ON as KEPT } from './held.js'`],
+      ['folder/writer.ts', [
+        `import * as held from '../held.js'`,
+        `import { RENAMED as names, SEEN } from '../held.js'`,
+        `import { KEPT } from '../barrel.js'`,
+        `export function write(key: string): void {`,
+        `  const CONSTANT = new Map<string, number>()`,
+        `  CONSTANT.set(key, held.CONSTANT.size)`,
+        `  SEEN.set(key, 1)`,
+        `  names.add(key)`,
+        `  held.SPACED.delete({})`,
+        `  KEPT.clear()`,
+        `}`,
+      ].join('\n')],
+    ])
+    expect(boardStateIn(acrossFiles)).toEqual([
+      'held.ts:1 written SEEN',
+      'held.ts:2 written RENAMED',
+      'held.ts:3 written SPACED',
+      'held.ts:4 written PASSED_ON',
     ])
   })
 
@@ -215,12 +275,15 @@ describe('the board is given its memory', () => {
   it('the gate holds this test as a seal', () => {
     const graph: Graph = new Map([[THIS_TEST, []], ['src/version.ts', []]])
     const map: LayerMap = { files: {}, folders: {} }
-    const lists: SessionLists = { failing: [], slow: [THIS_TEST], weights: () => ({ [THIS_TEST]: 10_000 }) }
-    const widths: readonly GateWidth[] = ['narrow', 'tier', 'closure']
     const card: SessionCard = { reading: { layers: [], paths: [], tests: [] }, witnesses: [], touches: [], size: 'XS' }
+    const listsAt = (seconds: number): SessionLists => ({ failing: [], slow: [THIS_TEST], weights: () => ({ [THIS_TEST]: seconds }) })
+    const gateAt = (seconds: number, width: GateWidth): ReturnType<typeof gateSelection> => gateSelection(['src/version.ts'], graph, card, textOf, map, listsAt(seconds), NO_BASE, width)
+    const widths: readonly GateWidth[] = ['narrow', 'tier', 'closure']
     expect(SEAL_TESTS).not.toContain(THIS_TEST)
-    expect(repositoryTests(graph, textOf)).toEqual([THIS_TEST])
+    expect([...repositoryTests(graph, textOf).keys()]).toEqual([THIS_TEST])
     for (const width of widths)
-      expect(gateSelection(['src/version.ts'], graph, card, textOf, map, lists, NO_BASE, width).run.tests, width).toContain(THIS_TEST)
+      expect(gateAt(budgetOf(card.size), width).run.tests, width).toContain(THIS_TEST)
+    for (const width of ['narrow', 'tier'] as const)
+      expect(gateAt(budgetOf(card.size) + 1, width).skipped?.budget?.trimmed, width).toEqual([THIS_TEST])
   })
 })
