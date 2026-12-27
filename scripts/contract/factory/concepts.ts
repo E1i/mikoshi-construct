@@ -566,7 +566,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'task',
     title: 'a row of the bus queue, not the line of a tasks file',
-    owner: 'scripts/core/queue.ts',
+    owner: FACTORY_NAMED.busQueue,
     ownerExists: true,
     ownerExport: 'TASKS_PROJECTION',
     axis: 'architecture',
