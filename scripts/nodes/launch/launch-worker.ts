@@ -11,7 +11,7 @@ import { BOARD_ALARM, CARD_HELD } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineSessions } from '../../core/machine-sessions.js'
 import { hostAlarmKey } from '../../ports/host-fault.js'
 import { thermalFree } from '../../ports/host-thermal.js'
-import { isAlive } from '../../quality/lock.js'
+import { pidAlive } from '../../quality/pid-alive.js'
 import { PROCESSES_NOT_GIVEN, snapshotProcesses } from '../restart/chain-process.js'
 import { cardLives } from './card-lives.js'
 import { EndedSession } from './ended-session.js'
@@ -50,7 +50,7 @@ export class LaunchDuty {
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
     this.lanes = launchParts.lanes ?? repositoryLanes(process.cwd())
-    this.machine = launchParts.machine ?? machineSessions(isAlive)
+    this.machine = launchParts.machine ?? machineSessions(pidAlive)
     this.host = new HostGate(this.launches, this.machine, this.actor, () => this.ts(), launchParts.thermal)
     const parts = { ...launchParts, actor: this.actor, rules, starters: { cheap: launchParts.starter, ladder: launchParts.ladder } }
     this.stops = new SessionStops({
@@ -58,7 +58,7 @@ export class LaunchDuty {
       completed: rules.COMPLETED,
       cards: () => self.cards(),
       processes: launchParts.processes ?? (machineTable === undefined ? PROCESSES_NOT_GIVEN : snapshotProcesses(...machineTable)),
-      pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true),
+      pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? pidAlive : () => true),
     })
     this.continuation = new SessionContinuation({
       ...parts,

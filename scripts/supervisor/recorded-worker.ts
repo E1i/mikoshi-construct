@@ -2,6 +2,7 @@ import type { BusIdentityReader, BusProcessIdentity } from '../core/bus-contract
 import type { OpenSessionBeats } from '../core/repositories/session-beat-repository.js'
 import type { OpenWorkers, WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { ProcessRow, ProcessSnapshot, ProcessTable } from '../ports/process-table.js'
+import type { PidAlive } from '../quality/pid-alive.js'
 import type { ProcessList, RunningProcess, Starter, StartOptions } from './bg.js'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -49,8 +50,6 @@ export function recordSpawned(open: OpenWorkers, env: NodeJS.ProcessEnv, script:
 export function recordingStart(open: OpenWorkers, options: Omit<StartOptions, 'record'> = {}): Starter {
   return (launch, busDir, env, processes) => startDetached(launch, busDir, env, processes, { ...options, record: (spawnedEnv, script, handed, pid, table) => recordSpawned(open, spawnedEnv, script, handed, pid, table) })
 }
-
-export type PidAlive = (pid: number) => boolean
 
 export type SessionLife = 'live' | 'dead' | 'unknown'
 
