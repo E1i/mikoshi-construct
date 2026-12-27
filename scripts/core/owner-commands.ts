@@ -1,4 +1,4 @@
-import { answerBinCommand, cardTargetOf, commandFor, commandLine, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
+import { answerBinCommand, cardTargetOf, commandFor, commandLine, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER, quotedWords } from './consumer-commands.js'
 
 export type OwnerCommandArgument = string | number
 
@@ -61,7 +61,7 @@ export type OwnerMoveRequest = typeof OWNER_MOVE_REQUESTS[number]
 const REQUEST_SCRIPT = 'bus:request'
 const CARD_FLAG = '--card'
 const TASK_FLAG = '--task'
-const REASON_FLAG = '--reason'
+export const REASON_FLAG = '--reason'
 
 export const BUS_REQUEST_COMMAND = pnpmCommand(REQUEST_SCRIPT)
 
@@ -103,6 +103,34 @@ export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly str
     return null
   const reason = ownerMoveOf(request) === 'drop' ? flagValueOf(argv, REASON_FLAG) : null
   return { kind: request, card, ...(reason === null ? {} : { reason }) }
+}
+
+export const DECISIONS_DROP_REQUEST = 'decisions:drop'
+export const YES_FLAG = '--yes'
+const DECISION_REFERENCE = /^D-([1-9]\d*)$/
+
+export interface DecisionsDropAsk {
+  decisions: readonly number[]
+  reason: string | null
+  yes: boolean
+}
+
+export function decisionsDropArguments({ decisions, reason, yes }: DecisionsDropAsk): string[] {
+  return [...decisions.map(decisionId => `D-${decisionId}`), ...(reason === null ? [] : [REASON_FLAG, reason]), ...(yes ? [YES_FLAG] : [])]
+}
+
+export function decisionsDropCommand(ask: DecisionsDropAsk): string {
+  return pnpmCommand(DECISIONS_DROP_REQUEST, ...decisionsDropArguments({ ...ask, reason: ask.reason === null ? null : quotedWords(ask.reason) }))
+}
+
+export function decisionsDropAskOf(argv: readonly string[]): DecisionsDropAsk | null {
+  const at = argv.indexOf(REASON_FLAG)
+  const reason = at === -1 ? null : (flagValueOf(argv, REASON_FLAG) ?? '').replace(/\s+/g, ' ').trim()
+  const rest = argv.filter((word, index) => word !== YES_FLAG && (at === -1 || (index !== at && index !== at + 1)))
+  const decisions = rest.map(word => Number(DECISION_REFERENCE.exec(word)?.[1]))
+  if (reason === '' || decisions.length === 0 || !decisions.every(Number.isSafeInteger))
+    return null
+  return { decisions: [...new Set(decisions)], reason, yes: argv.includes(YES_FLAG) }
 }
 
 const WINDOW_COMMANDS = [INTAKE_COMMAND, BUS_REQUEST_COMMAND].map(head => `${head} `)

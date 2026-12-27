@@ -12,6 +12,7 @@ import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { commandFor, CONSUMER_COMMANDS } from '../scripts/core/consumer-commands.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
+import { DECISIONS_DROP_REQUEST, pnpmCommand, REASON_FLAG, YES_FLAG } from '../scripts/core/owner-commands.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
 import { ADD_COMMAND, CARD_FLAG, RELEASE_FLAG, STANDING_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../scripts/policy/decisions/writer.js'
@@ -36,6 +37,7 @@ const SCRIPT_PATH_IN_BUILT_CODE = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b
 const BUNDLER_SOURCE_COMMENT = /^\s*\/\/ .*$/gm
 
 const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${RELEASE_FLAG} <plan id>] [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] [${STANDING_FLAG}] "[owner] <decision>"`
+const DECISIONS_DROP_USAGE = `usage: ${pnpmCommand(DECISIONS_DROP_REQUEST)} D-N [D-M ...] [${REASON_FLAG} "<why>"] [${YES_FLAG}]`
 
 const STARTS: Record<string, { args: string[], exit: number, prints: string }> = {
   'scripts/supervisor/reduce-root.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
@@ -56,6 +58,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/owner/say.ts': { args: [], exit: 2, prints: OWNER_SAY_USAGE },
   'scripts/cli/shard-root.ts': { args: [], exit: 1, prints: SHARD_USAGE },
   'scripts/cli/decisions-add-root.ts': { args: [], exit: 2, prints: OWNER_SHELL_USAGE },
+  'scripts/cli/decisions-drop-root.ts': { args: [], exit: 2, prints: DECISIONS_DROP_USAGE },
 }
 
 const SPAWNED_BY_THE_FACTORY: Record<string, string> = {

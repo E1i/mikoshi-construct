@@ -12,6 +12,7 @@ const INBOX = 'scripts/owner/inbox.ts'
 const ANSWER = 'scripts/owner/answer.ts'
 const REDUCER = 'scripts/core/reducer.ts'
 const DECISIONS_ADD_ROOT = 'scripts/cli/decisions-add-root.ts'
+const DECISIONS_DROP_ROOT = 'scripts/cli/decisions-drop-root.ts'
 const SHELL_BUS = 'scripts/owner/shell-bus.ts'
 const INBOX_ROOT = 'scripts/owner/inbox-root.ts'
 const REDUCE_ROOT = 'scripts/supervisor/reduce-root.ts'
@@ -54,10 +55,10 @@ describe('the owner inbox, the answer and the reducer take the bus from a root t
   }, MEASURE_TIMEOUT)
 
   it('the answer and the decisions shell open the bus only through the declared owner shell port', () => {
-    const edges = edgesOf([INBOX, ANSWER, DECISIONS_ADD_ROOT, SHELL_BUS])
+    const edges = edgesOf([INBOX, ANSWER, DECISIONS_ADD_ROOT, DECISIONS_DROP_ROOT, SHELL_BUS])
     expect(BUS_PORTS).toContain(SHELL_BUS)
     expect(named(edges.filter(({ to }) => ownerOf(MODULE_GRAPH, to).includes(BUS)))).toEqual([`${SHELL_BUS} -> scripts/core/bus-adapter.ts`])
-    expect(named(edges.filter(({ to }) => to === SHELL_BUS))).toEqual([DECISIONS_ADD_ROOT, ANSWER].map(file => `${file} -> ${SHELL_BUS}`).sort())
+    expect(named(edges.filter(({ to }) => to === SHELL_BUS))).toEqual([DECISIONS_ADD_ROOT, DECISIONS_DROP_ROOT, ANSWER].map(file => `${file} -> ${SHELL_BUS}`).sort())
   }, MEASURE_TIMEOUT)
 
   it('pnpm bus:inbox and pnpm bus:reduce start the roots', () => {

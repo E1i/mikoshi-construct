@@ -6,6 +6,7 @@ import { execute as ciRerun } from './ci-rerun.js'
 import { execute as closePr } from './close-pr.js'
 import { execute as contentionSuspend } from './contention-suspend.js'
 import { execute as decisionsAdd } from './decisions-add.js'
+import { execute as decisionsDrop } from './decisions-drop.js'
 import { execute as drop } from './drop.js'
 import { execute as hold } from './hold.js'
 import { execute as mode } from './mode.js'
@@ -44,6 +45,7 @@ export const REQUEST_EXECUTORS: Readonly<Record<RequestKind, RequestExecutor>> =
   'owner.wait': ownerWait,
   'owner.wait.close': ownerWaitClose,
   'decisions:add': decisionsAdd,
+  'decisions:drop': decisionsDrop,
   'hold': hold,
   'release': release,
   'takeover': takeover,
