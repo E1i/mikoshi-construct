@@ -1,5 +1,5 @@
 {
-  "cardVersion": 5,
+  "cardVersion": 6,
   "contracts": {
     "board": [
       "id",
@@ -81,7 +81,7 @@
     ]
   },
   "fields": {
-    "Owner, verbatim:": "body line read by src/commands/intake/amend.ts",
+    "Owner, verbatim:": "body line read by src/card/grammar.ts",
     "Runs:": "body line read by src/card/grammar.ts",
     "Witnesses:": "body line read by src/card/grammar.ts, src/card/witness-fields.ts",
     "admissionEventId": "number",

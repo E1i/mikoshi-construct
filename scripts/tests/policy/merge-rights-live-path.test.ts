@@ -3,7 +3,7 @@ import type { MergeFacts } from '../../policy/policy.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ownerPathsOf } from '../../../src/commands/intake/check.js'
+import { ownerPathsOf } from '../../../src/card/owner-paths.js'
 import { mergePolicy, OWNER_MERGES, OWNER_MERGES_RULES, OWNER_PR_MERGED_BY_THE_BUS, RELEASE_KIND } from '../../policy/policy.js'
 import { readOwnerMergeKinds } from '../../policy/shredder/reader.js'
 

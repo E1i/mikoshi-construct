@@ -1,4 +1,6 @@
 export const FACTORY_PATHS_TAIL: readonly string[] = [
+  'export const WEIGHTS_PATH = \'scripts/ci/test-weights.json\'',
+  '',
   'export function reportPath(dir: string, number: string): string {',
   `  return path.join(dir, \`report-\${number}.md\`)`,
   '}',

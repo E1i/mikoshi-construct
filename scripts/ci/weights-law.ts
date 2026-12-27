@@ -3,12 +3,14 @@ import { Buffer } from 'node:buffer'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { WEIGHTS_PATH } from '../core/factory-paths.js'
 import { FILE_WEIGHTS_NAME } from './file-weights-reporter.js'
 import { balanceShards, MIN_WEIGHT, updateWeights, weightsFromFileWeights } from './shard.js'
 
+export { WEIGHTS_PATH }
+
 export const CI_REPORT_ARTIFACT = 'vitest-report'
 export const JSON_REPORT_PATH = '.construct/reports/vitest.json'
-export const WEIGHTS_PATH = 'scripts/ci/test-weights.json'
 export const CI_SHARDS = 8
 export const MAX_DRIFTED_SHARE = 0.05
 export const RECOMPUTE_DRIFTED_SHARE = 0.3
