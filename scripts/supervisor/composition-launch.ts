@@ -3,6 +3,7 @@ import type { LaunchBinding, LaunchPort } from '../core/repositories/launch-repo
 import type { FillerParts, MainOfTheRepository, SlotFiller } from '../nodes/launch/filler.js'
 import type { RoleStamp } from '../ports/client/contract.js'
 import type { GitHub } from '../ports/github.js'
+import process from 'node:process'
 import { bodySha } from '../../src/commands/intake/confirm.js'
 import { nextCardNumbers } from '../../src/commands/intake/numbers.js'
 import { fromArchivedCardRows } from '../core/archive.js'
@@ -11,9 +12,10 @@ import { appendEvent } from '../core/db.js'
 import { MODULE_FILES } from '../core/declarations.js'
 import { events } from '../core/events-query.js'
 import { mutationRowsOf } from '../core/mutation-rows.js'
+import { orderDeclarationsAt } from '../core/order/overlap.js'
 import { decisionReadsOf } from '../core/repositories/decision-repository.js'
 import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
-import { launchRepositoryOf } from '../core/repositories/launch-repository.js'
+import { LaunchMemory, launchRepositoryOf } from '../core/repositories/launch-repository.js'
 import { mutationRepositoryOf } from '../core/repositories/mutation-repository.js'
 import { busHeldCards } from '../intake/bus-intake.js'
 import { INTAKE_BUS } from '../intake/intake-ports.js'
@@ -26,7 +28,7 @@ import { processGit } from '../ports/git.js'
 import { FETCH_MAIN_OVER_HTTPS, gitIn } from '../ports/worktree.js'
 import { heartbeatEnv } from './heartbeat.js'
 
-const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions: db => inForceDecisions(decisionReadsOf(db)), decisionRecordedAfter: (db, decisionId, eventId) => decisionReadsOf(db).recordedAfter(decisionId, eventId) }
+const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions: db => inForceDecisions(decisionReadsOf(db)), decisionRecordedAfter: (db, decisionId, eventId) => decisionReadsOf(db).recordedAfter(decisionId, eventId), memory: new LaunchMemory(() => orderDeclarationsAt(process.cwd())) }
 const launches: LaunchBinding['launches'] = db => launchRepositoryOf(db, LAUNCH_PORT)
 const MAIN = 'origin/main'
 const FILE_BUFFER = 1 << 26

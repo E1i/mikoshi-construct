@@ -136,7 +136,7 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
     }
     if (!inScope(life) || !isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
       continue
-    const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(launches, life.cardId)
+    const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(launches, life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(launches, life.cardId)
     if (held !== null) {
       heldThisTick.set(life.cardId, held)
       continue

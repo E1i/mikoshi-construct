@@ -2,6 +2,8 @@ import type { LaunchFold } from '../../core/repositories/launch-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LANE_ASSIGNED, PR_OPENED } from '../../core/events.js'
+import { NO_DECLARATIONS } from '../../core/order/overlap.js'
+import { LaunchMemory } from '../../core/repositories/launch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { launchBusWithArchive } from '../bus/launch-detection.js'
@@ -115,5 +117,21 @@ describe('the launch repository', () => {
     append(db, CARD_ADMITTED, OTHER, 'admitted-8')
     expect(LAUNCH_BUS.launches(db).fold(cards).state()).toEqual([CARD, OTHER])
     expect(folded).toEqual([CARD, OTHER])
+  })
+
+  it('the memory of a port reads the overlap declarations on first use and once, and another memory reads its own', () => {
+    let reads = 0
+    const memoryReading = (): LaunchMemory => new LaunchMemory(() => {
+      reads += 1
+      return { ...NO_DECLARATIONS, derived: [`read-${reads}`] }
+    })
+    const [first, second] = [memoryReading(), memoryReading()]
+    expect(reads).toBe(0)
+    expect([first, first, second, first].map(memory => memory.overlapDeclarations().derived)).toEqual([['read-1'], ['read-1'], ['read-2'], ['read-1']])
+    expect(reads).toBe(2)
+  })
+
+  it('two repositories of one port hand out the same overlap declarations', () => {
+    expect(LAUNCH_BUS.launches(bus()).overlapDeclarations()).toBe(LAUNCH_BUS.launches(bus()).overlapDeclarations())
   })
 })

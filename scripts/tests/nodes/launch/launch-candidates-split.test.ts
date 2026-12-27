@@ -5,9 +5,11 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, LANE_HELD, PR_CLOSED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../../core/events.js'
+import { NO_DECLARATIONS } from '../../../core/order/overlap.js'
 import { cardLives, fallCounts, FALLS_BEFORE_CUT, launchableCard, launchGenerationOf } from '../../../nodes/launch/card-lives.js'
+import { holderOf } from '../../../nodes/launch/holders.js'
 import { launchCandidates, startableCards } from '../../../nodes/launch/launch-candidates.js'
-import { holdReason, recordLaneHolds, startHold, UNEXPLAINED_HOLD, unexplainedStall } from '../../../nodes/launch/launch-holds.js'
+import { holdReason, laneHold, recordLaneHolds, startHold, UNEXPLAINED_HOLD, unexplainedStall } from '../../../nodes/launch/launch-holds.js'
 import { launchesInMemory } from './launches-in-memory.js'
 
 const NODE_DIR = path.resolve(import.meta.dirname, '../../../nodes/launch')
@@ -116,6 +118,25 @@ describe('what holds a card stands alone', () => {
     expect(holdOn(FULL_MACHINE)).toEqual({ kind: 'slots' })
     expect(unexplainedStall(`#${CARD}: ${UNEXPLAINED_HOLD}`)).toBe(true)
     expect(unexplainedStall(holdReason({ kind: 'slots' }))).toBe(false)
+  })
+
+  it('a stalled card of the lane holds a card behind it by a shared path, and not by a path the declarations call derived', () => {
+    const [derived, written] = ['src/derived.ts', 'src/a.ts']
+    const launches = over([], { overlapDeclarations: () => ({ ...NO_DECLARATIONS, derived: [derived] }) })
+    const touching = (cardId: number, touches: string[]) => {
+      const life = cardLives(over([admitted(1, cardId)])).get(cardId)!
+      return { ...life, lane: 'lane-1', task: { ...life.task!, touches } }
+    }
+    const heldBy = (stalled: string[], waiting: string[]): StartableHold | null => {
+      const holder = touching(OTHER, stalled)
+      return laneHold(launches, touching(CARD, waiting), LANES, [], new Map([['lane-1', [holderOf(holder, holder.task, false)]]]), [])
+    }
+    const held = { kind: 'lane', cardId: OTHER, lane: 'lane-1' }
+
+    expect(heldBy([written], [written, derived])).toEqual(held)
+    expect(heldBy(['src/**'], [written])).toEqual(held)
+    expect(heldBy(['src/**'], [derived])).toBeNull()
+    expect(heldBy([derived], ['src/**'])).toBeNull()
   })
 
   it('the hold of a lane is recorded once under its own key', () => {

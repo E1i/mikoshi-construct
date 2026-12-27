@@ -1,7 +1,9 @@
 import type { LaunchBinding, LaunchPort, LaunchReads } from '../../core/repositories/launch-repository.js'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
-import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
+import { orderDeclarationsAt } from '../../core/order/overlap.js'
+import { LaunchMemory, launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
 import { launchBusOnFakeStore, launchReadsOnFakeStore } from './bus-fake.js'
@@ -11,7 +13,7 @@ import { contract } from './merge-detection.js'
 const FAKE_BUS = launchBusOnFakeStore(Rejection, launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds), file => new DatabaseSync(file))
 
 function boundTo(bus: typeof FAKE_BUS): typeof FAKE_BUS & LaunchBinding {
-  const port: LaunchPort = { ...bus, inForceDecisions, decisionRecordedAfter }
+  const port: LaunchPort = { ...bus, inForceDecisions, decisionRecordedAfter, memory: new LaunchMemory(() => orderDeclarationsAt(process.cwd())) }
   return { ...bus, launches: db => launchRepositoryOf(db, port) }
 }
 
