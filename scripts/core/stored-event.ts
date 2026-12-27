@@ -62,6 +62,7 @@ export const QUEUED = 'queued'
 export const WITHDRAWN = 'withdrawn'
 
 export const OWNER_WAIT_NEEDS = ['decision', 'merge', 'command'] as const
+export const OWNER_WAITS = 'owner_waits'
 export const OPEN_WAIT = 'open'
 export const CLOSED_WAIT = 'closed'
 
