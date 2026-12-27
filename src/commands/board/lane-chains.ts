@@ -37,11 +37,15 @@ export interface LaneChain {
   wait: LaneWait | null
 }
 
+export type LaneTail = Pick<LaneChain, 'lane' | 'rows'>
+
 export interface LaneTree {
   releases: { title: string, left: number }[]
   left: number
   slots: { used: number, total: number | null } | null
   chains: LaneChain[]
+  free: string[]
+  tails: LaneTail[]
 }
 
 export interface LaneCardReads {
@@ -99,7 +103,20 @@ class LaneReading {
     return this.laned.length
   }
 
-  chains(): LaneChain[] {
+  split(released: ReadonlySet<number> | null): Pick<LaneTree, 'chains' | 'free' | 'tails'> {
+    const chains = this.chains()
+    if (released === null)
+      return { chains, free: [], tails: [] }
+    const inView = ({ card, mark }: LaneRow): boolean => mark === 'runs' || released.has(card.id)
+    const lanes = chains.map(({ lane, rows }) => ({ lane, shown: rows.filter(inView), old: rows.filter(row => !inView(row)) }))
+    return {
+      chains: lanes.filter(({ shown }) => shown.length > 0).map(({ lane, shown }) => this.chainOfRows(lane, shown)),
+      free: lanes.filter(({ shown }) => shown.length === 0).map(({ lane }) => lane),
+      tails: lanes.filter(({ old }) => old.length > 0).map(({ lane, old }) => ({ lane, rows: old })),
+    }
+  }
+
+  private chains(): LaneChain[] {
     const lanes = new Map<string, LanedCard[]>()
     for (const card of this.laned)
       lanes.set(card.lane, [...lanes.get(card.lane) ?? [], card])
@@ -120,6 +137,10 @@ class LaneReading {
       const mark = laneMark(card)
       return { card, mark, wait: mark === 'waits' ? this.waitOf(card, ordered[at - 1]) : null }
     })
+    return this.chainOfRows(lane, rows)
+  }
+
+  private chainOfRows(lane: string, rows: LaneRow[]): LaneChain {
     const countOf = (mark: LaneMark): number => rows.filter(row => row.mark === mark).length
     return { lane, rows, running: countOf('runs'), stopped: countOf('stopped'), wait: this.headOf(rows).wait }
   }
@@ -183,11 +204,13 @@ class LaneReading {
 
 export function laneTree(facts: LaneFacts, reads: LaneCardReads): LaneTree {
   const reading = new LaneReading(facts, reads)
+  const plans = facts.goal?.plans ?? []
+  const released = plans.length === 0 ? null : new Set(plans.flatMap(plan => plan.cards.map(({ card }) => card)))
   const launch = facts.slots.find(slot => slot.queue === LAUNCH_QUEUE)
   return {
-    releases: (facts.goal?.plans ?? []).map(plan => ({ title: plan.title, left: plan.remainder })),
+    releases: plans.map(plan => ({ title: plan.title, left: plan.remainder })),
     left: reading.size,
     slots: launch === undefined ? null : { used: launch.used, total: launch.total },
-    chains: reading.chains(),
+    ...reading.split(released),
   }
 }

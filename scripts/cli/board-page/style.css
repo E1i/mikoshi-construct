@@ -330,7 +330,11 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .mtree .none { color: var(--off); }
 .mtree .flat { display: flex; gap: 0.5rem; align-items: center; color: var(--dim); }
 .mtree .flat .flatline-stamp { padding: 0 0.45rem; border-width: 3px; font-size: 0.6rem; transform: rotate(-3deg); }
-.queue { padding: var(--space-s) var(--space-m); }
+.queue-tree { padding: var(--space-s) var(--space-m); }
+.queue-tree p { margin: 0 0 var(--space-xs); }
+.queue-tree .q-head { display: flex; align-items: baseline; gap: 0.45rem; color: var(--text); font-size: 0.8125rem; }
+.queue-tree :is(.q-free, .q-tails) { margin-block-start: var(--space-s); overflow-wrap: anywhere; }
+.queue-tree details[open] > summary > .q-why.d { display: none; }
 .queue-tree :is(.q-name, .q-why) { min-inline-size: 0; overflow-wrap: anywhere; }
 .queue-tree .q-why { margin-inline-start: auto; text-align: end; & + .q-why { margin-inline-start: 0; } &[data-running] { color: var(--ok); } &[data-stopped] { color: var(--signal); } }
 .queue-tree .q-row { display: flex; align-items: baseline; gap: 0.45rem; min-inline-size: 0; color: var(--text); &[data-open]:hover { background: none; box-shadow: none; } &[data-open]:is(:hover, :focus-visible) .q-name { color: var(--amber); } }
@@ -806,6 +810,11 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   & #backlog-scroll, & #backlog-same, & #backlog-find, & .panel-head .meta { display: none; }
 }
 .backlog:not([data-filter="show-gaps"]) :is(#slot-gaps, #gaps-find) { display: none; }
+.backlog[data-filter="show-queue"] {
+  & .chip[href="#show-queue"] { --_bg: var(--wire); --_fg: var(--void); --_bd: var(--wire); }
+  & #backlog-scroll, & #backlog-same, & #backlog-find, & .panel-head .meta { display: none; }
+}
+.backlog:not([data-filter="show-queue"]) #slot-queue { display: none; }
 #gaps-table {
   display: block;
   min-inline-size: 40rem;

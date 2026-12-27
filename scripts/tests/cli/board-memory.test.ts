@@ -254,7 +254,7 @@ describe('the board is given its memory', () => {
       const firstChange = changeLimit(db, 3, NOW)
       admit(db, 4100, NOW)
       projection.project(NOW)
-      expect(shown()).toContain('CHANGES · 1')
+      expect(shown()).toContain('sessions 2 → 3')
       expect(reads.ledgerSince.filter(since => since !== undefined)).toEqual([0])
       const readOnTheFirstTick = reads.ledgerSince.length
 
@@ -262,7 +262,7 @@ describe('the board is given its memory', () => {
       changeLimit(db, 4, later)
       admit(db, 4101, later)
       projection.project(later)
-      expect(shown()).toContain('CHANGES · 2')
+      expect(shown()).toMatch(/sessions 3 → 4.*sessions 2 → 3/)
       expect(reads.limitsFrom).toEqual([1, firstChange + 1])
       expect(reads.overheadsMade()).toBe(1)
       expect(reads.ledgerSince.slice(readOnTheFirstTick).filter(since => since !== undefined)).toEqual([firstChange + 1])

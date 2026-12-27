@@ -41,13 +41,26 @@ describe('the CONFIG tree', () => {
     expect(html).not.toMatch(/<input|<button|class="step"/)
   })
 
-  it('a branch CHANGES · N lists every change, newest first, with who and the time', () => {
+  it('a change of a limit stands with who made it and the time, the newest first', () => {
     const later: LimitChangeRow = { id: 9, at: '2026-12-09T11:30:00.000Z', who: 'miko', key: 'reviewModel', was: null, became: 'opus' }
     const html = configCell(reading({ present: true, values: { sessions: 3 } }, [CHANGE, later]), WORDS)
-    expect(html).toContain('<li class="cfg-changes"><details><summary><span class="d">CHANGES · 2</span></summary>')
     expect(html.indexOf('review model default → opus')).toBeLessThan(html.indexOf('sessions 2 → 3'))
     expect(html).toContain('owner · 10:04')
     expect(html).toContain('miko · 11:30')
+  })
+
+  it('of five limit changes the last three are shown and two stand behind the counter', () => {
+    const changes = [1, 2, 3, 4, 5].map((became): LimitChangeRow => ({ ...CHANGE, id: became, was: became - 1, became }))
+    const shiftsIn = (html: string): string[] => [...html.matchAll(/sessions (\d → \d)/g)].map(match => match[1]!)
+    const html = configCell(reading({ present: true, values: { sessions: 5 } }, changes), WORDS)
+    const [shown, folded] = html.split('<li class="cfg-changes"><details><summary>')
+    expect(shiftsIn(shown!)).toEqual(['4 → 5', '3 → 4', '2 → 3'])
+    expect(folded).toMatch(/^<span class="d">OLDER CHANGES · 2<\/span><\/summary>/)
+    expect(shiftsIn(folded!)).toEqual(['1 → 2', '0 → 1'])
+
+    const three = configCell(reading({ present: true, values: { sessions: 3 } }, changes.slice(0, 3)), WORDS)
+    expect(shiftsIn(three)).toEqual(['2 → 3', '1 → 2', '0 → 1'])
+    expect(three).not.toContain('cfg-changes')
   })
 
   it('without limit.json shows the dashed NO limit.json · DEFAULTS chip, every value the default and no CHANGES', () => {
@@ -58,7 +71,7 @@ describe('the CONFIG tree', () => {
     expect(rowOf(html, 'loadPerCore')).toContain('<b class="cfg-v">1</b><span class="cfg-why">default · DEFAULT_LOAD_PER_CORE</span>')
     expect(rowOf(html, 'workers')).toContain('default · no cap')
     expect(rowOf(html, 'reviewModel')).toContain('default · the client picks')
-    expect(html).not.toContain('CHANGES')
+    expect(html).not.toContain('cfg-change')
   })
 
   it('shows CONSTRUCT_REVIEW_MODEL as an override over limit.json', () => {
