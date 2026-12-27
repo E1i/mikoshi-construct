@@ -326,6 +326,7 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
     ...contract,
     ...roundReadsOnFakeStore(rejection),
     unendedWindowShardRows: shardReadsOnFakeStore(rejection).unendedWindowShardRows,
+    unspentShardRows: shardReadsOnFakeStore(rejection).unspentShardRows,
     holdsOf: cardBusOf,
     cardsOf: cardBusOf,
     launch,

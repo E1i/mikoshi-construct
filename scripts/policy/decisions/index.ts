@@ -8,6 +8,8 @@ import { DECISIONS_FILE, termOf, withoutSource } from './decisions.js'
 
 export type InForceDecision = ScopedDecision
 
+export const DROPPED_BY_THE_OWNER = 'dropped'
+
 interface RecordedWords {
   decisionId: number
   text: string
@@ -147,9 +149,10 @@ function foldDecisionsImported(decisions: DecisionRepository, event: StoredEvent
 
 function foldDecisionExpired(decisions: DecisionRepository, event: StoredEvent): void {
   const actor = decisions.actorOf(event.id)
-  if (actor !== decisions.netwatch)
-    reject(`${DECISION_EXPIRED} is ${decisions.netwatch}'s, not ${actor}'s`)
-  const decisionId = payloadOf(event).decision_id
+  const { decision_id: decisionId, reason } = payloadOf(event)
+  const writer = reason === DROPPED_BY_THE_OWNER ? OWNER : decisions.netwatch
+  if (actor !== writer)
+    reject(`${DECISION_EXPIRED} is ${writer}'s, not ${actor}'s`)
   if (!isPositiveInteger(decisionId))
     reject('decision_id is not a positive integer')
   decisions.remove(decisionId)

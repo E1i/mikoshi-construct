@@ -15,7 +15,7 @@ import { holdEndOf } from '../core/card-hold.js'
 import { STANDING_FLAG } from '../core/consumer-commands.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from '../core/events.js'
 import { machineDir } from '../core/machine-sessions.js'
-import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
+import { BUS_REQUEST_COMMAND, DECISIONS_DROP_REQUEST, decisionsDropAskOf } from '../core/owner-commands.js'
 import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
@@ -39,7 +39,7 @@ const PLAN_FLAGS = ['op', 'plan', 'title', 'goal', 'file', 'gate', 'card'] as co
 const DECISION_FLAGS: ReadonlyMap<string, string> = new Map([['--card', 'cards'], ['--supersedes', 'supersedes'], ['--release', 'release'], ['--until', 'until'], ['--from', 'from']])
 export const REQUEST_RULE = 'window_request'
 export const PREFIX = '[bus:request] '
-export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--clear-unclear <field>]... [--revive] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] [--option "<label>: <effect>"]... [--recommended <option number>] | owner.wait.close --id Q<N> --answer "<option> [comment]" | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--release <plan id>] [--until <YYYY-MM-DDTHH:MMZ>] [${STANDING_FLAG}] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] [--until <ISO time with its zone>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()} | ${LIMIT_USAGE}`
+export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--clear-unclear <field>]... [--revive] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] [--option "<label>: <effect>"]... [--recommended <option number>] | owner.wait.close --id Q<N> --answer "<option> [comment]" | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--release <plan id>] [--until <YYYY-MM-DDTHH:MMZ>] [${STANDING_FLAG}] "[owner] <decision>" | ${DECISIONS_DROP_REQUEST} D-N [D-M ...] [--reason "<why>"] [--yes] | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] [--until <ISO time with its zone>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()} | ${LIMIT_USAGE}`
 
 const BY_HAND = 'by-hand'
 const SQLITE_BUSY = 5
@@ -277,6 +277,10 @@ export function requestOf(argv: readonly string[]): RequestPayload | null {
   }
   if (kind === 'decisions:add')
     return decisionRequestOf(argv)
+  if (kind === DECISIONS_DROP_REQUEST) {
+    const ask = decisionsDropAskOf(argv.slice(1))
+    return ask === null ? null : { kind, decisions: ask.decisions, ...(ask.reason === null ? {} : { reason: ask.reason }), ...(ask.yes ? { yes: true } : {}) }
+  }
   if (kind === 'hold' || kind === 'release') {
     const card = cardIdOf(flag(argv, '--card'))
     const reason = flag(argv, '--reason')

@@ -82,7 +82,7 @@
 
 **Решения owner:**
 
-`decision.recorded {decision_id, text, scope, source:"owner", supersedes?, release?, standing?}` — только через команду владельца; `release` — id открытого плана, `standing: true` — постоянное правило без срока. Свёртка кладёт строку в таблицу `decisions` и удаляет строки, которые новое решение заменяет. `decision.expired {decision_id, reason}` — пишет netwatch на следующем тике после конца решения, свёртка удаляет строку; `reason`: `until` — прошёл срок, `release` — план релиза закрыт, `cards` — все карты решения закончились, `archived` — строка, которую прежняя версия хранила в архиве, один раз при открытии шины. `shard.issued {run, id}`, `shard.used`.
+`decision.recorded {decision_id, text, scope, source:"owner", supersedes?, release?, standing?}` — только через команду владельца; `release` — id открытого плана, `standing: true` — постоянное правило без срока. Свёртка кладёт строку в таблицу `decisions` и удаляет строки, которые новое решение заменяет. `decision.expired {decision_id, reason, owner_reason?}` — пишет netwatch на следующем тике после конца решения, свёртка удаляет строку; `reason`: `until` — прошёл срок, `release` — план релиза закрыт, `cards` — все карты решения закончились, `archived` — строка, которую прежняя версия хранила в архиве, один раз при открытии шины; `dropped` — решение снял owner, это событие пишется от его имени, а `owner_reason` хранит его причину, если он её назвал. Запрос `window.request {kind:"decisions:drop", decisions[], reason?, yes?}` пишет `pnpm decisions:drop` из терминала owner; обработчик тратит слово из канала owner и без него отказывает, а решение, которым пользуется механизм, без `yes` остаётся в силе. `shard.issued {run, id}`, `shard.used`.
 
 ## 5. Автомат карты
 
