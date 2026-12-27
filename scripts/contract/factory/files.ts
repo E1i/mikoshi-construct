@@ -1,7 +1,9 @@
+import type { Constants } from './scan-memory.js'
 import type { ParsedFile } from './walk.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { ScanMemory } from './scan-memory.js'
 import { eachNode } from './walk.js'
 
 export const FILES_VERSION = 1
@@ -64,37 +66,23 @@ function segmentsOf(file: string): string[] {
   return file.replace(HOME_PREFIX, '').split(TABLE_PATH)[0]!.split('/').filter(segment => segment !== '')
 }
 
-type Constants = ReadonlyMap<string, string>
-
 function calleeName(node: ts.CallExpression): string | null {
   const callee = node.expression
   return ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : null
 }
 
-const literalsRead = new WeakMap<ts.SourceFile, string[]>()
-
-function literalsOf(source: ts.SourceFile): string[] {
-  const read = literalsRead.get(source)
-  if (read !== undefined)
-    return read
+function readLiterals(source: ts.SourceFile): readonly string[] {
   const literals: string[] = []
   eachNode(source, (node) => {
     const text = literalText(node)
     if (text !== null)
       literals.push(text)
   })
-  literalsRead.set(source, literals)
   return literals
 }
 
-const constantsRead = new WeakMap<ts.SourceFile, Constants>()
-
-function constantsOf(source: ts.SourceFile): Constants {
-  const read = constantsRead.get(source)
-  if (read !== undefined)
-    return read
+function readConstants(source: ts.SourceFile): Constants {
   const constants = new Map<string, string>()
-  constantsRead.set(source, constants)
   eachNode(source, (node) => {
     if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || node.initializer === undefined)
       return
@@ -142,13 +130,13 @@ function namedPath(text: string): string | null {
   return HOME_ROOTS.has(segments[0]!) && segments.length > 1 && segments[1] !== '' && !text.includes(' ') ? text.replace(/\/+$/, '') : null
 }
 
-export function namedFiles(files: readonly ParsedFile[]): Map<string, string[]> {
+export function namedFiles(files: readonly ParsedFile[], memory: ScanMemory): Map<string, string[]> {
   const found = new Map<string, string[]>()
   const add = (name: string, file: string): void => {
     found.set(name, [...new Set([...found.get(name) ?? [], file])].sort())
   }
   for (const { file, source } of files) {
-    const constants = constantsOf(source)
+    const constants = memory.constantsOf(source, readConstants)
     eachNode(source, (node) => {
       const built = ts.isCallExpression(node) ? builtPath(node, constants) : null
       if (built !== null)
@@ -184,8 +172,8 @@ function namesThePath(text: string, names: readonly string[]): boolean {
 
 type Names = (node: ts.Node) => boolean
 
-function namesIn(source: ts.SourceFile, names: readonly string[]): Names {
-  const constants = constantsOf(source)
+function namesIn(source: ts.SourceFile, names: readonly string[], memory: ScanMemory): Names {
+  const constants = memory.constantsOf(source, readConstants)
   return (node) => {
     const built = ts.isCallExpression(node) ? builtPath(node, constants) : null
     if (built !== null && namesThePath(built, names))
@@ -314,12 +302,12 @@ export interface FileReading {
   writers: string[]
 }
 
-function tableReading(table: string, files: readonly ParsedFile[], statements: RegExp = TABLE_WRITE): FileReading {
+function tableReading(table: string, files: readonly ParsedFile[], memory: ScanMemory, statements: RegExp = TABLE_WRITE): FileReading {
   const namedIn = new Set<string>()
   const writers = new Set<string>()
   const named = tableNamed(table)
   for (const { file, source } of files) {
-    for (const text of literalsOf(source).filter(literal => named.test(literal))) {
+    for (const text of memory.literalsOf(source, readLiterals).filter(literal => named.test(literal))) {
       namedIn.add(file)
       if (writesTable(text, table, statements))
         writers.add(file)
@@ -338,18 +326,18 @@ function spellsAPath(text: string, spelled: readonly string[]): boolean {
   return spelled.some(spelling => text.includes(spelling))
 }
 
-export function readingOf(entry: HomeFile, files: readonly ParsedFile[]): FileReading {
+export function readingOf(entry: HomeFile, files: readonly ParsedFile[], memory: ScanMemory): FileReading {
   const table = tableOf(entry)
   if (table !== null)
-    return tableReading(table, files)
+    return tableReading(table, files, memory)
   const tooling = files.filter(({ file }) => !file.startsWith(CONTRACT_TOOLING))
   const spelledAs = spellings(entry.names)
   const spelled = tooling.filter(({ source }) => spellsAPath(source.text, spelledAs))
   const exported = new Set<string>()
   for (const { source } of spelled)
-    exportedCarriers(source, namesIn(source, entry.names)).forEach(name => exported.add(name))
+    exportedCarriers(source, namesIn(source, entry.names, memory)).forEach(name => exported.add(name))
   const scanned = tooling.filter(({ source }) => spellsAPath(source.text, spelledAs) || [...importedNames(source)].some(name => exported.has(name)))
-  const matchers = new Map(scanned.map(({ file, source }) => [file, namesIn(source, entry.names)]))
+  const matchers = new Map(scanned.map(({ file, source }) => [file, namesIn(source, entry.names, memory)]))
   const namedIn = new Set<string>()
   const definedIn = new Set<string>()
   const writers = new Set<string>()
@@ -371,10 +359,10 @@ export function readingOf(entry: HomeFile, files: readonly ParsedFile[]): FileRe
   return { namedIn: [...namedIn].sort(), definedIn: [...definedIn].sort(), writers: [...writers].sort() }
 }
 
-function eventEmitters(event: string, files: readonly ParsedFile[]): string[] {
+function eventEmitters(event: string, files: readonly ParsedFile[], memory: ScanMemory): string[] {
   const holders = new Set<string>()
   for (const { source } of files) {
-    for (const [name, value] of constantsOf(source)) {
+    for (const [name, value] of memory.constantsOf(source, readConstants)) {
       if (value === event)
         holders.add(name)
     }
@@ -392,8 +380,8 @@ function eventEmitters(event: string, files: readonly ParsedFile[]): string[] {
   return [...emitters].sort()
 }
 
-function sourceWriters(source: Exclude<FileSource, { kind: 'owner' }>, files: readonly ParsedFile[]): string[] {
-  return source.kind === 'event' ? eventEmitters(source.name, files) : tableReading(source.name, files, ROW_WRITE).writers
+function sourceWriters(source: Exclude<FileSource, { kind: 'owner' }>, files: readonly ParsedFile[], memory: ScanMemory): string[] {
+  return source.kind === 'event' ? eventEmitters(source.name, files, memory) : tableReading(source.name, files, memory, ROW_WRITE).writers
 }
 
 function sourceOf(entry: HomeFile, sources: FileSources): string {
@@ -425,10 +413,10 @@ function declaredOwner(entry: HomeFile, { namedIn, writers }: FileReading, direc
   return owner
 }
 
-function ownerOf(entry: HomeFile, reading: FileReading, files: readonly ParsedFile[]): string {
+function ownerOf(entry: HomeFile, reading: FileReading, files: readonly ParsedFile[], memory: ScanMemory): string {
   const { namedIn, definedIn, writers } = reading
   if (entry.source.kind !== 'owner') {
-    const owner = singleWriter(`${entry.source.kind} ${entry.source.name}, the source of ${entry.path},`, sourceWriters(entry.source, files))
+    const owner = singleWriter(`${entry.source.kind} ${entry.source.name}, the source of ${entry.path},`, sourceWriters(entry.source, files, memory))
     if (owner === undefined)
       throw new Error(`${entry.path} is a view of the ${entry.source.kind} ${entry.source.name}, which no module writes`)
     return owner
@@ -457,9 +445,9 @@ export function unrecorded(named: Map<string, string[]>, entries: readonly HomeF
     .sort()
 }
 
-export function fileEntry(entry: HomeFile, files: readonly ParsedFile[], sources: FileSources): FileEntry {
-  const reading = readingOf(entry, files)
-  return { owner: ownerOf(entry, reading, files), source: sourceOf(entry, sources), derived: entry.source.kind !== 'owner', directory: isDirectory(entry), writers: reading.writers, namedIn: reading.namedIn }
+export function fileEntry(entry: HomeFile, files: readonly ParsedFile[], sources: FileSources, memory: ScanMemory): FileEntry {
+  const reading = readingOf(entry, files, memory)
+  return { owner: ownerOf(entry, reading, files, memory), source: sourceOf(entry, sources), derived: entry.source.kind !== 'owner', directory: isDirectory(entry), writers: reading.writers, namedIn: reading.namedIn }
 }
 
 const FILES_TABLE = 'files.json'
@@ -479,11 +467,12 @@ function homeFile({ path: file, names, source = { kind: 'owner' }, owner }: Tabl
 export const HOME_FILES: readonly HomeFile[] = (JSON.parse(readFileSync(path.join(import.meta.dirname, FILES_TABLE), 'utf8')) as TableRow[]).map(homeFile)
 
 export function filesSection(files: readonly ParsedFile[], sources: FileSources, entries: readonly HomeFile[] = HOME_FILES): FilesSection {
-  const missing = unrecorded(namedFiles(files), entries, sources)
+  const memory = new ScanMemory()
+  const missing = unrecorded(namedFiles(files, memory), entries, sources)
   if (missing.length > 0)
     throw new Error(`a file in the home directory or under .construct has no entry in ${FILES_MODULE}: ${missing.join('; ')}`)
   return {
     filesVersion: FILES_VERSION,
-    entries: Object.fromEntries(entries.map(entry => [entry.path, fileEntry(entry, files, sources)])),
+    entries: Object.fromEntries(entries.map(entry => [entry.path, fileEntry(entry, files, sources, memory)])),
   }
 }

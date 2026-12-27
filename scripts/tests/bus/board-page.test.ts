@@ -474,11 +474,12 @@ describe('board.html', () => {
     expect(rows).toEqual(expected)
     const states = [...new Set(expected.map(row => row.state))]
     expect(states.length).toBeGreaterThan(1)
-    for (const state of states) {
+    for (const state of states.filter(each => each !== QUEUE_STAGE)) {
       expect(html).toContain(`<a class="chip" href="#show-${state.replace(/\W/g, '_')}">${state}</a>`)
       expect(html).toContain(filterRule(state))
       expect(filterRule(state)).toContain(`tr[data-card]:not([data-stage="${state}"])`)
     }
+    expect(html).not.toContain(filterRule(QUEUE_STAGE))
     expect(html).toContain('<a class="chip" href="#show-all">all</a>')
     expect(html).toContain('<tr data-card="864" data-stage="merged" data-open="card-864" tabindex="0" aria-haspopup="dialog"><td data-col="card" data-value="#864" class="id">#864</td><td data-col="slug" data-value="old-lease" class="slug">old-lease</td><td data-col="kind" data-value="implement">implement</td><td data-col="contour" data-value="unknown"><button type="button" class="contour" data-keep="unknown" aria-pressed="false">unknown</button></td><td data-col="size" data-value="M">M</td><td data-col="path" data-value="cheap">cheap</td><td data-col="gate" data-value="owner">owner</td><td data-col="depends" data-value="#860"><span class="capped"><span>#860</span></span></td><td data-col="blocks" data-value="—">—</td>')
     expect(html).toMatch(/<tr data-card="861"[^\n]*?<td data-col="contour" data-value="board">/)
@@ -509,7 +510,7 @@ describe('board.html', () => {
     }
   })
 
-  it('the CONFIG tree under DAEMONS counts CHANGES from the machine.limit events of the bus', () => {
+  it('the CONFIG tree under DAEMONS shows the machine.limit events of the bus', () => {
     const machine = mkdtempSync(path.join(tmpdir(), 'board-config-machine-'))
     writeFileSync(path.join(machine, MACHINE_LIMIT_FILE), JSON.stringify({ sessions: 3 }))
     vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
@@ -517,7 +518,8 @@ describe('board.html', () => {
       { ts: minutesAgo(4), type: MACHINE_LIMIT_CHANGED, card: null, payload: JSON.stringify({ who: 'owner', key: 'sessions', was: 2, became: 3 }) },
       { ts: minutesAgo(2), type: MACHINE_LIMIT_CHANGED, card: null, payload: JSON.stringify({ who: 'miko', key: 'reviewModel', was: null, became: 'opus' }) },
     ]))
-    expect(html).toContain('<span class="d">CHANGES · 2</span>')
+    expect(html.match(/<li class="cfg-change">/g)).toHaveLength(2)
+    expect(html).not.toContain('CHANGES ·')
     expect(html).toContain('sessions 2 → 3')
     expect(html).toContain('review model default → opus')
   })
