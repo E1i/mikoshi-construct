@@ -82,6 +82,7 @@ function roundsInMemory(worktree: string, stop: Record<string, unknown>) {
     decisionLinesOf: () => [],
     latestWidenStopOf: () => null,
     onAnOldCardBody: () => false,
+    answeredCauseOf: () => null,
     isStaleLease: error => error instanceof StaleLease,
   } as Partial<AnswerRounds> as AnswerRounds
   return { answers, writes, log }
