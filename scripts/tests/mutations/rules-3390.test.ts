@@ -7,8 +7,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { OWNER_ITSELF } from '../../owner/channel.js'
-import { dropBeforeTheBus, requestDropFromOwnerShell } from '../../policy/decisions-drop.js'
+import { OWNER_ITSELF, sayToOwnerChannel } from '../../owner/channel.js'
+import { dropBeforeTheBus } from '../../owner/drop-door.js'
+import { requestDropFromOwnerShell } from '../../policy/decisions-drop.js'
 import { dropPlanOf } from '../../policy/decisions-in-use.js'
 import { predict } from '../../policy/morse/predict.js'
 import { PORT_START, portStartsOn } from '../../policy/port-starts.js'
@@ -52,7 +53,7 @@ function beforeTheBus(args: readonly string[]): Said {
 function fromTheShell(args: readonly string[], runCode = 0): Said {
   const [out, err]: [string[], string[]] = [[], []]
   const requests: DropRequests = { ...NOTHING_IN_USE, decisionsInForceAt: () => IN_FORCE }
-  const code = requestDropFromOwnerShell(args, USAGE, path.join(world, 'answers'), requests, NOW, line => out.push(line), line => err.push(line), () => runCode)
+  const code = requestDropFromOwnerShell(args, USAGE, text => sayToOwnerChannel(path.join(world, 'answers'), text, NOW), requests, NOW, line => out.push(line), line => err.push(line), () => runCode)
   return { code, out, err }
 }
 
