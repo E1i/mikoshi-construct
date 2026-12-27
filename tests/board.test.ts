@@ -1,4 +1,4 @@
-import type { BusReader } from '../src/commands/board/bus.js'
+import type { BoardBusReader } from '../src/commands/board/bus.js'
 import type { Theme } from '../src/ui/theme.js'
 import type { SeedCard } from './board/bus-fixture.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -61,7 +61,7 @@ interface RenderOptions {
   all?: boolean
   staleHours?: number
   theme?: Theme
-  bus?: BusReader
+  bus?: BoardBusReader
   version?: string
   mode?: string
   geek?: boolean
@@ -87,7 +87,7 @@ function card(id: number, state: string, lane: string | null, name: string): See
   return { id, state, lane, line: `card: #${id} ${name}` }
 }
 
-function busAt(file: string): BusReader {
+function busAt(file: string): BoardBusReader {
   return busReaderAt(file, () => NOW)
 }
 

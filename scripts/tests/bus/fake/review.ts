@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardTransitions, BusLease, BusQueueName, BusReadOnlyPort } from '../../../core/bus-contract.js'
+import type { BusCardTransitions, BusLease, BusQueueName, ReadOnlyBusAccess } from '../../../core/bus-contract.js'
 import type { PullRequestRecordsPort, VerdictPort, verdictRecordsOf } from '../../../core/repositories/pull-request-repository.js'
 import type { ReviewReadPort, ReviewRepository, reviewRepositoryOf, ReviewRules, ReviewStartPort, ReviewTaskBus } from '../../../core/repositories/review-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
@@ -189,7 +189,7 @@ export interface FakeReviewRunWiring {
   open: (file: string) => DatabaseSync
   stamp: EventsStampOnFakeStore
   silentMs: number
-  portAt: (busPath: string) => BusReadOnlyPort
+  portAt: (busPath: string) => ReadOnlyBusAccess
   failed: typeof ReviewFailed
   worker: Pick<typeof reviewWorkerModule, 'dryRunLines' | 'planned' | 'releasedLines' | 'reviewMode' | 'ShadowNotClean'>
   shapes: Pick<typeof identifierShapes, 'cardIdOfDescription' | 'prBodySha'>
@@ -203,11 +203,11 @@ export interface FakeDryRun extends Pick<ReviewRunOnFakeStore, 'gitHub' | 'revie
   keep?: KeepDryRun
 }
 
-export function busCardBodyOnFakeStore(rejection: RejectionClass, portAt: (busPath: string) => BusReadOnlyPort, busPath: string): CardBodyOf {
+export function busCardBodyOnFakeStore(rejection: RejectionClass, portAt: (busPath: string) => ReadOnlyBusAccess, busPath: string): CardBodyOf {
   return cardId => portAt(busPath)<string | null>(null, db => cardBodyIn(new BusFakeStore(db, rejection), cardId))
 }
 
-export function sparingLiveLeasesOnFakeStore(rejection: RejectionClass, portAt: (busPath: string) => BusReadOnlyPort, busPath: string, tools: TreeTools): TreeTools {
+export function sparingLiveLeasesOnFakeStore(rejection: RejectionClass, portAt: (busPath: string) => ReadOnlyBusAccess, busPath: string, tools: TreeTools): TreeTools {
   return {
     ...tools,
     worktrees: (repo) => {

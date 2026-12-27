@@ -16,7 +16,7 @@ flowchart LR
   end
   subgraph b_fold["Fold · bus.db"]
     releasewaits["releaseWaitsTick · one owner wait per red release.run and per red main sha · the supervisor's order tick"]
-    requests["WindowRequests.run · the window requests"]
+    requests["WindowRequestRunner.run · the window requests"]
     reduce["reduce → reducer.reduced"]
     sliceparents["sliceParentsOnce · slice.parents.backfilled, once"]
     queues["deriveQueues · superseded and queued tasks"]

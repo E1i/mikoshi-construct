@@ -28,7 +28,7 @@ const PATTERNS: Record<LivenessKind, RegExp> = {
   'pid-file': /\.pid['"`]|\bpid[-_]?file\b/i,
   'kill': /(?<![\w.])kill\(|\bprocess\.kill\(|\bchild\w*\.kill\(|['"`]p?kill['"`\s]|\bkillall\b/,
   'imported-judge': /\bimport\s*\{[^}]*\b(?:alive|isAlive)\b[^}]*\}\s*from\b/,
-  'live-session': /\b(?:function|const|let)\s+(?:liveSession(?!s\b)\w*|isSessionAlive|sessionLiveness)\b/,
+  'live-session': /\b(?:function|const|let)\s+(?:liveSession(?!s\b)\w*|sessionGroupLives|markedSessionRuns|sessionLiveness|isSessionAlive)\b/,
 }
 
 export const { sorted: sortedLivenessSites, unrecorded: unrecordedLivenessSites, stale: staleLivenessSites } = knownSiteRatchet<LivenessSite>(site => `${site.file} ${site.kind}`)

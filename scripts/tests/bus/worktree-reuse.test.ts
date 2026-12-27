@@ -3,7 +3,7 @@ import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { TreeDeps } from '../../ports/worktree.js'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,7 +20,7 @@ import { EndedCardTrees, gitWorktrees, recordEndedTrees } from '../../nodes/clos
 import { ShiftCardStarter, staleTreeLine } from '../../nodes/launch/launch-starter.js'
 import { GIT_TREE_TOOLS, ReviewTrees } from '../../nodes/review/review-trees.js'
 import { gitCardTrees } from '../../ports/card-tree.js'
-import { cutTree, FREE_TREE_CAPACITY, FREE_TREES, pnpmInstall } from '../../ports/worktree.js'
+import { cutTree, FREE_TREE_CAPACITY, FREE_TREES, LEAVING_TREES, parkTree, pnpmInstall, takeFreeTree } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
@@ -194,6 +194,156 @@ describe('a card takes a tree from the pool the close fills', () => {
     vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`)
     pnpmInstall(root, ['install', '--frozen-lockfile'])
     expect(readFileSync(said, 'utf8')).toBe('install --frozen-lockfile --config.packageImportMethod=hardlink\n')
+  })
+})
+
+describe('a tree in the middle of its move keeps its git record', () => {
+  function pruningMidMove(cwd: string, args: string[]): string {
+    if (args[0] === 'worktree' && args[1] === 'move') {
+      const [from, to] = args.slice(-2) as [string, string]
+      renameSync(from, to)
+      git(repo, ['worktree', 'prune'])
+      renameSync(to, from)
+    }
+    return git(cwd, args)
+  }
+
+  function recordOf(tree: string): string {
+    return readFileSync(path.join(tree, '.git'), 'utf8').replace('gitdir:', '').trim()
+  }
+
+  it('a prune between the rename and the new record drops neither a parked nor a taken tree', () => {
+    const first = cut(FIRST).worktree
+    const parked = parkTree(pruningMidMove, repo, first, FREE_TREE_CAPACITY)
+    expect(parked).toBe(path.join(home, FREE_TREES, String(FIRST)))
+    expect(listed(repo)).toContain(parked)
+
+    const second = cut(SECOND, [], [], { git: pruningMidMove })
+
+    expect(second.how).toContain('reused a free tree')
+    expect(listed(repo)).toContain(second.worktree)
+    expect(existsSync(path.join(recordOf(second.worktree), 'locked'))).toBe(false)
+  })
+
+  const MOVING = 'the tree pool is moving this tree\n'
+  const LONG_AGO = new Date(Date.now() - 60 * 60 * 1000)
+
+  it('a tree another move or a person locked is not taken, and a pass of the close node frees the tree of a move that died', () => {
+    const first = cut(FIRST).worktree
+    const parked = parkTree(git, repo, first, FREE_TREE_CAPACITY)!
+    const target = path.join(home, String(SECOND))
+    const take = (): boolean => takeFreeTree(git, repo, target, () => {})
+    const lock = path.join(recordOf(parked), 'locked')
+
+    writeFileSync(lock, 'kept by a person\n')
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    sweep()
+    expect(take()).toBe(false)
+    writeFileSync(lock, MOVING)
+    sweep()
+    expect(take()).toBe(false)
+    expect(existsSync(parked)).toBe(true)
+
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    sweep()
+    expect(take()).toBe(true)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  it('a taker that loses leaves the lock of the winner in place, however the two interleave', () => {
+    const parked = parkTree(git, repo, cut(FIRST).worktree, FREE_TREE_CAPACITY)!
+    const lock = path.join(recordOf(parked), 'locked')
+    const winner = path.join(home, String(SECOND))
+    const losers: boolean[] = []
+    const racing = (cwd: string, args: string[]): string => {
+      if (args[0] === 'worktree' && args[1] === 'move') {
+        const loserMoves = (loserCwd: string, loserArgs: string[]): string => {
+          if (loserArgs[0] === 'worktree' && loserArgs[1] === 'move')
+            throw new Error('the winner has the tree')
+          return git(loserCwd, loserArgs)
+        }
+        losers.push(takeFreeTree(loserMoves, repo, path.join(home, '1703'), () => {}))
+        expect(readFileSync(lock, 'utf8')).toBe(MOVING)
+        utimesSync(lock, LONG_AGO, LONG_AGO)
+        losers.push(takeFreeTree(loserMoves, repo, path.join(home, '1703'), () => {}))
+        expect(readFileSync(lock, 'utf8')).toBe(MOVING)
+        return pruningMidMove(cwd, args)
+      }
+      return git(cwd, args)
+    }
+
+    expect(takeFreeTree(racing, repo, winner, () => {})).toBe(true)
+    expect(losers).toEqual([false, false])
+    expect(listed(repo)).toContain(winner)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  it('a move that died on its way to a card path does not block the next cut of that path', () => {
+    const { worktree } = cut(FIRST)
+    const lock = path.join(recordOf(worktree), 'locked')
+    git(worktree, ['checkout', '-q', '--detach'])
+    writeFileSync(lock, MOVING)
+    expect(() => gitWorktrees(repo).remove(worktree)).toThrow(/locked working tree/)
+    gitWorktrees(repo).removeDirectory(worktree)
+
+    sweep()
+    expect(listed(repo)).toContain(worktree)
+
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    sweep()
+    expect(listed(repo)).not.toContain(worktree)
+    expect(cut(FIRST).how).toContain('cut ')
+  })
+
+  it('an ended card whose tree a dead move left locked is removed by git, with its record', () => {
+    const { worktree } = cut(FIRST)
+    const lock = path.join(recordOf(worktree), 'locked')
+    writeFileSync(lock, MOVING)
+    utimesSync(lock, LONG_AGO, LONG_AGO)
+    started(FIRST, worktree)
+    closedEvent(FIRST)
+
+    sweep()
+
+    expect(existsSync(worktree)).toBe(false)
+    expect(listed(repo)).not.toContain(worktree)
+  })
+
+  it('the leftover pass of the review removes a tree its dead process left locked in a move', () => {
+    const dir = path.join(root, 'reviews')
+    const tree = path.join(dir, 'session-2')
+    git(repo, ['worktree', 'add', '-q', '--detach', tree])
+    writeFileSync(path.join(recordOf(tree), 'locked'), MOVING)
+    expect(new ReviewTrees(repo, dir, { ...GIT_TREE_TOOLS, prepare: () => {} }).clearLeftovers()).toEqual([{ path: tree, left: null }])
+    expect(listed(repo)).not.toContain(tree)
+  })
+
+  it('no tree is moved onto a path git holds a record for, even when nothing stands there', () => {
+    const first = cut(FIRST).worktree
+    const second = cut(SECOND).worktree
+    const parked = parkTree(git, repo, first, FREE_TREE_CAPACITY)!
+    renameSync(second, path.join(root, 'mid-move'))
+
+    expect(takeFreeTree(git, repo, second, () => {})).toBe(false)
+    expect(listed(repo)).toEqual(expect.arrayContaining([parked, second]))
+
+    renameSync(path.join(root, 'mid-move'), second)
+    renameSync(parked, path.join(root, 'mid-move'))
+    const again = path.join(root, 'elsewhere', String(FIRST))
+    mkdirSync(path.dirname(again))
+    git(repo, ['worktree', 'move', second, again])
+    renameSync(again, path.join(home, String(FIRST)))
+    git(repo, ['worktree', 'repair', path.join(home, String(FIRST))])
+    expect(parkTree(git, repo, path.join(home, String(FIRST)), FREE_TREE_CAPACITY)).toBeNull()
+    expect(listed(repo)).toContain(parked)
+  })
+
+  it('the leftover pass of the review leaves the place of the pool alone', () => {
+    const dir = path.join(root, 'reviews')
+    const leaving = path.join(dir, LEAVING_TREES, 'session-1')
+    git(repo, ['worktree', 'add', '-q', '--detach', leaving])
+    expect(new ReviewTrees(repo, dir, { ...GIT_TREE_TOOLS, prepare: () => {} }).clearLeftovers()).toEqual([])
+    expect(existsSync(leaving)).toBe(true)
   })
 })
 

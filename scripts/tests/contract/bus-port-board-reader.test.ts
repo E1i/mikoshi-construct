@@ -17,7 +17,7 @@ const PORT = 'BoardBus'
 const BUS_CONTRACT_BUILDER = 'scripts/core/bus-adapter.ts'
 const BUS_WRITER = 'scripts/core/db.ts'
 const OWNED_SHAPES = ['OwnerWait', 'OwnerWaitNeed', 'BusDb']
-const READER = 'BusReader'
+const READER = 'BoardBusReader'
 
 interface Imported {
   target: string

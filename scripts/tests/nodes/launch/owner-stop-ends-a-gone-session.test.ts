@@ -1,5 +1,5 @@
 import type { StartedCard } from '../../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../../nodes/restart/chain-process.js'
 import type { RequestOutcome } from '../../../window/window-requests.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -96,7 +96,7 @@ function launchPass(made: Room): number[] {
   const refuse = (): never => {
     throw new Error('a stopped card starts no session')
   }
-  const processes: ProcessTable = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
+  const processes: ProcessControl = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
   const starter = {
     start: refuse,
     stop: (card: StartedCard) => {

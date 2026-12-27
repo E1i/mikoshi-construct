@@ -1,5 +1,5 @@
 import type { StartedCard } from '../../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../../nodes/restart/chain-process.js'
 import type { ThermalLevel } from '../../../ports/host-thermal.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -67,7 +67,7 @@ class Host {
     const refuse = (): never => {
       throw new Error('a held host starts no session')
     }
-    const processes: ProcessTable = { commandLine: () => this.live ? `session ${SESSION}` : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => this.live ? `session ${SESSION}` : null, signalGroup: () => {} }
     const stop = (card: StartedCard): void => {
       this.killed.push(card.pid)
       this.live = this.survives

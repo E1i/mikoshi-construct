@@ -1,4 +1,4 @@
-import type { CiState, ReleaseRun, RollupCheck } from '../../ports/ci-reading.js'
+import type { ReleaseRun, RollupCheck, RollupState } from '../../ports/ci-reading.js'
 import type { GhSpawned } from '../../ports/gh-account.js'
 import type { PullRequest } from '../../ports/gh.js'
 import process from 'node:process'
@@ -36,7 +36,7 @@ function meterAnswering(body: unknown): { meter: Meter, endpoints: string[] } {
   return { meter, endpoints }
 }
 
-const ROLLUPS: readonly [string, RollupCheck[], CiState][] = [
+const ROLLUPS: readonly [string, RollupCheck[], RollupState][] = [
   ['no checks', [], 'none'],
   ['the required check not reported', [{ name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' }], 'pending'],
   ['the required check in progress', [{ name: REQUIRED_CHECK, status: 'IN_PROGRESS', conclusion: '' }], 'pending'],
