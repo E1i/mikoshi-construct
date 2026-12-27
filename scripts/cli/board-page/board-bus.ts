@@ -1,5 +1,6 @@
 import type { LaunchBinding, LaunchPort } from '../../core/repositories/launch-repository.js'
 import type { BoardPageBus, BoardPageRepository } from './bus-port.js'
+import process from 'node:process'
 import { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
 import { BUS_CONTRACT, LAUNCH_BUS_PARTS, LEASE_HOLDERS } from '../../core/bus-adapter.js'
 import { BusRead } from '../../core/bus-read/index.js'
@@ -10,9 +11,10 @@ import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS,
 import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
 import { SERVICE_EVENTS } from '../../core/every.js'
 import { mutationRowsOf } from '../../core/mutation-rows.js'
+import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/board-repository.js'
 import { decisionReadsOf } from '../../core/repositories/decision-repository.js'
-import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
+import { LaunchMemory, launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
@@ -28,7 +30,7 @@ export const cursorReadsOf: BoardPageBus['cursorReads'] = db => ({
   serviceEvents: SERVICE_EVENTS,
 })
 
-const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions: db => inForceDecisions(decisionReadsOf(db)), decisionRecordedAfter: (db, decisionId, eventId) => decisionReadsOf(db).recordedAfter(decisionId, eventId) }
+const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions: db => inForceDecisions(decisionReadsOf(db)), decisionRecordedAfter: (db, decisionId, eventId) => decisionReadsOf(db).recordedAfter(decisionId, eventId), memory: new LaunchMemory(() => orderDeclarationsAt(process.cwd())) }
 
 export const launchesOf: LaunchBinding['launches'] = db => launchRepositoryOf(db, LAUNCH_PORT)
 

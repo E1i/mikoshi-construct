@@ -7,6 +7,7 @@ import { DIRTY_ROWS, IN_ORDER_MARK } from './bus-readings.js'
 import { BUSY_TIMEOUT_MS, inTransaction } from './db.js'
 import { EITHER_JOURNAL, events, latestTs } from './events-query.js'
 import { CARD_ADMITTED, CARD_DROPPED, DECISION_RECORDED, MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REVIVE_SOURCE } from './events.js'
+import { Slot } from './slot.js'
 import { openDatabase } from './sqlite.js'
 import { ofCard as tasksOfCard } from './tasks-query.js'
 
@@ -405,7 +406,7 @@ interface HeldArchive {
 const LATEST_DROPS = `SELECT card_id AS card, max(ts) AS ts FROM events WHERE type = '${CARD_DROPPED}' AND legacy = 0 AND card_id IN (SELECT value FROM json_each(?)) GROUP BY card_id`
 const PULLS_OF_CARDS = 'SELECT DISTINCT pr, card_id AS card FROM events WHERE card_id IN (SELECT value FROM json_each(?)) AND pr IS NOT NULL'
 const EMPTY_INDEX: ArchiveIndex = { cards: new Map(), revived: new Set(), dropsOfPrs: new Map() }
-const heldArchives = new WeakMap<DatabaseSync, HeldArchive>()
+const heldArchives = new Slot<HeldArchive>(Symbol('held archive'))
 
 function latestDropsIn(journals: readonly DatabaseSync[], cards: ReadonlyMap<number, ArchivedCard>): ReadonlyMap<number, CardDrop> {
   const drops = new Map<number, CardDrop>()

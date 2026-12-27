@@ -6,6 +6,7 @@ import { MODULES_KIND } from '../core/declarations.js'
 import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
+import { Slot } from '../core/slot.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
 import { EVERYTHING, meets } from './repository-paths.js'
 import { RepositoryReaders, scansATree } from './tree-scanners.js'
@@ -366,7 +367,7 @@ export type Judges = ReadonlyMap<string, readonly string[]>
 
 export const NO_JUDGES: Judges = new Map()
 
-const JUDGED = new WeakMap<Graph, WeakMap<TestText, Judges>>()
+const JUDGED = new Slot<WeakMap<TestText, Judges>>(Symbol('judged'))
 
 function judgedIn(graph: Graph, testText: TestText): Judges {
   const readers = new RepositoryReaders(file => readable(testText, file))

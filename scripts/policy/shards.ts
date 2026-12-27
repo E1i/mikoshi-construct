@@ -2,6 +2,7 @@ import type { ScopedDecision } from '../core/decision-tables.js'
 import type { SHARD_REVOKED } from '../core/events.js'
 import type { DecisionsInForce, ShardRules, WindowShardRules } from '../core/rule-reads.js'
 import { SHARD_EXPIRED } from '../core/events.js'
+import { Slot } from '../core/slot.js'
 import { decisionCommand, lapsed, termOf, visibleToCard } from './decisions/decisions.js'
 import { inForceDecisions } from './decisions/index.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
@@ -130,7 +131,7 @@ interface HeldDecisions {
   decisions: ScopedDecision[]
 }
 
-const heldDecisions = new WeakMap<DecisionsInForce, HeldDecisions>()
+const heldDecisions = new Slot<HeldDecisions>(Symbol('held decisions'))
 
 export function decisionsInForceAt(decisions: DecisionsInForce, now: Date): ScopedDecision[] {
   const held = heldDecisions.get(decisions)

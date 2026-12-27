@@ -18,7 +18,7 @@ import { EndedSession } from './ended-session.js'
 import { EndedWithQuestions } from './ended-with-questions.js'
 import { FILLER_FAILED, launchesAboutToStart } from './filler.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
-import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
+import { derivedLeftOutBy, laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder } from './lane-assign.js'
 import { launchLeaseOrder, launchTasks, startableCards } from './launch-candidates.js'
 import { LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { heldSessionStop, heldStopLine, holdReason, startHold } from './launch-holds.js'
@@ -84,7 +84,7 @@ export class LaunchDuty {
   expireUnstartedLeases(): string[] { return this.stops.expireUnstartedLeases() }
   executes(): boolean { return this.launchParts.mode === 'live' }
   leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.launches) }
-  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
+  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: derivedLeftOutBy(this.launches) }) }
 
   candidates(): QueuedLaunch[] {
     if (!this.executes())

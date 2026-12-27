@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DecisionReads } from './decision-tables.js'
 import { decisionReadsOf } from './decision-tables.js'
+import { Slot } from './slot.js'
 
 export interface WindowShardRow {
   id: unknown
@@ -91,7 +92,7 @@ export interface RoundRules extends CardEventRules {
   reviewRounds: number
 }
 
-const decisionsOfAConnection = new WeakMap<DatabaseSync, DecisionsInForce>()
+const decisionsOfAConnection = new Slot<DecisionsInForce>(Symbol('decisions in force'))
 
 export function decisionsInForceOn(db: DatabaseSync): DecisionsInForce {
   const known = decisionsOfAConnection.get(db)

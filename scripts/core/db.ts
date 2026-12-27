@@ -16,6 +16,7 @@ import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readi
 import { events, lastStartedTree } from './events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, REJECTED, REVIEW_RECORDED, WITNESS_RECORDED } from './events.js'
 import { isActor, prOf } from './identifiers.js'
+import { Slot } from './slot.js'
 import { openDatabase } from './sqlite.js'
 import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './stored-event.js'
 
@@ -528,7 +529,7 @@ export interface LockHolder {
 }
 
 const UNWATCHED: LockWatch = { now: () => 0, observe: () => {} }
-const watches = new WeakMap<DatabaseSync, LockWatch>()
+const watches = new Slot<LockWatch>(Symbol('lock watch'))
 
 export function watchLocks(db: DatabaseSync, watch: LockWatch): void {
   watches.set(db, watch)

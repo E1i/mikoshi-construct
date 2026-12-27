@@ -14,6 +14,7 @@
     "scripts/core/handoff-dir.ts",
     "scripts/core/session-marks.ts",
     "scripts/core/errors.ts",
+    "scripts/core/slot.ts",
     "declarations/",
     "contract/module-files.json",
     "contract/eslint-edges.json"
@@ -30,6 +31,7 @@
     "scripts/core/generated-files.ts",
     "scripts/core/handoff-dir.ts",
     "scripts/core/known-sites.ts",
-    "scripts/core/session-marks.ts"
+    "scripts/core/session-marks.ts",
+    "scripts/core/slot.ts"
   ]
 }
