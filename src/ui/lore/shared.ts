@@ -46,6 +46,7 @@ export const BOARD_TABS_LORE = {
     reason: (reason: string) => `not checked: ${reason}`,
     failed: 'The records did not load. The next update of the board tries again.',
   },
+  boardMutationsOff: `mutations are off \u00B7 to turn them on: the key mutations in construct.json (${constructCommand('init', '--mutations ci')}), or in an attached repository ${constructCommand('detach')}, then ${constructCommand('attach', '--mutations ci')}`,
   boardTable: { find: 'find by number, slug or contour', same: 'the same for all shown cards' },
   boardTabServices: 'Services',
   boardFlowColumns: ['planned', 'in work', 'in review', 'ready to merge'],
