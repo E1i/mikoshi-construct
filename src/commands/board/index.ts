@@ -1,7 +1,6 @@
 import type { BusGlance } from '../../../scripts/core/bus-path.js'
 import type { BusGlanceRow, CardReads, EitherJournal, EventsWhere } from '../../../scripts/core/card-reads.js'
 import type { EventType } from '../../../scripts/core/events.js'
-import type { MutationsRun } from '../../presets/index.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
@@ -9,7 +8,7 @@ import type { LivenessBus } from '../liveness.js'
 import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 import type { BoardBus, BoardBusReader, BusReading, LastReducedRows } from './bus.js'
 import type { CardDropBus } from './card-drop.js'
-import type { BoardFiller } from './filler.js'
+import type { BoardFiller, MutationsRun } from './filler.js'
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
@@ -18,7 +17,7 @@ import type { PrsReading } from './prs.js'
 import type { HoldEvent, QuestionLines } from './screens.js'
 import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -28,12 +27,11 @@ import { CARD_HELD, CARD_RELEASED, OWNER_WAIT_OPENED } from '../../../scripts/co
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/core/roles.js'
 import { downgradeAskedOn } from '../../card/downgrade-asked.js'
-import { ATTACH_RECORD_FILE, MANIFEST_FILE, mutationsOf } from '../../manifest.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { cardDropsOn } from './card-drop.js'
 import { drainLines, drainsAt } from './drain.js'
-import { fillerAt, fillerLines } from './filler.js'
+import { fillerAt, fillerLines, mutationsRunAt } from './filler.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { ratchetAt } from './goal.js'
 import { healAt, healLines } from './heal.js'
@@ -279,20 +277,6 @@ export function boardBusOf(core: BoardBusCore): BoardPort {
     ownerHolds: (db, stoppedOutside) => ownerHoldsRead(core.busReads(db), stoppedOutside),
     glance: db => busGlanceOf(db, core.eventsWhere),
   }
-}
-
-function recordWithMutations(dir: string, file: string): { mutations?: unknown } | null {
-  try {
-    const record = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as { mutations?: unknown } | null
-    return record?.mutations === undefined ? null : record
-  }
-  catch {
-    return null
-  }
-}
-
-export function mutationsRunAt(dir: string): MutationsRun {
-  return mutationsOf(recordWithMutations(dir, MANIFEST_FILE) ?? recordWithMutations(dir, ATTACH_RECORD_FILE)).run
 }
 
 export function readBoard(dir: string, board: BoardPort, options: BoardOptions): BoardReading {

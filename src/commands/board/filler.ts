@@ -1,8 +1,14 @@
+import type { MutationsRun } from '../../presets/index.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
 import type { BoardPort, EventRow } from './index.js'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { CARD_ADMITTED, MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED } from '../../../scripts/core/events.js'
+import { ATTACH_RECORD_FILE, MANIFEST_FILE, mutationsOf } from '../../manifest.js'
 import { readOnlyBus } from '../cost/bus.js'
+
+export type { MutationsRun }
 
 export const FILLER_CARD_SOURCE = 'filler'
 export const ENDED_PACK_STATES: readonly string[] = ['merged', 'closed', 'dropped']
@@ -85,6 +91,20 @@ export function fillerAt(file: string, now: Date, reads: FillerReads): BoardFill
   catch {
     return null
   }
+}
+
+function recordWithMutations(dir: string, file: string): { mutations?: unknown } | null {
+  try {
+    const record = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as { mutations?: unknown } | null
+    return record?.mutations === undefined ? null : record
+  }
+  catch {
+    return null
+  }
+}
+
+export function mutationsRunAt(dir: string): MutationsRun {
+  return mutationsOf(recordWithMutations(dir, MANIFEST_FILE) ?? recordWithMutations(dir, ATTACH_RECORD_FILE)).run
 }
 
 export function fillerLines(lore: Lore, filler: BoardFiller | null): string[] {

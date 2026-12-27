@@ -3,6 +3,7 @@ import type { MutationRecord } from '../../core/mutation-record.js'
 import type { BoardPage } from '../board-page.js'
 import type { BoardMutations } from './bus-port.js'
 import type { DialogPart } from './sections.js'
+import { mutationsRunAt } from '../../../src/commands/board/filler.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { contourOfFile, UNKNOWN_CONTOUR } from './card-contour.js'
@@ -59,6 +60,10 @@ export function blindSpotRows(mutations: BoardMutations, page: PageOfRecords): B
   for (const count of mutations.closedCounts())
     rowOf(count).closed += count.closed
   return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 1))
+}
+
+export function pageMutations(mutations: BoardMutations, root: string): Pick<BoardPage, 'mutations' | 'mutationsRun'> {
+  return { mutations, mutationsRun: mutationsRunAt(root) }
 }
 
 function rowsOf(page: BoardPage): BlindSpotRow[] {

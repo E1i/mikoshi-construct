@@ -1,10 +1,9 @@
 import type { BusCard, BusFacts, BusService, CardsAtStage } from '../../src/commands/board/bus.js'
 import type { CardMark, PlanProgress, ReleaseStage } from '../../src/commands/board/goal.js'
-import type { OwnerWait } from '../../src/commands/board/index.js'
+import type { BoardReading, OwnerWait } from '../../src/commands/board/index.js'
 import type { CardStage } from '../../src/commands/board/live-view.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
-import type { MutationsRun } from '../../src/presets/index.js'
 import type { ModuleDeclaration } from '../core/declarations.js'
 import type { RoundReads } from '../core/repositories/round-repository.js'
 import type { CardFields } from '../intake/card-contract.js'
@@ -25,7 +24,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { Worker } from 'node:worker_threads'
 import { DROPPED, droppedLine, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
-import { mutationsRunAt } from '../../src/commands/board/index.js'
 import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { CARD_STAGES } from '../../src/commands/board/live-view.js'
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally } from '../../src/commands/board/screens.js'
@@ -51,7 +49,7 @@ import { FRESH_MS } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js'
-import { blindSpotParts, blindSpotsChip, blindSpotsFind, blindSpotsSlot, blindSpotTemplate, GAPS_NAMES } from './board-page/blind-spots.js'
+import { blindSpotParts, blindSpotsChip, blindSpotsFind, blindSpotsSlot, blindSpotTemplate, GAPS_NAMES, pageMutations } from './board-page/blind-spots.js'
 import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitHtml } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { cardContour } from './board-page/card-contour.js'
@@ -141,7 +139,7 @@ export interface BoardPage {
   held?: ReadonlyMap<number, string>
   config?: ConfigReading
   mutations?: BoardMutations
-  mutationsRun?: MutationsRun
+  mutationsRun?: BoardReading['mutations']
   buses?: ReturnType<typeof busChoiceOf>
   busVersion?: number
 }
@@ -625,8 +623,7 @@ function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: s
     handoff: tokens.counted(readHandoff(handoffFile)),
     repository: readRepositoryUrl(),
     tickMs,
-    mutations: board.mutations,
-    mutationsRun: mutationsRunAt(process.cwd()),
+    ...pageMutations(board.mutations, process.cwd()),
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
     held: ownerHoldsOf(board),
     buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), board.glance),
