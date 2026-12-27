@@ -1543,6 +1543,7 @@
     "scripts/tests/morse/fixtures/world.sh",
     "scripts/tests/morse/journal.test.ts",
     "scripts/tests/morse/rules.test.ts",
+    "scripts/tests/mutations/command-registry-3391.test.ts",
     "scripts/tests/mutations/node-merge-3283.test.ts",
     "scripts/tests/mutations/node-merge-3284.test.ts",
     "scripts/tests/mutations/node-merge-3286.test.ts",
