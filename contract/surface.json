@@ -635,6 +635,7 @@
       "shown": {
         "keys": [
           "format",
+          "mutations",
           "rows",
           "rows[].at",
           "rows[].next",
@@ -671,6 +672,7 @@
       "shown": {
         "keys": [
           "format",
+          "mutations",
           "rows",
           "rows[].at",
           "rows[].next",
@@ -707,6 +709,7 @@
       "shown": {
         "keys": [
           "format",
+          "mutations",
           "rows",
           "rows[].at",
           "rows[].next",
