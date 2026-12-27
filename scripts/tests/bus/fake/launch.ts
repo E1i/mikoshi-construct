@@ -102,7 +102,7 @@ export class LaunchNodeOnFakeStore extends NodeOnFakeStore {
     this.duty = new Duty(bus, {
       actor: this.actor,
       cards: () => supplied.cards,
-      waitOn: (lease, reason, until) => this.waitOn(lease as Lease, reason, until),
+      delayOn: (lease, reason, until) => this.delayOn(lease as Lease, reason, until),
     }, { ...dutyParts, launches: bus.launches(db) })
     if (declared !== undefined)
       this.declare(declared)
