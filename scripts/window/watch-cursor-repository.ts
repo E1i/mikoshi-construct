@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
-import { pidAlive } from '../../quality/pid-alive.js'
+import { pidAlive } from '../quality/pid-alive.js'
 
 export const ONCE_STORE = 'miko-watch.db'
 export const ANOTHER_CONSUMER = 'another consumer already waits'
