@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { plannedStallLines } from '../../cli/board-warnings.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -20,7 +19,7 @@ import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { questionBlock } from '../nodes/question-report.js'
-import { boardOnTheFake } from './board-on-fake.js'
+import { plannedStallLinesOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
@@ -119,7 +118,7 @@ class Bench {
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLinesOnTheFake(this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private reduced(): this {

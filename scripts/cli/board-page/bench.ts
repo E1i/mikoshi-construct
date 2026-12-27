@@ -1,3 +1,4 @@
+import type { ProcessTable } from '../../ports/process-table.js'
 import type { BenchBus, BenchCopyBus } from './board-bus.js'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -8,6 +9,7 @@ import { ANSWER_STEP } from '../../core/events.js'
 import { boardProjection, DISK_FILES } from '../board-page.js'
 import { MainUpToDate } from '../board-warnings.js'
 import { BENCH_BUS } from './board-bus.js'
+import { BoardMemory } from './board-memory.js'
 
 export const BENCH_PREFIX = '[board:bench] '
 export const BENCH_PLANS = ['full', 'cards'] as const
@@ -44,6 +46,8 @@ export interface BenchOptions {
 function offlineGithub(): never {
   throw new Error('the bench reads no GitHub')
 }
+
+const OFFLINE_PROCESSES: Pick<ProcessTable, 'snapshot'> = { snapshot: () => ({ readable: false, reason: 'the bench reads no process table' }) }
 
 export function percentile(samples: readonly number[], rank: number): number {
   const sorted = [...samples].sort((a, b) => a - b)
@@ -88,6 +92,7 @@ class BenchCopy {
   readonly dir: string
   readonly file: string
   private readonly bus: BenchCopyBus
+  private readonly memory = new BoardMemory(OFFLINE_PROCESSES)
   private builds = 0
   private touches = 0
 
@@ -101,7 +106,7 @@ class BenchCopy {
 
   projection(): (now: Date) => number {
     const main = new MainUpToDate(offlineGithub, Date.now)
-    const projection = boardProjection(this.bus.board, this.file, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
+    const projection = boardProjection(this.bus.board, this.memory, this.file, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
       this.builds += 1
     })
     return (now) => {
