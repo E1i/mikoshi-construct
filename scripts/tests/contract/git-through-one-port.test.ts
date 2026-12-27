@@ -34,7 +34,7 @@ function importedBindings(file: string, text: string): Set<string> {
     const module = path.relative(ROOT, path.resolve(ROOT, path.dirname(file), from!.replace(/\.js$/, '.ts')))
     let exported: Set<string>
     try {
-      exported = module === PORT_MODULE ? new Set(['portGit']) : boundIn(readFileSync(path.join(ROOT, module), 'utf8'))
+      exported = module === PORT_MODULE ? new Set(['retriedGit']) : boundIn(readFileSync(path.join(ROOT, module), 'utf8'))
     }
     catch {
       continue

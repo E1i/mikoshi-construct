@@ -18,23 +18,20 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'BusReader', file: 'src/commands/board/bus.ts' },
   { word: 'CiState', file: 'scripts/ports/ci-reading.ts' },
   { word: 'CiState', file: 'src/commands/ci/state.ts' },
-  { word: 'GitRead', file: 'scripts/release/changesets.ts' },
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
   { word: 'ProcessTable', file: 'scripts/nodes/restart/chain-process.ts' },
   { word: 'WindowRequests', file: 'scripts/window/window-requests.ts' },
-  { word: 'execGit', file: GIT_PORT },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
   { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
   { word: 'isSessionAlive', file: 'scripts/ports/session-liveness.ts' },
-  { word: 'portGit', file: GIT_PORT },
   { word: 'recordDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'recordDecision', file: 'scripts/supervisor/composition.ts' },
   { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
 ]
 
-const WORDS_WITH_NO_ROW_LEFT = ['GitRun', 'GitRunner', 'TreeGit']
+const WORDS_WITH_NO_ROW_LEFT = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -98,6 +95,12 @@ function secondWordsOfTree(files: Readonly<Record<string, string>>): string[] {
 describe('the second words of a concept', () => {
   it('the second words still in the code are exactly the listed ones', () => {
     expect(secondWordsUnder(REPO_ROOT)).toEqual(sorted(SECOND_WORDS))
+  })
+
+  it('git has no second word left in the code', () => {
+    const ofGit = new Set(WORDS_WITH_NO_ROW_LEFT)
+
+    expect(secondWordsUnder(REPO_ROOT).filter(place => ofGit.has(place.split(':')[0]!))).toEqual([])
   })
 
   it('a second word declared in a new file is red', () => {
