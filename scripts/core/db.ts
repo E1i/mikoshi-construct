@@ -1,16 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { BusWaitAsk } from './bus-contract.js'
+import type { BusOpener } from './bus-path.js'
 import type { WordedAsk } from './bus-questions.js'
 import type { BoundReadOnlyBus } from './bus-readings.js'
 import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './stored-event.js'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
-import { busIdOfPath, codeStandsInLinkedWorktree } from './bus-path.js'
+import { schemaIsLeftToMain } from './bus-path.js'
 import { wordedAsk } from './bus-questions.js'
 import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
 import { events, lastStartedTree } from './events-query.js'
@@ -19,7 +19,7 @@ import { isActor, prOf } from './identifiers.js'
 import { openDatabase } from './sqlite.js'
 import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './stored-event.js'
 
-export { BUS_DB_VARIABLE, defaultBusPath } from './bus-path.js'
+export { BUS_DB_VARIABLE, defaultBusPath, schemaIsLeftToMain } from './bus-path.js'
 export { BUSY_TIMEOUT_MS }
 export type { BusEvent }
 
@@ -344,20 +344,15 @@ function nameWhatIsMissing(db: DatabaseSync, file: string): void {
     console.error(`the live bus ${file} is opened as it is by the code of a linked worktree; missing: ${missing.join(', ')}; the bus of main adds them once the card has merged`)
 }
 
-export interface BusOpener {
-  home: string
-  codeDir: string
-}
-
-export function openBus(file: string, { home = os.homedir(), codeDir = import.meta.dirname }: Partial<BusOpener> = {}): DatabaseSync {
+export function openBus(file: string, opener: Partial<BusOpener> = {}): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true })
   const reclaimableFromBirth = !existsSync(file)
-  const schemaIsLeftToMain = !reclaimableFromBirth && busIdOfPath(home, file) !== null && codeStandsInLinkedWorktree(codeDir)
+  const openedAsItIs = schemaIsLeftToMain(file, opener)
   const db = openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
   if (reclaimableFromBirth)
     db.exec('PRAGMA auto_vacuum = INCREMENTAL;')
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
-  if (schemaIsLeftToMain) {
+  if (openedAsItIs) {
     nameWhatIsMissing(db, file)
   }
   else {

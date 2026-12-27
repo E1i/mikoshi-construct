@@ -8,7 +8,7 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ownerQuestionAnsweredOn } from '../../core/inbox.js'
-import { decisionRepositoryOf, endDecisionsArchivedByAnEarlierVersion } from '../../core/repositories/decision-repository.js'
+import { decisionRepositoryOf, dropTheStateOfAnEarlierVersion, endDecisionsArchivedByAnEarlierVersion } from '../../core/repositories/decision-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
@@ -250,6 +250,19 @@ describe('a decision lives as long as its card or its release', () => {
     expect(numbersIn(at)).toEqual([3])
     at.store.reduce('rebuild', projectionsOnTheFake())
     expect(numbersIn(at)).toEqual([3])
+  })
+
+  it('the old state column stays while a decision archived under it is not ended', () => {
+    const at = bench()
+    record(at, 1, 'spent long ago.')
+    at.db.exec(`ALTER TABLE decisions ADD COLUMN state TEXT NOT NULL DEFAULT 'archived'`)
+    const dropped = (): void => dropTheStateOfAnEarlierVersion(at.db, { inTransaction: (_db, work) => at.store.within(work) })
+
+    dropped()
+    expect(tableOf(at)).toEqual([expect.objectContaining({ decision_id: 1, state: 'archived' })])
+    at.db.exec(`UPDATE decisions SET state = 'in-force'`)
+    dropped()
+    expect(tableOf(at).map(row => 'state' in row)).toEqual([false])
   })
 })
 
