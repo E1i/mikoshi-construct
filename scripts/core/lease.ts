@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusFailure, BusHolderProcess, BusHolderReading, BusLease, BusProcessStartOf, BusRetirement, BusWait } from './bus-contract.js'
+import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusDelay, BusFailure, BusHolderProcess, BusHolderReading, BusLease, BusProcessStartOf, BusRetirement } from './bus-contract.js'
 import type { BusEvent } from './db.js'
 import type { EventRow } from './events-query.js'
 import type { Handover } from './executor-holds.js'
@@ -46,8 +46,6 @@ export interface PullHead {
 function carrying(tree: CarriedTree | undefined): { tree?: CarriedTree } {
   return tree === undefined ? {} : { tree }
 }
-
-export type Wait = BusWait
 
 export const SUPERSEDED_LEASE = 'superseded'
 
@@ -300,14 +298,14 @@ function freshBeatUntil(db: DatabaseSync, ts: string, row: LeaseRow, silentMs: n
   return until > ts ? until : null
 }
 
-function waited(db: DatabaseSync, cards: CardTransitions, ts: string, actor: string, row: LeaseRow, wait: Wait, context: BusEvent[], tree?: CarriedTree): typeof QUEUED {
+function waited(db: DatabaseSync, cards: CardTransitions, ts: string, actor: string, row: LeaseRow, wait: BusDelay, context: BusEvent[], tree?: CarriedTree): typeof QUEUED {
   for (const event of context)
     cards.appendedOnCard(db, event)
   appendedAndReduced(db, taskEvent(ts, TASK_RELEASED, actor, row, row.lease_gen, `${TASK_RELEASED}:${row.task_key}:${row.lease_gen}`, { reason: wait.reason, until: wait.until, ...carrying(tree) }))
   return QUEUED
 }
 
-export function waitTask(db: DatabaseSync, cards: CardTransitions, ts: string, lease: Lease, wait: Wait, context: BusEvent[] = [], tree?: CarriedTree): typeof QUEUED {
+export function delayTask(db: DatabaseSync, cards: CardTransitions, ts: string, lease: Lease, wait: BusDelay, context: BusEvent[] = [], tree?: CarriedTree): typeof QUEUED {
   return inTransaction(db, () => waited(db, cards, ts, lease.actor, held(db, lease), wait, context, tree))
 }
 
@@ -343,7 +341,7 @@ export function failTask(db: DatabaseSync, cards: CardTransitions, ts: string, l
     return supersedeLease(db, cards, ts, lease, context)
   const rateLimitedUntil = failure.withdraw ? null : retryAfterIn(ts, context)
   if (rateLimitedUntil !== null)
-    return waitTask(db, cards, ts, lease, { reason: failure.reason, until: rateLimitedUntil }, context, failure.tree)
+    return delayTask(db, cards, ts, lease, { reason: failure.reason, until: rateLimitedUntil }, context, failure.tree)
   return inTransaction(db, () => failed(db, cards, ts, TASK_FAILED, lease.actor, held(db, lease), failure, silentMs, context))
 }
 

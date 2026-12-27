@@ -48,7 +48,7 @@ export interface NodeStep {
   taskKey?: string
 }
 
-export interface WaitStep {
+export interface DelayStep {
   kind: 'waiting'
   taskKey: string
   reason: string
@@ -360,11 +360,11 @@ export function equivalenceOf(node: readonly string[], derived: readonly string[
   }
 }
 
-export function isWait(step: NodeStep): step is WaitStep {
+export function isDelay(step: NodeStep): step is DelayStep {
   return step.kind === 'waiting'
 }
 
-export function waitLine(step: WaitStep): string {
+export function delayLine(step: DelayStep): string {
   return `${step.taskKey}: waits until ${step.until} (${step.reason}); no failure counted`
 }
 
@@ -378,7 +378,7 @@ export abstract class Node<S extends NodeStep> {
   private slotCount: number | null = null
   private subscription: Subscription | null = null
   private declaration: NodeDeclaration | null = null
-  private lastStep: S | WaitStep | IdleStep | null = null
+  private lastStep: S | DelayStep | IdleStep | null = null
   private startedAt: string | null = null
   private startRecorded = false
   private completedPass: string | undefined
@@ -475,7 +475,7 @@ export abstract class Node<S extends NodeStep> {
     this.recordStart()
     this.parts.repository.openCursor(this.kind)
     this.log(`the ${this.kind} node ${this.actor} takes the ${this.kind} queue, detection ${this.parts.mode}, ${this.slots} slot(s)`)
-    const inFlight = new Map<string, Promise<S | WaitStep>>()
+    const inFlight = new Map<string, Promise<S | DelayStep>>()
     let [lastTick, seenMark, checkWake] = [null as number | null, null as string | null, null as Promise<null> | null]
     const nextCheckWake = async (): Promise<null> => {
       await ctx.pause(checkMs)
@@ -562,7 +562,7 @@ export abstract class Node<S extends NodeStep> {
     return undefined
   }
 
-  protected pauseAfter(step: S | WaitStep | IdleStep): number {
+  protected pauseAfter(step: S | DelayStep | IdleStep): number {
     return step.kind === 'idle' ? this.supply.cadence.checkMs : this.supply.cadence.tickMs
   }
 
@@ -662,7 +662,7 @@ export abstract class Node<S extends NodeStep> {
     }
   }
 
-  private fill(inFlight: Map<string, Promise<S | WaitStep>>): boolean {
+  private fill(inFlight: Map<string, Promise<S | DelayStep>>): boolean {
     const taken: Lease[] = []
     const filled = this.retryWhenLocked('take', () => {
       const elsewhere = this.parts.repository.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.supply.identityOf)
@@ -692,12 +692,12 @@ export abstract class Node<S extends NodeStep> {
     return true
   }
 
-  protected waitOn(lease: Lease, reason: string, until: string): WaitStep {
+  protected delayOn(lease: Lease, reason: string, until: string): DelayStep {
     this.parts.repository.wait(this.supply, this.ts(), lease, { reason, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }
 
-  private async handleOrWait(lease: Lease): Promise<S | WaitStep> {
+  private async handleOrWait(lease: Lease): Promise<S | DelayStep> {
     try {
       return await this.handle(lease)
     }
@@ -705,18 +705,18 @@ export abstract class Node<S extends NodeStep> {
       if (!mustWait(error))
         throw error
       const until = new Date(this.parts.clock().getTime() + error.retryAfterSeconds * 1000).toISOString()
-      return this.waitOn(lease, error.message, until)
+      return this.delayOn(lease, error.message, until)
     }
   }
 
-  private async settle(lease: Lease): Promise<S | WaitStep> {
+  private async settle(lease: Lease): Promise<S | DelayStep> {
     const heartbeat = this.renewsByTimer() ? setInterval(() => this.renew(lease, heartbeat), RENEW_MS) : undefined
     const inline = INLINE_QUEUES.has(this.kind) ? this.startedInline(lease) : null
     let exit = 1
     try {
       const step = await this.handleOrWait(lease)
       exit = 0
-      const line = isWait(step) ? waitLine(step) : this.stepLine(step)
+      const line = isDelay(step) ? delayLine(step) : this.stepLine(step)
       if (line !== null)
         this.log(line)
       return step

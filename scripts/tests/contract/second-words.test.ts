@@ -25,6 +25,9 @@ const SECOND_TYPE_OF_A_DECISION_IN_FORCE = 'InForceDecision'
 
 const CI_AND_BUS_READ_WORDS = ['BusReadOnlyPort', 'BusReader', 'CiState']
 const WAIT_WORDS_OF_A_CARD = ['CARD_WAITS', 'CardWait', 'CardWaitsPort', 'IntakeWait', 'WaitKind', 'WaitTerm', 'cardWaits', 'cardWaitsCode']
+const OWNER_WAIT_WORD = 'Wait'
+const OWNER_WAIT_FILE = 'scripts/window/requests/chosen-action.ts'
+const WAIT_WORDS_OF_A_DELAY = ['BusWait', 'WaitStep', 'waitTask', 'isWait', OWNER_WAIT_WORD]
 const WORDS_WITH_NO_ROW_LEFT = {
   'git': ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit'],
   'live-session': ['isSessionAlive', 'sessionLiveness'],
@@ -37,9 +40,10 @@ const OWNERS: Readonly<Record<string, string>> = {
   GitRunner: GIT_PORT,
   ProcessTable: 'scripts/ports/process-table.ts',
   [DECISION_RECORDER]: 'scripts/policy/decisions/index.ts',
+  [OWNER_WAIT_WORD]: OWNER_WAIT_FILE,
 }
 
-const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, ...WAIT_WORDS_OF_A_CARD, DECISION_RECORDER, SECOND_TYPE_OF_A_DECISION_IN_FORCE])
+const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, ...WAIT_WORDS_OF_A_CARD, ...WAIT_WORDS_OF_A_DELAY, DECISION_RECORDER, SECOND_TYPE_OF_A_DECISION_IN_FORCE])
 
 function declaredName(node: ts.Node): ts.Node | undefined {
   if (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
@@ -143,6 +147,24 @@ describe('the second words of a concept', () => {
       'WaitTerm: scripts/core/events.ts',
       'cardWaits: scripts/window/board.ts',
       'cardWaitsCode: scripts/contract/factory/card.ts',
+    ])
+  })
+
+  it('a task put off until a time is nowhere called a wait', () => {
+    const ofADelay = new Set(WAIT_WORDS_OF_A_DELAY)
+
+    expect(watchedWordsUnder(REPO_ROOT).filter(({ word }) => ofADelay.has(word))).toEqual([{ word: OWNER_WAIT_WORD, file: OWNER_WAIT_FILE }])
+    expect(secondWordsOfTree({
+      [OWNER_WAIT_FILE]: 'export type Wait = string\n',
+      'scripts/core/bus-contract.ts': 'export interface BusWait {}\n',
+      'scripts/core/lease.ts': 'export type Wait = string\nexport function waitTask() {}\n',
+      'scripts/core/node.ts': 'export interface WaitStep {}\nexport function isWait() {}\n',
+    })).toEqual([
+      'BusWait: scripts/core/bus-contract.ts',
+      'Wait: scripts/core/lease.ts',
+      'WaitStep: scripts/core/node.ts',
+      'isWait: scripts/core/node.ts',
+      'waitTask: scripts/core/lease.ts',
     ])
   })
 

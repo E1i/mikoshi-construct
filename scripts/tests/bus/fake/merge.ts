@@ -51,14 +51,14 @@ const SCOPE_WIDENED: EventType = 'scope.widened'
 
 export function mergeExecutorBusOnFakeStore(rejection: RejectionClass, contract: BusContract, product: Pick<MergeExecutorBus, 'openDecisionWaitsOfCard' | 'messageOf'>): MergeExecutorBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
-  const { assertHeld, completeTask, waitTask, failTask, releaseTask } = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
+  const { assertHeld, completeTask, delayTask, failTask, releaseTask } = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
   return {
     ...contract,
     ...shardReadsOnFakeStore(rejection),
     ...product,
     assertHeld,
     completeTask,
-    waitTask,
+    delayTask,
     failTask,
     releaseTask,
     isStaleLease: error => error instanceof FakeStaleLease,
