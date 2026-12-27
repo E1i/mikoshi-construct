@@ -18,7 +18,7 @@ import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from '../bus/merge-bench.js'
 
-const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 3291
 const PR = CARD - 100
@@ -92,8 +92,8 @@ class AnsweredCard {
     return verdict
   }
 
-  stop(): number {
-    return this.write(CARD_STOPPED, LAUNCHER, { reason: QUESTION_AGENT, detail: `card #${CARD} asks which name to keep` })
+  stop(asked = 'which name to keep'): number {
+    return this.write(CARD_STOPPED, LAUNCHER, { reason: QUESTION_AGENT, detail: `card #${CARD} asks ${asked}` })
   }
 
   amend(): void {
@@ -104,10 +104,6 @@ class AnsweredCard {
   decide(decision: number, scope: number): void {
     this.write(DECISION_RECORDED, 'owner', { source: 'owner', decision_id: decision, text: `#${scope}: keep the first name`, scope: [scope] }, { cardId: null })
     this.made.tick()
-  }
-
-  queueStop(stop: number, head: string): void {
-    queueTask(this.made.db, this.ts(), { queue: 'answer', cardId: CARD, pr: PR, head, stop })
   }
 
   lease(): Lease | null {
@@ -158,11 +154,13 @@ describe('an answer task whose cause an earlier push of the card answered', () =
     const first = card.stop()
     const push = card.push(JUDGED, PUSHED)
     card.pullRequestAt(PUSHED)
-    card.queueStop(first, PUSHED)
+    const copy = card.stop()
+    card.made.tick()
 
     const { taskKey, outcome } = await card.round()
 
-    expect(outcome).toMatchObject({ kind: 'denied', denial: { reason: 'answered_cause', detail: expect.stringContaining(`stop ${first} is older than the push ${push}`) }, next: 'superseded' })
+    expect(taskKey).toMatch(new RegExp(`:${PUSHED}:stop-${copy}$`))
+    expect(outcome).toMatchObject({ kind: 'denied', denial: { reason: 'answered_cause', detail: expect.stringContaining(`stop ${first}, set again as ${copy}, is older than the push ${push}`) }, next: 'superseded' })
     card.made.tick()
     expect(card.lease()).toBeNull()
     expect(taskState(card.made.db, taskKey).state).toBe('superseded')
@@ -172,15 +170,16 @@ describe('an answer task whose cause an earlier push of the card answered', () =
   it('the same stop after an amend of the body starts a session', async () => {
     const card = new AnsweredCard()
     card.pullRequestAt(JUDGED)
-    const first = card.stop()
+    card.stop()
     card.push(JUDGED, PUSHED)
     card.pullRequestAt(PUSHED)
-    card.stop()
+    const copy = card.stop()
     card.amend()
-    card.queueStop(first, PUSHED)
+    card.made.tick()
 
-    await card.round()
+    const { taskKey } = await card.round()
 
+    expect(taskKey).toMatch(new RegExp(`:stop-${copy}$`))
     expect(card.sessions).toHaveBeenCalled()
   })
 
@@ -199,26 +198,26 @@ describe('an answer task whose cause an earlier push of the card answered', () =
   it('a decision of the owner on the card after the push starts a session', async () => {
     const card = new AnsweredCard()
     card.pullRequestAt(JUDGED)
-    const first = card.stop()
+    card.stop()
     card.push(JUDGED, PUSHED)
     card.pullRequestAt(PUSHED)
-    card.stop()
+    const copy = card.stop()
     card.decide(901, CARD)
-    card.queueStop(first, PUSHED)
 
-    await card.round()
+    const { taskKey } = await card.round()
 
+    expect(taskKey).toContain(`:stop-${copy}`)
     expect(card.sessions).toHaveBeenCalled()
   })
 
   it('a decision on another card does not reopen an answered stop', async () => {
     const card = new AnsweredCard()
     card.pullRequestAt(JUDGED)
-    const first = card.stop()
+    card.stop()
     card.push(JUDGED, PUSHED)
     card.pullRequestAt(PUSHED)
+    card.stop()
     card.decide(902, CARD + 1)
-    card.queueStop(first, PUSHED)
 
     expect((await card.round()).outcome).toMatchObject({ denial: { reason: 'answered_cause' } })
     card.expectNoRound()
@@ -240,7 +239,22 @@ describe('an answer task whose cause an earlier push of the card answered', () =
     card.pullRequestAt(JUDGED)
     card.push(JUDGED, PUSHED)
     card.pullRequestAt(PUSHED)
-    card.queueStop(card.stop(), PUSHED)
+    card.stop()
+    card.made.tick()
+
+    await card.round()
+
+    expect(card.sessions).toHaveBeenCalled()
+  })
+
+  it('a different question asked after the push starts a session', async () => {
+    const card = new AnsweredCard()
+    card.pullRequestAt(JUDGED)
+    card.stop()
+    card.push(JUDGED, PUSHED)
+    card.pullRequestAt(PUSHED)
+    card.stop('which file to cut')
+    card.made.tick()
 
     await card.round()
 

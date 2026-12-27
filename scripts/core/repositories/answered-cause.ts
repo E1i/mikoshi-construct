@@ -1,6 +1,6 @@
 import type { AnswerLease, AnswerReadings } from './answer-repository.js'
 import { AMENDING_SOURCES } from '../card-automaton.js'
-import { CARD_ADMITTED, CARD_ANSWERED } from '../events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED } from '../events.js'
 
 export type AnsweredTask = Pick<AnswerLease, 'taskKey' | 'cardId' | 'pr' | 'head'>
 
@@ -15,12 +15,23 @@ const VERDICT_OF_THE_KEY = /:act-verdict-([1-9]\d*)$/
 
 type CauseReads = Pick<AnswerReadings, 'events' | 'slices' | 'decisionOfKey' | 'decisionsInForceAt' | 'decisionRecordedAfter'>
 
-function causeOf(answers: CauseReads, { taskKey, pr, head }: AnsweredTask): { name: string, since: number } | null {
+function firstSettingOf(answers: CauseReads, cardId: number, stop: number): number {
+  const stops = answers.slices().where({ card: cardId }).slice(CARD_STOPPED, ['reason', 'detail'])
+  const asked = stops.find(({ id }) => id === stop)
+  if (asked === undefined)
+    return stop
+  const question = JSON.stringify(asked.fields.detail ?? null)
+  return stops.find(({ fields }) => fields.reason === asked.fields.reason && JSON.stringify(fields.detail ?? null) === question)?.id ?? stop
+}
+
+function causeOf(answers: CauseReads, { taskKey, cardId, pr, head }: AnsweredTask): { name: string, since: number } | null {
   if (answers.decisionOfKey(taskKey) !== undefined)
     return null
   const stop = STOP_OF_THE_KEY.exec(taskKey)?.[1]
-  if (stop !== undefined)
-    return { name: `stop ${stop}`, since: Number(stop) }
+  if (stop !== undefined) {
+    const first = firstSettingOf(answers, cardId, Number(stop))
+    return { name: first === Number(stop) ? `stop ${stop}` : `stop ${first}, set again as ${stop},`, since: first }
+  }
   const verdict = VERDICT_OF_THE_KEY.exec(taskKey)?.[1]
   if (verdict === undefined || pr === null || head === null)
     return null
