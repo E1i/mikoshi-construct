@@ -7,7 +7,6 @@ import type { SliceParentsBackfill } from '../core/card-bodies.js'
 import type { CardDecisionSources } from '../core/card-decisions.js'
 import type { CardBus, CardReads, OpenDecisionWait } from '../core/card-reads.js'
 import type { OnAConnection } from '../core/card-wait-rows.js'
-import type { WaitLift } from '../core/db.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
 import type { CardTransitions, HolderStart, Lease, PullHead } from '../core/lease.js'
@@ -38,14 +37,14 @@ import type { GitHub } from '../ports/github.js'
 import type { NetWatchBus } from '../ports/netwatch.js'
 import type { BoardReads } from '../window/board.js'
 import type { PlanParts } from '../window/plan-folds.js'
-import type { OpenOwnerStop, RequestBusReads, RequestBusWrites, WindowRequestBus } from '../window/window-requests.js'
+import type { RequestBusReads, RequestBusWrites, WindowRequestBus } from '../window/window-requests.js'
 import type { DetachedLaunch } from './bg.js'
 import type { CardWaitParts, EndedCardBus, OwnerWaitParts } from './card-waits.js'
 import type { DeadEndEvents, DeadEndParts } from './dead-ends.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
-import type { LiftedStop, MergeReadingParts, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
+import type { MergeReadingParts, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
@@ -98,6 +97,7 @@ import { decisionsInForceOn, ruleRepositoryOf } from '../core/repositories/rule-
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
 import { windowBoardRepositoryOf } from '../core/repositories/window-board-repository.js'
+import { latestTurnIdOf, openOwnerStopOf } from '../core/repositories/window-request-repository.js'
 import { rolesProjection } from '../core/roles.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
@@ -134,7 +134,6 @@ import { MERGE_BUS as MERGE_NODE_BUS, mergeCardsSelected, mergeParts as mergePar
 import { REVIEW_BUS as REVIEW_NODE_BUS, reviewCardsSelected, reviewQueueRow, reviewsDue } from './composition-review.js'
 import { derivedHolds as derivedHoldsUnder, ratchetThresholdSets as ratchetThresholdSetsIn, UPDATE_BUS as UPDATE_NODE_BUS, updateParts as updatePartsUnder, updateQueueRow, updatesDue } from './composition-update.js'
 import { witnessParts as witnessPartsUnder, witnessQueueRow } from './composition-witness.js'
-import { DEAD_END_ACTOR, DEAD_END_LIFTS } from './dead-ends.js'
 import { derivedQueues, dueAgainSource, restartSource, settleSource } from './derive-queues.js'
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
@@ -237,7 +236,7 @@ export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodie
 export const rulesOf = (db: BusConnection): RuleRepository => ruleRepositoryOf(db, RULE_READS)
 const PR_WRITES = { EITHER_JOURNAL, closedKey, latestPrInTheBus, leasedOn, reopeningOf } as const
 export const REVIEW_BUS = { ...REVIEW_NODE_BUS, ...RULE_READS, ...PR_WRITES, cardsOf: cardReadsOfTheBus } as const
-const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, latestAnswerOf: ANSWER_BUS_PARTS.latestAnswerOf, storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }
+const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, latestAnswerOf: ANSWER_BUS_PARTS.latestAnswerOf, storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => openOwnerStopOf(db, cardId, OPEN_OWNER_STOP_OF_CARD), reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => latestTurnIdOf(db, cardId, latestTurnOf), failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }
 const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> & typeof PR_WRITES = { ...PR_WRITES, appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)), baseWitnesses: (witnesses, repository) => windowBaseWitnessesOn(signal)(witnesses, repository), closedPaths: pathsClosedToSessions }
 
 export function windowRequestBus(): typeof BUS_CONTRACT & typeof PR_WRITES & WindowRequestBus {
@@ -731,6 +730,13 @@ export function shardTermTick(db: BusConnection, ended: () => string | null): Sh
   }, () => new Date(), PREFIX)
 }
 
+function unliftedWaitRowsOfTheAnswerNode(): WaitLiftParts['unliftedWaitRows'] {
+  return [
+    { recognises: wait => isEmptyRoundWaitText(wait.text, wait.card), lift: { on: EMPTY_ROUND_LIFTS } },
+    { recognises: wait => isFaultedAnswerWaitText(wait.text), lift: faultedAnswerLift(null) },
+  ]
+}
+
 export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftParts {
   return {
     waits: waitsOfTheBus(db),
@@ -739,38 +745,13 @@ export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftPar
       return decisionsInForceAt(decisionsInForceOn(db), clock()).some(each => each.cards.includes(card) && recorded.includes(each.decisionId))
     },
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
-    liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,
+    unliftedWaitRows: unliftedWaitRowsOfTheAnswerNode(),
     cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: MERGE_RECORDS, card, limit: 1 }).length > 0,
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),
-    taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
+    launchGenerationOf: card => launchGenerationOf(LAUNCH_BUS.launches(db), card),
     holds: cardBusOfTheBus(db),
     liveShards: () => activeWindowShards(rulesOf(db), clock()),
   }
-}
-
-const STATES_A_LIFTED_STOP_QUEUES: readonly string[] = ['stopped', 'queued']
-
-const ANSWER_ACTOR_PREFIX = 'worker:answer:'
-
-function taskAfterALiftedStop(db: BusConnection, stop: LiftedStop): QueuedTask | null {
-  if (!STATES_A_LIFTED_STOP_QUEUES.includes(cardReadsOfTheBus(db).cardsWithAState().get(stop.card) ?? ''))
-    return null
-  if (stop.actor?.startsWith(ANSWER_ACTOR_PREFIX) === true) {
-    const head = stop.pr === null ? null : currentHeadOf(db, stop.pr)
-    return { queue: 'answer', cardId: stop.card, ...(stop.pr === null ? {} : { pr: stop.pr }), ...(head === null ? {} : { head }), stop: stop.event }
-  }
-  const generation = launchGenerationOf(LAUNCH_BUS.launches(db), stop.card)
-  return generation === null ? null : { queue: 'launch', cardId: stop.card, generation }
-}
-
-export function liftOfAWaitOpenedBeforeLifts(wait: UnliftedWait): WaitLift | null {
-  if (wait.actor === DEAD_END_ACTOR)
-    return { on: DEAD_END_LIFTS }
-  if (isEmptyRoundWaitText(wait.text, wait.card))
-    return { on: EMPTY_ROUND_LIFTS }
-  if (isFaultedAnswerWaitText(wait.text))
-    return faultedAnswerLift(null)
-  return null
 }
 
 const UNENDED_STATES: readonly string[] = ['queued', 'stopped']
