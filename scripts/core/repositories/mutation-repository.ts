@@ -50,6 +50,7 @@ export function mutationRepositoryOf(db: DatabaseSync, port: MutationPort): Muta
     record: id => port.rows(db).record(id),
     openRecords: () => port.rows(db).openRecords(),
     uncheckedRecords: () => port.rows(db).uncheckedRecords(),
+    closedCounts: () => port.rows(db).closedCounts(),
     lastRun: id => port.rows(db).lastRun(id),
   }
 }

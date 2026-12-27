@@ -9,9 +9,11 @@ import { BUS_VERSION } from '../../core/bus-version.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, openBoardBeatWriter, openBus, recordBoardBeat } from '../../core/db.js'
 import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
 import { SERVICE_EVENTS } from '../../core/every.js'
+import { mutationRowsOf } from '../../core/mutation-rows.js'
 import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/board-repository.js'
 import { decisionReadsOf } from '../../core/repositories/decision-repository.js'
 import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
+import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
 import { ownerWaitingOverlaps, questionReleasedOverlaps } from '../../nodes/launch/launch-holds.js'
@@ -43,6 +45,7 @@ const boardViewsOf: BoardPageBus['views'] = db => ({
     released: nowMs => questionReleasedOverlaps(launchesOf(db), nowMs),
     ownerWaiting: nowMs => ownerWaitingOverlaps(launchesOf(db), nowMs),
   },
+  mutations: mutationRepositoryOf(db, { appendEvent, rows: mutationRowsOf }),
 })
 
 export const BOARD_PAGE_BUS: BoardPageBus = {
