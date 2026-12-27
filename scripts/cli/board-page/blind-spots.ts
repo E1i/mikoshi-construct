@@ -92,10 +92,11 @@ function rowHtml(row: BlindSpotRow): string {
 
 export function blindSpotsSlot(page: BoardPage): string {
   const rows = rowsOf(page)
+  const off = page.mutationsRun === 'off' ? `<p class="gaps-none">${escaped(PLAIN_LORE.boardMutationsOff)}</p>` : ''
   if (rows.length === 0)
-    return `<p class="gaps-none">${WORDS.none}</p>`
+    return off || `<p class="gaps-none">${WORDS.none}</p>`
   const headings = HEADINGS.map(key => `<th scope="col" data-col="${key}"><button type="button" class="sort" data-sort="${key}">${WORDS.columns[key]}</button></th>`)
-  return `<table id="${GAPS_TABLE.table}"><thead><tr>${headings.join('')}</tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table>`
+  return `${off}<table id="${GAPS_TABLE.table}"><thead><tr>${headings.join('')}</tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table>`
 }
 
 function recordItem({ file, line, source, replacement, card }: MutationRecord, becomes: string, standing: string, page: BoardPage): string {

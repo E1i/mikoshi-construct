@@ -1,6 +1,7 @@
 import type { BusGlance } from '../../../scripts/core/bus-path.js'
 import type { BusGlanceRow, CardReads, EitherJournal, EventsWhere } from '../../../scripts/core/card-reads.js'
 import type { EventType } from '../../../scripts/core/events.js'
+import type { MutationsRun } from '../../presets/index.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
@@ -17,7 +18,7 @@ import type { PrsReading } from './prs.js'
 import type { HoldEvent, QuestionLines } from './screens.js'
 import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -27,6 +28,7 @@ import { CARD_HELD, CARD_RELEASED, OWNER_WAIT_OPENED } from '../../../scripts/co
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/core/roles.js'
 import { downgradeAskedOn } from '../../card/downgrade-asked.js'
+import { ATTACH_RECORD_FILE, MANIFEST_FILE, mutationsOf } from '../../manifest.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { cardDropsOn } from './card-drop.js'
@@ -185,6 +187,7 @@ export interface BoardReading {
   ledger: LedgerReading
   prs: PrsReading
   implement: boolean
+  mutations: MutationsRun
   view: BoardView
 }
 
@@ -278,6 +281,20 @@ export function boardBusOf(core: BoardBusCore): BoardPort {
   }
 }
 
+function recordWithMutations(dir: string, file: string): { mutations?: unknown } | null {
+  try {
+    const record = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as { mutations?: unknown } | null
+    return record?.mutations === undefined ? null : record
+  }
+  catch {
+    return null
+  }
+}
+
+export function mutationsRunAt(dir: string): MutationsRun {
+  return mutationsOf(recordWithMutations(dir, MANIFEST_FILE) ?? recordWithMutations(dir, ATTACH_RECORD_FILE)).run
+}
+
 export function readBoard(dir: string, board: BoardPort, options: BoardOptions): BoardReading {
   const now = options.now ?? new Date()
   const ledger = readLedger(dir, board)
@@ -296,6 +313,7 @@ export function readBoard(dir: string, board: BoardPort, options: BoardOptions):
     ledger,
     prs,
     implement: existsSync(path.join(dir, IMPLEMENT_SKILL)),
+    mutations: mutationsRunAt(dir),
     view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, board.busReads) : [] }),
   }
 }
@@ -413,6 +431,8 @@ export async function exitOnceYielded(ui: Ui, opening: TerminalOpening, exit: (c
 export function printBoard(ui: Ui, reading: BoardReading, asked?: QuestionLines): number {
   if (reading.header !== undefined)
     ui.line(ui.lore.boardHeader(reading.header.version, reading.header.mode))
+  if (reading.mutations === 'off')
+    ui.line(ui.lore.boardMutationsOff)
   if (reading.bus !== undefined && !(reading.geek && reading.bus.status === 'read')) {
     for (const line of [...busLines(ui, reading.bus, reading.all, asked), ...drainLines(ui.lore, reading.view.drains), ...healLines(ui.lore, reading.heal ?? null), ...fillerLines(ui.lore, reading.filler ?? null), ...gateRunsLines((role, task, detail) => ui.lore.boardServiceLine(role, task, undefined, detail), reading.gateRuns ?? null)])
       ui.line(line)
@@ -453,6 +473,7 @@ export function boardJson(reading: BoardReading): Record<string, unknown> {
     schemaVersion: BOARD_JSON_SCHEMA_VERSION,
     format: BOARD_FORMAT,
     summary: view.summary,
+    mutations: reading.mutations,
     sources: {
       ledger: { status: reading.ledgerPresent ? 'read' : 'absent', file: ledgerFile(reading), malformed: reading.ledger.malformed },
       prs: prsSource(prs),

@@ -4,6 +4,7 @@ import type { OwnerWait } from '../../src/commands/board/index.js'
 import type { CardStage } from '../../src/commands/board/live-view.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
+import type { MutationsRun } from '../../src/presets/index.js'
 import type { ModuleDeclaration } from '../core/declarations.js'
 import type { RoundReads } from '../core/repositories/round-repository.js'
 import type { CardFields } from '../intake/card-contract.js'
@@ -24,6 +25,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { Worker } from 'node:worker_threads'
 import { DROPPED, droppedLine, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
+import { mutationsRunAt } from '../../src/commands/board/index.js'
 import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { CARD_STAGES } from '../../src/commands/board/live-view.js'
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally } from '../../src/commands/board/screens.js'
@@ -139,6 +141,7 @@ export interface BoardPage {
   held?: ReadonlyMap<number, string>
   config?: ConfigReading
   mutations?: BoardMutations
+  mutationsRun?: MutationsRun
   buses?: ReturnType<typeof busChoiceOf>
   busVersion?: number
 }
@@ -623,6 +626,7 @@ function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: s
     repository: readRepositoryUrl(),
     tickMs,
     mutations: board.mutations,
+    mutationsRun: mutationsRunAt(process.cwd()),
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
     held: ownerHoldsOf(board),
     buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), board.glance),
