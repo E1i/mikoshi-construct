@@ -1,7 +1,7 @@
 [
   { "file": "scripts/construct/browser-witness.mjs", "kind": "kill" },
   { "file": "scripts/core/process-listing.ts", "kind": "ps" },
-  { "file": "scripts/nodes/answer/answerer.ts", "kind": "imported-judge" },
+  { "file": "scripts/nodes/answer/answerer-tools.ts", "kind": "imported-judge" },
   { "file": "scripts/nodes/launch/launch-holds.ts", "kind": "imported-judge" },
   { "file": "scripts/nodes/launch/launch-starter.ts", "kind": "kill" },
   { "file": "scripts/nodes/launch/launch-worker.ts", "kind": "imported-judge" },

@@ -1,4 +1,4 @@
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { LauncherStarter, NativeLoader } from '../../ports/native-files.js'
 import type { MergeBench } from '../bus/merge-bench.js'

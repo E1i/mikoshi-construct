@@ -1,7 +1,7 @@
 import type { BusEventDraft as BusEvent } from '../../core/bus-contract.js'
 import type { AnswerRounds } from '../../core/repositories/answer-repository.js'
 import type { AnswerLeaseOrder, AnswerNodeParts, AnswerRun, AnswerScope, AnswerStep, NotMineDenial, StaleHeadDenial } from './answer-worker.js'
-import type { CardText } from './answerer.js'
+import type { CardText } from './answerer-contract.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
@@ -40,7 +40,9 @@ import { answerCandidates } from './answer-candidates.js'
 import { AnswerExecutor } from './answer-executor.js'
 import { answerSourceOf } from './answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, inAnswerScope, STALE_ANSWER_HEAD, treePublishing, VERDICT_NOT_RECORDED } from './answer-worker.js'
-import { claudeAnswerer, PREFIX, realAnswererTools } from './answerer.js'
+import { PREFIX } from './answerer-contract.js'
+import { realAnswererTools } from './answerer-tools.js'
+import { claudeAnswerer } from './answerer.js'
 
 const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
 

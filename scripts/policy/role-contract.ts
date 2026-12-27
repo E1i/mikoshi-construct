@@ -113,7 +113,8 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     instruction: [
       factoryFile('nodes/answer/duties/prompt.ts'),
       factoryFile('nodes/answer/duties/source.ts'),
-      factoryFile('nodes/answer/answerer.ts'),
+      factoryFile('nodes/answer/answer-prompts.ts'),
+      factoryFile('nodes/answer/finding-proofs.ts'),
       factoryFile('ports/wide-vitest-guard.ts'),
       CARD_DECISIONS,
       TREE_PR,

@@ -20,7 +20,7 @@ const ROW = GENERATED_FILES.knownViolations
 const KNOWN = ROW.path
 const CRUISE_TIMEOUT_MS = 240_000
 const OWNER_MERGES = readFileSync(path.join(REPO_ROOT, 'architecture', 'owner-merges.md'), 'utf8')
-const READERS_BY_LITERAL = ['scripts/nodes/answer/answerer.ts', 'scripts/policy/touch-scope.ts']
+const READERS_BY_LITERAL = ['scripts/nodes/answer/answer-tree-scope.ts', 'scripts/policy/touch-scope.ts']
 const RETIRED_PENDING_TABLE = path.join(REPO_ROOT, 'scripts', 'tests', 'core', 'owner-commands-pending.json')
 const TOUCHED = 'scripts/core/lease.ts'
 

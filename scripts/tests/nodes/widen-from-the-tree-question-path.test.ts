@@ -1,5 +1,5 @@
 import type { WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
-import type { Answered } from '../../nodes/answer/answerer.js'
+import type { Answered } from '../../nodes/answer/answerer-contract.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { Lease } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'

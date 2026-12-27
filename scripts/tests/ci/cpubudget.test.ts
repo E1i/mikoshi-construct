@@ -296,7 +296,7 @@ describe('a clean tree', () => {
   })
 
   it('the launch prompt and the answer prompt say a clean session runs none of the checks', () => {
-    const answerer = readFileSync(path.join(REPO_ROOT, 'scripts/nodes/answer/answerer.ts'), 'utf8')
+    const answerer = readFileSync(path.join(REPO_ROOT, 'scripts/nodes/answer/answer-prompts.ts'), 'utf8')
     expect(HEADER.replaceAll(/\s+/g, ' ')).toContain('A session that leaves a clean tree and no unpushed commit runs none of them.')
     expect(answerer).toContain('A session that leaves a clean tree and no unpushed commit runs none of them.')
   })
