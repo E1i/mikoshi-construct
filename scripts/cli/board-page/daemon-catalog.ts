@@ -2,7 +2,7 @@ import type { Lore } from '../../../src/ui/lore/index.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { allowRule, DAEMON_KEY, declaredCommands, frontmatterFields, PROJECT_SETTINGS_FILE, SETTINGS_FILE } from '../../../src/commands/attach/daemon-commands.js'
+import { allowRule, DAEMON_KEY, declaredCommands, frontmatterFields, PROJECT_SETTINGS_FILE, SETTINGS_FILE } from '../../../src/materialize/daemon-commands.js'
 
 export { DAEMON_KEY }
 

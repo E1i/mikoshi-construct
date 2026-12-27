@@ -7,13 +7,13 @@ import { isDeepStrictEqual } from 'node:util'
 import { engramFile } from '../../../scripts/core/factory-paths.js'
 import { LISTING_COMMAND } from '../../../scripts/core/process-listing.js'
 import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS, WINDOW_COMMANDS } from '../../client-record.js'
+import { allowRule, SETTINGS_FILE, shippedDaemonCommands } from '../../materialize/daemon-commands.js'
 import { appendHookEntry, isJsonObject } from '../../materialize/strategies.js'
 import { ATTACH_GUARD, ATTACH_WINDOW_HOOKS } from '../../presets/index.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
-import { allowRule, SETTINGS_FILE, shippedDaemonCommands } from './daemon-commands.js'
 import { sha256OfBytes } from './original.js'
 
-export { PROJECT_SETTINGS_FILE, SETTINGS_FILE } from './daemon-commands.js'
+export { PROJECT_SETTINGS_FILE, SETTINGS_FILE } from '../../materialize/daemon-commands.js'
 
 type JsonObject = Record<string, unknown>
 
