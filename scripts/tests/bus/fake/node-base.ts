@@ -154,7 +154,7 @@ function nodeRepositoryOnFakeStore(store: BusFakeStore, tasks: TaskQueueFake): F
     drainOpen: (ts, kind, codeSha) => tasks.drainOpen(ts, kind, codeSha),
     leaseNext: (supply, ts, kind, actor, order) => tasks.leaseHandedOver(supply.pullRequests(db), tasks.eventsIn(), ts, kind, actor, order, aliveBy(supply.identityOf)),
     renew: (ts, lease) => tasks.renewLease(ts, lease),
-    wait: (supply, ts, lease, wait) => void tasks.waitTask(supply.cards, ts, lease, wait),
+    wait: (supply, ts, lease, wait) => void tasks.delayTask(supply.cards, ts, lease, wait),
     withdraw: (supply, ts, lease, reason, silentMs, context) => void tasks.failTask(supply.cards, ts, lease, { reason, withdraw: true }, silentMs, context),
   }
 }
@@ -381,7 +381,7 @@ export abstract class NodeOnFakeRepository {
     return undefined
   }
 
-  protected waitOn(lease: Lease, reason: string, until: string): WaitingNodeStep & { kind: 'waiting', taskKey: string } {
+  protected delayOn(lease: Lease, reason: string, until: string): WaitingNodeStep & { kind: 'waiting', taskKey: string } {
     this.parts.repository.wait(this.parts.supply, this.ts(), lease, { reason, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }
@@ -583,7 +583,7 @@ export abstract class NodeOnFakeRepository {
     catch (error) {
       if (!mustWait(error))
         throw error
-      return this.waitOn(lease, error.message, new Date(this.parts.clock().getTime() + error.retryAfterSeconds * 1000).toISOString())
+      return this.delayOn(lease, error.message, new Date(this.parts.clock().getTime() + error.retryAfterSeconds * 1000).toISOString())
     }
   }
 }

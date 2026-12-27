@@ -14,7 +14,7 @@ const MERGE_EXECUTOR = 'scripts/nodes/merge/merge-executor.ts'
 const ORDER = 'scripts/core/order/turn.ts'
 const BUS_TICK = 'scripts/supervisor/run.ts'
 const TAKE_THE_CONTRACT_TYPE = [MERGE_EXECUTOR, ORDER]
-const LEASE_OPERATIONS = ['assertHeld', 'completeTask', 'waitTask', 'failTask', 'releaseTask', 'StaleLease']
+const LEASE_OPERATIONS = ['assertHeld', 'completeTask', 'delayTask', 'failTask', 'releaseTask', 'StaleLease']
 
 function relativeImportsOf(file: string): string[] {
   const { importedFiles } = ts.preProcessFile(readFileSync(path.join(ROOT, file), 'utf8'), true, true)
