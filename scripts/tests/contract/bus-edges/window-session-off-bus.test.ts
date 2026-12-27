@@ -18,7 +18,7 @@ const BUS_BLOCK = /'bus':\s*\[([^\]]*)\]/
 const OWNED_PATH = /[`'"]([^`'"]+)[`'"]/g
 const JS_SUFFIX = /\.js$/
 const PREPARED_STATEMENT_ON_THE_BUS = /(?<!this\.)\bdb\.prepare\(/
-const CURSOR_REPOSITORY = 'scripts/window/watch-cursor-repository.ts'
+const CURSOR_REPOSITORY = 'scripts/core/repositories/watch-cursor-rows.ts'
 
 function read(file: string): string {
   return readFileSync(path.join(ROOT, file), 'utf8')

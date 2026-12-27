@@ -1,6 +1,6 @@
 import type { OwnerMoveRequest } from '../core/owner-commands.js'
+import type { OpenStore, WatchCursor } from '../core/repositories/watch-cursor-rows.js'
 import type { CiReading } from '../ports/ci-reading.js'
-import type { OpenStore, WatchCursor } from './watch-cursor-repository.js'
 import type { WindowPr } from './window-prs.js'
 import { rmSync } from 'node:fs'
 import path from 'node:path'

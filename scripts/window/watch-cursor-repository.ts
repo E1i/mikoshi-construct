@@ -1,12 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { OpenStore, WatchCursor } from '../core/repositories/watch-cursor-rows.js'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
+import { lockIsTaken, WatchCursorRows } from '../core/repositories/watch-cursor-rows.js'
 import { pidAlive } from '../quality/pid-alive.js'
 
 export const ONCE_STORE = 'miko-watch.db'
 export const ANOTHER_CONSUMER = 'another consumer already waits'
-const SQLITE_BUSY = 5
-const WINNER_COMMIT_WAIT_MS = 5000
 const OWNER_SUFFIX = '.owner'
 const TAKEOVER_WAIT_MS = 5000
 const TAKEOVER_STEP_MS = 100
@@ -61,17 +60,10 @@ export function watchHeld(file: string): boolean {
   return owner !== undefined && !deadOwner(owner)
 }
 
-export interface WatchCursor {
-  offset: number
-  busId: number
-}
-
 export interface LegacyCursor {
   file: string
   text: string | undefined
 }
-
-export type OpenStore = (file: string) => DatabaseSync
 
 export interface Opened { kind: 'stored' | 'migrated' | 'initialized', cursor: WatchCursor }
 
@@ -90,15 +82,6 @@ function parseLegacyCursor(text: string): WatchCursor | undefined {
   }
 }
 
-function busy(error: unknown): boolean {
-  return (error as { errcode?: unknown }).errcode === SQLITE_BUSY
-}
-
-function storedCursor(db: DatabaseSync): WatchCursor | undefined {
-  const row = db.prepare('SELECT journal_offset, bus_id FROM cursor WHERE id = 1').get() as { journal_offset: number, bus_id: number } | undefined
-  return row === undefined ? undefined : { offset: Number(row.journal_offset), busId: Number(row.bus_id) }
-}
-
 function firstCursor(legacy: LegacyCursor, ends: () => WatchCursor): Opened {
   if (legacy.text === undefined)
     return { kind: 'initialized', cursor: ends() }
@@ -109,7 +92,7 @@ function firstCursor(legacy: LegacyCursor, ends: () => WatchCursor): Opened {
 }
 
 export class OnceStore {
-  private constructor(private readonly db: DatabaseSync, readonly file: string, readonly opened: Opened, readonly owner: LockOwner) {}
+  private constructor(private readonly rows: WatchCursorRows, readonly file: string, readonly opened: Opened, readonly owner: LockOwner) {}
 
   static open(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner = { pid: process.pid, parent: process.ppid }): OnceStore {
     const deadline = Date.now() + TAKEOVER_WAIT_MS
@@ -125,27 +108,24 @@ export class OnceStore {
   }
 
   private static lock(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner, waitMs: number): OnceStore {
-    let db: DatabaseSync | undefined
+    let rows: WatchCursorRows | undefined
     try {
-      db = openStore(file)
-      db.exec(`PRAGMA busy_timeout = ${waitMs}`)
-      db.exec('PRAGMA locking_mode = EXCLUSIVE')
-      db.exec('BEGIN IMMEDIATE')
+      rows = WatchCursorRows.open(openStore, file)
+      rows.takeLock(waitMs)
       writeFileSync(ownerFile(file), `${JSON.stringify(owner)}\n`)
-      db.exec(`PRAGMA busy_timeout = ${WINNER_COMMIT_WAIT_MS}`)
-      db.exec('CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK (id = 1), journal_offset INTEGER NOT NULL CHECK (journal_offset >= 0), bus_id INTEGER NOT NULL CHECK (bus_id >= 0))')
-      const stored = storedCursor(db)
+      rows.createTable()
+      const stored = rows.stored()
       const opened: Opened = stored === undefined ? firstCursor(legacy, ends) : { kind: 'stored', cursor: stored }
       if (stored === undefined)
-        db.prepare('INSERT INTO cursor (id, journal_offset, bus_id) VALUES (1, ?, ?)').run(opened.cursor.offset, opened.cursor.busId)
-      db.exec('COMMIT')
-      return new OnceStore(db, file, opened, owner)
+        rows.insert(opened.cursor)
+      rows.commit()
+      return new OnceStore(rows, file, opened, owner)
     }
     catch (error) {
-      db?.close()
+      rows?.close()
       if (error instanceof WatchCursorRefusal)
         throw error
-      if (busy(error))
+      if (lockIsTaken(error))
         throw new ConsumerWaits(`miko:watch: ${ANOTHER_CONSUMER} on ${file}`)
       throw new WatchCursorRefusal(`miko:watch: ${file} cannot be opened as the --once cursor: ${(error as Error).message}`)
     }
@@ -161,7 +141,7 @@ export class OnceStore {
 
   cursor(): WatchCursor {
     try {
-      const cursor = storedCursor(this.db)
+      const cursor = this.rows.stored()
       if (cursor === undefined)
         throw new Error('the cursor row is gone')
       return cursor
@@ -172,17 +152,16 @@ export class OnceStore {
   }
 
   write(cursor: WatchCursor): void {
-    this.db.exec('BEGIN')
-    this.db.prepare('UPDATE cursor SET journal_offset = ?, bus_id = ? WHERE id = 1').run(cursor.offset, cursor.busId)
+    this.rows.write(cursor)
   }
 
   commit(): void {
-    this.db.exec('COMMIT')
+    this.rows.commit()
   }
 
   close(): void {
     if (recordedOwner(this.file)?.pid === this.owner.pid)
       rmSync(ownerFile(this.file), { force: true })
-    this.db.close()
+    this.rows.close()
   }
 }
