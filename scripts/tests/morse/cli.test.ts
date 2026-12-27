@@ -70,6 +70,10 @@ describe('morse rules', () => {
     execFileSync(process.execPath, ['--import', TSX_LOADER, path.join(FIXTURES, 'order-probe.mjs')], { cwd: REPO_ROOT, encoding: 'utf8' })
   })
 
+  it.each(['check-classify-empty', 'check-order'])('the world starts the morse CLI through the loader in %s', (check) => {
+    expect(() => execFileSync('bash', [WORLD_SH, check], { encoding: 'utf8', stdio: 'pipe' })).not.toThrow()
+  })
+
   it('classify refuses an empty list', () => {
     const result = run(['classify', '--files', path.join(FIXTURES, 'classify', 'empty.json')])
     expect(result.status).not.toBe(0)

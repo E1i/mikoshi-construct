@@ -199,7 +199,7 @@ check_rules() {
   trap "rm -f $(printf %q "$got")" EXIT
   for d in "$FIXTURES"/rules/*/; do
     name=$(basename "$d")
-    out=$(cd "$REPO_ROOT" && node --import tsx"$CLI" classify --files "$d/files.json" 2>&1) || fail "$name: classify exited non-zero: $out"
+    out=$(cd "$REPO_ROOT" && node --import tsx "$CLI" classify --files "$d/files.json" 2>&1) || fail "$name: classify exited non-zero: $out"
     printf '%s\n' "$out" >"$got"
     same_json "$got" "$d/expected.json" || fail "$name: got $out, expected $(tr -d '\n ' <"$d/expected.json")"
   done
@@ -211,7 +211,7 @@ check_classify_empty() {
   err=$(mktemp "${TMPDIR:-/tmp}/morse-classify-err.XXXXXX")
   trap "rm -f $(printf %q "$out") $(printf %q "$err")" EXIT
   status=0
-  (cd "$REPO_ROOT" && node --import tsx"$CLI" classify --files "$FIXTURES/classify/empty.json" >"$out" 2>"$err") || status=$?
+  (cd "$REPO_ROOT" && node --import tsx "$CLI" classify --files "$FIXTURES/classify/empty.json" >"$out" 2>"$err") || status=$?
   [ "$status" -ne 0 ] || fail "classify accepted an empty list: $(cat "$out")"
   if grep -qF '"verdict"' "$out"; then
     fail "classify printed a prediction for an empty list"
@@ -220,7 +220,7 @@ check_classify_empty() {
 }
 
 check_order() {
-  (cd "$REPO_ROOT" && node --import tsx"$FIXTURES/order-probe.mjs") || fail "the rule order is not read from RULES"
+  (cd "$REPO_ROOT" && node --import tsx "$FIXTURES/order-probe.mjs") || fail "the rule order is not read from RULES"
 }
 
 check_suite() {
