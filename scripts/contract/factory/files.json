@@ -32,6 +32,7 @@
   { "path": "~/.construct/probes", "names": [".construct/probes"], "owner": "scripts/window/owner-command.ts" },
   { "path": "~/.construct/reports", "names": [".construct/reports"] },
   { "path": "~/.construct/engram", "names": [".construct/engram"] },
+  { "path": "~/.construct/worktrees", "names": [".construct/worktrees"], "owner": "scripts/ports/worktree-home.ts" },
   { "path": "~/.construct/bus.db", "names": ["bus.db"] },
   { "path": "~/.construct/bus-events.stamp", "names": ["bus-events.stamp"] },
   { "path": "~/.construct/bus/dry-run-reviews", "names": ["dry-run-reviews"], "owner": "scripts/nodes/review/dry-run-record.ts" },

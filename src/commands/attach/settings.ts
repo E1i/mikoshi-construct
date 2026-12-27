@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
-import { engramFile } from '../../../scripts/core/factory-paths.js'
+import { browserLabInstalledScript, engramFile } from '../../../scripts/core/factory-paths.js'
 import { LISTING_COMMAND } from '../../../scripts/core/process-listing.js'
 import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS, WINDOW_COMMANDS } from '../../client-record.js'
 import { appendHookEntry, isJsonObject } from '../../materialize/strategies.js'
@@ -76,10 +76,6 @@ export const PROCESS_TABLE_COMMAND = LISTING_COMMAND
 
 export function excludedCommandsWritten(home: string = homedir()): string[] {
   return [...shippedDaemonCommands(home), PROCESS_TABLE_COMMAND]
-}
-
-export function browserLabInstalledScript(home: string = homedir()): string {
-  return path.join(home, '.construct', 'browser-lab', 'bin', 'browser-lab.mjs')
 }
 
 export function browserLabExcludedCommand(home: string = homedir()): string {

@@ -1,6 +1,7 @@
 import type { GeneratedFile } from './generated-files.js'
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { GENERATED_FILES } from './generated-files.js'
 
@@ -106,6 +107,10 @@ export function reportPath(dir: string, number: string): string {
 
 export function treeReportPath(worktree: string): string {
   return path.join(worktree, '.construct', 'report.md')
+}
+
+export function browserLabInstalledScript(home: string = homedir()): string {
+  return path.join(home, '.construct', 'browser-lab', 'bin', 'browser-lab.mjs')
 }
 
 export function scopeOf(entry: string): string {
