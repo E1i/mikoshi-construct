@@ -51,6 +51,7 @@ function answering(lanes: number | undefined): { prompter: Prompter, lanesAskedW
         lanesAskedWith.push(initial)
         return Promise.resolve(lanes)
       },
+      mutations: () => Promise.resolve('off'),
       confirm: () => Promise.resolve(true),
       harnessCommand: () => Promise.resolve(HARNESS),
     },

@@ -1,0 +1,342 @@
+import type { AttachOptions } from '../src/commands/attach/index.js'
+import type { AttachRecord } from '../src/commands/attach/record.js'
+import type { MutationsRun } from '../src/presets/index.js'
+import type { Prompter } from '../src/ui/prompts.js'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import { describe, expect, it } from 'vitest'
+import { readAttachRecord, readExcludeBlockPaths, runAttach, runAttachUpgrade } from '../src/commands/attach/index.js'
+import { ATTACH_RECORD_FILE, MUTATIONS_WORKFLOW_FILE, writeAttachRecord } from '../src/commands/attach/record.js'
+import { askDetach } from '../src/commands/detach/index.js'
+import { mutationsOf, sha256 } from '../src/manifest.js'
+import { createUi } from '../src/ui/console.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
+import { createClackPrompter } from '../src/ui/prompts.js'
+import { resolveTheme } from '../src/ui/theme.js'
+import { VERSION } from '../src/version.js'
+import { useIsolatedHome } from './isolated-home.js'
+
+const EXISTING_MONOREPO = path.join(import.meta.dirname, 'fixtures/existing-monorepo')
+const OLDER_WORKFLOW = 'name: Mutations of an older build\n'
+const MINE = 'name: Mine\n'
+const ENTER = '\r'
+const DOWN = '\x1B[B'
+
+useIsolatedHome()
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, encoding: 'utf8' })
+}
+
+function porcelain(dir: string): string {
+  return git(dir, 'status', '--porcelain', '--untracked-files=all')
+}
+
+function repository(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'construct-attach-mutations-'))
+  cpSync(EXISTING_MONOREPO, dir, { recursive: true })
+  rmSync(path.join(dir, '.github'), { recursive: true, force: true })
+  git(dir, 'init', '-q')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', 'base')
+  return dir
+}
+
+function workflowOf(dir: string): string {
+  return readFileSync(path.join(dir, MUTATIONS_WORKFLOW_FILE), 'utf8')
+}
+
+function hasWorkflow(dir: string): boolean {
+  return existsSync(path.join(dir, MUTATIONS_WORKFLOW_FILE))
+}
+
+function writeWorkflow(dir: string, text: string): void {
+  mkdirSync(path.dirname(path.join(dir, MUTATIONS_WORKFLOW_FILE)), { recursive: true })
+  writeFileSync(path.join(dir, MUTATIONS_WORKFLOW_FILE), text)
+}
+
+function commitWorkflow(dir: string): void {
+  git(dir, 'add', MUTATIONS_WORKFLOW_FILE)
+  git(dir, 'commit', '-qm', 'mutations')
+}
+
+function recordOf(dir: string): AttachRecord {
+  return readAttachRecord(dir)!
+}
+
+function answering(run: MutationsRun | undefined, beforeConfirm: () => void = () => {}): { prompter: Prompter, askedWith: MutationsRun[] } {
+  const askedWith: MutationsRun[] = []
+  return {
+    askedWith,
+    prompter: {
+      preset: () => Promise.resolve(undefined),
+      aiTarget: () => Promise.resolve(undefined),
+      projectName: () => Promise.resolve(undefined),
+      review: () => Promise.resolve(undefined),
+      lanes: () => Promise.resolve(3),
+      harnessCommand: () => Promise.resolve(null),
+      mutations: (initial) => {
+        askedWith.push(initial)
+        return Promise.resolve(run)
+      },
+      confirm: () => {
+        beforeConfirm()
+        return Promise.resolve(true)
+      },
+    },
+  }
+}
+
+function listening(): { ui: ReturnType<typeof createUi>, output: () => string } {
+  let captured = ''
+  return {
+    ui: createUi(resolveTheme({ plain: true }), (text) => {
+      captured += text
+    }),
+    output: () => captured,
+  }
+}
+
+async function attach(dir: string, flags: Partial<AttachOptions> = {}, prompter?: Prompter) {
+  const { ui, output } = listening()
+  const result = await runAttach(ui, { dir, yes: prompter == null, ...flags }, prompter)
+  return { result, output: output() }
+}
+
+async function attachedWithCi(flags: Partial<AttachOptions> = {}): Promise<string> {
+  const dir = repository()
+  expect((await attach(dir, { mutations: 'ci', ...flags })).result.status).toBe('done')
+  return dir
+}
+
+async function upgrade(dir: string, flags: Partial<AttachOptions> = {}) {
+  const { ui, output } = listening()
+  const result = await runAttachUpgrade(ui, { dir, yes: true, ...flags })
+  return { result, output: output() }
+}
+
+async function detach(dir: string) {
+  const { ui, output } = listening()
+  const result = await askDetach(ui, { dir, yes: true })
+  return { result, output: output() }
+}
+
+function wroteAnOlderWorkflow(dir: string): void {
+  writeWorkflow(dir, OLDER_WORKFLOW)
+  const record = recordOf(dir)
+  writeAttachRecord(dir, { ...record, files: { ...record.files, [MUTATIONS_WORKFLOW_FILE]: sha256(OLDER_WORKFLOW) } })
+}
+
+describe('attach asks about the mutations', () => {
+  it('under --yes without the flag attach records off and git sees no new file', async () => {
+    const dir = repository()
+    const { result } = await attach(dir)
+    expect(result.status).toBe('done')
+    expect(recordOf(dir).mutations).toEqual({ run: 'off', minutes: 15 })
+    expect(hasWorkflow(dir)).toBe(false)
+    expect(existsSync(path.join(dir, '.github'))).toBe(false)
+    expect(porcelain(dir)).toBe('')
+  })
+
+  it('the answer ci leaves one workflow that git sees and says that a person commits it', async () => {
+    const dir = repository()
+    const head = git(dir, 'rev-parse', 'HEAD')
+    const { prompter, askedWith } = answering('ci')
+    const { result, output } = await attach(dir, {}, prompter)
+
+    expect(askedWith).toEqual(['off'])
+    expect(result.created).toContain(MUTATIONS_WORKFLOW_FILE)
+    expect(porcelain(dir)).toBe(`?? ${MUTATIONS_WORKFLOW_FILE}\n`)
+    expect(git(dir, 'rev-parse', 'HEAD')).toBe(head)
+    expect(readExcludeBlockPaths(dir).filter(target => target.includes('.github'))).toEqual([])
+    expect(output).toContain(PLAIN_LORE.attachMutationsToCommit(MUTATIONS_WORKFLOW_FILE))
+    expect(output).toContain(`+ ${MUTATIONS_WORKFLOW_FILE}`)
+    expect(recordOf(dir).mutations).toEqual({ run: 'ci', minutes: 15 })
+    expect(recordOf(dir).files[MUTATIONS_WORKFLOW_FILE]).toBe(sha256(workflowOf(dir)))
+    expect(workflowOf(dir)).toContain(`mikoshi-construct@${VERSION} construct-mutations pr`)
+    expect(workflowOf(dir)).toContain('--minutes 15')
+  })
+
+  it('the answer off writes no workflow, and a cancelled question writes nothing', async () => {
+    const off = repository()
+    expect((await attach(off, {}, answering('off').prompter)).result.status).toBe('done')
+    expect(recordOf(off).mutations?.run).toBe('off')
+    expect(porcelain(off)).toBe('')
+
+    const cancelled = repository()
+    expect((await attach(cancelled, {}, answering(undefined).prompter)).result.status).toBe('aborted')
+    expect(existsSync(path.join(cancelled, ATTACH_RECORD_FILE))).toBe(false)
+  })
+
+  it('the flags answer the question, and the minutes reach the record and the workflow', async () => {
+    const dir = repository()
+    const { prompter, askedWith } = answering(undefined)
+    expect((await attach(dir, { mutations: 'ci', mutationMinutes: '40' }, prompter)).result.status).toBe('done')
+    expect(askedWith).toEqual([])
+    expect(recordOf(dir).mutations).toEqual({ run: 'ci', minutes: 40 })
+    expect(workflowOf(dir)).toContain('--minutes 40')
+
+    const minutesAlone = repository()
+    await attach(minutesAlone, { mutationMinutes: '40' })
+    expect(recordOf(minutesAlone).mutations).toEqual({ run: 'off', minutes: 40 })
+    expect(hasWorkflow(minutesAlone)).toBe(false)
+  })
+
+  it('a flag that is not one of the forms is refused and nothing is written', async () => {
+    const dir = repository()
+    await expect(attach(dir, { mutations: 'local' })).rejects.toThrow(PLAIN_LORE.mutationsRunUnknown('local'))
+    for (const mutationMinutes of ['0', '-1', '1.5', '015', 'ten', '', '9007199254740993'])
+      await expect(attach(dir, { mutations: 'ci', mutationMinutes }), mutationMinutes).rejects.toThrow(PLAIN_LORE.mutationMinutesInvalid(mutationMinutes))
+    expect(existsSync(path.join(dir, ATTACH_RECORD_FILE))).toBe(false)
+    expect(porcelain(dir)).toBe('')
+  })
+
+  it('a record without the key reads as off', async () => {
+    const dir = repository()
+    await attach(dir)
+    const { mutations, ...before } = recordOf(dir)
+    expect(mutations).toBeDefined()
+    writeAttachRecord(dir, before)
+    expect(mutationsOf(recordOf(dir))).toEqual({ run: 'off', minutes: 15 })
+  })
+
+  it('a workflow already there is left as it is, and the record says off', async () => {
+    const dir = repository()
+    writeWorkflow(dir, MINE)
+    commitWorkflow(dir)
+    const { result, output } = await attach(dir, { mutations: 'ci' })
+    expect(result.created).not.toContain(MUTATIONS_WORKFLOW_FILE)
+    expect(workflowOf(dir)).toBe(MINE)
+    expect(output).toContain(PLAIN_LORE.attachMutationsHeld(MUTATIONS_WORKFLOW_FILE))
+    expect(output).not.toContain(`+ ${MUTATIONS_WORKFLOW_FILE}`)
+    expect(recordOf(dir).mutations).toEqual({ run: 'off', minutes: 15 })
+    expect(recordOf(dir).files).not.toHaveProperty([MUTATIONS_WORKFLOW_FILE])
+    await detach(dir)
+    expect(workflowOf(dir)).toBe(MINE)
+  })
+
+  it('a workflow that appears before the write, or a link that leads nowhere, is left as well', async () => {
+    const raced = repository()
+    await attach(raced, {}, answering('ci', () => writeWorkflow(raced, MINE)).prompter)
+    expect(workflowOf(raced)).toBe(MINE)
+    expect(recordOf(raced).mutations?.run).toBe('off')
+
+    const linked = repository()
+    mkdirSync(path.dirname(path.join(linked, MUTATIONS_WORKFLOW_FILE)), { recursive: true })
+    symlinkSync('nowhere.yml', path.join(linked, MUTATIONS_WORKFLOW_FILE))
+    await attach(linked, { mutations: 'ci' })
+    expect(hasWorkflow(linked)).toBe(false)
+    expect(recordOf(linked).mutations?.run).toBe('off')
+  })
+})
+
+describe('the question in the terminal', () => {
+  async function pressing(keys: string): Promise<{ answer: MutationsRun | undefined, rendered: string }> {
+    const input = new PassThrough()
+    const output = new PassThrough()
+    let rendered = ''
+    output.setEncoding('utf8')
+    output.on('data', (chunk: string) => {
+      rendered += chunk
+    })
+    output.once('data', () => queueMicrotask(() => input.write(keys)))
+    const answer = await createClackPrompter(PLAIN_LORE, { input, output }).mutations('off')
+    return { answer, rendered }
+  }
+
+  it('offers off first and chosen, and ci below it', async () => {
+    const { answer, rendered } = await pressing(ENTER)
+    expect(answer).toBe('off')
+    expect(rendered).toContain(PLAIN_LORE.askMutations)
+    expect((await pressing(`${DOWN}${ENTER}`)).answer).toBe('ci')
+  })
+})
+
+describe('detach and the mutations workflow', () => {
+  it('detach removes the workflow while it is as written and leaves an edited one', async () => {
+    const asWritten = await attachedWithCi()
+    const { result } = await detach(asWritten)
+    expect(result.removed).toContain(MUTATIONS_WORKFLOW_FILE)
+    expect(existsSync(path.join(asWritten, '.github'))).toBe(false)
+    expect(porcelain(asWritten)).toBe('')
+
+    const edited = await attachedWithCi()
+    writeWorkflow(edited, MINE)
+    const left = await detach(edited)
+    expect(left.result.status).toBe('done')
+    expect(left.result.removed).not.toContain(MUTATIONS_WORKFLOW_FILE)
+    expect(left.output).toContain(PLAIN_LORE.detachEditedStays(MUTATIONS_WORKFLOW_FILE))
+    expect(workflowOf(edited)).toBe(MINE)
+    expect(existsSync(path.join(edited, ATTACH_RECORD_FILE))).toBe(false)
+  })
+
+  it('detach leaves a workflow git tracks and names it', async () => {
+    const dir = await attachedWithCi()
+    commitWorkflow(dir)
+    const { result, output } = await detach(dir)
+    expect(result.removed).not.toContain(MUTATIONS_WORKFLOW_FILE)
+    expect(output).toContain(PLAIN_LORE.detachAdopted(MUTATIONS_WORKFLOW_FILE))
+    expect(hasWorkflow(dir)).toBe(true)
+    expect(porcelain(dir)).toBe('')
+  })
+})
+
+describe('attach --upgrade and the mutations', () => {
+  it('refuses both flags and writes nothing', async () => {
+    const dir = await attachedWithCi()
+    const before = readFileSync(path.join(dir, ATTACH_RECORD_FILE), 'utf8')
+    const { result, output } = await upgrade(dir, { mutations: 'off', mutationMinutes: '5' })
+    expect(result).toMatchObject({ status: 'refused', refusal: 'upgrade-flags' })
+    expect(output).toContain(PLAIN_LORE.attachUpgradeRefusedFlags(['--mutations', '--mutation-minutes']))
+    expect(readFileSync(path.join(dir, ATTACH_RECORD_FILE), 'utf8')).toBe(before)
+  })
+
+  it('renews a workflow that is as recorded, committed or not, with the recorded minutes', async () => {
+    for (const committed of [false, true]) {
+      const dir = await attachedWithCi({ mutationMinutes: '40' })
+      const installed = workflowOf(dir)
+      wroteAnOlderWorkflow(dir)
+      if (committed)
+        commitWorkflow(dir)
+      const { result, output } = await upgrade(dir)
+      expect(result.rewritten, String(committed)).toEqual([MUTATIONS_WORKFLOW_FILE])
+      expect(workflowOf(dir)).toBe(installed)
+      expect(output).toContain(PLAIN_LORE.attachUpgradeMutationsRenewed(MUTATIONS_WORKFLOW_FILE))
+      expect(recordOf(dir).mutations).toEqual({ run: 'ci', minutes: 40 })
+      expect(recordOf(dir).files[MUTATIONS_WORKFLOW_FILE]).toBe(sha256(installed))
+    }
+  })
+
+  it('leaves an edited or deleted workflow, says so and keeps the answer', async () => {
+    const edited = await attachedWithCi()
+    writeWorkflow(edited, MINE)
+    const first = await upgrade(edited)
+    expect(first.result).toMatchObject({ status: 'done', rewritten: [] })
+    expect(first.output).toContain(PLAIN_LORE.attachUpgradeMutationsLeft(MUTATIONS_WORKFLOW_FILE))
+    expect(workflowOf(edited)).toBe(MINE)
+    expect(recordOf(edited).mutations?.run).toBe('ci')
+
+    const deleted = await attachedWithCi()
+    rmSync(path.join(deleted, MUTATIONS_WORKFLOW_FILE))
+    await upgrade(deleted)
+    expect(hasWorkflow(deleted)).toBe(false)
+  })
+
+  it('an older version comes up without calling the workflow a retired carrier, and off stays off', async () => {
+    const dir = await attachedWithCi()
+    writeAttachRecord(dir, { ...recordOf(dir), attachedVersion: '0.1.0' })
+    const { output } = await upgrade(dir)
+    expect(output).toContain(PLAIN_LORE.attachUpgraded(VERSION))
+    expect(output).not.toContain(MUTATIONS_WORKFLOW_FILE)
+
+    const off = repository()
+    await attach(off)
+    writeAttachRecord(off, { ...recordOf(off), attachedVersion: '0.1.0' })
+    await upgrade(off)
+    expect(recordOf(off).mutations?.run).toBe('off')
+    expect(porcelain(off)).toBe('')
+  })
+})

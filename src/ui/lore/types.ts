@@ -32,6 +32,9 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   askName: string
   askReview: string
   askLanes: string
+  askMutations: string
+  askMutationsOff: string
+  askMutationsCi: string
   presetUnavailable: string
   nameInvalid: string
   lanesInvalid: string
@@ -252,6 +255,8 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   attachDetach: string
   attachGuard: string
   attachLedgerExcluded: string
+  attachMutationsToCommit: (file: string) => string
+  attachMutationsHeld: (file: string) => string
   attachUpgradeRefusedFlags: (flags: string[]) => string
   attachUpgradeRefusedNotAttached: string
   attachUpgradeRefusedAhead: (attached: string, installed: string) => string
@@ -263,6 +268,8 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   attachUpgradeCurrent: (version: string) => string
   attachUpgraded: (version: string) => string
   attachUpgradeKept: string
+  attachUpgradeMutationsRenewed: (file: string) => string
+  attachUpgradeMutationsLeft: (file: string) => string
   attachUpgradeAdopted: (paths: string[]) => string
   attachUpgradeRetired: (paths: string[]) => string
   attachUpgradeHooksOlder: string
@@ -292,6 +299,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   detachAbsentOnDisk: string
   detachAdopted: (target: string) => string
   detachAlreadyAbsent: (target: string) => string
+  detachEditedStays: (target: string) => string
   detachLeftBehind: (target: string) => string
   detachBookkeeping: string
   detached: (count: number) => string

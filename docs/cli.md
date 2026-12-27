@@ -1322,7 +1322,8 @@ tracked file. It writes twenty carriers, a commit guard and the shell parser the
 line through, hides them and the ledger directory through
 `.git/info/exclude`, adds one entry to the untracked `.claude/settings.local.json`, and records what it
 did in `.construct/attach.json`. No `construct.json`, no
-`construct.model.json`, no discovery markers, no harness, lint or CI files. Alias: `jack-in`.
+`construct.model.json`, no discovery markers, no harness, lint or CI files, with one exception: the
+mutations workflow, for the answer `ci`. Alias: `jack-in`.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -1332,9 +1333,11 @@ did in `.construct/attach.json`. No `construct.json`, no
 | `--lanes <count>` | asked, `3` | How many parallel lanes the bus runs, a whole number from 1 up. Recorded as `lanes` in `.construct/attach.json`, never in a `construct.json`; under `--yes` without it, `3`. |
 | `--serve <command>` | none | The command that brings the repository's server up for a browser witness. Recorded as `serve.command` in `.construct/attach.json`, never in a `construct.json`. One of `--serve` and `--serve-url` without the other fails before anything is written, and so does an empty command. |
 | `--serve-url <url>` | none | The `http` or `https` URL that answers once the server is up, recorded as `serve.url`. The witness node waits for it up to the default `readyTimeoutMs` of `30000`; attach takes no timeout flag. |
+| `--mutations <ci\|off>` | asked, `off` | Whether the CI of the repository runs the mutations. `ci` writes `.github/workflows/mutations.yml`, which git sees and a person commits. Recorded as `run` under `mutations` in `.construct/attach.json`; under `--yes` without it, `off`. See [The mutations workflow](#the-mutations-workflow). |
+| `--mutation-minutes <n>` | `15` | How many minutes the mutations of a pull request may take, a whole number from 1 up, recorded as `minutes` beside it. It does not answer the question by itself. |
 | `--yes`, `-y` | `false` | Skip the confirmation. Without `--harness`, nothing is proposed and the harness is recorded as `none`. |
 | `--entry` | `false` | Print the entry protocol and exit `0`; nothing else runs, whatever other flags are given. |
-| `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve` and `--serve-url` are refused with it: the record holds them. |
+| `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve`, `--serve-url`, `--mutations` and `--mutation-minutes` are refused with it: the record holds them. |
 
 ```bash
 npx mikoshi-construct attach --harness "npm test"
@@ -1437,6 +1440,18 @@ machine bus `~/.construct/bus.db`. attach prints it as `Factory:` and records it
 Nothing is deployed when that directory already exists, or when `CONSTRUCT_BUS_DB` names the bus the
 factory runs on: the factory's place is then not attach's.
 
+### The mutations workflow
+
+For the answer `ci` attach writes `.github/workflows/mutations.yml`, the workflow `init` writes, after the
+settings entries and before the record. It is the one file outside the exclude block, because a workflow
+git does not see never runs: `git status` shows it, and the report says it is there for a person to
+commit. attach commits nothing. It installs with pnpm and reads the Node version from `.nvmrc`.
+
+When a file of that name is already there, attach leaves it as it is, says so and records `off`. An
+upgrade renews the workflow, tracked by git or not, only while its bytes are the recorded ones, and says
+that a person commits it; an edited or deleted one is named and left. detach removes it only while its
+bytes are the recorded ones and git does not track it.
+
 ### Upgrading the carriers
 
 `construct attach --upgrade` brings an attached repository to the installed version without a detach.
@@ -1493,7 +1508,8 @@ yourself, then run it again. A collision found during the write keeps the output
 3. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
    is read again at this moment: if it no longer parses, or already carries a guard or window hook
    entry, the files of this run are rolled back and attach refuses.
-4. The record, `.construct/attach.json`.
+4. For the answer `ci`, [the mutations workflow](#the-mutations-workflow).
+5. The record, `.construct/attach.json`.
 
 The carriers and the guard are written exclusively (`wx`), in the order listed above. If one of them appears between
 the collision check and the write, attach does not write over it: it removes the files this run wrote
@@ -1598,7 +1614,8 @@ lists.
 | `attachedVersion` | The CLI version that last wrote the carriers: attach, then each `--upgrade`. A record from before this field reads as unknown, and `doctor` prints it so. |
 | `attachedAt` | ISO timestamp of the run. |
 | `harness` | `{ "command": "<command>", "job": "<check name>" }`, the command passed or chosen, never a default, and `job`, the name of the CI job the chosen candidate was taken from or the one `--required-check` named (absent when neither is known); or the string `"none"` when the owner chose none or nothing was proposed. |
-| `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written. The record itself is not in it. |
+| `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written, and `.github/workflows/mutations.yml` when attach wrote it. The record itself is not in it. |
+| `mutations` | The answer about the mutations, in the shape `construct.json` gives it: `run`, `ci` or `off`, and `minutes`. `off` when the workflow was already there. A record without the field reads as `off`. |
 | `push` | `none` by default, or `bus` only by an explicit policy of the repository. Under `none` no bus process commits, pushes or opens a pull request in the repository: `tree-pr` leaves the tree and the report as they are. A record without the field reads as `none`. |
 | `serve` | Present only when attach was given `--serve` and `--serve-url`: `command`, `url` and `readyTimeoutMs`, always `30000`. A browser witness on a URL reads it when `construct.json` at the head declares no `serve`, and a repository with neither is refused. |
 | `visual` | Present only when the repository's owner wrote it here by hand: the visual adapter, in the shape `construct.json` gives it. It is read when `construct.json` declares none, and `--upgrade` keeps it. See [A visual-only card](#a-visual-only-card). |
@@ -1641,7 +1658,7 @@ Before it removes anything, detach prints what goes — each daemon run director
 | a construct block in `.git/info/exclude` and no record | refuses: what the block hides cannot be told from yours. Each path in the block is printed marked `on disk` or `not on disk`. Nothing is written | `1` |
 | a record | proceeds; a record without a block makes the block removal a no-op | see below |
 
-### The four file classes
+### The five file classes
 
 With a record, detach reads the tracked set from `.git/index` and classifies every recorded file, in
 this order, taking the first class that matches:
@@ -1650,7 +1667,8 @@ this order, taking the first class that matches:
 |---|---|---|
 | adopted | the path is in the git index (you committed it with `git add -f`) | named, not removed, not counted; its directory stays |
 | already absent | the path is not on disk | named, not removed, not counted |
-| changed | the bytes on disk hash differently from the record | the whole run refuses, listing the changed paths; nothing is removed |
+| edited | the path is `.github/workflows/mutations.yml` and the bytes on disk hash differently from the record | named, not removed, not counted; the run goes on |
+| changed | the bytes of any other path hash differently from the record | the whole run refuses, listing the changed paths; nothing is removed |
 | to remove | the bytes are what attach wrote | removed |
 
 The commit guard entry and the window hook entries in `.claude/settings.local.json` are classed together
