@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { reapOrphanRoots, reapVitestLeftovers, RUN_ROOT_PREFIX, RUN_ROOT_VARIABLE, RunRoot, RunRootTooLong, scratchDir, SOCKET_NAME_RESERVE_BYTES, UNIX_SOCKET_PATH_BYTES, VITEST_LEFTOVER_AGE_MS, VITEST_TMP_DIR_NAME } from '../../scratch/run-root.js'
+import { currentRunRoot, reapOrphanRoots, reapVitestLeftovers, RUN_ROOT_PREFIX, RUN_ROOT_VARIABLE, RunRoot, RunRootMissing, RunRootTooLong, scratchDir, SOCKET_NAME_RESERVE_BYTES, UNIX_SOCKET_PATH_BYTES, VITEST_LEFTOVER_AGE_MS, VITEST_TMP_DIR_NAME } from '../../scratch/run-root.js'
 import { inOwnOrInheritedRoot, inRunRoot, survivedTheRun } from '../../scratch/run.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -46,7 +46,8 @@ function outsideEveryRunRoot(): NodeJS.ProcessEnv {
 }
 
 const LAZY_OWNER = `
-import { scratchDir } from ${JSON.stringify(RUN_ROOT_MODULE)}
+import { openOwnRunRoot, scratchDir } from ${JSON.stringify(RUN_ROOT_MODULE)}
+openOwnRunRoot()
 scratchDir('lazy-owner-')
 process.stdout.write(String(process.pid) + '\\n')
 if (process.argv.includes('wait')) setInterval(() => {}, 1000)
@@ -119,6 +120,25 @@ describe('a run root', () => {
 
   it('puts a scratch directory directly inside the root vitest opened', () => {
     expect(path.dirname(scratchDir('inside-'))).toBe(vitestRoot())
+  })
+})
+
+describe('the root a process reads', () => {
+  it('a process with no run root is refused in words', () => {
+    const before = rootsOf(process.pid)
+    const env: NodeJS.ProcessEnv = { TMPDIR: systemTmpdir() }
+    expect(() => currentRunRoot(env)).toThrow(RunRootMissing)
+    expect(() => currentRunRoot(env)).toThrow(/Call openOwnRunRoot\(\) first/)
+    expect(env).toEqual({ TMPDIR: systemTmpdir() })
+    expect(rootsOf(process.pid)).toEqual(before)
+  })
+
+  it('refuses an inherited root that is no longer on disk', () => {
+    expect(() => currentRunRoot({ [RUN_ROOT_VARIABLE]: path.join(vitestRoot(), 'gone') })).toThrow(RunRootMissing)
+  })
+
+  it('is the inherited one while it exists', () => {
+    expect(currentRunRoot({ [RUN_ROOT_VARIABLE]: vitestRoot() })).toBe(vitestRoot())
   })
 })
 
