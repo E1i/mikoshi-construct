@@ -44,6 +44,13 @@ const CONCEPT_IDS = [
   'bus-read',
   'window-requests',
   'answer-duties',
+  'card',
+  'task',
+  'lane',
+  'shard',
+  'ghost',
+  'wait',
+  'stop',
 ]
 
 let generatedFactory: FactoryWithLaws | undefined
