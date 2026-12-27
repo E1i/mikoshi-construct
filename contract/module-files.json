@@ -1174,6 +1174,7 @@
     "scripts/tests/contract/lines-supervisor.test.ts",
     "scripts/tests/contract/lore-names.test.ts",
     "scripts/tests/contract/may-use-is-used.test.ts",
+    "scripts/tests/contract/module-contract-seal.test.ts",
     "scripts/tests/contract/module-contracts/command-modules.test.ts",
     "scripts/tests/contract/module-contracts/policy-modules.test.ts",
     "scripts/tests/contract/module-contracts/reading-modules.test.ts",
