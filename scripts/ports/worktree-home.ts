@@ -2,33 +2,12 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../.claude/hooks/tab-window.mjs'
 import { busWorktreeHome } from '../core/bus-path.js'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
-import { CARD_STARTED } from '../core/events.js'
-import { openDatabase } from '../core/sqlite.js'
+import { busStartedTree } from '../core/db.js'
 import { taskWorktree } from './worktree.js'
 
 export { busWorktreeHome, DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE, worktreeHome }
 
-const STARTED_TREE = `
-  SELECT json_extract(payload, '$.worktree') AS worktree FROM events
-  WHERE legacy = 0 AND type = '${CARD_STARTED}' AND card_id = ? AND json_valid(payload) AND json_type(payload, '$.worktree') = 'text'
-  ORDER BY id DESC LIMIT 1
-`
-
 export type StartedTreeReader = (busPath: string, id: string) => string | null
-
-export function busStartedTree(busPath: string, id: string): string | null {
-  if (!existsSync(busPath))
-    return null
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    const row = db.prepare(STARTED_TREE).get(Number(id)) as { worktree: string } | undefined
-    return row?.worktree ?? null
-  }
-  finally {
-    db.close()
-  }
-}
 
 function oldBusOf(oldHome: string): string {
   return path.join(path.dirname(oldHome), 'bus.db')
