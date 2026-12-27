@@ -801,6 +801,37 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 }
 .backlog:not([data-filter]) .chip[href="#show-all"],
 .backlog[data-filter="show-all"] .chip[href="#show-all"] { --_bg: var(--wire); --_fg: var(--void); --_bd: var(--wire); }
+.backlog[data-filter="show-gaps"] {
+  & .chip[href="#show-gaps"] { --_bg: var(--wire); --_fg: var(--void); --_bd: var(--wire); }
+  & #backlog-scroll, & #backlog-same, & #backlog-find, & .panel-head .meta { display: none; }
+}
+.backlog:not([data-filter="show-gaps"]) :is(#slot-gaps, #gaps-find) { display: none; }
+#gaps-table {
+  display: block;
+  min-inline-size: 40rem;
+  & :is(thead, tbody) { display: block; }
+  & thead { position: sticky; inset-block-start: 0; z-index: 2; }
+  & thead th { position: static; display: flex; align-items: center; }
+  & tr { display: grid; grid-template-columns: minmax(12rem, 2fr) repeat(4, minmax(5rem, 1fr)); }
+  & :is(tr, tbody)[hidden] { display: none; }
+  & td { padding: 0.3rem 0.625rem; border-block-end: 1px solid var(--panel-raised); color: var(--dim); }
+  & td[data-col="contour"] { color: var(--text); }
+  & td[data-col="records"] { grid-column: 1 / -1; padding: var(--space-s) var(--space-m); }
+  & td[data-col="records"]:is(:empty, [data-folded]) { display: none; }
+}
+.gaps-fold { color: var(--text); font: 600 0.75rem var(--font-mono); text-align: start; }
+.gaps-fold::before { content: '▸ '; color: var(--wire); }
+.gaps-fold[aria-expanded="true"]::before { content: '▾ '; }
+.gaps-none, .gaps-failed { margin: 0; padding: var(--space-m); color: var(--dim); }
+.gaps-group { margin: 0 0 var(--space-xs); color: var(--text); font: 600 0.72rem var(--font-mono); }
+.gaps-list {
+  margin: 0 0 var(--space-m);
+  padding: 0;
+  list-style: none;
+  & > li { padding-block: var(--space-xs); border-block-end: 1px solid var(--line); }
+  & .place { color: var(--wire); overflow-wrap: anywhere; }
+  & code { display: block; margin-block: 0.125rem; padding: 0.25rem 0.5rem; background: var(--void); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+}
 .scroll { flex: 1; min-block-size: 0; overflow: auto; scrollbar-color: var(--signal) var(--panel); }
 table { inline-size: 100%; min-inline-size: 54rem; border-collapse: collapse; }
 thead th {
