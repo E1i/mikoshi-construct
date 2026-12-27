@@ -17,7 +17,7 @@ import { ABANDONED_TITLE } from '../../ci/required.js'
 import { lawsSection } from '../../contract/factory/laws.js'
 import { lawGapNumbers, readRatchet } from '../../contract/ratchet.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { CARD_STARTED, CARD_WAITING, CARD_WAITS, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { CARD_OBSTACLES, CARD_STARTED, CARD_WAITING, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -236,7 +236,7 @@ function intakeWaitRecord(): void {
   const waits = events.filter(event => event.type === CARD_WAITING)
   if (waits.length !== 1 || waits[0]!.payload.code !== 'stopped')
     throw new Error(`a card intake gives to the window leaves no wait record: ${JSON.stringify(waits)}`)
-  const deadline = new Date(NOW.getTime() + CARD_WAITS.stopped.deadlineMinutes * MINUTE).toISOString()
+  const deadline = new Date(NOW.getTime() + CARD_OBSTACLES.stopped.deadlineMinutes * MINUTE).toISOString()
   if (!String(waits[0]!.payload.detail).endsWith(`, the window lifts it by ${deadline}`) || !waitRecordText({ kind: 'stopped', lifter: 'window', detail: 'x', since: '', deadline }).endsWith(deadline))
     throw new Error(`the wait record of a window card names no lifter and deadline: ${String(waits[0]!.payload.detail)}`)
 }

@@ -24,6 +24,7 @@ const DECISION_RECORDER = 'recordDecision'
 const SECOND_TYPE_OF_A_DECISION_IN_FORCE = 'InForceDecision'
 
 const CI_AND_BUS_READ_WORDS = ['BusReadOnlyPort', 'BusReader', 'CiState']
+const WAIT_WORDS_OF_A_CARD = ['CARD_WAITS', 'CardWait', 'CardWaitsPort', 'IntakeWait', 'WaitKind', 'WaitTerm', 'cardWaits', 'cardWaitsCode']
 const WORDS_WITH_NO_ROW_LEFT = {
   'git': ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit'],
   'live-session': ['isSessionAlive', 'sessionLiveness'],
@@ -38,7 +39,7 @@ const OWNERS: Readonly<Record<string, string>> = {
   [DECISION_RECORDER]: 'scripts/policy/decisions/index.ts',
 }
 
-const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, DECISION_RECORDER, SECOND_TYPE_OF_A_DECISION_IN_FORCE])
+const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, ...WAIT_WORDS_OF_A_CARD, DECISION_RECORDER, SECOND_TYPE_OF_A_DECISION_IN_FORCE])
 
 function declaredName(node: ts.Node): ts.Node | undefined {
   if (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
@@ -121,6 +122,28 @@ describe('the second words of a concept', () => {
     const ofCiAndBusRead = new Set(CI_AND_BUS_READ_WORDS)
 
     expect(secondWordsUnder(REPO_ROOT).filter(place => ofCiAndBusRead.has(place.split(':')[0]!))).toEqual([])
+  })
+
+  it('what keeps a card from moving is nowhere called a wait', () => {
+    const ofACard = new Set(WAIT_WORDS_OF_A_CARD)
+
+    expect(sorted(watchedWordsUnder(REPO_ROOT).filter(({ word }) => ofACard.has(word)))).toEqual([])
+    expect(secondWordsOfTree({
+      'scripts/window/board.ts': 'export interface CardWait {}\nexport function cardWaits() {}\n',
+      'scripts/core/events.ts': 'export const CARD_WAITS = {}\nexport type WaitKind = keyof typeof CARD_WAITS\nexport interface WaitTerm {}\n',
+      'scripts/contract/factory/card.ts': 'export function cardWaitsCode() {}\n',
+      'src/commands/intake/admit.ts': 'export type CardWaitsPort = () => void\nexport const options = { cardWaits: 1 }\n',
+      'src/commands/intake/index.ts': 'export interface IntakeWait {}\n',
+    })).toEqual([
+      'CARD_WAITS: scripts/core/events.ts',
+      'CardWait: scripts/window/board.ts',
+      'CardWaitsPort: src/commands/intake/admit.ts',
+      'IntakeWait: src/commands/intake/index.ts',
+      'WaitKind: scripts/core/events.ts',
+      'WaitTerm: scripts/core/events.ts',
+      'cardWaits: scripts/window/board.ts',
+      'cardWaitsCode: scripts/contract/factory/card.ts',
+    ])
   })
 
   it('a second word declared in a new file is red', () => {
