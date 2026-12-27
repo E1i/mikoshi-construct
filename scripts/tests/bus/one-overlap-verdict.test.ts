@@ -5,7 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
+import { boardWarnings } from '../../cli/board-warnings.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_HELD, CARD_STARTED, LANE_ASSIGNED, LANE_OVERLAP, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -15,7 +15,7 @@ import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { holdReason, startHold, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-holds.js'
 import { openPrWarnings } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
-import { boardOnTheFake } from './board-on-fake.js'
+import { plannedStallLinesOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
@@ -244,7 +244,7 @@ class SchedulerBench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLinesOnTheFake(this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   private machine(): MachineSessions {

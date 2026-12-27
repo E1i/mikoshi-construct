@@ -58,7 +58,7 @@ function grantingAll(catalog: readonly SkillDaemon[]): WindowGrants {
 const NO_BUILT_IN: readonly DaemonEntry[] = []
 
 function bayOf(root: string, loaded: readonly string[]): MikoBay {
-  return mikoBay(root, loaded, LORE, existsSync, '', grantingAll(daemonCatalog(root, undefined, '')), NO_BUILT_IN)
+  return mikoBay(root, loaded, LORE, undefined, existsSync, '', grantingAll(daemonCatalog(root, undefined, '')), NO_BUILT_IN)
 }
 
 function panelOf(root: string, loaded: readonly string[] = ['mcp-devkit', 'intake']): string {
@@ -166,7 +166,7 @@ function pixels(rule: string, property: string): number {
 describe('the DAEMONS cell as the design draws it', () => {
   it('matches the Daemons7 design', () => {
     const home = path.dirname(REPOSITORY_ROOT)
-    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home)), NO_BUILT_IN) })
+    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, undefined, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home)), NO_BUILT_IN) })
     const tree = html.indexOf('<div class="mtree miko-tree">')
     const daemons = html.indexOf('<div class="miko-daemons dtree bevel">')
     expect([tree >= 0, daemons > tree]).toEqual([true, true])
@@ -315,7 +315,7 @@ describe('a daemon the window cannot run', () => {
   }
 
   function panelIn(root: string, home: string): string {
-    return mikoPanel({ ...PANEL, bay: mikoBay(root, ['browser-lab', 'mcp-devkit'], LORE, existsSync, home, windowGrants(root, home), NO_BUILT_IN) })
+    return mikoPanel({ ...PANEL, bay: mikoBay(root, ['browser-lab', 'mcp-devkit'], LORE, undefined, existsSync, home, windowGrants(root, home), NO_BUILT_IN) })
   }
 
   it('a daemon whose command the window settings miss shows as not installed', () => {
@@ -365,7 +365,7 @@ describe('the daemon catalog reader', () => {
   })
 
   it('the bay shows the live board server the factory keeps up beside the catalog, once, as a process whose state the bus side did not read', () => {
-    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, ['board'], LORE, () => false, '', grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, ''))) })
+    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, ['board'], LORE, undefined, () => false, '', grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, ''))) })
     expect(html).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
     expect(html).toContain(`<span class="sd-mini daemon-slot" data-daemon-slot="${BOARD_SERVER_DAEMON}" data-state="unread" tabindex="0"`)
     expect(html).toContain(`data-daemon-pane="${BOARD_SERVER_DAEMON}" data-state="unread" popover="manual"><span class="pane-name">${BOARD_SERVER_DAEMON}</span><span class="pane-tag">NOT READ</span><span class="pane-description">${LORE.boardTerminal.daemon}</span></span>`)

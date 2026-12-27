@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { boardProjection, busJson } from '../../cli/board-page.js'
+import { BoardMemory } from '../../cli/board-page/board-memory.js'
 import { MainUpToDate, stalePassCountOf } from '../../cli/board-warnings.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
 import { REVIEW_RULES_VERSION } from '../../nodes/review/review-executor.js'
@@ -122,7 +123,7 @@ describe('the board is given a repository', () => {
     const { files, texts } = filesInMemory()
     let builds = 0
     const main = new MainUpToDate(() => ({ status: 599, headers: {}, body: null }), () => 0)
-    const projection = boardProjection(BOARD_IN_MEMORY, BUS_PATH, 1_000, files, '/no-such-directory/handoff.md', main, () => {
+    const projection = boardProjection(BOARD_IN_MEMORY, new BoardMemory({ snapshot: () => ({ readable: false, reason: 'no process table in memory' }) }), BUS_PATH, 1_000, files, '/no-such-directory/handoff.md', main, () => {
       builds += 1
     })
 
