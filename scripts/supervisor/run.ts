@@ -19,7 +19,7 @@ import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
 import { realRequestTools } from '../window/window-request-tools.js'
-import { requestRepositoryOver, WindowRequests } from '../window/window-requests.js'
+import { requestRepositoryOver, WindowRequestRunner } from '../window/window-requests.js'
 import { alive, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
 import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, LEASE_HOLDER_BUS, NETWATCH_BUS, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
@@ -93,7 +93,7 @@ export function composeReducerPass(db: BusConnection, busPath: string, clock: ()
   return composeReducerPassOn({
     records: reducerRecordsOf(db, SUPERVISOR_BUS, projections),
     waker: eventsWakerOf(db, SUPERVISOR_BUS),
-    requests: new WindowRequests(requestRepositoryOver(requestBus)(db), clock, tools, ownerChannelOfBus(home, busPath)),
+    requests: new WindowRequestRunner(requestRepositoryOver(requestBus)(db), clock, tools, ownerChannelOfBus(home, busPath)),
   }, busPath, clock, log, quietMs)
 }
 

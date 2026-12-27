@@ -8,7 +8,7 @@ import { ownerChannelOfBus } from '../owner/channel.js'
 import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { realRequestTools } from '../window/window-request-tools.js'
-import { requestRepositoryOver, WindowRequests } from '../window/window-requests.js'
+import { requestRepositoryOver, WindowRequestRunner } from '../window/window-requests.js'
 import { busProjections, composeBus, decisionsOfTheBus, SUPERVISOR_BUS, windowRequestBus } from './composition.js'
 import { REDUCER_PASS_DONE } from './reducer-loop.js'
 import { composeReducerPassOn, QUIET_REDUCED_MS, reducerLoopOn } from './run-process.js'
@@ -24,7 +24,7 @@ function composeReducerPass(db: BusConnection, busPath: string, home: string, en
   return composeReducerPassOn({
     records: reducerRecordsOf(db, SUPERVISOR_BUS, projections),
     waker: eventsWakerOf(db, SUPERVISOR_BUS),
-    requests: new WindowRequests(requestRepositoryOver(requestBus)(db), clock, tools, ownerChannelOfBus(home, busPath)),
+    requests: new WindowRequestRunner(requestRepositoryOver(requestBus)(db), clock, tools, ownerChannelOfBus(home, busPath)),
   }, busPath, clock, log, QUIET_REDUCED_MS)
 }
 

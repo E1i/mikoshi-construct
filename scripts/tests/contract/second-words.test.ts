@@ -23,7 +23,6 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
   { word: 'ProcessTable', file: 'scripts/nodes/restart/chain-process.ts' },
-  { word: 'WindowRequests', file: 'scripts/window/window-requests.ts' },
   { word: 'execGit', file: GIT_PORT },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
   { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
@@ -34,7 +33,7 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
 ]
 
-const WORDS_WITH_NO_ROW_LEFT = ['GitRun', 'GitRunner', 'TreeGit']
+const WORDS_WITH_NO_ROW_LEFT = ['GitRun', 'GitRunner', 'TreeGit', 'WindowRequests']
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -98,6 +97,10 @@ function secondWordsOfTree(files: Readonly<Record<string, string>>): string[] {
 describe('the second words of a concept', () => {
   it('the second words still in the code are exactly the listed ones', () => {
     expect(secondWordsUnder(REPO_ROOT)).toEqual(sorted(SECOND_WORDS))
+  })
+
+  it('window-requests has no second word left in the code', () => {
+    expect(secondWordsUnder(REPO_ROOT).filter(place => place.startsWith('WindowRequests: '))).toEqual([])
   })
 
   it('a second word declared in a new file is red', () => {
