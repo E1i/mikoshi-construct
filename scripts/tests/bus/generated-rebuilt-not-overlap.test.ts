@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STOPPED, POLICY_DENIED, UPDATE_DONE } from '../../core/events.js'
-import { GENERATED_FILES } from '../../core/generated-files.js'
+import { GENERATED_FILES, REBUILT_FOLDER_PATHS } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { layLanes, withoutDerived } from '../../nodes/launch/lane-assign.js'
@@ -29,6 +29,7 @@ const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MODULE_FILES = GENERATED_FILES.moduleFiles.path
 const KNOWN_VIOLATIONS = GENERATED_FILES.knownViolations.path
+const FACTORY_FOLDER = 'contract/factory/'
 const HAND_WRITTEN = 'scripts/core/queue.ts'
 const CHANGESET = '.changeset/**'
 const OWN = 'scripts/own.ts'
@@ -159,6 +160,21 @@ describe('a generated file the update rebuilds is no overlap at launch', () => {
     expect(LAUNCH_BUS.currentLane(bench.db, 1)).not.toBe(LAUNCH_BUS.currentLane(bench.db, 2))
     expect(startedCards(bench)).toEqual([1, 2])
     bench.close()
+  })
+
+  it('two cards sharing only the rebuilt folder contract/factory/ start at once', () => {
+    expect(REBUILT_FOLDER_PATHS).toContain(FACTORY_FOLDER)
+    for (const entry of [`${FACTORY_FOLDER}**`, `${FACTORY_FOLDER}bus.json`]) {
+      expect(withoutDerived({ touches: ['scripts/first/**', entry] } as unknown as ShiftTask).touches).toEqual(['scripts/first/**'])
+      const bench = twoCardsSharing(entry)
+      expect(LAUNCH_BUS.currentLane(bench.db, 1)).not.toBe(LAUNCH_BUS.currentLane(bench.db, 2))
+      expect(startedCards(bench)).toEqual([1, 2])
+      bench.close()
+    }
+  })
+
+  it('two cards sharing contract/**, wider than the rebuilt folder, start one at a time', () => {
+    startsOneAtATime('contract/**')
   })
 
   it('after the first merges the update of the second rebuilds contract/module-files.json and passes without a stop', () => {

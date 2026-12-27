@@ -7,6 +7,7 @@ import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES,
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
+import { EVERYTHING, meets } from './repository-paths.js'
 import { RepositoryReaders, scansATree } from './tree-scanners.js'
 
 export { BUS_CORE, BUS_SERVICE, isTest }
@@ -361,19 +362,43 @@ const OWN_FIXTURES = /(?:^|\/)fixtures\//
 
 type TestText = (test: string) => string
 
-const JUDGED = new WeakMap<Graph, WeakMap<TestText, readonly string[]>>()
+export type Judges = ReadonlyMap<string, readonly string[]>
 
-function judgedIn(graph: Graph, testText: TestText): readonly string[] {
+export const NO_JUDGES: Judges = new Map()
+
+const JUDGED = new WeakMap<Graph, WeakMap<TestText, Judges>>()
+
+function judgedIn(graph: Graph, testText: TestText): Judges {
   const readers = new RepositoryReaders(file => readable(testText, file))
-  return [...graph.keys()].filter(test => isTest(test) && !OWN_FIXTURES.test(test) && !isSeal(test) && readers.judges(test)).sort()
+  const candidates = [...graph.keys()].filter(test => isTest(test) && !OWN_FIXTURES.test(test) && !isSeal(test)).sort()
+  return new Map(candidates.map((test): [string, readonly string[]] => [test, readers.pathsReadBy(test)]).filter(([, reads]) => reads.length > 0))
 }
 
-export function repositoryTests(graph: Graph, testText: TestText): readonly string[] {
-  const ofGraph = JUDGED.get(graph) ?? new WeakMap<TestText, readonly string[]>()
+export function repositoryTests(graph: Graph, testText: TestText): Judges {
+  const ofGraph = JUDGED.get(graph) ?? new WeakMap<TestText, Judges>()
   JUDGED.set(graph, ofGraph)
   const found = ofGraph.get(testText) ?? judgedIn(graph, testText)
   ofGraph.set(testText, found)
   return found
+}
+
+export function readsEverything(judges: Judges, test: string): boolean {
+  return judges.get(test)?.includes(EVERYTHING) ?? false
+}
+
+export function judgesMet(judges: Judges, changed: readonly string[]): string[] {
+  return [...judges].filter(([, reads]) => meets(changed, reads)).map(([test]) => test)
+}
+
+export function importingTests(changed: readonly string[], graph: Graph): string[] {
+  return [...dependents(changed, reverseGraph(graph))].filter(isTest)
+}
+
+export function withJudgesMet(run: LayeredRun, judges: Judges, changed: readonly string[], graph: Graph, held: readonly string[]): LayeredRun {
+  const met = judgesMet(judges, changed)
+  const stays = new Set([...met, ...held])
+  const tests = [...run.tests.filter(test => !judges.has(test) || stays.has(test)), ...met].filter(test => graph.has(test))
+  return { ...run, tests: [...new Set(tests)].sort() }
 }
 
 const SHARED_FOLDERS: readonly string[] = ['contract/', `${DECLARATIONS_FOLDER}/`]
