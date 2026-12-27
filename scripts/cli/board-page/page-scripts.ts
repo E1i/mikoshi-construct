@@ -5,6 +5,7 @@ export const PAGE_SCRIPT_FILES: readonly string[] = [
   path.join(import.meta.dirname, 'patch.js'),
   path.join(import.meta.dirname, 'process-state.js'),
   path.join(import.meta.dirname, 'table-view.js'),
+  path.join(import.meta.dirname, 'blind-spots-view.js'),
   path.join(import.meta.dirname, 'script.js'),
   path.join(import.meta.dirname, 'round-clock.js'),
 ]

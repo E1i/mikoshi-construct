@@ -82,6 +82,26 @@ export const BACKLOG_TABLE = {
   },
   chips: { on: BACKLOG, attribute: FILTER_ATTRIBUTE, rows: Object.fromEntries([[filterId(LIVE_FILTER), '[data-live]'], ...CARD_STAGES.map(stage => [filterId(stage), `[data-stage="${stage}"]`])]) },
 }
+export const GAPS_SLOT = `${SLOT_PREFIX}gaps`
+export const GAPS_FILTER = 'gaps'
+export const GAPS_ROW = 'data-gaps'
+export const GAPS_TEMPLATE_PREFIX = 'gaps-of-'
+export const GAPS_TABLE = {
+  table: 'gaps-table',
+  row: GAPS_ROW,
+  find: 'gaps-find',
+  findIn: ['contour', 'pack', 'records'],
+  keep: 'contour',
+  blank: [NONE, UNKNOWN_CONTOUR],
+  columns: {
+    contour: { by: 'text', stay: true },
+    open: { by: 'number', stay: true },
+    pack: { by: 'number', stay: true },
+    unchecked: { by: 'number', stay: true },
+    closed: { by: 'number', stay: true },
+  },
+  chips: { on: BACKLOG, attribute: FILTER_ATTRIBUTE, rows: {} },
+}
 export const VIEW_KEY = 'construct-board:view'
 export const BOARD_TIMER_PREFIX = '[bus:board-timer] '
 export const BOARD_TIMER_BUS_PATH = 'boardTimerBusPath'
