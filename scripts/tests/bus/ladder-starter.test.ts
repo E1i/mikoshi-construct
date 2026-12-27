@@ -44,6 +44,7 @@ function starterFor(step: LadderStep, options: { tree?: string | null, parked?: 
         throw new Error('ps: no such process')
       return 4242
     },
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: target => killed.push(target),
     uuid: () => 'sess-1',
     envOf: (cardId, stamp) => heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp),

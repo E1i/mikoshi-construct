@@ -386,7 +386,7 @@ export function throughGitPort(run: GitCommand, backoff: Backoff = GIT_BACKOFF):
   return Object.assign(ported, { unported: raw })
 }
 
-export const portGit: GitCommand = throughGitPort((cwd, args) => processGit.read(cwd, args))
+export const retriedGit: GitCommand = throughGitPort((cwd, args) => processGit.read(cwd, args))
 
 export function loadedCodeSha(): string | null {
   return processGit.readOrNull(import.meta.dirname, ['rev-parse', 'HEAD'])?.trim() ?? null
@@ -400,7 +400,7 @@ export function parseWorktrees(porcelain: string): WorktreeEntry[] {
   })
 }
 
-export const execGit: GitReader = {
+export const gitReader: GitReader = {
   dirty(worktree) {
     try {
       return run(worktree, ['status', '--porcelain']).split('\n').filter(line => line !== '').length

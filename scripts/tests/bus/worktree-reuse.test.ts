@@ -326,6 +326,7 @@ describe('a requeued card relaunched on the tree it holds', () => {
       base: worktree => git(worktree, ['rev-parse', 'HEAD']).trim(),
       spawnDetached: () => 4242,
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => 's-relaunch',
       envOf: () => ({}),

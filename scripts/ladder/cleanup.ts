@@ -12,7 +12,7 @@ import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { journalText, recordGhostLine } from '../core/journal.js'
 import { readTasksFile, startedTree } from '../core/tasks.js'
 import { execGh, listPrs, PROCESS_GH_PORT, readGhJson } from '../ports/gh.js'
-import { execGit, processGit } from '../ports/git.js'
+import { gitReader, processGit } from '../ports/git.js'
 import { pidAlive } from '../quality/pid-alive.js'
 import { readHandoff } from './handoff.js'
 import { carryLedgerLines, carryStepCacheLines } from './ledger.js'
@@ -336,7 +336,7 @@ function handoffTargets(handoffDir: string, repoRoot: string, bus: LadderBus): {
   const targets = attempts.flatMap(attempt => attempt.worktree === undefined || attempt.branch === undefined
     ? []
     : [{ id: attempt.id, ghost: attempt.ghost, worktree: attempt.worktree, branch: attempt.branch, pr: attempt.pathEvent?.pr, brief: attempt.brief }])
-  const untracked = readUnregistered(repoRoot, attempts, execGit).map(tree => `unregistered ${tree.worktree} kept: named by no task`)
+  const untracked = readUnregistered(repoRoot, attempts, gitReader).map(tree => `unregistered ${tree.worktree} kept: named by no task`)
   return { targets, untracked }
 }
 

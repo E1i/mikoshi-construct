@@ -31,7 +31,7 @@ const DECLARED_IN_PROJECT = ['scripts/ports/serve-record.ts', 'scripts/ports/shi
 
 const DECLARED_IN_SESSION = ['scripts/ports/result.ts']
 
-const COMPOSITION_ROOTS_IN_PORTS = ['scripts/ports/netwatch.ts', 'scripts/ports/task-start.ts']
+const COMPOSITION_ROOTS_IN_PORTS = ['scripts/ports/netwatch.ts']
 
 const NODE_TO_ADAPTER = [
   ['scripts/nodes/review/review-trees.ts', 'scripts/ports/git.ts'],

@@ -100,7 +100,7 @@ describe('boardWarnings', () => {
 
 describe('the sources the warnings read', () => {
   it('the open PR limit is the slot the launch gate reads', () => {
-    const gate = readFileSync(path.resolve(import.meta.dirname, '../../ports/task-start.ts'), 'utf8')
+    const gate = readFileSync(path.resolve(import.meta.dirname, '../../ladder/task-start.ts'), 'utf8')
     expect(gate).toContain(`const WINDOW_LIMIT_SLOTS = '${LAUNCH_GATE_SLOTS}'`)
     expect(openPrLimitOf({})).toBe(slotsOf(LAUNCH_GATE_SLOTS, {}))
     expect(openPrLimitOf({ [slotsVariable(LAUNCH_GATE_SLOTS)]: '5' })).toBe(5)

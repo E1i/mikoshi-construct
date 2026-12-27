@@ -323,7 +323,7 @@ export function waitHeldAtTheExit(launches: LaunchRepository, ts: string, actor:
   return true
 }
 
-export function startHold(launches: LaunchRepository, cardId: number, lanes: number, machine: MachineReader, nowMs: number = Date.now(), shared: readonly string[] = sharedAppendFiles()): StartableHold | null {
+export function startHold(launches: LaunchRepository, cardId: number, lanes: number, machine: MachineReader, nowMs: number, shared: readonly string[] = sharedAppendFiles()): StartableHold | null {
   const lives = withAssignedLanes(launches, cardLives(launches))
   const [life, merged] = [lives.get(cardId), cardSet(launches, MERGED_CARDS)]
   if (life !== undefined && !START_PICK.startsFirst(life.priority) && outsideTheLanes(life.lane, lanes) && isQueued(life, settledCards(launches, merged)))
@@ -362,7 +362,7 @@ function dependencyHold(life: CardLife, dropped: ReadonlySet<number>, unsatisfie
   return open === undefined ? null : { kind: 'depends', depends: open }
 }
 
-export function laneHeadHolds(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere()): LaneHeadHold[] {
+export function laneHeadHolds(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere()): LaneHeadHold[] {
   const [view, dropped, laneLimit] = [queuedView(launches, treeLive, now(), shared), droppedCards(launches), lanes()]
   const laned = view.queued.filter(life => life.lane !== null)
   const [order, release] = [startOrder(laned), releaseRankOf(launches, laned.map(life => life.cardId))]
