@@ -112,12 +112,12 @@ function handoffWriteOf(env: NodeJS.ProcessEnv, programs: Programs): (handoff: s
   }
 }
 
-export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd(), programs: Programs = processPrograms): PreCompactDeps {
+export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv, now: () => number, dir: string = process.cwd(), programs: Programs = processPrograms): PreCompactDeps {
   return {
     window: tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), busWorktreeHome)),
     handoff: sessionHandoffOf(env, os.homedir(), dir),
     mtime: mtimeOf,
-    now: () => Date.now(),
+    now,
     read: file => readFileSync(file, 'utf8'),
     stateFromBus: existsSync(defaultBusPath()),
     handoffWrite: handoffWriteOf(env, programs),

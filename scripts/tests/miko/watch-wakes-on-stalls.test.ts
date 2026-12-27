@@ -111,7 +111,7 @@ async function onceLines(bus: Bus): Promise<string[]> {
   const emitted: string[] = []
   const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
   try {
-    await deliverOnce(store, depsOf(bus, emitted), undefined, () => NOW)
+    await deliverOnce(store, depsOf(bus, emitted), () => NOW)
   }
   finally {
     store.close()
@@ -321,7 +321,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const emitted: string[] = []
     const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
     try {
-      await deliverOnce(store, depsOf(bus, emitted))
+      await deliverOnce(store, depsOf(bus, emitted), Date.now)
     }
     finally {
       store.close()
@@ -335,7 +335,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     write(bus, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
     const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
     try {
-      await deliverOnce(store, depsOf(bus))
+      await deliverOnce(store, depsOf(bus), Date.now)
     }
     finally {
       store.close()
@@ -359,7 +359,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     write(card, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
     const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(card.dir, ONCE_STORE), { file: path.join(card.dir, 'legacy.json'), text: undefined }, () => FROM_START)
     try {
-      await deliverOnce(store, depsOf(card), CARD)
+      await deliverOnce(store, depsOf(card), Date.now, CARD)
     }
     finally {
       store.close()
@@ -380,14 +380,14 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const state = watchState(deps)
     release(bus, OUTSIDE_TOUCHES, TASK, FIRST_TS)
     release(bus, OUTSIDE_TOUCHES, TASK, '2026-11-15T17:06:00.000Z')
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
     release(bus, OUTSIDE_TOUCHES, TASK, '2026-11-15T17:07:00.000Z')
-    const woken = loopLines(tick(state, deps))
+    const woken = loopLines(tick(state, deps, Date.now()))
     expect(woken).toHaveLength(1)
     expect(woken[0]).toContain(`card ${CARD} queue ${QUEUE} released ${RELEASES_IN_A_ROW} times in a row with reason ${OUTSIDE_TOUCHES}, first at ${FIRST_TS}`)
     expect(woken[0]).toMatch(new RegExp(`^bus ${TASK_RELEASED.replace('.', '\\.')} card ${CARD} pr - `))
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
   })
 
   it('a different reason between releases resets the count', () => {
@@ -398,11 +398,11 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     release(bus)
     release(bus, 'busy')
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
     release(bus)
-    expect(loopLines(tick(state, deps))).toHaveLength(1)
+    expect(loopLines(tick(state, deps, Date.now()))).toHaveLength(1)
   })
 
   it('a completed lease between releases resets the count', () => {
@@ -414,7 +414,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     complete(bus)
     release(bus)
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
   })
 
   it('releases of another task do not count toward a task\'s run', () => {
@@ -424,7 +424,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     release(bus)
     release(bus, OUTSIDE_TOUCHES, 'launch:1958')
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
   })
 
   it('two releases before the watch started and a third after it wake the watch, and a completed lease before it starts clears them', () => {
@@ -434,7 +434,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const deps = depsOf(bus)
     const state = watchState(deps)
     release(bus)
-    expect(loopLines(tick(state, deps))).toHaveLength(1)
+    expect(loopLines(tick(state, deps, Date.now()))).toHaveLength(1)
     const other = aBus()
     release(other)
     release(other)
@@ -442,7 +442,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const otherDeps = depsOf(other)
     const otherState = watchState(otherDeps)
     release(other)
-    expect(loopLines(tick(otherState, otherDeps))).toEqual([])
+    expect(loopLines(tick(otherState, otherDeps, Date.now()))).toEqual([])
   })
 
   it('a --once watch wakes on a release loop with the loop line', async () => {
@@ -453,7 +453,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const emitted: string[] = []
     const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
     try {
-      await deliverOnce(store, depsOf(bus, emitted))
+      await deliverOnce(store, depsOf(bus, emitted), Date.now)
     }
     finally {
       store.close()
@@ -545,7 +545,7 @@ async function quietOnce(fake: Fake, card?: number): Promise<void> {
   const dir = aDir()
   const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => FROM_START)
   try {
-    await deliverOnce(store, fake.deps, card, () => QUIET_NOW)
+    await deliverOnce(store, fake.deps, () => QUIET_NOW, card)
   }
   finally {
     store.close()

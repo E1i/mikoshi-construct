@@ -6,9 +6,10 @@ import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusOfFile } from '../core/handoff-status.js'
 import { windowPresenceAt, windowRolesAt } from '../core/repositories/window-presence-repository.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
-import { compoundCommandRefusal, CTRL_C_COUNT_FILE_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, endOnHangup, exitRequestFile, LOOP_BEAT_MS, loopInstance, mikoHandoff, mtimeOf, once, PREFIX, pressCountedIn, repositoryContinuePrompt, runMikoLoop, runSession, runTabSession, sessionAndPauseSharingCtrlCs, TAB_WORD, windowCommandIn } from './loop.js'
+import { compoundCommandRefusal, CTRL_C_COUNT_FILE_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, endOnHangup, exitRequestFile, LOOP_BEAT_MS, loopInstance, mikoHandoff, mtimeOf, once, PREFIX, pressCountedIn, readerOf, repositoryContinuePrompt, runMikoLoop, runSession, runTabSession, sessionAndPauseSharingCtrlCs, TAB_WORD, windowCommandIn } from './loop.js'
 import { windowEndObserver } from './role-end.js'
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -41,6 +42,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   mkdirSync(handoffDir, { recursive: true })
   const handoff = mikoHandoff(handoffDir)
   const request = exitRequestFile(handoffDir, process.pid)
+  const readTable = readerOf(new OsProcessTable())
   const ended = once(() => {
     clearInterval(beating)
     instance.end()
@@ -51,7 +53,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     process.exitCode = await runMikoLoop({
       status: () => statusOfFile(handoff),
       handoffMtime: () => mtimeOf(handoff),
-      ...sessionAndPauseSharingCtrlCs(ctrlC, prompt => runSession(command, prompt, request, process.env)),
+      ...sessionAndPauseSharingCtrlCs(ctrlC, prompt => runSession(command, prompt, request, process.env, readTable)),
       doubleCtrlC: ctrlC.seen,
       err: line => console.error(line),
       ended,

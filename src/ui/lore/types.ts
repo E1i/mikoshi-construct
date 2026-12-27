@@ -400,6 +400,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
     reason: (reason: string) => string
     failed: string
   }
+  boardMutationsOff: string
   boardTable: { find: string, same: string }
   boardTabServices: string
   boardFlowColumns: string[]

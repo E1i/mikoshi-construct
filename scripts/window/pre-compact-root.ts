@@ -6,4 +6,4 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { realPreCompactDeps, runPreCompact } from './pre-compact.js'
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runPreCompact(realPreCompactDeps(claudeAdapterWith({ shiftSettings, settingsFlag }), process.env))
+  process.exitCode = runPreCompact(realPreCompactDeps(claudeAdapterWith({ shiftSettings, settingsFlag }), process.env, Date.now))
