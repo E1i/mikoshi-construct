@@ -101,6 +101,7 @@ async function answerArgv(): Promise<string[][]> {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {},
     context: () => 30_000,
     contextWarn: () => 200_000,

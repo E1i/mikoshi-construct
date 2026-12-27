@@ -192,6 +192,7 @@ describe('the review loop', () => {
       available: () => true,
       remoteHead: () => sha('a'),
       newSession: () => 'card-session-1',
+      now: Date.now,
       publish: () => {},
       held: () => false,
       spawn: async () => {
@@ -288,6 +289,7 @@ describe('the review loop', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
       ciLog: (_card, head) => {
         logsRead.push(head)

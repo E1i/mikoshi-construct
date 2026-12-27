@@ -19,6 +19,7 @@ import { realAnswererTools } from '../../../nodes/answer/answerer-tools.js'
 import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
 import { processGit } from '../../../ports/git.js'
+import { InMemoryProcessTable } from '../../../ports/process-table.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from '../../bus/answer-detection.js'
 import { answererBusOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
@@ -158,6 +159,7 @@ async function roundOf(card: number): Promise<Round> {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       published += 1
     },
@@ -355,7 +357,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     remoteHead: () => messages.length === 0 ? sha('a') : sha('c'),
     localHead: () => ROUND,
     pending,
-    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null, {}).probeTree,
+    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null, {}, new InMemoryProcessTable({}), () => new Date()).probeTree,
     spawn: async (run) => {
       const lines: string[] = []
       const send = (line: string): void => {
@@ -382,6 +384,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: (_card, message) => {
       messages.push(message)
     },

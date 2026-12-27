@@ -449,6 +449,7 @@ async function loadTimeoutIsPushed(): Promise<void> {
         return 0
       },
       newSession: () => 'answer-1',
+      now: Date.now,
       publish: () => {},
       pending: () => [],
       underLoad: LAUNCH_BUS,
@@ -873,6 +874,7 @@ async function directImporterWidened(node: LawNode): Promise<void> {
         return 0
       },
       newSession: () => 'new-session',
+      now: Date.now,
       publish: () => {},
       pending: () => [IMPORTED, IMPORTER],
     })

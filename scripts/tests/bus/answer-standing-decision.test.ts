@@ -96,6 +96,7 @@ async function answerAsking(question: string, red: string): Promise<{ made: Merg
       return 0
     },
     newSession: () => SESSION,
+    now: Date.now,
     publish: () => {},
     pending: () => [],
     underLoad: LAUNCH_BUS,
@@ -158,6 +159,7 @@ async function answerEditing(changed: readonly string[]): Promise<{ made: MergeB
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: card => published.push(card.branch),
     pending: () => [TOUCHED, ...changed],
   })

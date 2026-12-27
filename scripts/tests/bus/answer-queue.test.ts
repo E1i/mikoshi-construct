@@ -139,6 +139,7 @@ function answerBench(storesPrompts = false) {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: (card, commitMessage) => {
       tools.published.push({ branch: card.branch, commitMessage })
     },
@@ -291,7 +292,7 @@ describe('the answer queue', () => {
     bench.tick()
     const lease = bench.leaseAnswer()!
 
-    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs', 'scripts/core/queue.ts has no test for the owner stop'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease, bench.clock.now())).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs', 'scripts/core/queue.ts has no test for the owner stop'] })
     await bench.answer(lease)
     const prompt = bench.tools.runs[0]!.argv.at(-1)!
     expect(prompt).toContain('- the lease is not renewed while the session runs')
@@ -669,7 +670,7 @@ describe('the answer queue', () => {
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
     expect(queued).toEqual([answer(1101, 1001, sha('a'))])
     const lease = bench.leaseAnswer()!
-    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toMatchObject({ kind: 'ci', failedChecks: ['lint', 'vitest (1/2)'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease, bench.clock.now())).toMatchObject({ kind: 'ci', failedChecks: ['lint', 'vitest (1/2)'] })
 
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1101, 1001, sha('a')), head: PUSHED })
     expect(bench.tools.runs[0]!.argv.at(-1)).toContain('The failed checks: lint, vitest (1/2).')
@@ -706,7 +707,7 @@ describe('the answer queue', () => {
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
     const verdict = (bench.db.prepare(`SELECT max(id) AS id FROM events WHERE type = '${REVIEW_RECORDED}' AND pr = 1004`).get() as { id: number }).id
     expect(queued).toEqual([`${answer(1104, 1004, sha('a'))}:act-${answerActionOf(verdict)}`])
-    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), bench.leaseAnswer()!)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), bench.leaseAnswer()!, bench.clock.now())).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
     bench.close()
   })
 
@@ -1319,7 +1320,7 @@ describe('the answer executor', () => {
     expect(queued).toEqual([answer(1130, 1030, PUSHED)])
     bench.tools.heads = [PUSHED, sha('f')]
     const lease = bench.leaseAnswer()!
-    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease, bench.clock.now())).toBeNull()
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1130, 1030, PUSHED), head: sha('f') })
     expect(bench.tools.runs[1]!.argv.at(-1)).toContain(`pull request #1030 conflicts with main at ${PUSHED}`)
     expect(eventsOf(bench.db, POLICY_DENIED)).toEqual([{ command: 'update_branch', kind: 'technical', reason: MERGE_REFUSED, detail: 'the card tree could not take main' }])

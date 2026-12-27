@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fullReview } from '../../../nodes/review/review-depth.js'
 import { ReviewTrees } from '../../../nodes/review/review-trees.js'
 import { claudeReviewer, realReviewStart } from '../../../nodes/review/reviewer.js'
+import { InMemoryProcessTable } from '../../../ports/process-table.js'
 import { claudeClient } from '../../client/claude-client.js'
 
 const RENEW_MS = 60_000
@@ -31,7 +32,7 @@ function heldLease(renewal: () => void = () => {}): { keepAt: (at: number) => bo
     isStaleLease: error => error instanceof StaleLease,
     children: () => ({ around: async () => 0 }),
   }
-  const { keep } = realReviewStart(records, {})
+  const { keep } = realReviewStart(records, {}, new InMemoryProcessTable({}), () => new Date())
   return {
     renewals,
     keepAt: (at) => {
