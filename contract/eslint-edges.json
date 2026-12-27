@@ -7,6 +7,7 @@
       "ui"
     ],
     "src/card": [],
+    "src/ci-state.ts": [],
     "src/cli.ts": [
       "program"
     ],
@@ -23,6 +24,7 @@
     ],
     "src/commands": [
       "card",
+      "ci-state",
       "client-record",
       "detect",
       "manifest",

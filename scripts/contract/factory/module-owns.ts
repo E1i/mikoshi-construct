@@ -222,7 +222,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ci/required.ts`,
     `${FACTORY_ROOT}/contract/contours.ts`,
     'src/client-record.ts',
-    'src/commands/ci/state.ts',
+    'src/ci-state.ts',
     'src/commands/intake/command-word.ts',
   ],
   'pr': [
@@ -670,7 +670,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/read-only-bus.ts`,
     `${FACTORY_ROOT}/ci/required.ts`,
     'src/client-record.ts',
-    'src/commands/ci/state.ts',
+    'src/ci-state.ts',
     'src/commands/intake/command-word.ts',
   ],
   'pr': [

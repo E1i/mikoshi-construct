@@ -1,8 +1,8 @@
-import type { BoardCheck } from '../ci/state.js'
+import type { BoardCheck } from '../../ci-state.js'
 import { readFileSync } from 'node:fs'
-import { isTime, rollupFault, rollupFields } from '../ci/state.js'
+import { isTime, rollupFault, rollupFields } from '../../ci-state.js'
 
-export { PRS_COMMAND } from '../ci/state.js'
+export { PRS_COMMAND } from '../../ci-state.js'
 
 export const PRS_FROM_STDIN = '-'
 

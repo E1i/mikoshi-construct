@@ -87,7 +87,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
     returns: ['question', 'proofs', 'handoff'],
     instruction: [
       ...inTheFactory('nodes/answer/duties/prompt.ts', 'nodes/answer/duties/source.ts', 'nodes/answer/answer-prompts.ts', 'nodes/answer/finding-proofs.ts', 'ports/wide-vitest-guard.ts', 'core/card-decisions.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
-      'src/commands/ci/state.ts',
+      'src/ci-state.ts',
     ],
   },
   review: {
