@@ -5,7 +5,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/factory-paths.js'
 import { Rejection } from '../../core/stored-event.js'
-import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
+import { heldSessionStop } from '../../nodes/launch/launch-holds.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
