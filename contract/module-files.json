@@ -1536,6 +1536,7 @@
     "scripts/tests/mutations/node-merge-3328.test.ts",
     "scripts/tests/mutations/node-merge-3330.test.ts",
     "scripts/tests/mutations/node-merge-3331.test.ts",
+    "scripts/tests/mutations/node-merge-3333.test.ts",
     "scripts/tests/mutations/node-witness-3280.test.ts",
     "scripts/tests/mutations/node-witness-3281.test.ts",
     "scripts/tests/nodes/a-node-widens-every-path-not-reserved.test.ts",
