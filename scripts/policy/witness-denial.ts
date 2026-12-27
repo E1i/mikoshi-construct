@@ -1,7 +1,6 @@
 import type { CardEventRules, WitnessRecordRules } from '../core/rule-reads.js'
 import type { Witness } from '../ports/witnesses.js'
-import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
-import { isChangeWitness } from '../../src/commands/intake/check.js'
+import { isChangeWitness, judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
 import { createdPaths } from './touch-scope.js'
 

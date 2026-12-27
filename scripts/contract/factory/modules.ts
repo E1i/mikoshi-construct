@@ -152,7 +152,7 @@ export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'events': decided('events', ['ui']),
   'layout': decided('layout', []),
   'decisions': decided('decisions', ['layout', 'command-registry', 'ports', 'events', 'bus', 'card']),
-  'rules': decided('rules', ['layout', 'command-registry', 'ports', 'events', 'card', 'decisions', 'quality', 'intake']),
+  'rules': decided('rules', ['layout', 'command-registry', 'ports', 'events', 'card', 'decisions', 'quality']),
   'quality': decided('quality', ['layout', 'command-registry', 'ui', 'ports', 'events', 'card', 'model']),
   'intake': decided('intake', ['layout', 'command-registry', 'ui', 'ports', 'events', 'bus', 'card', 'project', 'model', 'plan', 'decisions', 'quality']),
   'cost': decided('cost', ['layout', 'ui', 'project', 'ladder']),

@@ -1,7 +1,10 @@
 import type { Dirent } from 'node:fs'
+import type { OwnerPaths } from '../../card/owner-paths.js'
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { TestCoverage } from '../../card/covering-tests.js'
+import { ownerPathsOf } from '../../card/owner-paths.js'
 import { unresolvedCommandWord } from './command-word.js'
 
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules'])
@@ -40,6 +43,11 @@ function entriesOf(directory: string): Dirent[] {
   catch {
     return []
   }
+}
+
+export function ownerPathsIn(directory: string): OwnerPaths | undefined {
+  const file = path.join(directory, OWNER_MERGES)
+  return existsSync(file) ? ownerPathsOf(readFileSync(file, 'utf8')) : undefined
 }
 
 export class DirectoryFacts implements RepositoryFacts {
