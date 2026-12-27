@@ -1546,6 +1546,7 @@
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/mutations/command-registry-3391.test.ts",
     "scripts/tests/mutations/command-registry-3393.test.ts",
+    "scripts/tests/mutations/command-registry-3394.test.ts",
     "scripts/tests/mutations/node-merge-3283.test.ts",
     "scripts/tests/mutations/node-merge-3284.test.ts",
     "scripts/tests/mutations/node-merge-3286.test.ts",
