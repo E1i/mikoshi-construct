@@ -30,6 +30,7 @@ interface Place {
   ofGit: boolean
   relative: boolean
   parameters: readonly Parameter[]
+  startsAt: readonly Parameter[]
 }
 
 type Declared
@@ -39,7 +40,7 @@ type Declared
     | { kind: 'callable', unit: FunctionNode | TS.ClassLikeDeclaration }
     | { kind: 'imported', specifier: string, name: string }
 
-const ELSEWHERE: Place = { inRepository: false, untracked: false, ofGit: false, relative: false, parameters: [] }
+const ELSEWHERE: Place = { inRepository: false, untracked: false, ofGit: false, relative: false, parameters: [], startsAt: [] }
 const REPOSITORY: Place = { ...ELSEWHERE, inRepository: true }
 const RELATIVE: Place = { ...ELSEWHERE, relative: true }
 const UNTRACKED: Place = { ...ELSEWHERE, untracked: true }
@@ -51,6 +52,8 @@ const GIT_FOLDER = /(?:^|\/)\.git(?:\/|$)/
 const NOT_A_RELATIVE_PATH = /^(?:[/~\-]|[a-z][\w+.-]*:)|[\n<>|{}*]/
 const LOOKS_ONLY: ReadonlySet<string> = new Set(['existsSync', 'statSync', 'lstatSync'])
 const READS: ReadonlySet<string> = new Set(['readFileSync', 'readFile', 'readdirSync', 'readdir', 'opendirSync', 'opendir', 'globSync', 'glob', 'createReadStream', 'cpSync', 'copyFileSync', 'cp', 'copyFile', ...LOOKS_ONLY])
+const MATCHES_A_PATTERN: ReadonlySet<string> = new Set(['globSync', 'glob'])
+const WILDCARD = /[*{}]/g
 const FILE_MODULES: ReadonlySet<string> = new Set(['node:fs', 'fs', 'node:fs/promises', 'fs/promises'])
 const KEEPS_THE_PLACE: ReadonlySet<string> = new Set(['join', 'resolve', 'dirname', 'normalize', 'fileURLToPath', 'pathToFileURL', 'realpathSync', 'repositoryRoot', 'String', 'URL', 'freeze'])
 const OF_ITS_ITEMS: ReadonlySet<string> = new Set(['map', 'flatMap', 'filter', 'forEach', 'some', 'every', 'find', 'sort', 'toSorted', 'slice', 'concat', 'flat', 'at', 'values'])
@@ -72,8 +75,9 @@ function joined(places: readonly Place[]): Place {
     inRepository: places.some(place => place.inRepository),
     untracked: false,
     ofGit: false,
-    relative: places.length > 0 && places.every(place => place.relative),
+    relative: places[0]?.relative ?? false,
     parameters: places.flatMap(place => place.parameters),
+    startsAt: places[0]?.startsAt ?? [],
   }
 }
 
@@ -87,7 +91,12 @@ function anyOf(places: readonly Place[]): Place {
     ofGit: false,
     relative: tracked.some(place => place.relative),
     parameters: tracked.flatMap(place => place.parameters),
+    startsAt: tracked.flatMap(place => place.startsAt),
   }
+}
+
+function placeOfGiven(parameter: Parameter): Place {
+  return { ...ELSEWHERE, parameters: [parameter], startsAt: [parameter] }
 }
 
 function oneOf(places: readonly Place[]): Place {
@@ -100,6 +109,12 @@ function placeOfText(text: string): Place {
   if (UNTRACKED_SEGMENT.test(text))
     return UNTRACKED
   return text === '' || NOT_A_RELATIVE_PATH.test(text) ? ELSEWHERE : RELATIVE
+}
+
+function filledBy(place: Place, given: (parameter: Parameter) => Place): Place {
+  const starts = place.startsAt.map(given).filter(start => !start.untracked)
+  const { inRepository, untracked, ofGit, parameters } = joined([{ ...place, parameters: [] }, ...place.parameters.map(given)])
+  return { inRepository, untracked, ofGit, parameters, relative: !untracked && (place.relative || starts.some(start => start.relative)), startsAt: starts.flatMap(start => start.startsAt) }
 }
 
 function isTracked(place: Place): boolean {
@@ -153,7 +168,7 @@ export class RepositoryReaders {
 
   private filled(place: Place, { unit, given }: Visit): Place {
     const owner = this.ownerOf(unit)
-    return joined([{ ...place, parameters: [] }, ...place.parameters.map(({ owner: of, index }) => of === owner ? given[index] ?? ELSEWHERE : ELSEWHERE)])
+    return filledBy(place, ({ owner: of, index }) => of === owner ? given[index] ?? ELSEWHERE : ELSEWHERE)
   }
 
   private keyOf({ unit, given, ofTheTest }: Visit): string {
@@ -262,9 +277,34 @@ export class RepositoryReaders {
 
   private readOfCall(call: TS.CallExpression | TS.NewExpression): Place | undefined {
     const given = [...(call.arguments ?? [])]
+    if (this.isAFileRead(call.expression) && MATCHES_A_PATTERN.has(this.nameOf(call.expression)))
+      return given[0] === undefined ? ELSEWHERE : this.placeOfAGlob(given[0], given[1])
     if (this.isAFileRead(call.expression))
       return given[0] === undefined || given[0].getText() === OWN_FILE ? ELSEWHERE : this.placeOf(given[0])
     return given.some(argument => this.namesATrackedList(argument)) ? this.placeOfAListing(call, given) : undefined
+  }
+
+  private placeOfAGlob(pattern: TS.Expression, options: TS.Expression | undefined): Place {
+    const matched = this.placeOfAPattern(pattern)
+    const held = options === undefined ? undefined : this.objectOf(options)
+    const cwd = held === undefined ? undefined : this.memberOf(held, 'cwd')
+    if (cwd === undefined || matched.untracked || matched.inRepository)
+      return matched
+    return this.placeOf(cwd)
+  }
+
+  private placeOfAPattern(pattern: TS.Expression): Place {
+    const { ts } = this
+    if (ts.isStringLiteralLike(pattern))
+      return placeOfText(pattern.text.replaceAll(WILDCARD, '_'))
+    if (ts.isArrayLiteralExpression(pattern))
+      return anyOf(pattern.elements.map(element => this.placeOfAPattern(element)))
+    if (ts.isTemplateExpression(pattern) && pattern.head.text !== '')
+      return joined([placeOfText(pattern.head.text.replaceAll(WILDCARD, '_')), this.placeOf(pattern)])
+    if (ts.isCallExpression(pattern) && KEEPS_THE_PLACE.has(this.nameOf(pattern.expression)))
+      return joined(pattern.arguments.map(argument => this.placeOfAPattern(argument)))
+    const target = ts.isIdentifier(pattern) ? this.targetOf(pattern) : undefined
+    return target?.kind === 'value' && target.expression !== undefined ? this.placeOfAPattern(target.expression) : this.placeOf(pattern)
   }
 
   private nameOf(callee: TS.Expression): string {
@@ -312,8 +352,7 @@ export class RepositoryReaders {
 
   private withArguments(place: Place, unit: Unit, given: readonly TS.Expression[]): Place {
     const owner = this.ownerOf(unit)
-    const filled = place.parameters.map(parameter => parameter.owner === owner ? this.argumentPlace(parameter, given) : { ...ELSEWHERE, parameters: [parameter] })
-    return joined([{ ...place, parameters: [] }, ...filled])
+    return filledBy(place, parameter => parameter.owner === owner ? this.argumentPlace(parameter, given) : placeOfGiven(parameter))
   }
 
   private argumentPlace({ owner, index }: Parameter, given: readonly TS.Expression[]): Place {
@@ -377,7 +416,7 @@ export class RepositoryReaders {
   private placeOfParameter({ owner, index }: Parameter): Place {
     const call = owner.parent
     if (!this.ts.isCallExpression(call) || !call.arguments.includes(owner as TS.Expression))
-      return { ...ELSEWHERE, parameters: [{ owner, index }] }
+      return placeOfGiven({ owner, index })
     if (index === 0 && this.ts.isPropertyAccessExpression(call.expression) && OF_ITS_ITEMS.has(call.expression.name.text))
       return this.placeOf(call.expression.expression)
     const table = call.expression
@@ -421,7 +460,7 @@ export class RepositoryReaders {
     const constructor = home?.members.find(member => ts.isConstructorDeclaration(member))
     const index = constructor?.parameters.findIndex(parameter => ts.isParameterPropertyDeclaration(parameter, constructor) && parameter.name.getText() === name) ?? -1
     if (constructor !== undefined && index !== -1)
-      return { ...ELSEWHERE, parameters: [{ owner: constructor, index }] }
+      return placeOfGiven({ owner: constructor, index })
     for (const statement of constructor?.body?.statements ?? []) {
       if (ts.isExpressionStatement(statement) && ts.isBinaryExpression(statement.expression) && statement.expression.left.getText() === `this.${name}`)
         return this.placeOf(statement.expression.right)

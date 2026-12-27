@@ -17,6 +17,7 @@ const WIDTHS: readonly GateWidth[] = ['narrow', 'tier', 'closure']
 const RED_IN_THE_CI_OF_PR_2715 = ['scripts/tests/bus/projection-writes.test.ts', 'tests/always-on-budget.test.ts', 'tests/window-core-hook.test.ts']
 const LEFT_THE_HAND_WRITTEN_LIST = ['tests/contract/ratchet.test.ts', 'tests/contract/factory.test.ts', 'scripts/tests/client/seal.test.ts', 'scripts/tests/core/factory-paths.test.ts', 'scripts/tests/contract/module-graph-ownership.test.ts', 'scripts/tests/ci/test-weights-fresh.test.ts']
 const JUDGES_THROUGH_A_SECOND_MODULE = ['scripts/tests/contract/may-use-is-used.test.ts', 'scripts/tests/contract/module-graph-cycles.test.ts', 'tests/init-harness.test.ts', 'tests/parity-factory-files.test.ts', 'tests/plan.test.ts', 'tests/init-convergence.test.ts', 'tests/template-trust-pin.test.ts', 'tests/init-pins-a-patched-pnpm.test.ts', 'tests/harness-scripts-without-tsx-cli.test.ts']
+const WALKS_BY_A_PATTERN = 'scripts/tests/contract/every-root-is-declared.test.ts'
 const READS_A_FILE_OF_THE_ROOT = /readFileSync\(path\.join\(REPO_ROOT, '(?![^)]*fixture)[^']+'(?:, '[^']+')*\)/
 const STARTS_THE_TSX_BINARY = /['"`](?:\.\.\/)*node_modules\/(?:tsx\/dist\/cli\.mjs|\.bin\/tsx)['"`]|'\.bin', ?'tsx'|'dist', ?'cli\.mjs'/
 const REPOSITORY_FILES = sourceFiles(REPO_ROOT, ['tests', 'scripts', 'src'])
@@ -37,7 +38,7 @@ describe('the tests of this repository', () => {
   const change = ['src/version.ts']
 
   it('every test of this repository that judges the whole repository is in the gate at every width and card size', () => {
-    expect(found).toEqual(expect.arrayContaining([...RED_IN_THE_CI_OF_PR_2715, ...LEFT_THE_HAND_WRITTEN_LIST, ...JUDGES_THROUGH_A_SECOND_MODULE]))
+    expect(found).toEqual(expect.arrayContaining([...RED_IN_THE_CI_OF_PR_2715, ...LEFT_THE_HAND_WRITTEN_LIST, ...JUDGES_THROUGH_A_SECOND_MODULE, WALKS_BY_A_PATTERN]))
     const readers = REPOSITORY_FILES.filter(file => isTest(file) && READS_A_FILE_OF_THE_ROOT.test(textOf(file)))
     expect(readers.length).toBeGreaterThan(50)
     expect(readers.filter(test => !found.includes(test) && !SEAL_TESTS.includes(test))).toEqual([])
@@ -80,7 +81,7 @@ const HELPER = 'scripts/core/sources.ts'
 const DELEGATE = 'scripts/core/report.ts'
 const GIT_CONFIG = 'scripts/core/git-config.ts'
 const SUBJECT = 'src/subject.ts'
-const PRELUDE = `import { readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'\nimport { spawnSync, execFileSync } from 'node:child_process'\nimport { tmpdir } from 'node:os'\nimport path from 'node:path'\nconst REPO_ROOT = path.resolve(import.meta.dirname, '..')\n`
+const PRELUDE = `import { globSync, readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'\nimport { spawnSync, execFileSync } from 'node:child_process'\nimport { tmpdir } from 'node:os'\nimport path from 'node:path'\nconst REPO_ROOT = path.resolve(import.meta.dirname, '..')\n`
 const HELPER_TEXT = `${PRELUDE}
 const RULES = path.join(import.meta.dirname, '..', 'rules.json')
 export function sourcesOf(root: string): string[] { return readdirSync(path.join(root, 'docs')).map(file => readFileSync(path.join(root, 'docs', file), 'utf8')) }
@@ -108,6 +109,14 @@ function imports(names: string, file: string): string {
 
 const JUDGES: Record<string, string> = {
   'walks a tree': `it('x', () => { readdirSync(path.join(REPO_ROOT, 'docs')) })`,
+  'matches a pattern under the root': `globSync('scripts/**/*.ts', { cwd: REPO_ROOT })`,
+  'matches a pattern that starts with a wildcard': `globSync('**/*.md', { cwd: REPO_ROOT })`,
+  'matches a pattern built from a list of trees': `const SUFFIX = '-root.ts'\nconst TREES = ['scripts', 'src']\nconst found = TREES.flatMap(folder => globSync(\`\${folder}/**/*\${SUFFIX}\`, { cwd: REPO_ROOT }))`,
+  'matches a pattern with options held in a constant': `const options = { cwd: REPO_ROOT }\nglobSync(['*.md', '!node_modules/**'], options)`,
+  'matches a pattern where vitest runs': `globSync('**/*.md')`,
+  'matches a pattern joined to the root': `globSync(path.join(REPO_ROOT, '**', '*.md'))`,
+  'reads a relative file through a function of its own': `const read = (file: string): string => readFileSync(file, 'utf8')\nread('AGENTS.md')`,
+  'reads a relative file whose name is computed': `const name = String(Date.now())\nreadFileSync(\`docs/\${name}.md\`, 'utf8')`,
   'lists the tracked files': `const files = execFileSync('git', ['ls-files', '-z'], { cwd: REPO_ROOT })`,
   'reads a file by its path': `const text = readFileSync(path.join(REPO_ROOT, 'architecture', 'window.md'), 'utf8')`,
   'reads a file relative to where vitest runs': `const text = readFileSync('package.json', 'utf8')`,
@@ -126,6 +135,9 @@ const JUDGES: Record<string, string> = {
 
 const KEEPS_TO_ITSELF: Record<string, string> = {
   'reads its fixtures': `const text = readFileSync(path.join(import.meta.dirname, 'fixtures', 'a.json'), 'utf8')\nreaddirSync(path.join(REPO_ROOT, 'tests/fixtures/worlds'))`,
+  'matches a pattern in a temporary directory': `const dir = mkdtempSync(path.join(tmpdir(), 'x-'))\nglobSync('**/*.ts', { cwd: dir })\nglobSync(path.join(dir, '**/*.ts'))\nglobSync(\`\${dir}/*.ts\`)`,
+  'matches a pattern over its fixtures': `globSync('tests/fixtures/**/*.json', { cwd: REPO_ROOT })\nglobSync('*.json', { cwd: path.join(REPO_ROOT, 'tests/fixtures') })`,
+  'reads a temporary file through a function of its own': `const read = (dir: string, file: string): string => readFileSync(path.join(dir, file), 'utf8')\nread(mkdtempSync(path.join(tmpdir(), 'x-')), 'AGENTS.md')`,
   'reads a temporary directory': `const dir = mkdtempSync(path.join(tmpdir(), 'x-'))\nwriteFileSync(path.join(dir, 'a'), '')\nreadFileSync(path.join(dir, 'a'), 'utf8')\nreaddirSync(dir)`,
   'starts a program at the root': `spawnSync(process.execPath, [path.join(REPO_ROOT, 'src/cli.ts')], { cwd: REPO_ROOT })`,
   'lists the files of a temporary repository': `const dir = mkdtempSync(path.join(tmpdir(), 'x-'))\nexecFileSync('git', ['ls-files'], { cwd: dir })`,
