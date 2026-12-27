@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { measureLines, Measures, measures, MeasureWindow } from '../../../conveyor/measures.js'
-import type { BusContract, BusDerived, BusLeaseHolders, BusProjection, BusReadOnlyPort, BusSupervisorDb } from '../../../core/bus-contract.js'
+import type { BusContract, BusDerived, BusLeaseHolders, BusProjection, BusSupervisorDb, ReadOnlyBusAccess } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../../core/events.js'
 import type { StatusBus } from '../../../core/pr-status.js'
@@ -442,7 +442,7 @@ export function drainsOnFakeStore(rejection: RejectionClass): DrainsOnFakeStore 
   return { appendEvent, openDrain, closeDrain: (db, ts, sha, node) => openDrain(db, ts, sha, ts, node) }
 }
 
-export function readOnlyPortOnFakeStore(exists: (file: string) => boolean, openReadOnly: BusContract['openReadOnly']): (busPath: string) => BusReadOnlyPort {
+export function readOnlyPortOnFakeStore(exists: (file: string) => boolean, openReadOnly: BusContract['openReadOnly']): (busPath: string) => ReadOnlyBusAccess {
   return busPath => (absent, read) => {
     if (!exists(busPath))
       return absent

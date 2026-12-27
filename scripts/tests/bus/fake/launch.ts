@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { parseParkingFile } from '../../../../src/card/parking.js'
 import type { ShiftTask } from '../../../../src/card/task-file.js'
-import type { BusCardTransitions, BusReadOnlyPort } from '../../../core/bus-contract.js'
+import type { BusCardTransitions, ReadOnlyBusAccess } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
 import type { handoffDirOf } from '../../../core/handoff-dir.js'
 import type { TreePullRequestBus } from '../../../core/repositories/tree-pull-request-repository.js'
@@ -209,7 +209,7 @@ export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, r
 export interface FakeOldTrees {
   oldHome: string
   exists: (tree: string) => boolean
-  portAt: (busPath: string) => BusReadOnlyPort
+  portAt: (busPath: string) => ReadOnlyBusAccess
 }
 
 export type CardTreeOnFakeStore = (env: NodeJS.ProcessEnv, busPath: string, id: string, oldHome?: string, exists?: (tree: string) => boolean) => string
@@ -303,7 +303,7 @@ export function admissionInOnFakeStore(rejection: RejectionClass, cardsOf: (db: 
   }
 }
 
-export function busAdmissionOnFakeStore(portAt: (busPath: string) => BusReadOnlyPort, admissionIn: ReturnType<typeof admissionInOnFakeStore>): (busPath: string) => AdmissionReader {
+export function busAdmissionOnFakeStore(portAt: (busPath: string) => ReadOnlyBusAccess, admissionIn: ReturnType<typeof admissionInOnFakeStore>): (busPath: string) => AdmissionReader {
   return busPath => cardId => portAt(busPath)<ReturnType<AdmissionReader>>(null, db => admissionIn(db, cardId))
 }
 

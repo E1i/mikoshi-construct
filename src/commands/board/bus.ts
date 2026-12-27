@@ -191,7 +191,7 @@ export type BusReading
     | { status: 'absent', file: string }
     | { status: 'unreadable', file: string, reason: string }
 
-export type BusReader = (bus: BoardBus) => BusReading
+export type BoardBusReader = (bus: BoardBus) => BusReading
 
 export interface EventRow {
   id: number
@@ -408,7 +408,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
   }
 }
 
-export function busReaderAt(file: string, clock: () => Date = () => new Date(), transcripts: TranscriptReader = clientTranscriptReader): BusReader {
+export function busReaderAt(file: string, clock: () => Date = () => new Date(), transcripts: TranscriptReader = clientTranscriptReader): BoardBusReader {
   return (bus) => {
     if (!bus.exists(file))
       return { status: 'absent', file }
