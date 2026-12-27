@@ -1,7 +1,7 @@
 import type { Goal, GoalBusReads, OwnerWaitNeed } from '../../src/commands/board/goal.js'
 import type { ByCard, CardBodyLane, CardBusEvent, CardBusEventsQuery, CardBusTask, CardReads, EitherJournal, OpenCardWait } from '../core/card-reads.js'
 import type { ChainState } from '../core/chain.js'
-import type { EventType, PayloadKey, WaitKind, WaitLifter } from '../core/events.js'
+import type { EventType, ObstacleKind, PayloadKey, WaitLifter } from '../core/events.js'
 import type { PrRow } from '../core/pr-readings.js'
 import type { BoardProjections, OverheadReads, WindowBoardRepository } from '../core/repositories/window-board-repository.js'
 import type { Role } from '../core/roles.js'
@@ -12,7 +12,7 @@ import type { CardGauges, WindowGauges } from './window-heartbeat.js'
 import { isLaneName } from '../../src/card/grammar.js'
 import { DROPPED_CARD, FALLEN_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { WAITING } from '../core/chain.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITS, CHAIN_OBSERVED, CHAIN_RESTARTED, CUTOVER, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, REJECTED, RESTARTED, REVIEW_RECORDED, SHARD_DECIDED, TASK_COMPLETED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_OBSTACLES, CARD_STARTED, CARD_STOPPED, CHAIN_OBSERVED, CHAIN_RESTARTED, CUTOVER, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, REJECTED, RESTARTED, REVIEW_RECORDED, SHARD_DECIDED, TASK_COMPLETED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { RESTART_MISSED } from '../core/inbox.js'
 import { cardContract } from '../intake/card-contract.js'
 import { DayLedger, InFlightOverheads, overheadWarnings } from './card-overhead.js'
@@ -104,10 +104,10 @@ export interface BoardSources {
   pulls: readonly BoardPull[]
 }
 
-export interface CardWait {
+export interface CardObstacle {
   card: number
   lane: string
-  kind: WaitKind
+  kind: ObstacleKind
   lifter: WaitLifter
   detail: string
   since: string
@@ -117,14 +117,14 @@ export interface CardWait {
 
 export interface WaitsReading {
   at: number
-  waits: CardWait[]
+  waits: CardObstacle[]
 }
 
 export interface QueueCard {
   card: string
   lane: string
   reason: string
-  wait: CardWait
+  wait: CardObstacle
 }
 
 export interface ComponentHealth {
@@ -455,7 +455,7 @@ function ageMs(now: Date, ts: string | null): number {
 
 const WAIT_PROJECTIONS = ['cards', 'owner_waits'] as const
 
-const WAIT_COLUMN: Record<WaitKind, keyof Pick<Board, 'ready' | 'waiting' | 'blocked'>> = { launch: 'ready', depends: 'waiting', lane: 'waiting', stopped: 'blocked', owner: 'blocked' }
+const WAIT_COLUMN: Record<ObstacleKind, keyof Pick<Board, 'ready' | 'waiting' | 'blocked'>> = { launch: 'ready', depends: 'waiting', lane: 'waiting', stopped: 'blocked', owner: 'blocked' }
 
 const MINUTE_MS = 60_000
 
@@ -480,14 +480,14 @@ interface StandingRow {
 }
 
 interface Opened {
-  kind: WaitKind
+  kind: ObstacleKind
   detail: string
   event: number
   since: string
 }
 
-function waitOf(card: number, lane: string, opened: Opened): CardWait {
-  const term = CARD_WAITS[opened.kind]
+function waitOf(card: number, lane: string, opened: Opened): CardObstacle {
+  const term = CARD_OBSTACLES[opened.kind]
   const deadline = new Date(Date.parse(opened.since) + term.deadlineMinutes * MINUTE_MS).toISOString()
   return { card, lane, kind: opened.kind, lifter: term.lifter, detail: opened.detail, since: opened.since, deadline, event: opened.event }
 }
@@ -512,7 +512,7 @@ function copyEventOf(bus: BoardReads): number {
   return reading.stale === null ? reading.at : reading.stale.through
 }
 
-export function cardWaits(bus: BoardReads, now: Date): WaitsReading {
+export function cardObstacles(bus: BoardReads, now: Date): WaitsReading {
   const at = copyEventOf(bus)
   const rows = standingRows(bus).filter(row => row.lane !== null && isLaneName(row.lane))
   return { at, waits: rows.map(row => waitOf(Number(row.card_id), row.lane!, openedWait(row, now))) }
@@ -522,12 +522,12 @@ export function readAtLine(at: number): string {
   return `read at event ${at}`
 }
 
-export function waitText(wait: CardWait): string {
+export function waitText(wait: CardObstacle): string {
   return `${wait.kind} ${wait.detail}, the ${wait.lifter} lifts it by ${wait.deadline}`
 }
 
 function projectedQueue(bus: BoardReads, now: Date): Pick<Board, 'ready' | 'waiting' | 'blocked' | 'waitsAt'> {
-  const reading = cardWaits(bus, now)
+  const reading = cardObstacles(bus, now)
   const queue: Pick<Board, 'ready' | 'waiting' | 'blocked' | 'waitsAt'> = { ready: [], waiting: [], blocked: [], waitsAt: reading.at }
   for (const wait of reading.waits)
     queue[WAIT_COLUMN[wait.kind]].push({ card: String(wait.card), lane: wait.lane, reason: waitText(wait), wait })

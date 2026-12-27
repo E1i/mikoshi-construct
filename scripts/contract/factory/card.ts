@@ -1,10 +1,10 @@
-import type { WaitKind, WaitTerm } from '../../core/events.js'
+import type { ObstacleKind, ObstacleTerm } from '../../core/events.js'
 import type { Contract } from '../../intake/card-contract.js'
 import type { ParsedFile } from './walk.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { CARD_ADMITTED, CARD_WAITS } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_OBSTACLES } from '../../core/events.js'
 import { CONTRACT_FIELDS } from '../../intake/card-contract.js'
 import { exportedNumber, exportedString } from './concepts.js'
 import { parsedFiles } from './walk.js'
@@ -14,7 +14,7 @@ export interface CardSection {
   versionRecord: string
   fields: Record<string, string>
   contracts: Record<Contract, readonly string[]>
-  waits: Record<WaitKind, WaitTerm>
+  waits: Record<ObstacleKind, ObstacleTerm>
 }
 
 const CARD_CONTRACT_MODULE = 'scripts/intake/card-contract.ts'
@@ -86,23 +86,23 @@ function draftFields(root: string): Record<string, string> {
 
 export const GENERATED_WAITS_FROM = 'export const WAIT_LIFTERS = '
 
-export function cardWaitsCode(waits: Readonly<Record<string, WaitTerm>>): string {
+export function cardObstaclesCode(waits: Readonly<Record<string, ObstacleTerm>>): string {
   const lifters = [...new Set(Object.values(waits).map(term => term.lifter))]
   return [
     `${GENERATED_WAITS_FROM}[${lifters.map(lifter => `'${lifter}'`).join(', ')}] as const`,
     '',
     'export type WaitLifter = typeof WAIT_LIFTERS[number]',
     '',
-    'export interface WaitTerm {',
+    'export interface ObstacleTerm {',
     '  lifter: WaitLifter',
     '  deadlineMinutes: number',
     '}',
     '',
-    'export const CARD_WAITS = {',
+    'export const CARD_OBSTACLES = {',
     ...Object.entries(waits).map(([kind, term]) => `  ${kind}: { lifter: '${term.lifter}', deadlineMinutes: ${term.deadlineMinutes} },`),
-    '} as const satisfies Record<string, WaitTerm>',
+    '} as const satisfies Record<string, ObstacleTerm>',
     '',
-    'export type WaitKind = keyof typeof CARD_WAITS',
+    'export type ObstacleKind = keyof typeof CARD_OBSTACLES',
     '',
   ].join('\n')
 }
@@ -111,5 +111,5 @@ export function cardSection(root: string): CardSection {
   const source = ts.createSourceFile(CARD_CONTRACT_MODULE, readFileSync(path.join(root, CARD_CONTRACT_MODULE), 'utf8'), ts.ScriptTarget.Latest, true)
   const fields = { ...interfaceFields(source, FIELDS_INTERFACE, CARD_CONTRACT_MODULE), ...bodyLabels(cardGrammarFiles(root)), ...draftFields(root) }
   const versionModule = path.join(root, CARD_VERSION_MODULE)
-  return { cardVersion: exportedNumber(versionModule, 'CARD_VERSION'), versionRecord: `${CARD_ADMITTED} payload.${exportedString(versionModule, 'CARD_VERSION_KEY')}`, fields, contracts: CONTRACT_FIELDS, waits: CARD_WAITS }
+  return { cardVersion: exportedNumber(versionModule, 'CARD_VERSION'), versionRecord: `${CARD_ADMITTED} payload.${exportedString(versionModule, 'CARD_VERSION_KEY')}`, fields, contracts: CONTRACT_FIELDS, waits: CARD_OBSTACLES }
 }
