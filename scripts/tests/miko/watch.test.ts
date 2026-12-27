@@ -16,7 +16,7 @@ import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/machi
 import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
+import { noPullRequestDetail } from '../../nodes/launch/ended-session.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
