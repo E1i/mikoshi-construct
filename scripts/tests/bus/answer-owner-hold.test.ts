@@ -114,6 +114,7 @@ async function answered({ made, trees, lease }: Card, pending: string[] = [TOUCH
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: (card) => {
       published.push(card.branch)
       head = sha('e')

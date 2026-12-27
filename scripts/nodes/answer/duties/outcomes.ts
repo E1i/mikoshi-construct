@@ -2,6 +2,7 @@ import type { BusAfterFailure, BusEventDraft as BusEvent, WindowDecisionOf } fro
 import type { EventPayload } from '../../../core/events.js'
 import type { Question } from '../../../core/question.js'
 import type { AnswerRounds, DowngradeWaitOpen } from '../../../core/repositories/answer-repository.js'
+import type { AnsweredCause } from '../../../core/repositories/answered-cause.js'
 import type { WaitLift } from '../../../core/stored-event.js'
 import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { AdmittedScope, Lease } from '../answer-source.js'
@@ -14,7 +15,9 @@ import { askedText, wideningAsked } from '../answer-questions.js'
 import { admittedScopeOf } from '../answer-source.js'
 import { namesAnOwnerPath } from './stale-question.js'
 
-export type AnswerTechnicalReason = 'nothing_to_answer' | 'no_card_tree' | 'card_tree_gone' | 'answer_failed' | 'left_nothing' | 'held_for_owner' | 'outside_touches' | 'repeated_stop' | 'old_card_body' | 'closed_wait' | DowngradeWaitOpen
+export type SupersededReason = 'old_card_body' | 'answered_cause'
+
+export type AnswerTechnicalReason = 'nothing_to_answer' | 'no_card_tree' | 'card_tree_gone' | 'answer_failed' | 'left_nothing' | 'held_for_owner' | 'outside_touches' | 'repeated_stop' | 'closed_wait' | SupersededReason | DowngradeWaitOpen
 
 export interface AnswerDenial {
   kind: 'technical'
@@ -121,9 +124,13 @@ export class AnswerOutcomes {
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 
-  superseded(lease: Lease, detail: string): AnswerOutcome {
-    const denial: AnswerDenial = { kind: 'technical', reason: 'old_card_body', detail }
+  superseded(lease: Lease, reason: SupersededReason, detail: string): AnswerOutcome {
+    const denial: AnswerDenial = { kind: 'technical', reason, detail }
     return { kind: 'denied', taskKey: lease.taskKey, denial, next: this.answers.supersedeLease(this.ts(), lease, [this.denialEvent(lease, denial)]) }
+  }
+
+  supersededOnAnAnsweredCause(lease: Lease, { cause, push, head }: AnsweredCause): AnswerOutcome {
+    return this.superseded(lease, 'answered_cause', `card #${lease.cardId}: ${cause} is older than the push ${push} that answered it with ${head}; no session runs on an answered cause and no failure is counted`)
   }
 
   heldForTheOwner(lease: Lease, detail: string): AnswerOutcome {
@@ -134,7 +141,7 @@ export class AnswerOutcomes {
     if (!this.answers.supersededWithinItsLease(lease.cardId, this.ts()))
       return null
     const until = new Date(this.parts.clock().getTime() + TICK_MS).toISOString()
-    this.answers.waitTask(this.ts(), lease, { reason: SUPERSEDED_SESSION_ENDING, until })
+    this.answers.delayTask(this.ts(), lease, { reason: SUPERSEDED_SESSION_ENDING, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason: SUPERSEDED_SESSION_ENDING, until }
   }
 }

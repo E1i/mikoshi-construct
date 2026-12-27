@@ -29,7 +29,7 @@ export interface ConfigTreeWords {
 const CONFIG_TREE_WORDS: ConfigTreeWords = {
   title: 'CONFIG',
   noFile: 'NO limit.json · DEFAULTS',
-  changes: count => `CHANGES · ${count}`,
+  changes: count => `OLDER CHANGES · ${count}`,
   edit: 'edit › terminal',
   keys: { sessions: 'sessions', workers: 'workers', loadPerCore: 'load / core', reviewModel: 'review model' },
   live: count => `${count} live now`,

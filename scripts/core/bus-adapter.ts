@@ -18,7 +18,7 @@ import { messageOf } from './errors.js'
 import { BY_CARD, byId, duplicateKeyUnindexed, EITHER_JOURNAL, eventRowsUnindexed, events, EVENTS_COUNT_UNINDEXED, eventsWhere, lastEventIdUnindexed, lastPer, latest, latestEventIdWhere, MERGE_RECORD, mergeRecordOf, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows, watermarkRows } from './events-query.js'
 import { wakingEventsNotifier, writeEventsStamp } from './every.js'
 import { decisionOfKey, generationOfKey, REVIEW_ROUNDS } from './identifiers.js'
-import { assertHeld, codeHandedSinceStart, completeTask, cutByRestart, expireLeases, expireLeasesHeldBy, failTask, generationStartedAt, judgeHolders, leasedBy, leasesHeldBy, leaseWhileFree, queuedCards, releaseTask, RENEW_MS, renewLease, RESTART_CUT, retireHolders, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask, workerRetiring } from './lease.js'
+import { assertHeld, codeHandedSinceStart, completeTask, cutByRestart, delayTask, expireLeases, expireLeasesHeldBy, failTask, generationStartedAt, judgeHolders, leasedBy, leasesHeldBy, leaseWhileFree, queuedCards, releaseTask, RENEW_MS, renewLease, RESTART_CUT, retireHolders, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, workerRetiring } from './lease.js'
 import { legacyHistory } from './legacy-history.js'
 import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, instanceOf, isDatabaseLocked, matchingEvents, Node, nodeProcess, prefixOf, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, TREE_LEFT, UNDERSTOOD_NOW } from './node.js'
 import { A_RERUN_DUE, MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
@@ -59,7 +59,7 @@ export const BUS_CONTRACT = {
   cardVersion: { current: CARD_VERSION, of: cardVersionIn },
   assertHeld,
   completeTask,
-  waitTask,
+  delayTask,
   failTask,
   releaseTask,
   isStaleLease: (error: unknown) => error instanceof StaleLease,
@@ -126,7 +126,7 @@ export const ANSWER_BUS_PARTS = {
   ...BUS_CONTRACT,
   assertHeld: ofAnyQueue(assertHeld),
   completeTask: ofAnyQueue(completeTask),
-  waitTask: ofAnyQueue(waitTask),
+  delayTask: ofAnyQueue(delayTask),
   failTask: ofAnyQueue(failTask),
   releaseTask: ofAnyQueue(releaseTask),
   supersedeLease: ofAnyQueue(supersedeLease),

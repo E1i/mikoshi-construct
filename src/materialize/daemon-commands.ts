@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { listTemplateFiles } from '../../materialize/templates.js'
+import { listTemplateFiles } from './templates.js'
 
 export const DAEMON_KEY = 'daemon'
 export const DAEMON_COMMAND_KEY = 'daemon-command'

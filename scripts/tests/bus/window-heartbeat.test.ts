@@ -408,7 +408,7 @@ describe('the role stamp of a window beat', () => {
   async function envTheLoopGives(dir: string, stampOf?: () => RoleStamp): Promise<NodeJS.ProcessEnv> {
     const seen = path.join(dir, 'seen')
     const command = `sh -c 'printf "%s" "$${LOADED_ROLE_VARIABLE}" > ${seen}'`
-    expect(await runSession(command, undefined, path.join(dir, 'request'), process.env, 20, stampOf)).toEqual({ code: 0, signal: null })
+    expect(await runSession(command, undefined, path.join(dir, 'request'), process.env, () => null, 20, stampOf)).toEqual({ code: 0, signal: null })
     return { [LOADED_ROLE_VARIABLE]: readFileSync(seen, 'utf8') }
   }
 

@@ -910,7 +910,7 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
     const lease = bus.leaseWhileFree(db, NOW, of, ACTOR, 1)!
     const outcome = [event({ type: MERGE_DONE, dedupeKey: 'merged', actor: ACTOR, cardId: 7, pr: 40, head: HEAD })]
     const stale: Lease = { ...lease, leaseGen: 2 }
-    const refused = [stale, { ...lease, taskKey: 'merge:nowhere' }].flatMap(each => [() => bus.assertHeld(db, each), () => bus.renewLease(db, at(1), each), () => bus.completeTask(db, CARDS, at(1), each, outcome), () => bus.waitTask(db, CARDS, at(1), each, { reason: 'r', until: at(9) })].map(answerOf))
+    const refused = [stale, { ...lease, taskKey: 'merge:nowhere' }].flatMap(each => [() => bus.assertHeld(db, each), () => bus.renewLease(db, at(1), each), () => bus.completeTask(db, CARDS, at(1), each, outcome), () => bus.delayTask(db, CARDS, at(1), each, { reason: 'r', until: at(9) })].map(answerOf))
     const noLongerDue = answerOf(() => bus.completeTask(db, CARDS, at(1), lease, outcome, () => {
       throw new Error('no longer due')
     }))
@@ -993,7 +993,7 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
   'a waiting task is leased again once its time has come': ({ bus, db, states }) => {
     const of = onPr('merge', 7, 40)
     const lease = bus.leaseWhileFree(db, NOW, of, ACTOR, 1)!
-    const waited = bus.waitTask(db, CARDS, at(1), lease, { reason: 'ci pending', until: at(10) }, [event({ type: 'policy.denied', dedupeKey: 'waits', actor: 'policy', cardId: 7 })], TREE)
+    const waited = bus.delayTask(db, CARDS, at(1), lease, { reason: 'ci pending', until: at(10) }, [event({ type: 'policy.denied', dedupeKey: 'waits', actor: 'policy', cardId: 7 })], TREE)
     return [waited, states(), [at(9), at(10), at(11)].map(ts => [bus.leaseNext(db, [open(40)], ts, 'merge', ACTOR), bus.leaseQueued(db, ts, keyOf(of), ACTOR)])]
   },
   'a lease is superseded once, with its context': ({ bus, db, states }) => {

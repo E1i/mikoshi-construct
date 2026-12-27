@@ -1,6 +1,6 @@
 import type { BusCard, BusFacts, BusService, CardsAtStage } from '../../src/commands/board/bus.js'
 import type { CardMark, PlanProgress, ReleaseStage } from '../../src/commands/board/goal.js'
-import type { OwnerWait } from '../../src/commands/board/index.js'
+import type { BoardReading, OwnerWait } from '../../src/commands/board/index.js'
 import type { CardStage } from '../../src/commands/board/live-view.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
@@ -49,18 +49,18 @@ import { FRESH_MS } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js'
-import { blindSpotParts, blindSpotsChip, blindSpotsFind, blindSpotsSlot, blindSpotTemplate, GAPS_NAMES } from './board-page/blind-spots.js'
+import { blindSpotParts, blindSpotsChip, blindSpotsFind, blindSpotsSlot, blindSpotTemplate, GAPS_NAMES, pageMutations } from './board-page/blind-spots.js'
 import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitHtml } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { cardContour } from './board-page/card-contour.js'
 import { busLimitChanges } from './board-page/config-tree.js'
-import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_FIND, BACKLOG_SAME, BACKLOG_SCROLL, BACKLOG_TABLE, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, GAPS_FILTER, GAPS_SLOT, GAPS_TABLE, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
+import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_FIND, BACKLOG_SAME, BACKLOG_SCROLL, BACKLOG_TABLE, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, GAPS_FILTER, GAPS_SLOT, GAPS_TABLE, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, QUEUE_FILTER, QUEUE_SLOT, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, processNames, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { PAGE_SCRIPTS } from './board-page/page-scripts.js'
 import { POPOVER_PLACEMENT_SCRIPT } from './board-page/popover-placement.js'
 import { questionLines } from './board-page/question-options.js'
-import { queueTreeHtml } from './board-page/queue-tree.js'
+import { queueChip, queueTreeHtml } from './board-page/queue-tree.js'
 import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, openDependents, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, GAPS_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, MINUTE_MS, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, positive, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
@@ -139,6 +139,7 @@ export interface BoardPage {
   held?: ReadonlyMap<number, string>
   config?: ConfigReading
   mutations?: BoardMutations
+  mutationsRun?: BoardReading['mutations']
   buses?: ReturnType<typeof busChoiceOf>
   busVersion?: number
 }
@@ -402,11 +403,11 @@ function stagesOf(cards: BusCard[]): string[] {
 }
 
 function backlogFilters(facts: BusFacts): string[] {
-  return [LIVE_FILTER, ...stagesOf(backlogCards(facts.cards, facts.at, true))]
+  return [LIVE_FILTER, ...stagesOf(backlogCards(facts.cards, facts.at, true)).filter(stage => stage !== QUEUE_STAGE)]
 }
 
 function filterTargetIds(facts: BusFacts): string[] {
-  return [ALL_FILTER, ...backlogFilters(facts), GAPS_FILTER].map(filterId)
+  return [ALL_FILTER, ...backlogFilters(facts), QUEUE_FILTER, GAPS_FILTER].map(filterId)
 }
 
 function backlogSlot(facts: BusFacts): string {
@@ -416,7 +417,7 @@ function backlogSlot(facts: BusFacts): string {
   return [
     `<style>${filters.map(filterRule).join('\n')}</style>`,
     `<div class="panel-head"><h2 id="h-backlog">${PLAIN_LORE.boardTabBacklog}</h2><span class="meta">${counted(cards.length, 'card')} · ordered by state, slices under their task</span></div>`,
-    `<div class="narrow"><input type="search" class="find" id="${BACKLOG_FIND}" placeholder="${PLAIN_LORE.boardTable.find}" aria-label="${PLAIN_LORE.boardTable.find}" autocomplete="off" spellcheck="false">${blindSpotsFind()}<nav class="filters" aria-label="Filter by stage">${chip(ALL_FILTER)}${filters.map(chip).join('')}${blindSpotsChip()}</nav></div>`,
+    `<div class="narrow"><input type="search" class="find" id="${BACKLOG_FIND}" placeholder="${PLAIN_LORE.boardTable.find}" aria-label="${PLAIN_LORE.boardTable.find}" autocomplete="off" spellcheck="false">${blindSpotsFind()}<nav class="filters" aria-label="Filter by stage">${chip(ALL_FILTER)}${filters.map(chip).join('')}${queueChip()}${blindSpotsChip()}</nav></div>`,
   ].join('\n')
 }
 
@@ -448,7 +449,7 @@ function backlogPanel(filters: readonly string[], slots: BoardSlots): string {
     `<div id="${SLOT_PREFIX}backlog">${slots.backlog}</div>`,
     `<div class="scroll" id="${BACKLOG_SCROLL}"><table id="${SLOT_PREFIX}rows">`,
     slots.rows,
-    `</table></div><div class="same" id="${BACKLOG_SAME}" role="group" aria-label="${PLAIN_LORE.boardTable.same}" hidden></div><div class="scroll" id="${GAPS_SLOT}">${slots.gaps}</div></section>`,
+    `</table></div><div class="same" id="${BACKLOG_SAME}" role="group" aria-label="${PLAIN_LORE.boardTable.same}" hidden></div><div class="scroll" id="${QUEUE_SLOT}">${slots.queue}</div><div class="scroll" id="${GAPS_SLOT}">${slots.gaps}</div></section>`,
   ].join('\n')
 }
 
@@ -568,7 +569,6 @@ function pageHtml(version: string, written: string, tickMs: number | null, slots
     ...pageHead(escaped(written), `<body data-written="${escaped(written)}" data-tick-ms="${tickMs ?? ''}">`, alarmed),
     headerPanel(version, slots, SLOT_PREFIX),
     `<section class="panel bevel" id="${SLOT_PREFIX}services" aria-labelledby="h-services">\n${slots.services}\n</section>`,
-    `<section class="panel bevel queue" aria-label="${PLAIN_LORE.boardQueue.title}"><div id="${SLOT_PREFIX}queue">${slots.queue}</div></section>`,
     '<div class="split">',
     `<section class="panel bevel" id="${SLOT_PREFIX}flow" aria-labelledby="h-flow">\n${slots.flow}\n</section>`,
     backlogPanel(filters, slots),
@@ -622,7 +622,7 @@ function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: s
     handoff: tokens.counted(readHandoff(handoffFile)),
     repository: readRepositoryUrl(),
     tickMs,
-    mutations: board.mutations,
+    ...pageMutations(board.mutations, process.cwd()),
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
     held: ownerHoldsOf(board),
     buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), board.glance),

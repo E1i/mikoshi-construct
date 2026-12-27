@@ -1,10 +1,10 @@
 import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { RequestContext, RequestExecutor, RequestSlices } from './context.js'
 import type { Executed } from './request.js'
-import { launchProcess, REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
+import { launchProcess } from '../../nodes/restart/chain-process.js'
 import { ownerMoveExecutor } from './owner-move.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, OWNER, RUNNING_CARD, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_SUPERSEDED, WITHDRAWN } from './reach.js'
-import { text } from './request.js'
+import { noTool, text } from './request.js'
 
 export const OWNER_STOP_CODE = 'owner-stop'
 const STOP_REASON = 'fault'
@@ -162,4 +162,7 @@ export function ownerStopExecutor(processes: ProcessControl): RequestExecutor {
   })
 }
 
-export const execute = ownerStopExecutor(REAL_PROCESSES)
+export const execute: RequestExecutor = (context, request, payload) => {
+  const { processes } = context.tools
+  return processes === undefined ? noTool('read and signal the processes of a session') : ownerStopExecutor(processes)(context, request, payload)
+}

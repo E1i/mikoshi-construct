@@ -56,6 +56,7 @@ const ABSENT: MachineLimits = { present: false, values: {} }
 const NO_VALUE = '—'
 const MODEL_PLACEHOLDER = '<model>'
 const LOAD_DIGITS = 1
+const LAST_CHANGES = 3
 const CLAIM_FILE = /^claim-.*\.json$/
 const CLOCK = /T(\d{2}:\d{2})/
 const LIMIT_CHANGE_FIELDS = ['who', 'key', 'was', 'became'] as const
@@ -232,12 +233,14 @@ function clockOf(at: string): string {
 
 function changeHtml(change: LimitChangeRow, words: ConfigTreeWords): string {
   const label = (LIMIT_KEYS as readonly string[]).includes(change.key) ? words.keys[change.key as LimitKey] : change.key
-  return `<li><span class="mut">${escaped(words.shift(label, shown(change.was), shown(change.became) ?? NO_VALUE))}</span> <span class="cfg-why">${escaped(words.change(change.who, clockOf(change.at)))}</span></li>`
+  return `<li class="cfg-change"><span class="mut">${escaped(words.shift(label, shown(change.was), shown(change.became) ?? NO_VALUE))}</span> <span class="cfg-why">${escaped(words.change(change.who, clockOf(change.at)))}</span></li>`
 }
 
 function changesHtml(changes: readonly LimitChangeRow[], words: ConfigTreeWords): string {
-  const rows = [...changes].reverse().map(change => changeHtml(change, words)).join('')
-  return `<li class="cfg-changes"><details><summary><span class="d">${escaped(words.changes(changes.length))}</span></summary><ul class="daemon-mutations">${rows}</ul></details></li>`
+  const rows = [...changes].reverse().map(change => changeHtml(change, words))
+  const [last, older] = [rows.slice(0, LAST_CHANGES), rows.slice(LAST_CHANGES)]
+  const counter = older.length === 0 ? '' : `<li class="cfg-changes"><details><summary><span class="d">${escaped(words.changes(older.length))}</span></summary><ul class="daemon-mutations">${older.join('')}</ul></details></li>`
+  return `${last.join('')}${counter}`
 }
 
 export function configCell(reading: ConfigReading, words: ConfigTreeWords): string {

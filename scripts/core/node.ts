@@ -8,7 +8,7 @@ import type { QueuedTask } from './queue.js'
 import type { StoredEvent } from './stored.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { LIVE_FLAG, SWITCH_FLAG } from '../ports/bus-process-flags.js'
-import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_COMPLETED_PASS, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, UNRECORDED_VERSION } from './bus-version.js'
+import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_COMPLETED_PASS, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_OWNER_WORDS_READER, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, UNRECORDED_VERSION } from './bus-version.js'
 import { openBus } from './db.js'
 import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE } from './events.js'
 import { readEventsStamp } from './every.js'
@@ -48,7 +48,7 @@ export interface NodeStep {
   taskKey?: string
 }
 
-export interface WaitStep {
+export interface DelayStep {
   kind: 'waiting'
   taskKey: string
   reason: string
@@ -239,7 +239,7 @@ export interface NodeDeclaration {
 
 export type VersionedRecord = keyof Understood
 
-export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_COMPLETED_PASS, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION] }
+export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_COMPLETED_PASS, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_OWNER_WORDS_READER, CARD_VERSION] }
 
 export function foreignVersion(understands: Understood, record: VersionedRecord, version: number, whose: string): string | null {
   if (understands[record].includes(version))
@@ -360,11 +360,11 @@ export function equivalenceOf(node: readonly string[], derived: readonly string[
   }
 }
 
-export function isWait(step: NodeStep): step is WaitStep {
+export function isDelay(step: NodeStep): step is DelayStep {
   return step.kind === 'waiting'
 }
 
-export function waitLine(step: WaitStep): string {
+export function delayLine(step: DelayStep): string {
   return `${step.taskKey}: waits until ${step.until} (${step.reason}); no failure counted`
 }
 
@@ -378,7 +378,7 @@ export abstract class Node<S extends NodeStep> {
   private slotCount: number | null = null
   private subscription: Subscription | null = null
   private declaration: NodeDeclaration | null = null
-  private lastStep: S | WaitStep | IdleStep | null = null
+  private lastStep: S | DelayStep | IdleStep | null = null
   private startedAt: string | null = null
   private startRecorded = false
   private completedPass: string | undefined
@@ -475,7 +475,7 @@ export abstract class Node<S extends NodeStep> {
     this.recordStart()
     this.parts.repository.openCursor(this.kind)
     this.log(`the ${this.kind} node ${this.actor} takes the ${this.kind} queue, detection ${this.parts.mode}, ${this.slots} slot(s)`)
-    const inFlight = new Map<string, Promise<S | WaitStep>>()
+    const inFlight = new Map<string, Promise<S | DelayStep>>()
     let [lastTick, seenMark, checkWake] = [null as number | null, null as string | null, null as Promise<null> | null]
     const nextCheckWake = async (): Promise<null> => {
       await ctx.pause(checkMs)
@@ -562,7 +562,7 @@ export abstract class Node<S extends NodeStep> {
     return undefined
   }
 
-  protected pauseAfter(step: S | WaitStep | IdleStep): number {
+  protected pauseAfter(step: S | DelayStep | IdleStep): number {
     return step.kind === 'idle' ? this.supply.cadence.checkMs : this.supply.cadence.tickMs
   }
 
@@ -662,7 +662,7 @@ export abstract class Node<S extends NodeStep> {
     }
   }
 
-  private fill(inFlight: Map<string, Promise<S | WaitStep>>): boolean {
+  private fill(inFlight: Map<string, Promise<S | DelayStep>>): boolean {
     const taken: Lease[] = []
     const filled = this.retryWhenLocked('take', () => {
       const elsewhere = this.parts.repository.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.supply.identityOf)
@@ -692,12 +692,12 @@ export abstract class Node<S extends NodeStep> {
     return true
   }
 
-  protected waitOn(lease: Lease, reason: string, until: string): WaitStep {
+  protected delayOn(lease: Lease, reason: string, until: string): DelayStep {
     this.parts.repository.wait(this.supply, this.ts(), lease, { reason, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }
 
-  private async handleOrWait(lease: Lease): Promise<S | WaitStep> {
+  private async handleOrWait(lease: Lease): Promise<S | DelayStep> {
     try {
       return await this.handle(lease)
     }
@@ -705,18 +705,18 @@ export abstract class Node<S extends NodeStep> {
       if (!mustWait(error))
         throw error
       const until = new Date(this.parts.clock().getTime() + error.retryAfterSeconds * 1000).toISOString()
-      return this.waitOn(lease, error.message, until)
+      return this.delayOn(lease, error.message, until)
     }
   }
 
-  private async settle(lease: Lease): Promise<S | WaitStep> {
+  private async settle(lease: Lease): Promise<S | DelayStep> {
     const heartbeat = this.renewsByTimer() ? setInterval(() => this.renew(lease, heartbeat), RENEW_MS) : undefined
     const inline = INLINE_QUEUES.has(this.kind) ? this.startedInline(lease) : null
     let exit = 1
     try {
       const step = await this.handleOrWait(lease)
       exit = 0
-      const line = isWait(step) ? waitLine(step) : this.stepLine(step)
+      const line = isDelay(step) ? delayLine(step) : this.stepLine(step)
       if (line !== null)
         this.log(line)
       return step

@@ -135,7 +135,8 @@ function world({ port, url = `http://127.0.0.1:${port}/`, onBase = {}, onHead = 
 async function witnessRun(w: World): Promise<void> {
   const turns = new SetupTurns()
   const trees = { baseOf: async () => w.base, withTree: <T>(base: string, run: (tree: string) => Promise<T>) => withWorktreeAsync(w.repo, base, run, turns) }
-  const node = new WitnessNodeOnFakeStore(WITNESS, { silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-1', mode: 'live', env: {}, shell: realTimedShell, trees })
+  const startedAt = Date.now()
+  const node = new WitnessNodeOnFakeStore(WITNESS, { silentMs: SILENT_MS, db: w.db, clock: () => new Date(Date.parse('2026-10-21T10:02:00.000Z') + Date.now() - startedAt), session: 'witness-1', mode: 'live', env: {}, shell: realTimedShell, trees })
   for (let round = 0; round < 2; round += 1) {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })

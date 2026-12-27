@@ -1,4 +1,4 @@
-import type { WaitKind, WaitLifter } from '../../../scripts/core/events.js'
+import type { ObstacleKind, WaitLifter } from '../../../scripts/core/events.js'
 import type { BusCardStates } from '../../card/closed.js'
 import type { PastCard } from '../../card/complexity.js'
 import type { CardEvent } from '../../card/grammar.js'
@@ -15,9 +15,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, readSync, writeFileSy
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { CARD_ADMITTED, CARD_WAITING, CARD_WAITS, WITNESS_DOWNGRADE } from '../../../scripts/core/events.js'
+import { CARD_ADMITTED, CARD_OBSTACLES, CARD_WAITING, WITNESS_DOWNGRADE } from '../../../scripts/core/events.js'
 import { BUS_REQUEST_COMMAND } from '../../../scripts/core/owner-commands.js'
-import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
+import { createdPaths } from '../../../scripts/policy/touch-scope.js'
 import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
 import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
@@ -26,10 +26,10 @@ import { visualLineOf } from '../../card/visual-only.js'
 import { fieldCommand, isWitnessFieldLine, witnessFieldsOf } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
-import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
+import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
 import { awaitsConfirmation, bodySha, confirmationOf, confirmationToken, tokenConfirmation, windowShard } from './confirm.js'
 import { parseDraft } from './draft.js'
-import { DirectoryFacts } from './facts.js'
+import { DirectoryFacts, ownerPathsIn } from './facts.js'
 import { admittedNumbers, nextCardNumbers, parkedNumbers, parseTaken } from './numbers.js'
 import { isDirectory, isWithin, parkingTree } from './parking-tree.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
@@ -131,8 +131,8 @@ export function closedPathRefusals(cards: readonly Pick<SlicedCard, 'id' | 'file
   })
 }
 
-export interface IntakeWait {
-  kind: WaitKind
+export interface IntakeObstacle {
+  kind: ObstacleKind
   lifter: WaitLifter
   detail: string
   since: string
@@ -143,42 +143,42 @@ const MINUTE_MS = 60_000
 export const HELD_FOR_CONFIRMATION = 'held.for.confirmation'
 export const ASKS_THE_WINDOW = 'asks.the.window'
 
-export function intakeWait(kind: WaitKind, detail: string, at: Date): IntakeWait {
-  const term = CARD_WAITS[kind]
+export function intakeObstacle(kind: ObstacleKind, detail: string, at: Date): IntakeObstacle {
+  const term = CARD_OBSTACLES[kind]
   return { kind, lifter: term.lifter, detail, since: at.toISOString(), deadline: new Date(at.getTime() + term.deadlineMinutes * MINUTE_MS).toISOString() }
 }
 
-export function waitRecordText(wait: IntakeWait): string {
+export function waitRecordText(wait: IntakeObstacle): string {
   return `${wait.kind} ${wait.detail}, the ${wait.lifter} lifts it by ${wait.deadline}`
 }
 
-export function waitRecord(wait: IntakeWait): { code: WaitKind, detail: string } {
+export function waitRecord(wait: IntakeObstacle): { code: ObstacleKind, detail: string } {
   return { code: wait.kind, detail: waitRecordText(wait) }
 }
 
-function confirmationWaitKind(): WaitKind {
+function confirmationObstacleKind(): ObstacleKind {
   return windowShard() === null ? 'owner' : 'stopped'
 }
 
 export function heldEvent(card: Pick<SlicedCard, 'id'>, token: string, at: Date): CardEvent {
-  const wait = intakeWait(confirmationWaitKind(), `#${card.id} held until its corrections are confirmed with --confirm ${token}`, at)
+  const wait = intakeObstacle(confirmationObstacleKind(), `#${card.id} held until its corrections are confirmed with --confirm ${token}`, at)
   return { type: CARD_WAITING, cardId: card.id, ts: wait.since, dedupeKey: `${CARD_WAITING}:${HELD_FOR_CONFIRMATION}:${card.id}:${token}`, payload: { reason: HELD_FOR_CONFIRMATION, ...waitRecord(wait) } }
 }
 
 export function windowEvent(card: Pick<SlicedCard, 'id' | 'who' | 'text'>, at: Date): CardEvent[] {
   if (card.who !== WINDOW_WHO)
     return []
-  const wait = intakeWait('stopped', `#${card.id} given to the window: its unclear fields and slices are a question to the window`, at)
+  const wait = intakeObstacle('stopped', `#${card.id} given to the window: its unclear fields and slices are a question to the window`, at)
   return [{ type: CARD_WAITING, cardId: card.id, ts: wait.since, dedupeKey: `${CARD_WAITING}:${ASKS_THE_WINDOW}:${card.id}:${bodySha(card.text)}`, payload: { reason: ASKS_THE_WINDOW, ...waitRecord(wait) } }]
 }
 
 export function waitingEvent(cardId: number, waitingOn: readonly number[], at: Date): CardEvent {
-  const wait = intakeWait('depends', `${waitingOn.map(id => `#${id}`).join(', ')} not merged`, at)
+  const wait = intakeObstacle('depends', `${waitingOn.map(id => `#${id}`).join(', ')} not merged`, at)
   return { type: CARD_WAITING, cardId, ts: wait.since, dedupeKey: `${CARD_WAITING}:${cardId}:${waitingOn.join(',')}`, payload: { depends: waitingOn, ...waitRecord(wait) } }
 }
 
 export function downgradeEvent(cardId: number, downgrades: readonly string[], actions: readonly string[], questions: readonly object[], sha: string, at: Date): CardEvent {
-  const wait = intakeWait('owner', actions.join('; '), at)
+  const wait = intakeObstacle('owner', actions.join('; '), at)
   return { type: CARD_WAITING, cardId, ts: wait.since, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${cardId}:questions:${sha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses: downgrades, actions, questions, bodySha: sha, ...waitRecord(wait) } }
 }
 
@@ -347,7 +347,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     return refused('bothFromStdin')
   let draftText: string
   let takenText: string
-  let ownerMerges: string | null
+  let ownerMerges: ReturnType<typeof ownerPathsIn>
   let published: string[] | undefined
   let milestones: string[] | undefined
   if (!isDirectory(options.dir))
@@ -355,8 +355,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   try {
     draftText = readInput(options.draft, options.readStdin)
     takenText = readInput(options.taken, options.readStdin)
-    const ownerMergesFile = path.join(options.dir, OWNER_MERGES)
-    ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
+    ownerMerges = ownerPathsIn(options.dir)
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
     milestones = readMilestones(options.dir)
@@ -396,7 +395,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     done: ended,
     merged: ended,
     repository,
-    ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
+    ...(ownerMerges === undefined ? {} : { ownerMerges }),
     ...(published === undefined ? {} : { published }),
   })
   const absent = absentInDraft(checked, numbers, cards, options.admissions)

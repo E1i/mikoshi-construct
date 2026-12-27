@@ -81,7 +81,7 @@ export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silent
       complete: (ts, lease, outcome) => bus.completeTask(db, cards, ts, lease, outcome),
       fail: (ts, lease, failure, context) => bus.failTask(db, cards, ts, lease, failure, silentMs, context),
       release: (ts, lease, reason, context) => bus.releaseTask(db, cards, ts, lease, reason, context),
-      wait: (ts, lease, wait, context) => void bus.waitTask(db, cards, ts, lease, wait, context),
+      wait: (ts, lease, wait, context) => void bus.delayTask(db, cards, ts, lease, wait, context),
       append: event => void bus.appendEvent(db, event),
       openOwnerWait: (closedWaits, ts, actor, { lift, ...ask }) => {
         const lifted = { ...ask, lift }
@@ -225,7 +225,7 @@ export async function runMergeWorker(argv: string[], run: MergeRun): Promise<num
 
 export function liveMergeRun(cwd: string, busPath: string): MergeRun {
   const gitHub = ghApi(cwd)
-  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), survivors: mutationSurvivorsWatch(cwd), versionSmoke: versionSmokeOnTheMachine(cwd, process.env) }
+  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), survivors: mutationSurvivorsWatch(cwd), versionSmoke: versionSmokeOnTheMachine(cwd, process.env, Date.now) }
 }
 
 async function main(): Promise<number> {

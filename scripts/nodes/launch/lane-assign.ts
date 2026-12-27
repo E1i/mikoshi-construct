@@ -4,6 +4,7 @@ import type { OverlapDeclarations } from '../../core/order/overlap.js'
 import type { PrRow } from '../../core/pr-readings.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { LaunchCatch, MachineReader, StartableHold } from './launch-holds.js'
+import type { Narrowing } from './overlap.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -14,7 +15,7 @@ import { DEFERRED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { ownerHoldGroundOn } from '../../core/card-hold.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, OPEN_PLAN, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { isRebuiltOnUpdate } from '../../core/generated-files.js'
-import { effectivePaths, orderDeclarationsAt } from '../../core/order/overlap.js'
+import { effectivePaths } from '../../core/order/overlap.js'
 import { processGit } from '../../ports/git.js'
 import { prOf } from '../../ports/identifier-shapes.js'
 import { cardLives, droppedCards } from './card-lives.js'
@@ -165,25 +166,18 @@ export function heldByStall(card: LaneCard, holders: readonly LaneCard[], shared
 
 const REBUILT_ON_REBASE = new Set(['package.json', 'pnpm-lock.yaml'])
 
-const launchDeclarations = new Map<string, OverlapDeclarations>()
-
-function declarationsAt(root: string): OverlapDeclarations {
-  const known = launchDeclarations.get(root)
-  if (known !== undefined)
-    return known
-  const read = orderDeclarationsAt(root)
-  launchDeclarations.set(root, read)
-  return read
-}
-
 const CONTRACT_FILE = /^contract\/[^/]+\.json$/
 
-export function withoutDerived(task: ShiftTask): ShiftTask {
-  return { ...task, touches: effectivePaths(task.touches.filter(entry => !CONTRACT_FILE.test(entry) && !isRebuiltOnUpdate(entry)), declarationsAt(process.cwd())) }
+export function withoutDerived(task: ShiftTask, declarations: OverlapDeclarations): ShiftTask {
+  return { ...task, touches: effectivePaths(task.touches.filter(entry => !CONTRACT_FILE.test(entry) && !isRebuiltOnUpdate(entry)), declarations) }
+}
+
+export function derivedLeftOutBy(launches: LaunchRepository): Narrowing {
+  return task => withoutDerived(task, launches.overlapDeclarations())
 }
 
 function laneTouches(task: ShiftTask): ShiftTask {
-  return withoutDerived({ ...task, touches: task.touches.filter(entry => !REBUILT_ON_REBASE.has(path.posix.basename(entry))) })
+  return { ...task, touches: task.touches.filter(entry => !REBUILT_ON_REBASE.has(path.posix.basename(entry))) }
 }
 
 function overlaps(a: ShiftTask | null, b: ShiftTask | null, shared: readonly string[]): boolean {
@@ -301,13 +295,13 @@ function latestPayload(launches: LaunchRepository, cardId: number): Record<strin
   return textAdmissions(launches, cardId)[0]?.payload ?? {}
 }
 
-function laneCardFrom(cardId: number, payload: Record<string, unknown>): LaneCard {
+function laneCardFrom(launches: LaunchRepository, cardId: number, payload: Record<string, unknown>): LaneCard {
   const parked = parkedOf(cardId, payload)
-  return { cardId, depends: dependsOf(payload), task: parked?.task ?? null, priority: parked?.priority ?? null }
+  return { cardId, depends: dependsOf(payload), task: parked === null ? null : derivedLeftOutBy(launches)(parked.task), priority: parked?.priority ?? null }
 }
 
 function laneCardOf(launches: LaunchRepository, cardId: number): LaneCard {
-  return { ...laneCardFrom(cardId, latestPayload(launches, cardId)), planned: launches.planStateOf(cardId) === OPEN_PLAN, held: ownerHoldGroundOn(launches.holds(), cardId) !== null }
+  return { ...laneCardFrom(launches, cardId, latestPayload(launches, cardId)), planned: launches.planStateOf(cardId) === OPEN_PLAN, held: ownerHoldGroundOn(launches.holds(), cardId) !== null }
 }
 
 type Size = ShiftTask['card']['size']
@@ -664,7 +658,7 @@ export function relayAmended(launches: LaunchRepository, cardId: number, count: 
   const live = launchableLanes(launches)
   const card = laneCardOf(launches, cardId)
   const stays = chooseLane(card, live, count, current, live, ownerMergeHolders(launches), shared)
-  const wasChained = chainedInLane(laneCardFrom(cardId, previous.payload), current, live, shared)
+  const wasChained = chainedInLane(laneCardFrom(launches, cardId, previous.payload), current, live, shared)
   const unchained = stays.reason === 'kept' && wasChained && !chainedInLane(card, current, live, shared)
   const choice = unchained ? laneElsewhere(card, live, count, current, ownerMergeHolders(launches), shared) : stays
   return choice.lane !== current && assign(launches, cardId, Number(latest.id), choice, count, ts, actor)

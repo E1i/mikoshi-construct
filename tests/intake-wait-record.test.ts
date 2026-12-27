@@ -1,15 +1,15 @@
-import type { WaitKind } from '../scripts/core/events.js'
+import type { ObstacleKind } from '../scripts/core/events.js'
 import type { CardEvent } from '../src/card/grammar.js'
 import type { AdmitOptions, AdmitResult, JournalledIntake } from '../src/commands/intake/admit.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CARD_ADMITTED, CARD_WAITING, CARD_WAITS, WITNESS_DOWNGRADE } from '../scripts/core/events.js'
+import { CARD_ADMITTED, CARD_OBSTACLES, CARD_WAITING, WITNESS_DOWNGRADE } from '../scripts/core/events.js'
 import { waitText } from '../scripts/window/board.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { WINDOW_SHARD_VARIABLE } from '../src/commands/intake/confirm.js'
-import { ASKS_THE_WINDOW, HELD_FOR_CONFIRMATION, intakeWait, runIntake, waitRecordText } from '../src/commands/intake/index.js'
+import { ASKS_THE_WINDOW, HELD_FOR_CONFIRMATION, intakeObstacle, runIntake, waitRecordText } from '../src/commands/intake/index.js'
 
 const NOW = new Date('2026-11-12T10:00:00.000Z')
 const MINUTE_MS = 60_000
@@ -70,10 +70,10 @@ function waits(b: Bench): CardEvent[] {
 }
 
 function recordFaults(event: CardEvent): string[] {
-  const kind = event.payload.code as WaitKind | undefined
-  if (kind === undefined || !Object.hasOwn(CARD_WAITS, kind))
+  const kind = event.payload.code as ObstacleKind | undefined
+  if (kind === undefined || !Object.hasOwn(CARD_OBSTACLES, kind))
     return [`#${event.cardId} ${String(event.payload.reason ?? 'depends')}: no wait kind`]
-  const term = CARD_WAITS[kind]
+  const term = CARD_OBSTACLES[kind]
   const deadline = new Date(Date.parse(event.ts) + term.deadlineMinutes * MINUTE_MS).toISOString()
   const detail = String(event.payload.detail ?? '')
   const tail = `, the ${term.lifter} lifts it by ${deadline}`
@@ -81,7 +81,7 @@ function recordFaults(event: CardEvent): string[] {
 }
 
 function lifters(b: Bench): [unknown, unknown][] {
-  return waits(b).map(event => [event.payload.reason ?? 'depends', CARD_WAITS[event.payload.code as WaitKind].lifter])
+  return waits(b).map(event => [event.payload.reason ?? 'depends', CARD_OBSTACLES[event.payload.code as ObstacleKind].lifter])
 }
 
 describe('every wait intake leaves is a wait record of the bus', () => {
@@ -116,10 +116,10 @@ describe('every wait intake leaves is a wait record of the bus', () => {
   })
 
   it('the record intake writes is the record the board reads: the same kind, lifter and deadline in the same words', () => {
-    for (const kind of Object.keys(CARD_WAITS) as WaitKind[]) {
-      const wait = intakeWait(kind, 'detail', NOW)
-      expect(wait.lifter).toBe(CARD_WAITS[kind].lifter)
-      expect(Date.parse(wait.deadline) - NOW.getTime()).toBe(CARD_WAITS[kind].deadlineMinutes * MINUTE_MS)
+    for (const kind of Object.keys(CARD_OBSTACLES) as ObstacleKind[]) {
+      const wait = intakeObstacle(kind, 'detail', NOW)
+      expect(wait.lifter).toBe(CARD_OBSTACLES[kind].lifter)
+      expect(Date.parse(wait.deadline) - NOW.getTime()).toBe(CARD_OBSTACLES[kind].deadlineMinutes * MINUTE_MS)
       expect(waitRecordText(wait)).toBe(waitText({ ...wait, card: 1, lane: 'lane-01', event: 1 }))
     }
   })

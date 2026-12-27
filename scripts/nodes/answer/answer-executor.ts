@@ -188,7 +188,10 @@ export class AnswerExecutor {
     try {
       this.answers.assertHeld(lease)
       if (this.answers.onAnOldCardBody(lease))
-        return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended before this lease was taken; no session runs on the old body`)
+        return this.outcomes.superseded(lease, 'old_card_body', `the body of card #${lease.cardId} was amended before this lease was taken; no session runs on the old body`)
+      const answeredCause = this.answers.answeredCauseOf(lease, new Date(leased))
+      if (answeredCause !== null)
+        return this.outcomes.supersededOnAnAnsweredCause(lease, answeredCause)
       if (this.answers.cards().downgradeWaitOpenOn(lease.cardId))
         return this.outcomes.denied(lease, { kind: 'technical', reason: this.answers.downgradeWaitOpen, detail: `card #${lease.cardId} waits on the owner's witness downgrade decision; no answer round runs until that wait closes` })
       closeWaitOfAWidenStopTheAmendLifted(this.answers, () => this.ts(), lease.actor, lease.cardId)
@@ -338,7 +341,7 @@ export class AnswerExecutor {
   private waitingForTheLiveSession(lease: Lease, live: string): AnswerOutcome {
     const until = holdRecheckAt(this.parts.clock())
     console.log(`${PREFIX}card #${lease.cardId}: ${live}; the answer waits until ${until} and goes once that session ends`)
-    this.answers.waitTask(this.ts(), lease, { reason: LIVE_SESSION_IN_THE_TREE, until })
+    this.answers.delayTask(this.ts(), lease, { reason: LIVE_SESSION_IN_THE_TREE, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason: LIVE_SESSION_IN_THE_TREE, until }
   }
 

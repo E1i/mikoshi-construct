@@ -9,7 +9,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { cardToolsOf } from '../../../src/card/parking.js'
 import { busCheckCatalog } from '../../ci/card-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { defaultBusDir, defaultBusPath } from '../../core/bus-path.js'
@@ -18,6 +17,7 @@ import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { POLICY_DENIED } from '../../core/events.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { headOf } from '../../core/pr-readings.js'
 import { answerRoundsOf } from '../../core/repositories/answer-repository.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
@@ -28,7 +28,7 @@ import { activeDecisionsShard } from '../../policy/shards.js'
 import { realCardTrees } from '../../ports/card-tree.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
-import { clientCwdsOf } from '../../ports/process-table.js'
+import { clientCwdsOf, StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
@@ -149,7 +149,7 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 
   private verdictNotRecordedYet(lease: Lease): boolean {
-    return answerSourceOf(this.answers, lease)?.kind === 'changes' && !this.answers.changesRecordedOn(lease.cardId, lease.head)
+    return answerSourceOf(this.answers, lease, this.answerParts.clock())?.kind === 'changes' && !this.answers.changesRecordedOn(lease.cardId, lease.head)
   }
 
   private untilTheNextTick(): string {
@@ -157,11 +157,11 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 
   private waitingForTheVerdict(lease: Lease): AnswerStep | null {
-    return this.verdictNotRecordedYet(lease) ? this.waitOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null
+    return this.verdictNotRecordedYet(lease) ? this.delayOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null
   }
 
   private waitingForTheAmend(lease: Lease): AnswerStep | null {
-    return this.bindings.bodyNotFoldedYet(lease.cardId) ? this.waitOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null
+    return this.bindings.bodyNotFoldedYet(lease.cardId) ? this.delayOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null
   }
 
   protected async handle(lease: Lease): Promise<AnswerStep> {
@@ -196,14 +196,13 @@ async function main(): Promise<number> {
   const busPath = defaultBusPath()
   const client = clientAdapterOfTheBus()
   const cardText = cardBodiesAt(busPath)
-  const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText, process.env)
+  const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText, process.env, new StoredProcessTable(machineProcesses()), () => new Date())
   const cwds = clientCwdsOf(client.processes)
   const catalogs = checkCatalogsOf(ANSWER_BUS)
   return runAnswerWorker(process.argv.slice(2), {
     busPath,
     answerer: claudeAnswerer(ANSWERS_DIR, {
       ...tools,
-      cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
       greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, catalogs, busPath),
       catalog: () => busCheckCatalog(catalogs, busPath),
     }),

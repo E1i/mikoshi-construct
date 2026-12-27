@@ -1,5 +1,5 @@
-import type { WaitKind } from '../../core/events.js'
-import type { CardWait } from '../../window/board.js'
+import type { ObstacleKind } from '../../core/events.js'
+import type { CardObstacle } from '../../window/board.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,10 +9,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { cardSection } from '../../contract/factory/card.js'
 import { stoppedCardQuestion } from '../../core/bus-questions.js'
-import { CARD_ADMITTED, CARD_STOPPED, CARD_WAITS, PR_OPENED, WAIT_LIFTERS } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_OBSTACLES, CARD_STOPPED, PR_OPENED, WAIT_LIFTERS } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardWaits, readAtLine, readBoard, waitText } from '../../window/board.js'
+import { cardObstacles, readAtLine, readBoard, waitText } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 import { stillSilent } from './bound-supervisor.js'
 import { busOnFakeStore, IN_ORDER_MARK, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
@@ -91,7 +91,7 @@ function ownerWaitOn(db: DatabaseSync, card: number): { id: string, event: numbe
 
 interface Standing {
   db: DatabaseSync
-  events: Record<WaitKind, number>
+  events: Record<ObstacleKind, number>
   ownerWait: string
 }
 
@@ -109,22 +109,22 @@ function standingCards(): Standing {
   return { db, events: { launch, depends, lane, stopped: stop, owner: owner.event }, ownerWait: owner.id }
 }
 
-function expectedDeadline(since: string, kind: WaitKind): string {
-  return new Date(Date.parse(since) + CARD_WAITS[kind].deadlineMinutes * MINUTE_MS).toISOString()
+function expectedDeadline(since: string, kind: ObstacleKind): string {
+  return new Date(Date.parse(since) + CARD_OBSTACLES[kind].deadlineMinutes * MINUTE_MS).toISOString()
 }
 
-function byCard(waits: readonly CardWait[]): Map<number, CardWait> {
+function byCard(waits: readonly CardObstacle[]): Map<number, CardObstacle> {
   return new Map(waits.map(wait => [wait.card, wait]))
 }
 
 describe('card wait states', () => {
   it('every standing card has a wait kind, a lifter and a deadline from the contract', () => {
     const { db, events, ownerWait } = standingCards()
-    const reading = cardWaits(boardReadsOfTheBus(db), NOW)
+    const reading = cardObstacles(boardReadsOfTheBus(db), NOW)
     const waits = byCard(reading.waits)
 
     expect([...waits.keys()].sort()).toEqual([900, 901, 903, STOPPED_CARD_ID, OWNER_CARD])
-    const expected: [number, WaitKind, string, string][] = [
+    const expected: [number, ObstacleKind, string, string][] = [
       [900, 'launch', 'startable', ADMITTED],
       [901, 'depends', '#900 not merged', ADMITTED],
       [903, 'lane', 'behind #902 PR #7002', LATER],
@@ -132,7 +132,7 @@ describe('card wait states', () => {
       [OWNER_CARD, 'owner', `${ownerWait} decision`, LATER],
     ]
     for (const [card, kind, detail, since] of expected) {
-      expect(waits.get(card), `#${card}`).toMatchObject({ kind, detail, since, lifter: CARD_WAITS[kind].lifter, deadline: expectedDeadline(since, kind) })
+      expect(waits.get(card), `#${card}`).toMatchObject({ kind, detail, since, lifter: CARD_OBSTACLES[kind].lifter, deadline: expectedDeadline(since, kind) })
       expect(WAIT_LIFTERS).toContain(waits.get(card)!.lifter)
     }
     expect(waits.get(903)!.event).toBe(events.lane)
@@ -140,14 +140,14 @@ describe('card wait states', () => {
     expect(waits.get(OWNER_CARD)!.event).toBe(events.owner)
 
     const contract = recordedFactory(REPO_ROOT) as { card: { waits: unknown } }
-    expect(cardSection(REPO_ROOT).waits).toEqual(CARD_WAITS)
-    expect(contract.card.waits).toEqual(JSON.parse(JSON.stringify(CARD_WAITS)))
-    expect(Object.values(CARD_WAITS).every(term => term.deadlineMinutes > 0)).toBe(true)
+    expect(cardSection(REPO_ROOT).waits).toEqual(CARD_OBSTACLES)
+    expect(contract.card.waits).toEqual(JSON.parse(JSON.stringify(CARD_OBSTACLES)))
+    expect(Object.values(CARD_OBSTACLES).every(term => term.deadlineMinutes > 0)).toBe(true)
   })
 
   it('the board and the handoff print the wait the contract record holds and nothing else', () => {
     const { db } = standingCards()
-    const records = byCard(cardWaits(boardReadsOfTheBus(db), NOW).waits)
+    const records = byCard(cardObstacles(boardReadsOfTheBus(db), NOW).waits)
     const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: BOARD_PROJECTIONS, pulls: pullRequests(db) })
     const queued = [...board.ready, ...board.waiting, ...board.blocked]
 
@@ -174,12 +174,12 @@ describe('card wait states', () => {
     const boardAt = (): number => readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: BOARD_PROJECTIONS, pulls: pullRequests(db) }).waitsAt
 
     expect(readCurrent(db, [CARDS], () => 'rows').stale).toMatchObject({ through: 0 })
-    expect(cardWaits(boardReadsOfTheBus(db), NOW).at).toBe(0)
+    expect(cardObstacles(boardReadsOfTheBus(db), NOW).at).toBe(0)
     expect(boardAt()).toBe(0)
 
     markReduced(db, IN_ORDER_MARK, last)
     expect(readCurrent(db, [CARDS, OWNER_WAITS], () => 'rows')).toEqual({ stale: null, rows: 'rows', at: last })
-    expect(cardWaits(boardReadsOfTheBus(db), NOW).at).toBe(last)
+    expect(cardObstacles(boardReadsOfTheBus(db), NOW).at).toBe(last)
     expect(boardAt()).toBe(last)
     const lastOfTheCards = eventOf(db, `${CARD_ADMITTED}:${OWNER_CARD}`)
     expect(lastOfTheCards).toBeLessThan(last)

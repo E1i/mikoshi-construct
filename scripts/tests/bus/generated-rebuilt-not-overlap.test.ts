@@ -13,6 +13,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STOPPED, POLICY_DENIED, UPDATE_DONE } from '../../core/events.js'
 import { GENERATED_FILES, REBUILT_FOLDER_PATHS } from '../../core/generated-files.js'
+import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { layLanes, withoutDerived } from '../../nodes/launch/lane-assign.js'
@@ -35,6 +36,7 @@ const CHANGESET = '.changeset/**'
 const OWN = 'scripts/own.ts'
 const REBUILT_TEXT = '{"rebuilt":true}\n'
 const LANES = 3
+const DECLARATIONS = orderDeclarationsAt(path.resolve(import.meta.dirname, '../../..'))
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
@@ -99,7 +101,7 @@ function twoCardsSharing(file: string) {
 }
 
 function startsOneAtATime(file: string): void {
-  expect(withoutDerived({ touches: ['scripts/first/**', file] } as unknown as ShiftTask).touches).toEqual(['scripts/first/**', file].sort())
+  expect(withoutDerived({ touches: ['scripts/first/**', file] } as unknown as ShiftTask, DECLARATIONS).touches).toEqual(['scripts/first/**', file].sort())
   const bench = twoCardsSharing(file)
   expect(LAUNCH_BUS.currentLane(bench.db, 1)).toBe(LAUNCH_BUS.currentLane(bench.db, 2))
   expect(startedCards(bench)).toEqual([1])
@@ -155,7 +157,7 @@ function secondCardBehindTheFirst(cardId: number) {
 
 describe('a generated file the update rebuilds is no overlap at launch', () => {
   it('two cards sharing only contract/module-files.json start at once', () => {
-    expect(withoutDerived({ touches: ['scripts/first/**', MODULE_FILES] } as unknown as ShiftTask).touches).toEqual(['scripts/first/**'])
+    expect(withoutDerived({ touches: ['scripts/first/**', MODULE_FILES] } as unknown as ShiftTask, DECLARATIONS).touches).toEqual(['scripts/first/**'])
     const bench = twoCardsSharing(MODULE_FILES)
     expect(LAUNCH_BUS.currentLane(bench.db, 1)).not.toBe(LAUNCH_BUS.currentLane(bench.db, 2))
     expect(startedCards(bench)).toEqual([1, 2])
@@ -165,7 +167,7 @@ describe('a generated file the update rebuilds is no overlap at launch', () => {
   it('two cards sharing only the rebuilt folder contract/factory/ start at once', () => {
     expect(REBUILT_FOLDER_PATHS).toContain(FACTORY_FOLDER)
     for (const entry of [`${FACTORY_FOLDER}**`, `${FACTORY_FOLDER}bus.json`]) {
-      expect(withoutDerived({ touches: ['scripts/first/**', entry] } as unknown as ShiftTask).touches).toEqual(['scripts/first/**'])
+      expect(withoutDerived({ touches: ['scripts/first/**', entry] } as unknown as ShiftTask, DECLARATIONS).touches).toEqual(['scripts/first/**'])
       const bench = twoCardsSharing(entry)
       expect(LAUNCH_BUS.currentLane(bench.db, 1)).not.toBe(LAUNCH_BUS.currentLane(bench.db, 2))
       expect(startedCards(bench)).toEqual([1, 2])

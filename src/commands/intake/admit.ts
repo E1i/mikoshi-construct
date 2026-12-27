@@ -17,7 +17,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { decisionCommand, InMemoryDecisions } from '../../../scripts/policy/decisions/decisions.js'
-import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
+import { createdPaths } from '../../../scripts/policy/touch-scope.js'
 import { endedCards } from '../../card/closed.js'
 import { ADMIT_SOURCE, cardLine, parseCard, UNCLEAR_PREFIX } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
@@ -27,11 +27,11 @@ import { readMilestones } from '../../manifest.js'
 import { withinScope } from '../test-runner.js'
 import { admittedLine, admittedText, ids, withRunsLine } from './admit-text.js'
 import { createdPathsAreTheChange, loweredWitness, unreplacedDowngrades, unreplacedFieldDowngrades, untransferred, withoutDead, withoutRefinements, witnessDowngrades, witnessIdIn, witnessTransferIsNoDowngrade, writtenByTheOwner } from './admit-witnesses.js'
-import { CARD_REFERENCE, checkDraft, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
+import { CARD_REFERENCE, checkDraft, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, windowShard } from './confirm.js'
 import { allowancesRecorded, downgradeQuestion, ownerKeptTheWitness } from './downgrade-answer.js'
 import { largeCardRefusal } from './draft.js'
-import { DirectoryFacts } from './facts.js'
+import { DirectoryFacts, ownerPathsIn } from './facts.js'
 import { absentDepends, admittedRecord, askOpenChoices, baseWitnessRefusal, closedPathRefusals, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, printOpenChoices, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
@@ -56,7 +56,7 @@ export interface AdmitOptions {
   cardStates?: CardStatesPort
   admissions?: CardAdmissionsPort
   decisions?: DecisionsPort
-  cardWaits?: CardWaitsPort
+  cardWaits?: BlockingCardsPort
   cardHead?: CardHeadPort
   writeRuns?: boolean
   priorityEdited?: boolean
@@ -74,12 +74,12 @@ function nameFilterTree(base: DirectoryFacts, head: CardTreeReader | null, creat
   }
 }
 
-export interface CardWait {
+export interface BlockingCard {
   card: number
   why: string
 }
 
-export type CardWaitsPort = (cardId: number) => CardWait[]
+export type BlockingCardsPort = (cardId: number) => BlockingCard[]
 
 type RefusedWithReasons = 'invalidTestPattern' | 'sharedCodeMask'
 
@@ -166,15 +166,15 @@ function dependsOnDropped(cardId: number, dropped: readonly number[]): string {
   return `#${cardId} depends on ${named}, dropped in the bus and never merging, so it would wait for ever; take ${named} out of its depends`
 }
 
-interface WaitStep extends CardWait {
+interface BlockingStep extends BlockingCard {
   from: number
 }
 
 const DEPENDS_WHY = 'depends on '
 
-function waitsBackOn(cardId: number, start: number, cardWaits: CardWaitsPort): WaitStep[] | null {
+function waitsBackOn(cardId: number, start: number, cardWaits: BlockingCardsPort): BlockingStep[] | null {
   const seen = new Set<number>()
-  const walk = (from: number): WaitStep[] | null => {
+  const walk = (from: number): BlockingStep[] | null => {
     if (seen.has(from))
       return null
     seen.add(from)
@@ -189,11 +189,11 @@ function waitsBackOn(cardId: number, start: number, cardWaits: CardWaitsPort): W
   return walk(start)
 }
 
-function stepText(step: WaitStep): string {
+function stepText(step: BlockingStep): string {
   return step.why.startsWith(DEPENDS_WHY) ? `#${step.from} ${step.why}` : `#${step.from} waits on #${step.card} (${step.why})`
 }
 
-function waitCycleText(cardId: number, depended: number, chain: readonly WaitStep[]): string {
+function waitCycleText(cardId: number, depended: number, chain: readonly BlockingStep[]): string {
   const none = chain.length === 1 ? 'neither ever moves' : 'none of them ever moves'
   return `#${cardId} depends on #${depended}, and ${chain.map(stepText).join(', ')}, so ${none}; drop the depends or settle #${cardId} first`
 }
@@ -204,7 +204,7 @@ function newlyBound(depends: readonly number[], recorded: RecordedIntake | null)
   return depends.filter(id => !bound.has(id))
 }
 
-function waitCycle(cardId: number, depends: readonly number[], cardWaits: CardWaitsPort | undefined): string | null {
+function waitCycle(cardId: number, depends: readonly number[], cardWaits: BlockingCardsPort | undefined): string | null {
   if (cardWaits === undefined)
     return null
   for (const depended of depends) {
@@ -328,13 +328,12 @@ function liveCardsBeside(cardId: number, cards: BusCardStates | undefined, admis
 
 export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date()): AdmitResult {
   let text: string
-  let ownerMerges: string | null
+  let ownerMerges: ReturnType<typeof ownerPathsIn>
   let published: string[] | undefined
   const busBody = busBodyOf(options)
   try {
     text = busBody ?? readFileSync(options.file, 'utf8')
-    const ownerMergesFile = path.join(options.dir, OWNER_MERGES)
-    ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
+    ownerMerges = ownerPathsIn(options.dir)
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
   }
@@ -377,7 +376,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     done: ended,
     merged: ended,
     repository,
-    ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
+    ...(ownerMerges === undefined ? {} : { ownerMerges }),
     ...(published === undefined ? {} : { published }),
   }) as [CheckedCard]
   const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections, ...settled.shared] }

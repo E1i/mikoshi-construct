@@ -1,5 +1,6 @@
 import type { FollowingRow } from '../../../scripts/policy/touch-scope.js'
 import type { Kind } from '../../card/grammar.js'
+import type { OwnerPaths } from '../../card/owner-paths.js'
 import type { RiskLevel } from '../../card/risk.js'
 import type { AdmittedReach } from '../../card/witness-fields.js'
 import type { EntryPoint } from '../../detect/entry-points.js'
@@ -42,8 +43,6 @@ const HARNESS_MEMBERSHIP_TEST = 'tests/harness-membership.test.ts'
 const TESTS_ROOT = 'tests'
 const SOURCE_MODULE = /^src\/(.+)\.ts$/
 
-const OWNER_KINDS_HEADER = '| kind |'
-const OWNER_BY_RISK_HEADER = '| by risk |'
 const OWNER_DECISION = 'owner'
 const AUTO_DECISION = 'auto'
 const OWNER_RISK = 'R1'
@@ -129,26 +128,6 @@ export function publishedRootsOf(packageManifestText: string): string[] | undefi
   return files.filter((file): file is string => typeof file === 'string').map(file => file.replace(/^\.\//, '').replace(/\/+$/, ''))
 }
 
-export interface OwnerByRisk {
-  level: string
-  globs: string[]
-}
-
-export interface OwnerPaths {
-  globs: string[]
-  byRisk: OwnerByRisk[]
-}
-
-function tableCells(text: string, headerStart: string): string[][] {
-  const lines = text.split('\n').map(line => line.trim())
-  const header = lines.findIndex(line => line.startsWith(headerStart))
-  if (header === -1)
-    return []
-  const rows = lines.slice(header + 2)
-  const end = rows.findIndex(line => !line.startsWith('|'))
-  return (end === -1 ? rows : rows.slice(0, end)).map(row => row.split('|').slice(1, -1).map(cell => cell.trim()))
-}
-
 const TABLE_ROW = /^\s*\|/
 const TABLE_RULE = /^\s*\|[\s:|-]+\|\s*$/
 export const SLICE_TABLE_SHAPE = 'a markdown table whose first column names each item: a header row \'| item | what it changes |\', a rule row \'|---|---|\', then one row per item, \'| <item id> | <what the item changes> |\''
@@ -161,17 +140,6 @@ export function sliceTableItems(text: string): string[] {
     const first = line.split('|')[1]?.trim() ?? ''
     return first === '' ? [] : [first]
   })
-}
-
-function globsIn(cell: string | undefined): string[] {
-  return [...(cell ?? '').matchAll(BACKTICKED)].map(match => match[1]!)
-}
-
-export function ownerPathsOf(ownerMergesText: string): OwnerPaths {
-  return {
-    globs: tableCells(ownerMergesText, OWNER_KINDS_HEADER).flatMap(cells => globsIn(cells[1])),
-    byRisk: tableCells(ownerMergesText, OWNER_BY_RISK_HEADER).map(cells => ({ level: cells[0] ?? '', globs: globsIn(cells[1]) })),
-  }
 }
 
 function reachesLevel(touches: readonly string[], level: string): boolean {

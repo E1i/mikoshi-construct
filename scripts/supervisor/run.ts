@@ -14,10 +14,12 @@ import { pullRequestObservationRepositoryOf } from '../core/repositories/pull-re
 import { stalledRoundsOf } from '../core/repositories/round-repository.js'
 import { sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { requestToolRecordsOf } from '../core/repositories/window-request-repository.js'
+import { realProcesses } from '../nodes/restart/chain-process.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { requestRepositoryOver, WindowRequestRunner } from '../window/window-requests.js'
 import { alive, RUN_SCRIPT } from './bg.js'
@@ -89,7 +91,7 @@ export function composeReducerPass(db: BusConnection, busPath: string, clock: ()
   composeBus(db)
   const projections = busProjections()
   const requestBus = windowRequestBus()
-  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), decisionsDisk, busPath, () => new Date(), projections), busPath, repo, env)
+  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), decisionsDisk, busPath, () => new Date(), projections), busPath, repo, env, () => new Date(), realProcesses(new OsProcessTable()))
   return composeReducerPassOn({
     records: reducerRecordsOf(db, SUPERVISOR_BUS, projections),
     waker: eventsWakerOf(db, SUPERVISOR_BUS),

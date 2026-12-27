@@ -1,5 +1,5 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusAfterFailure, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusOwnerAsk, BusWait } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusDelay, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusOwnerAsk } from '../../core/bus-contract.js'
 import type { UpdateRepository } from '../../core/repositories/update-repository.js'
 import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { CardFields } from '../../intake/card-contract.js'
@@ -114,7 +114,7 @@ export interface UpdateTasks {
   complete: (ts: string, lease: Lease, outcome: BusEventDraft[]) => void
   fail: (ts: string, lease: Lease, failure: BusFailure, context: BusEventDraft[]) => BusAfterFailure
   release: (ts: string, lease: Lease, reason: string, context: BusEventDraft[]) => void
-  wait: (ts: string, lease: Lease, wait: BusWait) => void
+  wait: (ts: string, lease: Lease, wait: BusDelay) => void
   append: (event: BusEventDraft) => boolean
   openOwnerWait: (closedWaits: readonly string[], ts: string, actor: string, ask: Omit<BusOwnerAsk, 'need'> & { need: 'decision', lift: WaitLift }) => string
   isStaleLease: (error: unknown) => boolean

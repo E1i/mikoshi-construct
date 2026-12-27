@@ -1,7 +1,7 @@
 import type { ChainRow, ChainState } from '../../core/chain.js'
-import type { ProcessTable, StoredProcesses } from '../../ports/process-table.js'
+import type { ProcessTable, StoredProcessTable } from '../../ports/process-table.js'
 import process from 'node:process'
-import { OsProcessTable, rowOf, StoredProcessTable } from '../../ports/process-table.js'
+import { rowOf } from '../../ports/process-table.js'
 
 export type ChainProcess = 'gone' | 'foreign' | 'live' | 'unknown'
 
@@ -67,7 +67,7 @@ export function stopChain(chain: ChainRow, table: ProcessControl): void {
   table.signalGroup(chain.leader!)
 }
 
-export function commandLineOf(pid: number, table: ProcessTable = new OsProcessTable()): string | null {
+export function commandLineOf(pid: number, table: ProcessTable): string | null {
   const line = rowOf(table.snapshot(), pid)?.command ?? ''
   return line === '' ? null : line
 }
@@ -76,10 +76,18 @@ function signalGroup(leader: number): void {
   process.kill(-leader, 'SIGTERM')
 }
 
-export const REAL_PROCESSES: ProcessControl = { commandLine: commandLineOf, signalGroup }
+export function realProcesses(table: ProcessTable): ProcessControl {
+  return { commandLine: pid => commandLineOf(pid, table), signalGroup }
+}
 
-export function snapshotProcesses(stored: StoredProcesses, now: () => number = Date.now): ProcessControl {
-  const table = new StoredProcessTable(stored, undefined, now)
+export const PROCESSES_NOT_GIVEN: ProcessControl = {
+  commandLine: (pid) => {
+    throw new NotListedYet(`this node was built with no process table, so pid ${pid} is not known`)
+  },
+  signalGroup,
+}
+
+export function snapshotProcesses(table: StoredProcessTable, now: () => number): ProcessControl {
   const firstMissed = new Map<number, number>()
   return {
     commandLine: (pid) => {

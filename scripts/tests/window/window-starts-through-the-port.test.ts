@@ -67,7 +67,7 @@ describe('the client of the window', () => {
   const stamp = roleStampOf('window', factoryText)
 
   async function sessionOn(programs: Programs, request = path.join(scratch(), 'request')): ReturnType<typeof runSession> {
-    return runSession(CLIENT, 'go on', request, { KEPT: 'yes' }, POLL_MS, () => stamp, programs)
+    return runSession(CLIENT, 'go on', request, { KEPT: 'yes' }, () => null, POLL_MS, () => stamp, programs)
   }
 
   it('the loop starts the client with the terminal of the person through the port it is given', async () => {
@@ -140,7 +140,7 @@ describe('the insurance handoff', () => {
   const HANDOFF = '/h/miko.md'
 
   function writtenOn(programs: Programs): { status: number | null, stderr: string } {
-    return realPreCompactDeps(claudeClient, { KEPT: 'yes' }, scratch(), programs).handoffWrite(HANDOFF, 'the draft')
+    return realPreCompactDeps(claudeClient, { KEPT: 'yes' }, Date.now, scratch(), programs).handoffWrite(HANDOFF, 'the draft')
   }
 
   it('is written by the handoff command from a draft that is gone afterwards', () => {

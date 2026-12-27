@@ -8,17 +8,17 @@ import { TICK_MS } from '../../core/cadence.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, CARD_HELD } from '../../core/events.js'
-import { MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
+import { MACHINE_POLL_MS, machineSessions } from '../../core/machine-sessions.js'
 import { hostAlarmKey } from '../../ports/host-fault.js'
 import { thermalFree } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
-import { snapshotProcesses } from '../restart/chain-process.js'
+import { PROCESSES_NOT_GIVEN, snapshotProcesses } from '../restart/chain-process.js'
 import { cardLives } from './card-lives.js'
 import { EndedSession } from './ended-session.js'
 import { EndedWithQuestions } from './ended-with-questions.js'
 import { FILLER_FAILED, launchesAboutToStart } from './filler.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
-import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
+import { derivedLeftOutBy, laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder } from './lane-assign.js'
 import { launchLeaseOrder, launchTasks, startableCards } from './launch-candidates.js'
 import { LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { heldSessionStop, heldStopLine, holdReason, startHold } from './launch-holds.js'
@@ -45,7 +45,7 @@ export class LaunchDuty {
   private readonly continuation: SessionContinuation
   private readonly running: RunningSessions
 
-  constructor(rules: LaunchRules, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchDutyParts) {
+  constructor(rules: LaunchRules, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchDutyParts, machineTable?: Parameters<typeof snapshotProcesses>) {
     this.launches = launchParts.launches
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
@@ -57,7 +57,7 @@ export class LaunchDuty {
       ...parts,
       completed: rules.COMPLETED,
       cards: () => self.cards(),
-      processes: launchParts.processes ?? snapshotProcesses(machineProcesses()),
+      processes: launchParts.processes ?? (machineTable === undefined ? PROCESSES_NOT_GIVEN : snapshotProcesses(...machineTable)),
       pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true),
     })
     this.continuation = new SessionContinuation({
@@ -84,7 +84,7 @@ export class LaunchDuty {
   expireUnstartedLeases(): string[] { return this.stops.expireUnstartedLeases() }
   executes(): boolean { return this.launchParts.mode === 'live' }
   leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.launches) }
-  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
+  nextCard(ending: StartedCard, cardId: number): ReturnType<typeof nextCardDecision> { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, this.now, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: derivedLeftOutBy(this.launches) }) }
 
   candidates(): QueuedLaunch[] {
     if (!this.executes())
@@ -123,30 +123,30 @@ export class LaunchDuty {
   handle(held: BusLease): LaunchStep {
     const lease = launchLeaseOf(held)
     if (this.launches.bodyNotFoldedYet(lease.cardId))
-      return this.self.waitOn(lease, BODY_NOT_FOLDED, new Date(this.launchParts.clock().getTime() + TICK_MS).toISOString())
+      return this.self.delayOn(lease, BODY_NOT_FOLDED, new Date(this.launchParts.clock().getTime() + TICK_MS).toISOString())
     const ownerSaid = ownerMovedSince(this.launches, lease.cardId, 'launch')
     if (!ownerSaid && cardHoldOn(this.launches.holds(), lease.cardId) !== null)
-      return this.self.waitOn(lease, CARD_HELD, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
+      return this.self.delayOn(lease, CARD_HELD, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
     const stop = ownerSaid ? null : heldSessionStop(this.launches, lease.cardId)
     if (stop !== null) {
       console.log(`${LAUNCH_LOG_PREFIX}${lease.taskKey}: ${heldStopLine(lease.cardId, stop)}`)
-      return this.self.waitOn(lease, stop.code, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
+      return this.self.delayOn(lease, stop.code, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
     }
     const usageReset = ownerSaid ? null : this.continuation.usageLimitResetPending()
     if (usageReset !== null)
-      return this.self.waitOn(lease, USAGE_LIMIT, usageReset)
+      return this.self.delayOn(lease, USAGE_LIMIT, usageReset)
     const hostWait = this.host.waitLine()
     if (hostWait !== null)
-      return this.self.waitOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.delayOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     if (!ownerSaid)
       this.stopOverdue()
     const hold = ownerSaid ? null : startHold(this.launches, lease.cardId, this.lanes(), this.machine, this.launchParts.clock().getTime())
     if (hold !== null)
-      return this.self.waitOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.delayOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     const claimant: MachineClaimant = { bus: this.launches.busName(), role: 'launch', cardId: lease.cardId }
     const claim = this.machine.claim(claimant)
     if (claim.kind === 'refused' && !ownerSaid)
-      return this.self.waitOn(lease, holdReason({ kind: 'machine', ...claim.hold }), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.delayOn(lease, holdReason({ kind: 'machine', ...claim.hold }), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     return this.launchClaimed(lease, claimant)
   }
 
@@ -164,7 +164,7 @@ export class LaunchDuty {
       const degraded = this.host.degraded(lease.cardId, error)
       if (degraded === null)
         throw error
-      return this.self.waitOn(lease, degraded, new Date(this.launchParts.clock().getTime() + HOST_FAULT_RETRY_MS).toISOString())
+      return this.self.delayOn(lease, degraded, new Date(this.launchParts.clock().getTime() + HOST_FAULT_RETRY_MS).toISOString())
     }
   }
 

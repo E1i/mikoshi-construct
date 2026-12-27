@@ -197,6 +197,7 @@ async function answerWith(round: (worktree: string) => void, staleOutside = fals
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: () => {
       published += 1
     },

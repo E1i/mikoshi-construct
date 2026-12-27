@@ -126,6 +126,7 @@ function answerChanging(changed: string[], touches: string[], answerCase: Answer
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: (card) => {
       if (answerCase.pushFails === true)
         throw new Error('the push was rejected')

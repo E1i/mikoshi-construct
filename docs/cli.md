@@ -1196,8 +1196,8 @@ construct-intake limit --sessions 3 --load-per-core 1.5 --review-model claude-so
 | `--review-model <model>` | the client's own | The model review sessions run on. |
 
 The board shows the four under DAEMONS as the CONFIG tree: each value with how many are live or busy
-now, or where its default comes from; a default value dashed; and a `CHANGES · N` branch from the
-`machine.limit` events. With no `limit.json` it shows `NO limit.json · DEFAULTS`. A row edits nothing
+now, or where its default comes from; a default value dashed; and the last three changes from the
+`machine.limit` events, the newest first, with the earlier ones folded under `OLDER CHANGES · N`. With no `limit.json` it shows `NO limit.json · DEFAULTS`. A row edits nothing
 itself: a click puts `construct-intake limit --<key> <value>` into the board terminal's prompt, unrun.
 
 Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is neither `on` nor
@@ -2096,13 +2096,17 @@ A run the ladder finished more than 12 hours ago, a run followed by a later run 
 a closed pull request are hidden and shown by `--all`; when any row is hidden the `merged:` line ends with `   (older: --all)`, and with no merged
 pull request it reads `merged: —   (older: --all)`.
 
+Where the mutations are off, the board prints one more line above all this, `mutations are off` and what turns them
+on: the CI records no test gap in this repository. The setting is `mutations` in `construct.json`, else in
+`.construct/attach.json`, and a repository with neither reads as off. For `ci` the board prints no such line.
+
 With nothing open the board prints two lines in place of the table. The first names what was read: the
 ladder runs in `.construct/runs.jsonl` when this repository has `/implement`, and the pull requests,
 or that they were not read together with the `gh` command to run. The second says how to start one in Claude
 Code, or that this repository has no `/implement` and the board lists pull requests only.
 
 `--json` prints one object with `schemaVersion`, `format` (`user-board/1`, the format of this
-output), `summary`, `sources`, `rows` (every row, hidden ones included, as `task`, `path`, `stage`,
+output), `summary`, `mutations` (`ci` or `off`), `sources`, `rows` (every row, hidden ones included, as `task`, `path`, `stage`,
 `state`, `at`, `next`, `tone`, `stale` and `shown`) and `unknown`. `unknown` tallies what could not
 be read, as the keys `.construct/runs.jsonl` (counting 1 when absent, and 1 for each malformed line)
 and `pull requests` (counting 1 when `--prs` is missing or unreadable), and is empty when everything
@@ -2141,11 +2145,22 @@ judged. The headings sort this table and its own find field searches the contour
 opened. A test gap is not a card, so no count of the Backlog includes it. With nothing recorded the tab says
 only that: it does not mean that the tests cover everything.
 
-Its QUEUE panel shows the launch lanes as a tree, each lane with its cards in the order they start: `●` runs,
-`○` waits, `✕` stopped. A waiting card carries its reason: the card and the file it waits for, as the launch node
-recorded them, or the cards it depends on; hover over a reason to read it in full. `next after #<card>` is only
-its place in the lane, for a card with no recorded reason. A lane with a running card is open, the others are
-folded into one line with the reason, and a lane you fold or open yourself stays that way.
+Where the mutations are off, the tab starts with the line `mutations are off` instead: the CI looks for no gap
+in this repository, so an empty tab says nothing about the tests. The line names what turns them on:
+`construct init --mutations ci`, which records the key `mutations` in `construct.json`, or in an attached
+repository `construct detach`, then `construct attach --mutations ci`. Records from an earlier time stay under it.
+
+The tab QUEUE beside it shows the launch lanes in place of the cards. The line over the lanes names each open
+release, how many of its cards are left, and the used launch slots. A lane shows the cards of the open releases and
+the cards that run now, in the order they start: `●` runs, `○` waits, `✕` stopped. A waiting card carries its
+reason: the card and the file it waits for, as the launch node recorded them, or the cards it depends on; hover over
+a reason to read it in full. `next after #<card>` is only its place in the lane, for a card with no recorded reason,
+and the card it names may stand among the old tails. A click on a card opens its window. The lanes with no such card
+stand in one line, `free: <lanes>`. All other cards of the lanes are folded at the bottom under
+`old tails, not in a release · N`, grouped by lane. With no open release the line over the lanes counts the cards
+they hold, every card is shown, and neither the free lanes nor the old tails have a line. What you fold or open
+yourself stays that way. The cards at the state `queue` have no chip of their own: they stand under `all`, and the
+find field reaches them there.
 
 ### The live board
 

@@ -1,6 +1,6 @@
 import type { StartedCard } from '../../../nodes/launch/launch-executor.js'
 import type { ProcessControl } from '../../../nodes/restart/chain-process.js'
-import type { RequestOutcome } from '../../../window/window-requests.js'
+import type { RequestOutcome, RequestTools } from '../../../window/window-requests.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -96,7 +96,7 @@ function launchPass(made: Room): number[] {
   const refuse = (): never => {
     throw new Error('a stopped card starts no session')
   }
-  const processes: ProcessControl = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
+  const processes = processesOf(made)
   const starter = {
     start: refuse,
     stop: (card: StartedCard) => {
@@ -114,7 +114,11 @@ function idleMachine(made: Room): MachineSessions {
   return new MachineSessions(path.join(made.root, 'machine'), () => false, MACHINE_CORES)
 }
 
-function ownerStops(made: Room, reason: string | null = null): RequestOutcome {
+function processesOf(made: Room): ProcessControl {
+  return { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
+}
+
+function ownerStops(made: Room, reason: string | null = null, given: Pick<RequestTools, 'processes'> = { processes: processesOf(made) }): RequestOutcome {
   const refuse = (): never => {
     throw new Error('the owner stop calls no other tool')
   }
@@ -122,7 +126,7 @@ function ownerStops(made: Room, reason: string | null = null): RequestOutcome {
   sayToOwnerChannel(channel, ownerMoveCommand('stop', CARD), made.bench.clock.now())
   const request = requestOf(['owner.stop', '--card', String(CARD), ...(reason === null ? [] : ['--reason', reason])])
   requestFromWindow(WINDOW_REQUEST_BUS, made.bench.db, now(made), 'window-1', request!)
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel, () => null, made.root, made.bench.gitHub.client).run()
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [], ...given }, WINDOW_REQUEST_BUS, channel, () => null, made.root, made.bench.gitHub.client).run()
   reduce(made.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
@@ -147,6 +151,17 @@ describe('an owner stop on a running card', () => {
     expect(eventsOf(made.bench.db, CARD_STOPPED)).toEqual([expect.objectContaining({ detail: expect.stringContaining('the owner stopped the card') })])
     expect(eventsOf(made.bench.db, CARD_WAITING)).toEqual([])
     expect(neighbourHold(made)).toBeNull()
+  })
+
+  it('an owner stop with no processes in its tools is refused in words', () => {
+    const made = runningCard('live')
+
+    const outcome = ownerStops(made, 'the round went wrong', {})
+
+    expect(outcome.kind).toBe('refused')
+    expect(outcome.detail).toContain('this bus was built with no tool to read and signal the processes of a session')
+    expect(eventsOf(made.bench.db, CARD_STOPPED)).toEqual([])
+    expect(made.live).toEqual(new Set([PID]))
   })
 
   it('an owner stop on a live session still stops the live process', () => {
