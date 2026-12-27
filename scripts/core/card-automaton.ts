@@ -32,7 +32,7 @@ export { DROPPED_LANE }
 
 type CardState = string | null
 
-const STOP_REASONS = new Set([QUESTION_AGENT, QUESTION_OWNER, 'review', 'conflict', 'fault', 'ci'])
+export const STOP_REASONS: ReadonlySet<string> = new Set([QUESTION_AGENT, QUESTION_OWNER, 'review', 'conflict', 'fault', 'ci'])
 const LINKED_INTO_REVIEW = new Set<CardState>([null, QUEUED_CARD, RUNNING_CARD, FALLEN_CARD, DEFERRED_CARD])
 const OPENS_A_PULL_REQUEST = new Set<CardState>([null, QUEUED_CARD, RUNNING_CARD, DEFERRED_CARD])
 const REVIEWED = new Set<CardState>([IN_REVIEW_CARD, CHANGES_CARD, READY_CARD])
