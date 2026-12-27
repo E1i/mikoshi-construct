@@ -10,7 +10,6 @@
     "scripts/nodes/close/task-close.ts",
     "scripts/nodes/close/task-merged.ts",
     "scripts/nodes/update/review-carry.ts",
-    "scripts/ports/task-start.ts",
     "scripts/window/handoff-check.ts"
   ],
   "layer": null,
