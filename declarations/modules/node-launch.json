@@ -9,6 +9,8 @@
   "shared": [],
   "contract": [
     "scripts/nodes/launch/launch-worker.ts",
+    "scripts/nodes/launch/launch-duty-contract.ts",
+    "scripts/nodes/launch/session-continuation.ts",
     "scripts/nodes/launch/lane-assign.ts",
     "scripts/nodes/launch/card-lives.ts",
     "scripts/nodes/launch/filler.ts",
