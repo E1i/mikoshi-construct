@@ -168,6 +168,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/handoff-dir.ts`,
     `${FACTORY_ROOT}/core/session-marks.ts`,
     `${FACTORY_ROOT}/core/errors.ts`,
+    `${FACTORY_ROOT}/core/slot.ts`,
   ],
   'model': [
     'src/model/**',
@@ -514,6 +515,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/handoff-dir.ts`,
     `${FACTORY_ROOT}/core/known-sites.ts`,
     `${FACTORY_ROOT}/core/session-marks.ts`,
+    `${FACTORY_ROOT}/core/slot.ts`,
   ],
   'model': [
     'src/model/ability.ts',
