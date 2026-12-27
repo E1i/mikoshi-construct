@@ -730,6 +730,13 @@ export function shardTermTick(db: BusConnection, ended: () => string | null): Sh
   }, () => new Date(), PREFIX)
 }
 
+function unliftedWaitRowsOfTheAnswerNode(): WaitLiftParts['unliftedWaitRows'] {
+  return [
+    { recognises: wait => isEmptyRoundWaitText(wait.text, wait.card), lift: { on: EMPTY_ROUND_LIFTS } },
+    { recognises: wait => isFaultedAnswerWaitText(wait.text), lift: faultedAnswerLift(null) },
+  ]
+}
+
 export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftParts {
   return {
     waits: waitsOfTheBus(db),
@@ -738,10 +745,7 @@ export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftPar
       return decisionsInForceAt(decisionsInForceOn(db), clock()).some(each => each.cards.includes(card) && recorded.includes(each.decisionId))
     },
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
-    unliftedWaitRows: [
-      { recognises: wait => isEmptyRoundWaitText(wait.text, wait.card), lift: { on: EMPTY_ROUND_LIFTS } },
-      { recognises: wait => isFaultedAnswerWaitText(wait.text), lift: faultedAnswerLift(null) },
-    ],
+    unliftedWaitRows: unliftedWaitRowsOfTheAnswerNode(),
     cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: MERGE_RECORDS, card, limit: 1 }).length > 0,
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),
     launchGenerationOf: card => launchGenerationOf(LAUNCH_BUS.launches(db), card),
