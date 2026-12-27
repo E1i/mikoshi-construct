@@ -101,7 +101,7 @@ class ReviewedPr {
 
   askedOn(head: string): unknown {
     const lease = this.queuedAnswer(head)
-    return lease === null ? null : answerSourceOf(ANSWER_BUS.answers(this.bench.db), lease)
+    return lease === null ? null : answerSourceOf(ANSWER_BUS.answers(this.bench.db), lease, this.bench.clock.now())
   }
 }
 

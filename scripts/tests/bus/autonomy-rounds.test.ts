@@ -184,6 +184,7 @@ async function realAnswer(writesProofs: (prompt: string) => Record<string, strin
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       made.published += 1
       heads.push(ANSWERED_HEAD)

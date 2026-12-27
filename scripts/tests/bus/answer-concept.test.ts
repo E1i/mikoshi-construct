@@ -140,6 +140,7 @@ async function answerLeaving(changed: readonly string[], shard: boolean, publish
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: (card) => {
       publish?.()
       published.push(card.branch)

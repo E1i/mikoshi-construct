@@ -30,7 +30,7 @@ const FILES_AT_THE_LINE: ImportCounts = {
   'scripts/nodes/merge/merge-executor.ts': 33,
   'scripts/nodes/merge/merge-root.ts': 38,
   'scripts/nodes/review/review-executor.ts': 33,
-  'scripts/nodes/review/review-root.ts': 39,
+  'scripts/nodes/review/review-root.ts': 38,
   'scripts/supervisor/composition-merge.ts': 35,
   'scripts/supervisor/composition.ts': 147,
   'scripts/supervisor/supervisor-process.ts': 34,

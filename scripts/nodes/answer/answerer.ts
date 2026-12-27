@@ -174,7 +174,7 @@ class AnswerRound {
 
   constructor(private readonly dir: string, private readonly tools: AnswererTools, private readonly env: NodeJS.ProcessEnv, private readonly plan: RoundPlan, private readonly prompt: string) {
     const { request, ownerQuestion, proofs, gate, cardBody } = plan
-    this.timer = new RoundTimer(tools.now ?? Date.now, gate.prepush)
+    this.timer = new RoundTimer(tools.now, gate.prepush)
     this.stamp = roleStampOf('answer', factoryText)
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })

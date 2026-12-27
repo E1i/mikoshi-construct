@@ -115,6 +115,7 @@ async function answering(...replies: readonly (string | null)[]): Promise<Round>
         return 0
       },
       newSession: () => SESSION,
+      now: Date.now,
       publish: () => {
         published += 1
       },

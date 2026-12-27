@@ -110,6 +110,7 @@ async function roundInRecreatedTree(treeOf: (root: string) => string, start: (be
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {},
   })
   const gitTrees = gitCardTrees(repo, path.join(root, 'worktrees'), (cwd: string) => installed.push(cwd), bench.gitHub.client, treeFactory?.(root))
@@ -164,6 +165,7 @@ async function roundInAnExistingTree(prepare: (tree: string) => void) {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {},
   })
   const trees = { ...gitCardTrees(repo, path.join(root, 'worktrees'), () => {}), branchOf: () => BRANCH }
@@ -275,6 +277,7 @@ describe('the card tree', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
     })
     const gitTrees = gitCardTrees(repo, path.join(root, 'worktrees'), () => {}, bench.gitHub.client, cardId => path.join(root, 'bus', 'worktrees', cardId))

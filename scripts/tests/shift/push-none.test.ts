@@ -99,6 +99,7 @@ describe('push policy none', () => {
       remoteHead: () => null,
       spawn: async () => 0,
       newSession: () => 's1',
+      now: Date.now,
       publish: card => publishes.push(card.branch),
       pushPolicy: () => policy,
     })

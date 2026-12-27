@@ -12,7 +12,6 @@
     "scripts/nodes/review/bus-tail-intake.ts",
     "scripts/nodes/review/depth-sources.ts",
     "scripts/nodes/review/divergence-alarm.ts",
-    "scripts/nodes/review/review-depth.ts",
     "scripts/nodes/review/review-session.ts",
     "scripts/nodes/review/review-trees.ts",
     "scripts/nodes/review/reviewer.ts"

@@ -44,7 +44,7 @@ describe('the duty reads the smoke setting from smoke.json in the machine direct
 
     const gh = new InMemoryGh(() => '{}')
     const empty = machineDirWith(null)
-    const outcome = versionSmokeOnTheMachine(empty, { [MACHINE_DIR_VARIABLE]: empty, ...SMOKE_VARIABLES }, gh.port()).onHead(VERSION_HEAD, () => [])
+    const outcome = versionSmokeOnTheMachine(empty, { [MACHINE_DIR_VARIABLE]: empty, ...SMOKE_VARIABLES }, Date.now, gh.port()).onHead(VERSION_HEAD, () => [])
     expect(outcome).toEqual({ kind: 'unset', head: VERSION_HEAD, file: path.join(empty, MACHINE_SMOKE_FILE), absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
     expect(gh.calls).toEqual([])
   })
@@ -151,7 +151,7 @@ describe('the duty and the smoke speak of one status and one script', () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'version-smoke-build-'))
     const env = { [MACHINE_DIR_VARIABLE]: machineDirWith({ scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }) }
 
-    versionSmokeOnTheMachine(cwd, env, new InMemoryGh(() => '{}').port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`, programs).onHead(sha('c'), () => [])
+    versionSmokeOnTheMachine(cwd, env, Date.now, new InMemoryGh(() => '{}').port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`, programs).onHead(sha('c'), () => [])
 
     const args = programs.calls.at(-1)!.args
     expect(args[args.indexOf(PACKED_CHECKOUT_FLAG) + 1]).toBe(path.resolve(cwd))
@@ -186,7 +186,7 @@ describe('the duty and the smoke speak of one status and one script', () => {
     const gh = new InMemoryGh(() => '{}')
     const head = sha('d')
 
-    const outcome = versionSmokeOnTheMachine(cwd, env, gh.port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`, programs).onHead(head, () => [])
+    const outcome = versionSmokeOnTheMachine(cwd, env, Date.now, gh.port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`, programs).onHead(head, () => [])
 
     expect(outcome).toEqual({ kind: 'started', head })
     const command = smokeCommand(head, SETTING, CHECKOUT_REPOSITORY, cwd)
@@ -394,7 +394,7 @@ describe('ci rereads the smoke until the smoke is final', () => {
     const gitHub = afterTheGreenSmoke({})
     const gh = new InMemoryGh(() => 'HTTP/2.0 201 Created\n\n{}')
 
-    const alarms = new VersionHeadWatch(versionSmokeOnTheMachine('/repo', {}, gh.port()), endpoint => gitHub.answer(endpoint), Date.now).watch()
+    const alarms = new VersionHeadWatch(versionSmokeOnTheMachine('/repo', {}, Date.now, gh.port()), endpoint => gitHub.answer(endpoint), Date.now).watch()
 
     expect(alarms).toEqual([])
     expect(gh.calls.map(({ args, options }) => ({ args, cwd: options.cwd }))).toEqual([{ args: ['api', '--include', '--method', 'POST', rerunFailedJobsEndpoint(CI_RUN)], cwd: '/repo' }])

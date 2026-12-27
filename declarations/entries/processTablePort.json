@@ -1,0 +1,9 @@
+{
+  "entry": "processTablePort",
+  "group": null,
+  "path": "scripts/ports/process-table.ts",
+  "layer": null,
+  "lists": [
+    "busShared"
+  ]
+}
