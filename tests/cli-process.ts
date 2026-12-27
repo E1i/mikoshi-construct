@@ -5,7 +5,7 @@ import process from 'node:process'
 import { VERSION } from '../src/version.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
-const TSX = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const CLI = path.join(REPO_ROOT, 'src/cli.ts')
 const RUNTIME_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CURSOR_AGENT', 'CURSOR_TRACE_ID']
 const SHIFT_MARKERS = ['CONSTRUCT_CARD']
@@ -28,7 +28,7 @@ export function cliEnv(home: string): NodeJS.ProcessEnv {
 }
 
 export async function runCli(args: string[], home: string, overrides: NodeJS.ProcessEnv = {}): Promise<CliRun> {
-  const child = spawn(process.execPath, [TSX, CLI, ...args], { env: { ...cliEnv(home), ...overrides }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--import', TSX_LOADER, CLI, ...args], { env: { ...cliEnv(home), ...overrides }, stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
   let stderr = ''
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => {

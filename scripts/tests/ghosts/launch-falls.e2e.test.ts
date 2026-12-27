@@ -31,7 +31,7 @@ function cardedWorld(kind: string): string {
 }
 
 function launch(w: string, args: string[] = []): { status: number | null, output: string } {
-  const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), LAUNCH, '--tasks', path.join(w, 'tasks.json'), ...args], {
+  const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), LAUNCH, '--tasks', path.join(w, 'tasks.json'), ...args], {
     input: 'yes\n',
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(w, 'bin')}:${process.env.PATH}`, [BUS_DB_VARIABLE]: path.join(w, 'bus.db') },

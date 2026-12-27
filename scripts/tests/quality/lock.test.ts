@@ -9,7 +9,7 @@ import { HELD_VARIABLE, LOCK_DIR_VARIABLE, LOG_FILE, withQualityLock } from '../
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const LOCK = path.join(REPO_ROOT, 'scripts/quality/lock.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const HOLD_UNTIL_THE_OTHER_RUN_WAITS = `
 const { readFileSync } = require('node:fs')
 const log = () => readFileSync(process.env.${LOCK_DIR_VARIABLE} + '/${LOG_FILE}', 'utf8')
@@ -38,7 +38,7 @@ function events(dir: string): LockEvent[] {
 
 function lockedRun(dir: string, cwd: string, script: string, env: NodeJS.ProcessEnv = {}): Promise<number | null> {
   const { [HELD_VARIABLE]: _held, ...outsideARun } = process.env
-  const child = spawn(process.execPath, [TSX_CLI, LOCK, process.execPath, '-e', script], { cwd, env: { ...outsideARun, [LOCK_DIR_VARIABLE]: dir, ...env }, stdio: 'ignore' })
+  const child = spawn(process.execPath, ['--import', TSX_LOADER, LOCK, process.execPath, '-e', script], { cwd, env: { ...outsideARun, [LOCK_DIR_VARIABLE]: dir, ...env }, stdio: 'ignore' })
   return new Promise(resolve => child.on('exit', resolve))
 }
 

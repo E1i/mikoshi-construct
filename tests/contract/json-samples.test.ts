@@ -12,7 +12,7 @@ const FAKE_TAG_CLI = `
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-const args = process.argv.slice(3)
+const args = process.argv.slice(2)
 const dir = args[args.indexOf('--dir') + 1]
 if (args[0] === 'init') {
   mkdirSync(path.join(dir, 'architecture'), { recursive: true })
@@ -36,10 +36,8 @@ describe('a JSON pair the tag cannot be sampled for', () => {
 
   beforeAll(() => {
     root = mkdtempSync(path.join(tmpdir(), 'construct-fake-tag-'))
-    mkdirSync(path.join(root, 'node_modules/tsx/dist'), { recursive: true })
     mkdirSync(path.join(root, 'src'))
-    writeFileSync(path.join(root, 'node_modules/tsx/dist/cli.mjs'), FAKE_TAG_CLI)
-    writeFileSync(path.join(root, 'src/cli.ts'), '')
+    writeFileSync(path.join(root, 'src/cli.ts'), FAKE_TAG_CLI)
   })
 
   afterAll(() => rmSync(root, { recursive: true, force: true }))

@@ -46,8 +46,12 @@ export function tagCli(worktree: string): ObservedCli {
   return { root: worktree, holdsHeadInvariants: false }
 }
 
+export function typescriptLoader(): string[] {
+  return ['--import', import.meta.resolve('tsx')]
+}
+
 export function cliArgs(cli: ObservedCli, args: string[]): string[] {
-  return [path.join(cli.root, 'node_modules/tsx/dist/cli.mjs'), path.join(cli.root, 'src/cli.ts'), ...args]
+  return [...typescriptLoader(), path.join(cli.root, 'src/cli.ts'), ...args]
 }
 
 interface World {

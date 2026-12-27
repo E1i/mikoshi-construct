@@ -27,9 +27,8 @@ describe('the sandbox list holds what the session sandbox refuses on main', () =
     expect(SANDBOX_FAILING).toContainEqual({ file, test: '', refused: NPM_REGISTRY_REFUSAL })
   })
 
-  it('names of run-root hold only the two tests the sandbox still refuses, each under its own refusal', () => {
+  it('names of run-root hold only the one test the sandbox still refuses, under its own refusal', () => {
     expect(SANDBOX_FAILING.filter(entry => entry.file === RUN_ROOT)).toEqual([
-      { file: RUN_ROOT, test: 'pnpm test > leaves no Vitest temp dir in a fresh outer TMPDIR when vitest runs through run.ts', refused: 'listen EPERM on the tsx IPC pipe' },
       { file: RUN_ROOT, test: 'run.ts, the root quality runs in > passes and leaves nothing when the command creates temp directories inside the root', refused: MKDTEMP_REFUSAL },
     ])
   })
@@ -44,7 +43,7 @@ describe('the sandbox list holds what the session sandbox refuses on main', () =
 
   it('the launch-pr gh stub wait reads as the refusal behind it', () => {
     const traced = refusalsIn((LAUNCH_PR_GH_STUB_WAIT.match(REFUSED_LINE) ?? []).join('\n'))
-    expect({ traced, listed: SANDBOX_FAILING.filter(entry => entry.file === LAUNCH_PR).map(entry => entry.refused) }).toEqual({ traced: [TSX_PIPE_REFUSAL], listed: [TSX_PIPE_REFUSAL, TSX_PIPE_REFUSAL] })
+    expect({ traced, listed: SANDBOX_FAILING.filter(entry => entry.file === LAUNCH_PR).map(entry => entry.refused) }).toEqual({ traced: [TSX_PIPE_REFUSAL], listed: [] })
   })
 
   it('a 403 from another registry is not read as the sandbox refusing the npm registry', () => {

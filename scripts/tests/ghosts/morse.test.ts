@@ -36,7 +36,7 @@ function ghostLines(busPath: string): Record<string, unknown>[] {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const NOW = new Date(2026, 9, 4, 12)
 const CARD = 901
 const BAND = 'p25–p75 100k–200k'
@@ -133,7 +133,7 @@ async function expectApproved(world: World, risk: string): Promise<void> {
 }
 
 function runHash(args: string[], home: string = directory()): { status: number | null, stdout: string, stderr: string } {
-  const result = spawnSync(process.execPath, [TSX_CLI, HASH, ...args], { encoding: 'utf8', cwd: directory(), env: { ...process.env, HOME: home, CONSTRUCT_HANDOFF_DIR: directory() } })
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, HASH, ...args], { encoding: 'utf8', cwd: directory(), env: { ...process.env, HOME: home, CONSTRUCT_HANDOFF_DIR: directory() } })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 

@@ -25,6 +25,8 @@ childProcess.execFileSync = (...args) => {
     return execFileSync(...args)
   }
   catch (error) {
+    if (error.code === 'EPERM')
+      record(error)
     recordLine(String(error.stderr ?? ''), REFUSED_STORE_LOCK)
     throw error
   }
