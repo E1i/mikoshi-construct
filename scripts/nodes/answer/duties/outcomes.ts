@@ -134,7 +134,7 @@ export class AnswerOutcomes {
     if (!this.answers.supersededWithinItsLease(lease.cardId, this.ts()))
       return null
     const until = new Date(this.parts.clock().getTime() + TICK_MS).toISOString()
-    this.answers.waitTask(this.ts(), lease, { reason: SUPERSEDED_SESSION_ENDING, until })
+    this.answers.delayTask(this.ts(), lease, { reason: SUPERSEDED_SESSION_ENDING, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason: SUPERSEDED_SESSION_ENDING, until }
   }
 }
