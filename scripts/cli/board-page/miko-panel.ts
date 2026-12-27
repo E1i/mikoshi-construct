@@ -7,7 +7,7 @@ import path from 'node:path'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { printedTerm } from '../../policy/shards.js'
 import { cardDropScript } from './card-drop-script.js'
-import { CONFIG_COMMAND, configCell, machineConfig } from './config-tree.js'
+import { CONFIG_COMMAND, configCell } from './config-tree.js'
 import { boardServerDaemon, DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants, withBuiltIn } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
 
@@ -545,8 +545,8 @@ export function mikoMode(root: string, exists: (file: string) => boolean, home: 
   return { hijacked: exists(path.join(root, ATTACH_RECORD)), path: homeShort(root, home) }
 }
 
-export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home), builtIn: readonly DaemonEntry[] = [boardServerDaemon(lore.boardTerminal.daemon)], config: () => ConfigReading = machineConfig): MikoBay {
-  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(withBuiltIn(daemonCatalog(root, DISK_CATALOG, home), builtIn), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore, config: config() }
+export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, config: ConfigReading | undefined, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home), builtIn: readonly DaemonEntry[] = [boardServerDaemon(lore.boardTerminal.daemon)]): MikoBay {
+  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(withBuiltIn(daemonCatalog(root, DISK_CATALOG, home), builtIn), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore, config }
 }
 
 const PROCESS_ATTRIBUTE = 'data-process'

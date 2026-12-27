@@ -9,6 +9,7 @@ import type { RoundReads } from '../core/repositories/round-repository.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
+import type { BoardMemory } from './board-page/board-memory.js'
 import type { BoardSnapshot, Handoff } from './board-page/bus-panel.js'
 import type { BoardDecisions, BoardPageFile, BoardPageRepository } from './board-page/bus-port.js'
 import type { ConfigReading } from './board-page/config-tree.js'
@@ -51,7 +52,7 @@ import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js
 import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitHtml } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { cardContour } from './board-page/card-contour.js'
-import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
+import { busLimitChanges } from './board-page/config-tree.js'
 import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_FIND, BACKLOG_SAME, BACKLOG_SCROLL, BACKLOG_TABLE, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, processNames, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
@@ -273,7 +274,7 @@ function mikoStrip(page: BoardPage, { facts } = page): string {
   const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE, tree: LORE.boardMikoTree }
   const handoff = page.handoff.text
   const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoff.tokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
-  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, undefined, undefined, undefined, undefined, () => page.config ?? machineConfig()), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })
+  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })
 }
 
 function liveAttribute(facts: BusFacts): string {
@@ -579,8 +580,9 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
   return contexts.flatMap(session => boardWarnings({ ...quiet, ...(session.who === WINDOW_ROLE ? limits : cardLineOf(limits, session.who, facts)), contexts: [session] }))
 }
 
-function boardPageOf(board: BoardPageRepository, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute(), tokens: HandoffTokens = new HandoffTokens(promptTokens)): BoardPage {
-  const all = board.withArchivedCards(overheadBusFacts(board, now))
+function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute(), tokens: HandoffTokens = new HandoffTokens(promptTokens)): BoardPage {
+  const overhead = memory.overheadOf(board)
+  const all = board.withArchivedCards(overheadBusFacts(board, overhead, now))
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = board.liveness(busPath, now.getTime())
   const gauges = windowGauges(board.slices({}, WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])
@@ -602,14 +604,14 @@ function boardPageOf(board: BoardPageRepository, busPath: string, now: Date, han
         openPrs: openPrCountOf(board),
         openPrLimit: openPrLimitOf(process.env),
         ownerWaits: facts.waits.length,
-        stalls: [...stallLines(board, facts.pulse, now), ...planned(() => plannedStallLines(board, now))],
+        stalls: [...stallLines(board, facts.pulse, now), ...planned(() => plannedStallLines(board, overhead, now))],
         savingOff: savingOff(process.env, main),
         stalePasses: stalePassCountOf(board),
       }),
     ],
     details: cardDetails(board, facts, kept),
     modules: readDeclarations(process.cwd()).modules,
-    config: machineConfig(undefined, busLimitChanges((from, type, fields) => board.slices({ from }, type, fields, 'all'))),
+    config: memory.config(busLimitChanges((from, type, fields) => board.slices({ from }, type, fields, 'all'))),
     sessions: sessionViewsOf(board, facts),
     decisions: board.decisions(),
     handoff: tokens.counted(readHandoff(handoffFile)),
@@ -645,22 +647,22 @@ function mainUpToDateOfThisRepository(): MainUpToDate {
   return new MainUpToDate(ghApi(process.cwd()), Date.now)
 }
 
-function boardText(bus: BoardPageFile, busPath: string, now: Date, handoffFile: string, format: BoardFormat, eddiesFile: string, liveOnly: boolean): string {
+function boardText(bus: BoardPageFile, memory: BoardMemory, busPath: string, now: Date, handoffFile: string, format: BoardFormat, eddiesFile: string, liveOnly: boolean): string {
   const board = bus.open(busPath)
   try {
     if (format !== 'html')
-      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(overheadBusFacts(board, now), PLAIN_LORE, false, ownerHoldsOf(board), questionLines).join('\n')}\n`
-    return renderBoard(boardPageOf(board, busPath, now, handoffFile, null, mainUpToDateOfThisRepository(), eddiesFile))
+      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(overheadBusFacts(board, memory.overheadOf(board), now), PLAIN_LORE, false, ownerHoldsOf(board), questionLines).join('\n')}\n`
+    return renderBoard(boardPageOf(board, memory, busPath, now, handoffFile, null, mainUpToDateOfThisRepository(), eddiesFile))
   }
   finally {
     board.close()
   }
 }
 
-export function printBoard(bus: BoardPageFile, busPath: string, now: Date, write: (text: string) => void, handoffFile: string = HANDOFF_FILE, format: BoardFormat = 'text', eddiesFile: string = EDDIES_FILE, liveOnly = false): number {
+export function printBoard(bus: BoardPageFile, memory: BoardMemory, busPath: string, now: Date, write: (text: string) => void, handoffFile: string = HANDOFF_FILE, format: BoardFormat = 'text', eddiesFile: string = EDDIES_FILE, liveOnly = false): number {
   let text: string
   try {
-    text = boardText(bus, busPath, now, handoffFile, format, eddiesFile, liveOnly)
+    text = boardText(bus, memory, busPath, now, handoffFile, format, eddiesFile, liveOnly)
   }
   catch (error) {
     const down = busDownOf(now, error instanceof Error ? error.message.split('\n')[0]! : String(error), snapshotFileOf(path.dirname(busPath)), readHandoff(handoffFile))
@@ -696,7 +698,7 @@ export function printPlan(bus: BoardPageFile, busPath: string, release: string, 
   }
 }
 
-export function runBoardCli(bus: BoardPageFile, busPath: string, request: BoardRequest): number {
+export function runBoardCli(bus: BoardPageFile, memory: BoardMemory, busPath: string, request: BoardRequest): number {
   if (!existsSync(busPath)) {
     console.error(`${PREFIX}no bus database at ${busPath}`)
     return 1
@@ -710,13 +712,13 @@ export function runBoardCli(bus: BoardPageFile, busPath: string, request: BoardR
   }
   const history = path.join(path.dirname(busPath), BOARD_HISTORY_FILE)
   if (request.all)
-    return printBoard(bus, busPath, new Date(), html => process.stdout.write(`${writtenPage(history, html)}\n`), HANDOFF_FILE, 'html')
-  return printBoard(bus, busPath, new Date(), text => process.stdout.write(text), HANDOFF_FILE, request.format, EDDIES_FILE, request.live)
+    return printBoard(bus, memory, busPath, new Date(), html => process.stdout.write(`${writtenPage(history, html)}\n`), HANDOFF_FILE, 'html')
+  return printBoard(bus, memory, busPath, new Date(), text => process.stdout.write(text), HANDOFF_FILE, request.format, EDDIES_FILE, request.live)
 }
 
 export interface BoardProjection { file: string, dataFile: string, project: (now: Date) => void }
 
-export function boardProjection(board: BoardPageRepository, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED, started: () => void = () => {}): BoardProjection {
+export function boardProjection(board: BoardPageRepository, memory: BoardMemory, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED, started: () => void = () => {}): BoardProjection {
   const [dir, file, dataFile] = [boardDirectoryOf(busPath), path.join(boardDirectoryOf(busPath), BOARD_FILE), path.join(boardDirectoryOf(busPath), BOARD_DATA_FILE)]
   const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
   const writing = { write: (to: string, text: string) => writeBoardPage(to, text, files), remove: files.remove, list: files.list }
@@ -730,7 +732,7 @@ export function boardProjection(board: BoardPageRepository, busPath: string, tic
         started()
         const plan = cursor.plan(now.getTime())
         if (plan.kind !== 'none') {
-          const page = boardPageOf(board, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
+          const page = boardPageOf(board, memory, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
           const [made, dependents] = [new Map<number, string>(), openDependents(page.facts.cards)]
           const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()], dependents), made)))
           const data = boardData(page)
@@ -759,10 +761,10 @@ const BOARD_TIMER_ENTRY = builtEntry(new URL('./board-root.ts', import.meta.url)
 export interface ReadOnlyBoard { projection: BoardProjection, close: () => void }
 export interface BoardBeatWriter { record: (ts: string, building: boolean) => boolean, staleTicks: number }
 
-export function readOnlyBoardProjection(bus: BoardPageFile, busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => (building: boolean) => void = () => () => {}): ReadOnlyBoard {
+export function readOnlyBoardProjection(bus: BoardPageFile, memory: BoardMemory, busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => (building: boolean) => void = () => () => {}): ReadOnlyBoard {
   const [board, beats] = [bus.open(busPath), bus.openBeats(busPath)]
   const recordBeat = beat({ record: (ts, building) => beats.record(ts, building), staleTicks: bus.staleTicks })
-  return { projection: boardProjection(board, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), () => recordBeat(false), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE)), () => recordBeat(true)), close: () => [board, beats].forEach(open => open.close()) }
+  return { projection: boardProjection(board, memory, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), () => recordBeat(false), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE)), () => recordBeat(true)), close: () => [board, beats].forEach(open => open.close()) }
 }
 
 export interface StartedBoardTimer { file: string, dataFile: string, stop: () => Promise<void> }

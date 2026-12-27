@@ -44,7 +44,7 @@ import { foldPlanEvent } from '../../window/plan-folds.js'
 import { cardGauges, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/window-heartbeat.js'
 import { projectedBoard, projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
-import { BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_PAGE_BUS, boardMemory, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
 import { busTickOver } from './bound-run.js'
 import { busSessionPulseOn, recordHeartbeatOn, recordJudged, recordProcessHeartbeatOn, stillSilent } from './bound-supervisor.js'
 import { recordWindowHeartbeat } from './bound-window.js'
@@ -82,7 +82,7 @@ const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(Data
 const busProjections = (): typeof REPORTED_PROJECTIONS => REPORTED_PROJECTIONS
 
 function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files?: BoardFiles, handoffFile?: string): page.BoardProjection {
-  return page.boardProjection(boardOnTheFake(db), busPath, tickMs, files, handoffFile)
+  return page.boardProjection(boardOnTheFake(db), boardMemory(), busPath, tickMs, files, handoffFile)
 }
 
 function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {
@@ -90,7 +90,7 @@ function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {
 }
 
 function runBoardCli(busPath: string, args: readonly string[] = []): number {
-  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
+  return page.runBoardCli(BOARD_PAGE_BUS, boardMemory(), busPath, boardRequestOf(args))
 }
 
 function importJournal(db: DatabaseSync, journal: string): void {

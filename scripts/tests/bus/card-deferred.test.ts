@@ -6,14 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { plannedStallLines } from '../../cli/board-warnings.js'
 import { DEFERRED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, DEFERRED_TARGET, LANE_ASSIGNED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { assignMovedLane, laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, liveLanes, SkipLog } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { boardOnTheFake } from './board-on-fake.js'
+import { plannedStallLinesOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, NodeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
@@ -110,7 +109,7 @@ class Bench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLinesOnTheFake(this.db, new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   loggedSkips(): string[] {

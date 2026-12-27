@@ -1,5 +1,6 @@
 import type { ConfigTreeWords } from '../../../src/ui/limit-lore.js'
 import type { LimitKey, LimitValues, MachineClaimant, MachineLimits } from '../../core/machine-sessions.js'
+import type { ProcessTable } from '../../ports/process-table.js'
 import type { ProcessStarts } from '../../quality/lock.js'
 import { readdirSync, statSync } from 'node:fs'
 import os from 'node:os'
@@ -7,8 +8,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../../../src/ui/limit-lore.js'
 import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
-import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineFileOf, machineLimits, machineProcesses, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
-import { StoredProcessTable } from '../../ports/process-table.js'
+import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineFileOf, machineLimits, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
 import { sessionLiveness } from '../../ports/session-liveness.js'
 import { REVIEW_MODEL_VARIABLE } from '../../ports/session.js'
 import { budgetDirs, grantedWorkers, startsIn, writtenBeforeStart } from '../../quality/lock.js'
@@ -100,7 +100,7 @@ export function reviewOverrideOf(env: NodeJS.ProcessEnv): ReviewOverride | null 
 
 export type RecordedStarts = ProcessStarts | null
 
-export function supervisorRecorded(dir: string, table: StoredProcessTable = new StoredProcessTable(machineProcesses(() => dir))): RecordedStarts {
+export function supervisorRecorded(table: Pick<ProcessTable, 'snapshot'>): RecordedStarts {
   return startsIn(table.snapshot())
 }
 
@@ -124,7 +124,7 @@ function claimedBeforeStart(file: string | undefined, start: string | null | und
   return file !== undefined && typeof start === 'string' && writtenBeforeStart(file, start)
 }
 
-export function liveBySupervisor(dir: string, cores: number, recorded: RecordedStarts = supervisorRecorded(dir)): number | null {
+export function liveBySupervisor(dir: string, cores: number, recorded: RecordedStarts): number | null {
   if (recorded === null)
     return null
   const files = claimFiles(dir)
@@ -135,16 +135,16 @@ export function busyBySupervisor(reads: readonly string[], recorded: RecordedSta
   return recorded === null ? null : grantedWorkers(reads, recorded)
 }
 
-export function measuredNow(dir: string, env: NodeJS.ProcessEnv = process.env): () => ConfigNow {
+export function measuredNow(dir: string, table: Pick<ProcessTable, 'snapshot'>, env: NodeJS.ProcessEnv = process.env): () => ConfigNow {
   return () => {
     const cores = os.availableParallelism()
     const load = MEASURED_LOAD.read()
-    const recorded = supervisorRecorded(dir)
+    const recorded = supervisorRecorded(table)
     return { cores, live: liveBySupervisor(dir, cores, recorded), busy: busyBySupervisor(budgetDirs(env), recorded), load: load.busy, override: reviewOverrideOf(env) }
   }
 }
 
-export function limitFileSources(dir: string, now: ConfigSources['now'] = measuredNow(dir)): ConfigSources {
+export function limitFileSources(dir: string, now: ConfigSources['now']): ConfigSources {
   return { mtime: () => mtimeOf(path.join(dir, MACHINE_LIMIT_FILE)), limits: () => machineLimits(dir), now }
 }
 
@@ -165,14 +165,6 @@ export function busLimitChanges(eventsFrom: LimitEventsFrom): LimitChangesAfter 
     was: row.fields.was ?? null,
     became: row.fields.became ?? null,
   }))
-}
-
-const readers = new Map<string, ConfigTreeReader>()
-
-export function machineConfig(dir: string = machineDir(), changesAfter: LimitChangesAfter = NO_CHANGES): ConfigReading {
-  const reader = readers.get(dir) ?? new ConfigTreeReader(limitFileSources(dir))
-  readers.set(dir, reader)
-  return reader.read(changesAfter)
 }
 
 interface ConfigRow {

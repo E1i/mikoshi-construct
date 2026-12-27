@@ -13,6 +13,7 @@ const BINDING = 'src/commands/board/bus-binding.ts'
 const PACKAGE = 'package.json'
 const CUT_FILES = [
   'scripts/cli/board-page.ts',
+  'scripts/cli/board-page/board-memory.ts',
   'scripts/cli/board-page/bus-panel.ts',
   'scripts/cli/board-page/sections.ts',
   'scripts/cli/board-page/bench.ts',
