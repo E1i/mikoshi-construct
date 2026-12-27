@@ -8,9 +8,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_ALARM, SESSION_STALLED } from '../../core/events.js'
-import { machineProcesses } from '../../core/machine-sessions.js'
 import { policyOf } from '../../policy/role-contract.js'
-import { StoredProcessTable } from '../../ports/process-table.js'
 import { reviewModelOf, withoutCard } from '../../ports/session.js'
 import { reviewPrompt, shotsOf } from './review-prompt.js'
 
@@ -70,7 +68,7 @@ function endProcess(pid: number, signal: NodeJS.Signals): void {
   catch {}
 }
 
-export function osDescendants(table: ProcessTable = new StoredProcessTable(machineProcesses())): SessionDescendants {
+export function osDescendants(table: ProcessTable): SessionDescendants {
   return { table, end: endProcess, pause: ms => sleep(ms), every: everyInterval, sampleMs: DESCENDANT_SAMPLE_MS, graceMs: DESCENDANT_GRACE_MS }
 }
 

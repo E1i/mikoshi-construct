@@ -211,6 +211,7 @@ async function answerRound(w: World, ...replies: Reply[]): Promise<Round> {
       return 0
     },
     newSession: () => SESSION,
+    now: Date.now,
     publish: () => void committed(tree, 'the answer'),
   })
   const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees: { home, exists: existsSync, branchOf: () => BRANCH, recreate: () => {}, bringTo: () => {} }, liveSession: () => null, prepare: () => {} })

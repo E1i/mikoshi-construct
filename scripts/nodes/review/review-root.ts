@@ -15,6 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { closedWaitIds } from '../../core/card-reads.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { shadowReading } from '../../core/report.js'
@@ -29,6 +30,7 @@ import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPatch, ghApiPost } from '../../ports/github.js'
 import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifier-shapes.js'
 import { realIsolationReader } from '../../ports/isolation.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, rulesOf, withSlots } from '../../supervisor/composition.js'
@@ -282,7 +284,7 @@ async function main(): Promise<number> {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client, process.env)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
+    reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, new StoredProcessTable(machineProcesses()), () => new Date(), client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client, process.env)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
     plan: busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath, process.env) }, cardBodiesAt(busPath), cwd),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),

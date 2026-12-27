@@ -8,12 +8,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { defaultBusPath } from '../../core/bus-path.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { reviewReaderAt, reviewReadingsOf, reviewStartRecordsAt } from '../../core/repositories/review-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { earlierVerdict, ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { decisionsOnTheCard, inReviewScope } from '../../nodes/review/review-worker.js'
 import { realReviewStart } from '../../nodes/review/reviewer.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { detectedOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
@@ -42,7 +44,7 @@ export function reviewReaderOnTheFake(busPath: string): ReviewReader {
 }
 
 export function reviewStartOnTheFake(busPath: string = defaultBusPath()): ReviewStart {
-  return realReviewStart(reviewStartRecordsAt(REVIEW_START_BUS, busPath), process.env)
+  return realReviewStart(reviewStartRecordsAt(REVIEW_START_BUS, busPath), process.env, new StoredProcessTable(machineProcesses()), () => new Date())
 }
 
 export function earlierVerdictOf(db: DatabaseSync, lease: Parameters<typeof earlierVerdict>[1]): ReturnType<typeof earlierVerdict> {

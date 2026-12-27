@@ -233,6 +233,7 @@ describe('the answer session at the context warn', () => {
         return 0
       },
       newSession: () => sessions.shift()!,
+      now: Date.now,
       publish: () => pushedAfter.push(current),
       context: session => contexts.get(session) ?? null,
       contextWarn: () => CONTEXT_WARN,
@@ -268,6 +269,7 @@ describe('the answer session at the context warn', () => {
         return 0
       },
       newSession: () => `fresh-${spawned}`,
+      now: Date.now,
       publish: () => pushed.push('pushed'),
       context: () => CONTEXT_WARN + 1,
       contextWarn: () => CONTEXT_WARN,

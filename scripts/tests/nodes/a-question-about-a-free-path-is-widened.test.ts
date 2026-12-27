@@ -231,6 +231,7 @@ async function answererRound({ asks: question, files = {}, conflict = false }: A
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     pending: () => Object.keys(files),
     publish: () => {
       if (conflict)

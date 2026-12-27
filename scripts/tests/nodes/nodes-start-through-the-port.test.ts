@@ -370,7 +370,7 @@ describe('the merge node', () => {
   it('a consumer smoke the port could not start is not a started one', () => {
     const machine = scratch()
     writeFileSync(path.join(machine, MACHINE_SMOKE_FILE), JSON.stringify({ scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js' }))
-    const smokeOn = (programs: Programs) => versionSmokeOnTheMachine(machine, { [MACHINE_DIR_VARIABLE]: machine }, new InMemoryGh(() => '{}').port(), () => 'git@github.com:owner/product.git', programs).onHead('a'.repeat(40), () => [])
+    const smokeOn = (programs: Programs) => versionSmokeOnTheMachine(machine, { [MACHINE_DIR_VARIABLE]: machine }, Date.now, new InMemoryGh(() => '{}').port(), () => 'git@github.com:owner/product.git', programs).onHead('a'.repeat(40), () => [])
     expect(smokeOn(new InMemoryPrograms()).kind).toBe('started')
     expect(smokeOn(new InMemoryPrograms(() => MISSING)).kind).not.toBe('started')
     expect(smokeOn(new InMemoryPrograms(() => REFUSED_AT_ONCE))).toMatchObject({ kind: 'not_started', why: expect.stringContaining('spawn E2BIG') as unknown })

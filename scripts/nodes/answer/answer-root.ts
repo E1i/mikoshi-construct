@@ -18,6 +18,7 @@ import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { POLICY_DENIED } from '../../core/events.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { headOf } from '../../core/pr-readings.js'
 import { answerRoundsOf } from '../../core/repositories/answer-repository.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
@@ -28,7 +29,7 @@ import { activeDecisionsShard } from '../../policy/shards.js'
 import { realCardTrees } from '../../ports/card-tree.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
-import { clientCwdsOf } from '../../ports/process-table.js'
+import { clientCwdsOf, StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
@@ -149,7 +150,7 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 
   private verdictNotRecordedYet(lease: Lease): boolean {
-    return answerSourceOf(this.answers, lease)?.kind === 'changes' && !this.answers.changesRecordedOn(lease.cardId, lease.head)
+    return answerSourceOf(this.answers, lease, this.answerParts.clock())?.kind === 'changes' && !this.answers.changesRecordedOn(lease.cardId, lease.head)
   }
 
   private untilTheNextTick(): string {
@@ -196,7 +197,7 @@ async function main(): Promise<number> {
   const busPath = defaultBusPath()
   const client = clientAdapterOfTheBus()
   const cardText = cardBodiesAt(busPath)
-  const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText, process.env)
+  const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText, process.env, new StoredProcessTable(machineProcesses()), () => new Date())
   const cwds = clientCwdsOf(client.processes)
   const catalogs = checkCatalogsOf(ANSWER_BUS)
   return runAnswerWorker(process.argv.slice(2), {

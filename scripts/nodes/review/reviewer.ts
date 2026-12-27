@@ -13,10 +13,10 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import process from 'node:process'
 import { SESSION_HEARTBEAT } from '../../core/events.js'
-import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
+import { busNameOf, machineGate, machineSessions } from '../../core/machine-sessions.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
-import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
+import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { sessionSpawner, streamReading } from '../../ports/session.js'
 import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
@@ -213,7 +213,7 @@ async function verdictOfTheSession(run: () => Promise<number>, verdictPath: stri
   return reviewOf(readFileSync(verdictPath, 'utf8'), session)
 }
 
-function renewedWhileHeld(records: ReviewStartRecords, now: () => number = Date.now): (lease: Lease) => boolean {
+function renewedWhileHeld(records: ReviewStartRecords, now: () => number): (lease: Lease) => boolean {
   const renewedAt = new Map<string, number>()
   return (lease) => {
     const at = now()
@@ -233,11 +233,11 @@ function renewedWhileHeld(records: ReviewStartRecords, now: () => number = Date.
   }
 }
 
-export function realReviewStart(records: ReviewStartRecords, env: NodeJS.ProcessEnv, client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
+export function realReviewStart(records: ReviewStartRecords, env: NodeJS.ProcessEnv, table: ProcessTable, clock: () => Date, client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
   const { append, busPath } = records
-  return { env, gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(records), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: records.children(spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), env), atCeiling: (lease, session) => raiseCeilingAlarm(append, new Date().toISOString(), lease, session), began: (lease, session, stamp) => {
+  return { env, gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(records, () => clock().getTime()), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(table), children: records.children(spawnedIdentity(table, 'joins-the-spawner', clock), clock, env), atCeiling: (lease, session) => raiseCeilingAlarm(append, clock().toISOString(), lease, session), began: (lease, session, stamp) => {
     const gauges = reviewSessionGauges(client, process.cwd(), session)
-    recordReviewSessionBegan(append, new Date().toISOString(), lease, session, gauges, stamp)
+    recordReviewSessionBegan(append, clock().toISOString(), lease, session, gauges, stamp)
   } }
 }
 

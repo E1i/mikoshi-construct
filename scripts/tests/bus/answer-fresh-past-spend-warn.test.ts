@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Rejection } from '../../core/stored-event.js'
 import { realAnswererTools } from '../../nodes/answer/answerer-tools.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { claudeClient } from '../client/claude-client.js'
 import { answererBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
@@ -65,7 +66,7 @@ function cardWithLastSession(spent: number, home: Home): AnswerRequest {
 }
 
 async function nextAnswerRound(request: AnswerRequest) {
-  const real = realAnswererTools(ANSWER_BUS, claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null, process.env)
+  const real = realAnswererTools(ANSWER_BUS, claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null, process.env, new InMemoryProcessTable({}), () => new Date())
   const runs: AnswerRun[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
   const answered = await claudeAnswerer(path.join(path.dirname(request.card.worktree), 'answers'), {
@@ -85,6 +86,7 @@ async function nextAnswerRound(request: AnswerRequest) {
       return 0
     },
     newSession: () => NEW_SESSION,
+    now: Date.now,
     publish: () => undefined,
     diff: () => null,
   })(request)

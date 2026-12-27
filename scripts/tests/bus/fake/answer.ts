@@ -253,7 +253,7 @@ export class AnswerNodeOnFakeStore extends QueueNodeOnFakeStore {
   }
 
   private verdictNotRecordedYet(lease: Lease): boolean {
-    const source = this.wiring.sourceOf(this.wiring.cards.bus.answers(this.db), lease as Parameters<typeof answerSourceOf>[1])
+    const source = this.wiring.sourceOf(this.wiring.cards.bus.answers(this.db), lease as Parameters<typeof answerSourceOf>[1], this.answer.clock())
     const reviews = lease.head === null ? [] : new BusFakeStore(this.db, this.wiring.rejection).events({ types: [REVIEW_RECORDED], card: lease.cardId, head: lease.head, legacy: EITHER_JOURNAL })
     return source?.kind === 'changes' && !reviews.some(review => review.data?.verdict === 'changes')
   }

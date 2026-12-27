@@ -225,7 +225,7 @@ export async function runMergeWorker(argv: string[], run: MergeRun): Promise<num
 
 export function liveMergeRun(cwd: string, busPath: string): MergeRun {
   const gitHub = ghApi(cwd)
-  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), survivors: mutationSurvivorsWatch(cwd), versionSmoke: versionSmokeOnTheMachine(cwd, process.env) }
+  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), survivors: mutationSurvivorsWatch(cwd), versionSmoke: versionSmokeOnTheMachine(cwd, process.env, Date.now) }
 }
 
 async function main(): Promise<number> {

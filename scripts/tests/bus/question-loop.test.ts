@@ -72,6 +72,7 @@ function startedCard(): Card {
         return 0
       },
       newSession: () => CARD_SESSION,
+      now: Date.now,
       publish: () => {},
     })
     const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
