@@ -1,5 +1,5 @@
 import type { BusEvent } from '../bus/bus-fake.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,9 +8,9 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { intakeChoicesQuestion } from '../../core/bus-questions.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_OPENED } from '../../core/events.js'
-import { intakeBusFileOf, intakeOpenedBy } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
+import { intakeBusFileOf, intakeOpenedBy } from '../../intake/intake-repository.js'
 import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake } from '../bus/merge-bench.js'
 
@@ -20,6 +20,11 @@ const OTHER = 3164
 const ACTOR = 'worker:intake:s1'
 const RELEASE = 'factory-0.53.0'
 const DAY_MS = 24 * 60 * 60_000
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const HOME = 'scripts/intake/intake-repository.ts'
+const OLD_PATH = 'scripts/core/repositories/intake-repository.ts'
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/
+const RELATIVE_SPECIFIER = /(?:\bfrom|\bimport|\bimport\(|\bmock\()\s*['"](\.[^'"]+)['"]/g
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { bus: PORT, repositoryOf } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
@@ -53,7 +58,25 @@ function admitted(db: DatabaseSync, card: number, key: string, text: string, sub
   recorded(db, CARD_ADMITTED, key, { card: `#${card} a-card`, text, textSha: textSha(text), bodySha: `body-${key}`, confirmation: 'auto', source: 'admit', corrections: [] }, { cardId: card, ...subject })
 }
 
+function withoutExtension(file: string): string {
+  return file.replace(SOURCE_FILE, '')
+}
+
+function importersOf(target: string): string[] {
+  const files = ['scripts', 'src', 'tests'].flatMap(root => readdirSync(path.join(REPO_ROOT, root), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && SOURCE_FILE.test(entry.name))
+    .map(entry => path.relative(REPO_ROOT, path.join(entry.parentPath, entry.name))))
+  return files.filter(file => [...readFileSync(path.join(REPO_ROOT, file), 'utf8').matchAll(RELATIVE_SPECIFIER)]
+    .some(([, specifier]) => withoutExtension(path.join(path.dirname(file), specifier!)) === withoutExtension(target)))
+}
+
 describe('the repository of the intake', () => {
+  it('the repository of the intake stands in the folder of the intake, and nothing imports its old path', () => {
+    expect([HOME, OLD_PATH].map(file => existsSync(path.join(REPO_ROOT, file)))).toEqual([true, false])
+    expect(importersOf(HOME)).toContain('scripts/supervisor/composition.ts')
+    expect(importersOf(OLD_PATH)).toEqual([])
+  })
+
   it('the intake repository answers the admissions without handing out the connection', () => {
     const db = openedBus()
     admitted(db, CARD, 'one', 'first text')

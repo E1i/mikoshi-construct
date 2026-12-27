@@ -49,7 +49,7 @@ describe('the intake readers take their card reads from the roots', () => {
 })
 
 const INTAKE_PORTS = 'scripts/intake/intake-ports.ts'
-const INTAKE_REPOSITORY = 'scripts/core/repositories/intake-repository.ts'
+const INTAKE_REPOSITORY = 'scripts/intake/intake-repository.ts'
 const HELD_CARD_ROOTS = [
   { file: INTAKE_PORTS, root: 'export function busIntakePorts(', read: 'busHeldCards(intake)' },
   { file: 'scripts/supervisor/composition.ts', root: 'export function cardStatesOfTheBus(db: BusConnection): CardsOfTheBus {', read: 'busHeldCards(intakeRepositoryOf(db, INTAKE_BUS))' },
