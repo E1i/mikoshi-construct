@@ -1574,6 +1574,7 @@
     "scripts/tests/mutations/node-witness-3280.test.ts",
     "scripts/tests/mutations/node-witness-3281.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
+    "scripts/tests/mutations/rules-3390.test.ts",
     "scripts/tests/nodes/a-node-widens-every-path-not-reserved.test.ts",
     "scripts/tests/nodes/a-question-about-a-free-path-is-widened.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
