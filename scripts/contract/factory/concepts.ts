@@ -1,4 +1,5 @@
 import type { Detector } from './detectors.js'
+import type { ScanMemory } from './scan-memory.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
@@ -299,15 +300,11 @@ export function readsOnlyTablesItsModuleOwns(node: ts.Node, file: string): boole
 }
 
 function exceptOwnersOwnTables(detector: Detector): Detector {
-  return (node, file) => readsOnlyTablesItsModuleOwns(node, file) ? null : detector(node, file)
+  return (node, file, memory) => readsOnlyTablesItsModuleOwns(node, file) ? null : detector(node, file, memory)
 }
 
 const RUNNING_FUNCTION = /^(?:exec|spawn|run|shell)/
 const RUNNING_METHOD = /^(?:exec|spawn|shell)/
-
-let constructCommand: RegExp | undefined
-
-const namesRunBySource = new WeakMap<ts.SourceFile, ReadonlySet<string>>()
 
 function runsACommand(call: ts.CallExpression): boolean {
   const callee = call.expression
@@ -330,10 +327,7 @@ function inRunPosition(node: ts.Node): boolean {
   return ts.isCallExpression(parent) && parent.arguments.includes(child as ts.Expression) && runsACommand(parent)
 }
 
-function namesRunIn(source: ts.SourceFile): ReadonlySet<string> {
-  const known = namesRunBySource.get(source)
-  if (known !== undefined)
-    return known
+function readNamesRun(source: ts.SourceFile): ReadonlySet<string> {
   const names = new Set<string>()
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && inRunPosition(node))
@@ -341,7 +335,6 @@ function namesRunIn(source: ts.SourceFile): ReadonlySet<string> {
     ts.forEachChild(node, visit)
   }
   visit(source)
-  namesRunBySource.set(source, names)
   return names
 }
 
@@ -353,27 +346,28 @@ function boundName(node: ts.Node): string | null {
   return ts.isVariableDeclaration(declaration) && declaration.initializer === value && ts.isIdentifier(declaration.name) ? declaration.name.text : null
 }
 
-function runByTheCode(node: ts.Node): boolean {
+function runByTheCode(node: ts.Node, memory: ScanMemory): boolean {
   if (inRunPosition(node))
     return true
   const name = boundName(node)
-  return name !== null && namesRunIn(node.getSourceFile()).has(name)
+  return name !== null && memory.namesRunIn(node.getSourceFile(), readNamesRun).has(name)
 }
 
 function toldToTheOwner(detector: Detector): Detector {
-  return (node, file) => {
-    const form = detector(node, file)
-    return form === null || runByTheCode(node) ? null : form
+  return (node, file, memory) => {
+    const form = detector(node, file, memory)
+    return form === null || runByTheCode(node, memory) ? null : form
   }
 }
 
-function namesAConstructCommand(text: string): boolean {
-  if (constructCommand === undefined) {
-    const { commands } = JSON.parse(readFileSync(SURFACE_FILE, 'utf8')) as { commands: Record<string, unknown> }
-    const names = [...new Set(Object.keys(commands).map(command => command.split(' ')[0]!))].sort()
-    constructCommand = new RegExp(`\\bconstruct (?:${names.join('|')})\\b`)
-  }
-  return constructCommand.test(text)
+function readConstructCommand(): RegExp {
+  const { commands } = JSON.parse(readFileSync(SURFACE_FILE, 'utf8')) as { commands: Record<string, unknown> }
+  const names = [...new Set(Object.keys(commands).map(command => command.split(' ')[0]!))].sort()
+  return new RegExp(`\\bconstruct (?:${names.join('|')})\\b`)
+}
+
+function namesAConstructCommand(text: string, memory: ScanMemory): boolean {
+  return memory.constructCommand(readConstructCommand).test(text)
 }
 
 export const CLIENT_LIVENESS_CONCEPT = 'live-session'

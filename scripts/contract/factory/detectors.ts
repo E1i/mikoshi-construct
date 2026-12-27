@@ -1,6 +1,7 @@
+import type { ScanMemory } from './scan-memory.js'
 import ts from 'typescript'
 
-export type Detector = (node: ts.Node, file: string) => string | null
+export type Detector = (node: ts.Node, file: string, memory: ScanMemory) => string | null
 
 const SPAWNING_CALLEE = /^(?:exec|spawn|run|call)/
 
@@ -110,13 +111,13 @@ export function referencedRegex(name: string, pattern: RegExp): Detector {
 }
 
 export function outside(files: ReadonlySet<string>, detector: Detector): Detector {
-  return (node, file) => files.has(file) ? null : detector(node, file)
+  return (node, file, memory) => files.has(file) ? null : detector(node, file, memory)
 }
 
-export function literal(matches: (text: string) => boolean, form: string): Detector {
-  return (node) => {
+export function literal(matches: (text: string, memory: ScanMemory) => boolean, form: string): Detector {
+  return (node, _file, memory) => {
     const text = literalText(node)
-    return text !== null && !isModuleSpecifier(node) && matches(text) ? form : null
+    return text !== null && !isModuleSpecifier(node) && matches(text, memory) ? form : null
   }
 }
 

@@ -1,5 +1,6 @@
 import type { Concept } from './concepts.js'
 import { CONCEPTS, isOwnedBy } from './concepts.js'
+import { ScanMemory } from './scan-memory.js'
 import { eachNode, parsedFiles } from './walk.js'
 
 export interface Site {
@@ -10,13 +11,14 @@ export interface Site {
 }
 
 export function findSites(root: string, concepts: readonly Concept[] = CONCEPTS): Site[] {
+  const memory = new ScanMemory()
   return parsedFiles(root).flatMap(({ file, source }) => {
     const reading = concepts.filter(concept => !isOwnedBy(concept, file))
     const sites: Site[] = []
     eachNode(source, (node) => {
       for (const concept of reading) {
         for (const detector of concept.detectors) {
-          const form = detector(node, file)
+          const form = detector(node, file, memory)
           if (form !== null)
             sites.push({ concept: concept.id, file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, form })
         }
