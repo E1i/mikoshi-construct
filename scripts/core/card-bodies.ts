@@ -9,10 +9,12 @@ import { parentsFromCardLines, pathsNamedOutside } from '../../src/card/grammar.
 import { parseParkingFile } from '../../src/card/parking.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { isBackfill } from './backfill-source.js'
+import { CARD_BODIES } from './card-reads.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, FACTORY_MODE, SESSION_HEARTBEAT, SLICE_PARENTS_BACKFILLED } from './events.js'
 import { reject } from './stored-event.js'
 
-export const CARD_BODIES = 'card_bodies'
+export { CARD_BODIES } from './card-reads.js'
+
 export const FACTORY_MODES = ['window', 'parallel'] as const
 export const DEFAULT_MODE: FactoryMode = 'window'
 const RETIRED_LANE_KEY = 'lane'

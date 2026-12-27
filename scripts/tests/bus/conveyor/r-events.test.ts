@@ -271,6 +271,16 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
     expect(renderReadings([...events].reverse(), [...readings].reverse())).toBe(renderReadings(events, readings))
   })
 
+  it('imports the constant of a reading from the module its declaration names, and declares every other one itself', () => {
+    const { events, readings } = readDeclarations()
+    const homeOf = (constant: string, declaredIn?: string): string => renderReadings(events, readings.map(({ declaredIn: _, ...reading }) => reading.constant === constant && declaredIn !== undefined ? { ...reading, declaredIn } : reading))
+    expect(homeOf('OWNER_WAITS')).toContain(`export const OWNER_WAITS = 'owner_waits'`)
+    const imported = homeOf('OWNER_WAITS', './stored-event.js')
+    expect(imported).toContain(`import { OWNER_WAITS } from './stored-event.js'`)
+    expect(imported).not.toContain('export const OWNER_WAITS')
+    expect(imported).toContain(`export const CARDS = 'cards'`)
+  })
+
   it('refuses an unsorted payload, a constant named twice or one the catalog writes itself, and a reading of an undeclared event', () => {
     const root = checkout([{ pr: 0, files: [], events: {
       'probe.unsorted': event('probe.unsorted', 'PROBE_UNSORTED', ['b', 'a']),
@@ -285,6 +295,7 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
     writeFileSync(path.join(root, READINGS, 'strays.json'), JSON.stringify({ reading: 'strays', constant: 'STRAYS', reducedInOrder: false, types: ['card.admitted'], foldedOnAppend: ['card.closed'] }))
     writeFileSync(path.join(root, READINGS, 'unsorted-folds.json'), JSON.stringify({ reading: 'unsorted-folds', constant: 'UNSORTED_FOLDS', reducedInOrder: false, types: ['card.admitted', 'card.closed'], foldedOnAppend: ['card.closed', 'card.admitted'] }))
     writeFileSync(path.join(root, READINGS, 'twin-folds.json'), JSON.stringify({ reading: 'twin-folds', constant: 'TWIN_FOLDS', reducedInOrder: false, types: ['card.admitted'], foldedOnAppend: ['card.admitted', 'card.admitted'] }))
+    writeFileSync(path.join(root, READINGS, 'homeless.json'), JSON.stringify({ reading: 'homeless', constant: 'HOMELESS', declaredIn: '../card/grammar', reducedInOrder: true, types: ['card.admitted'], foldedOnAppend: null }))
     const problems = validateDeclarations(readDeclarations(root), repositoryFiles())
     expect(problems.filter(text => /declarations\/readings\/(?:strays|unsorted-folds|twin-folds)\.json/.test(text))).toEqual([
       'declarations/readings/strays.json: foldedOnAppend names a type that types does not',
@@ -294,6 +305,7 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
     expect(problems).toEqual(expect.arrayContaining([
       'declarations/events/probe.twin-keys.json: payload is neither null nor a sorted list of distinct non-empty keys',
       'declarations/readings/twins.json: types is not a sorted non-empty list of distinct event types',
+      'declarations/readings/homeless.json: declaredIn is not a module beside the generated file, such as ./stored-event.js',
     ]))
     expect(problems).toEqual(expect.arrayContaining([
       'declarations/events/probe.unsorted.json: payload is neither null nor a sorted list of distinct non-empty keys',

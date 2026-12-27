@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from './events.js'
 import { ownerWaitCommand } from './owner-commands.js'
+import { OWNER_WAITS } from './stored-event.js'
 
 export interface CardWithItsLine {
   id: number
@@ -259,7 +260,6 @@ export interface CardBusOps {
 export type CardBus<Need extends string = string> = CardReads<Need> & CardBusOps
 
 export const CARD_BODIES = 'card_bodies'
-const OWNER_WAITS = 'owner_waits'
 const OPEN_WAIT_STATE = 'open'
 const CLOSED_WAIT_STATE = 'closed'
 
