@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusEventDraft, BusFailure, BusHolderReading, BusProcessStartOf, BusRetirement, BusWait } from '../../../core/bus-contract.js'
+import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusDelay, BusEventDraft, BusFailure, BusHolderReading, BusProcessStartOf, BusRetirement } from '../../../core/bus-contract.js'
 import type { EventType } from '../../../core/events.js'
 import type { Fold, StoredEvent, WaitLiftKind } from '../../../core/stored-event.js'
 import type { HolderJudgement } from './lease.js'
@@ -131,7 +131,7 @@ export class TaskQueueFake {
     })
   }
 
-  waitTask(cards: BusCardTransitions, ts: string, lease: Lease, wait: BusWait, context: BusEventDraft[] = [], tree?: BusCarriedTree): typeof QUEUED {
+  delayTask(cards: BusCardTransitions, ts: string, lease: Lease, wait: BusDelay, context: BusEventDraft[] = [], tree?: BusCarriedTree): typeof QUEUED {
     return this.store.within(() => this.waited(cards, ts, lease.actor, this.held(lease), wait, context, tree))
   }
 
@@ -140,7 +140,7 @@ export class TaskQueueFake {
       return this.supersedeLease(cards, ts, lease, context)
     const until = failure.withdraw ? null : retryAfterIn(ts, context)
     if (until !== null)
-      return this.waitTask(cards, ts, lease, { reason: failure.reason, until }, context, failure.tree)
+      return this.delayTask(cards, ts, lease, { reason: failure.reason, until }, context, failure.tree)
     return this.store.within(() => this.failed(cards, ts, TASK_FAILED, lease.actor, this.held(lease), failure, silentMs, context))
   }
 
@@ -507,7 +507,7 @@ export class TaskQueueFake {
     return began === null || Date.parse(ts) - Date.parse(began) >= HANDOVER_DEADLINE_MS
   }
 
-  private waited(cards: BusCardTransitions, ts: string, actor: string, row: TaskRow, wait: BusWait, context: readonly BusEventDraft[], tree?: BusCarriedTree): typeof QUEUED {
+  private waited(cards: BusCardTransitions, ts: string, actor: string, row: TaskRow, wait: BusDelay, context: readonly BusEventDraft[], tree?: BusCarriedTree): typeof QUEUED {
     this.onTheCard(cards, context)
     this.appendedAndReduced(leaseEvent(ts, TASK_RELEASED, actor, row, row.lease_gen, { reason: wait.reason, until: wait.until, ...carrying(tree) }))
     return QUEUED
@@ -657,7 +657,7 @@ export type StoreDatabase = new (file: string) => DatabaseSync
 
 type OnADatabase<Method> = Method extends (...args: infer Args) => infer Answer ? (db: DatabaseSync, ...args: Args) => Answer : never
 
-const TASK_BUS_METHODS = ['appendedAndReduced', 'queueTaskWithin', 'queueTask', 'supersedeTask', 'withdrawTask', 'leaseNext', 'leaseQueued', 'leaseWhileFree', 'leasedCount', 'assertHeld', 'renewLease', 'completeTask', 'waitTask', 'failTask', 'releaseTask', 'supersedeLease', 'cutByRestart', 'expireLeases', 'leasesHeldBy', 'expireLeasesHeldBy', 'judgeHolders', 'retireHolders', 'recordWorkerStarted', 'recordWorkerIdentity', 'recordChildStarted', 'recordChildEnded', 'eventsIn', 'leaseHandedOver', 'releaseUnstarted', 'codeHandedSinceStart', 'queueHeldByGeneration', 'refusedForAHeldQueue', 'recordBoardBeat', 'liftHeldAtOpen', 'workerRetiring', 'leasedByRetiring', 'slotsHeldInHandover', 'drainOpen', 'unmergedDependenciesOf', 'dependencyUpdateDueOn'] as const
+const TASK_BUS_METHODS = ['appendedAndReduced', 'queueTaskWithin', 'queueTask', 'supersedeTask', 'withdrawTask', 'leaseNext', 'leaseQueued', 'leaseWhileFree', 'leasedCount', 'assertHeld', 'renewLease', 'completeTask', 'delayTask', 'failTask', 'releaseTask', 'supersedeLease', 'cutByRestart', 'expireLeases', 'leasesHeldBy', 'expireLeasesHeldBy', 'judgeHolders', 'retireHolders', 'recordWorkerStarted', 'recordWorkerIdentity', 'recordChildStarted', 'recordChildEnded', 'eventsIn', 'leaseHandedOver', 'releaseUnstarted', 'codeHandedSinceStart', 'queueHeldByGeneration', 'refusedForAHeldQueue', 'recordBoardBeat', 'liftHeldAtOpen', 'workerRetiring', 'leasedByRetiring', 'slotsHeldInHandover', 'drainOpen', 'unmergedDependenciesOf', 'dependencyUpdateDueOn'] as const
 
 export type TaskBusOnFakeStore = { [Name in typeof TASK_BUS_METHODS[number]]: OnADatabase<TaskQueueFake[Name]> }
 
