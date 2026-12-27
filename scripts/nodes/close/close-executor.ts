@@ -13,7 +13,7 @@ import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_CLOSED, POLICY_DENIED } from '../
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
 import { WITNESS_REASON } from '../../policy/witness-denial.js'
-import { portGit as git } from '../../ports/git.js'
+import { retriedGit as git } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { liveSessionHolds } from '../../ports/session-liveness.js'
 import { FREE_TREE_CAPACITY, parkTree } from '../../ports/worktree.js'

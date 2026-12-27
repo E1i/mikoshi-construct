@@ -40,7 +40,7 @@ export function launchSessionEnv(cardId: number, stamp?: RoleStamp): Record<stri
 }
 
 export function launchQueueRow(): QueueSource {
-  return launchSource(LAUNCH_BUS.launches)
+  return launchSource(LAUNCH_BUS.launches, () => Date.now())
 }
 
 function mainAt(root: string): MainOfTheRepository {

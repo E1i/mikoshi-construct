@@ -185,6 +185,7 @@ export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, r
           return spawn.detached(detached)
         },
     pgidOf: notOnTheFake('the group of a session'),
+    identityOf: notOnTheFake('the identity of a session'),
     kill: notOnTheFake('the kill of a session'),
     uuid: notOnTheFake('the id of a session'),
     envOf: session === undefined
@@ -477,7 +478,7 @@ export function shiftLaunchRunOnFake(starter: ShiftCardStarter, run: Omit<FakeLa
 
 export function takingPartsOnFake(Taking: typeof SessionTaking): (run: FakeTakingRun, nextCard: NextCardOf) => Pick<FakeTakingRun, 'starter' | 'continuer'> {
   return ({ starter, continuer, taking }, nextCard) => {
-    const wrapped = taking === undefined ? null : new Taking(taking, nextCard)
+    const wrapped = taking === undefined ? null : new Taking(taking, nextCard, Date.now)
     return { starter: wrapped ?? starter, continuer: wrapped ?? continuer }
   }
 }

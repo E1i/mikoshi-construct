@@ -49,7 +49,7 @@ export interface ReleaseSources {
   pending: string[]
 }
 
-export type GitRead = (args: string[]) => string | null
+export type GitReadOrNull = (args: string[]) => string | null
 
 function unquoted(name: string): string {
   const trimmed = name.trim()
@@ -90,7 +90,7 @@ export function releaseVersionFrom(sources: ReleaseSources, pkg = RELEASE_PACKAG
   return highest === -1 ? sources.main : raisedVersion(sources.main, BUMPS[highest]!)
 }
 
-function versionAt(git: GitRead, ref: string): string | null {
+function versionAt(git: GitReadOrNull, ref: string): string | null {
   const text = git(['show', `${ref}:package.json`])
   if (text === null)
     return null
@@ -100,11 +100,11 @@ function versionAt(git: GitRead, ref: string): string | null {
 
 export const RELEASE_FETCH = ['fetch', '--quiet', '--prune', 'origin', `+refs/heads/main:refs/remotes/${MAIN_REF}`, '+refs/heads/changeset-release/*:refs/remotes/origin/changeset-release/*']
 
-function versionPrBuiltOnMain(git: GitRead): string | null {
+function versionPrBuiltOnMain(git: GitReadOrNull): string | null {
   return git(['merge-base', '--is-ancestor', MAIN_REF, VERSION_PR_REF]) === null ? null : versionAt(git, VERSION_PR_REF)
 }
 
-export function readReleaseSources(git: GitRead): ReleaseSources | null {
+export function readReleaseSources(git: GitReadOrNull): ReleaseSources | null {
   const main = versionAt(git, MAIN_REF)
   if (main === null)
     return null
@@ -113,7 +113,7 @@ export function readReleaseSources(git: GitRead): ReleaseSources | null {
   return { versionPr: versionPrBuiltOnMain(git), main, pending }
 }
 
-export function gitIn(repo: string): GitRead {
+export function gitIn(repo: string): GitReadOrNull {
   return (args) => {
     try {
       return processGit.read(repo, args)
@@ -124,7 +124,7 @@ export function gitIn(repo: string): GitRead {
   }
 }
 
-export function readReleaseVersion(git: GitRead = gitIn(process.cwd())): string | null {
+export function readReleaseVersion(git: GitReadOrNull = gitIn(process.cwd())): string | null {
   if (git(RELEASE_FETCH) === null)
     return null
   const sources = readReleaseSources(git)

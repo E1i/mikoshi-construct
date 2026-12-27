@@ -18,23 +18,20 @@ const SECOND_WORDS: readonly Place[] = [
   { word: 'BusReader', file: 'src/commands/board/bus.ts' },
   { word: 'CiState', file: 'scripts/ports/ci-reading.ts' },
   { word: 'CiState', file: 'src/commands/ci/state.ts' },
-  { word: 'GitRead', file: 'scripts/release/changesets.ts' },
   { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
   { word: 'ProcessTable', file: 'scripts/nodes/restart/chain-process.ts' },
   { word: 'WindowRequests', file: 'scripts/window/window-requests.ts' },
-  { word: 'execGit', file: GIT_PORT },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
   { word: 'isAlive', file: 'scripts/scratch/run-root.ts' },
   { word: 'isSessionAlive', file: 'scripts/ports/session-liveness.ts' },
-  { word: 'portGit', file: GIT_PORT },
   { word: 'sessionLiveness', file: 'scripts/ports/session-liveness.ts' },
 ]
 
 const DECISION_RECORDER = 'recordDecision'
 
-const WORDS_WITH_NO_ROW_LEFT = ['GitRun', 'GitRunner', 'TreeGit', DECISION_RECORDER]
+const WORDS_WITH_NO_ROW_LEFT = ['GitRead', 'GitRun', 'GitRunner', 'TreeGit', 'execGit', 'portGit']
 
 const OWNERS: Readonly<Record<string, string>> = {
   GitRead: GIT_PORT,
@@ -43,7 +40,7 @@ const OWNERS: Readonly<Record<string, string>> = {
   [DECISION_RECORDER]: 'scripts/policy/decisions/index.ts',
 }
 
-const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...WORDS_WITH_NO_ROW_LEFT])
+const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...WORDS_WITH_NO_ROW_LEFT, DECISION_RECORDER])
 
 function declaredName(node: ts.Node): ts.Node | undefined {
   if (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
@@ -106,6 +103,12 @@ describe('the second words of a concept', () => {
   it('a decision is recorded by one function, in the folder of its owner', () => {
     expect(watchedWordsUnder(REPO_ROOT).filter(({ word }) => word === DECISION_RECORDER))
       .toEqual([{ word: DECISION_RECORDER, file: 'scripts/policy/decisions/index.ts' }])
+  })
+
+  it('git has no second word left in the code', () => {
+    const ofGit = new Set(WORDS_WITH_NO_ROW_LEFT)
+
+    expect(secondWordsUnder(REPO_ROOT).filter(place => ofGit.has(place.split(':')[0]!))).toEqual([])
   })
 
   it('a second word declared in a new file is red', () => {

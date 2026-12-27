@@ -82,7 +82,7 @@ const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: Launch
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions(), pullRequests)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
 
 const REPORTS = {
   reportPath,
@@ -272,7 +272,7 @@ function byEvent(made: MergeBench): Record<string, unknown>[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return launchTasks(LAUNCH_BUS.launches(made.db)).map(keyOf)
+  return launchTasks(LAUNCH_BUS.launches(made.db), Date.now).map(keyOf)
 }
 
 function launchRows(made: MergeBench, cardId: number): number {
@@ -1080,6 +1080,7 @@ describe('the launch node', () => {
         return 5150 + spawned.length
       },
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => {
         sessions += 1
@@ -1485,6 +1486,7 @@ function ladderWorld(made: MergeBench, handoffState: { brief: string, approved: 
       return 4242
     },
     pgidOf: () => 4242,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => `sess-${LADDER_CARD}`,
     envOf: () => ({}),
@@ -1831,6 +1833,7 @@ describe('what a launched session left behind', () => {
         return 5151
       },
       pgidOf: () => 5151,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => 'sess-next',
       envOf: () => ({}),
@@ -2092,6 +2095,7 @@ describe('the launch node picks the next card when one ends', () => {
         return 4000 + spawned.length
       },
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => `fresh-${++uuids}`,
       envOf: () => ({}),
@@ -2147,7 +2151,7 @@ describe('the launch node picks the next card when one ends', () => {
   it('a session that ended with its pull request resumes into the card the node picks, and a colliding card starts fresh', () => {
     const node = nodeOn(queuedBehindTheEndingCard())
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, (endingCard, endingCardId) => node.nextCard(endingCard, endingCardId))
+    const taking = new SessionTaking(starter, (endingCard, endingCardId) => node.nextCard(endingCard, endingCardId), Date.now)
     const first = startedOf(taking.start({ cardId: ENDING, lane: null }))
     spawned[0]!.exit(0, null)
     expect(startedOf(taking.start({ cardId: COLLIDING, lane: null })).session).not.toBe(first.session)
@@ -2162,7 +2166,7 @@ describe('the launch node picks the next card when one ends', () => {
     const taking = new SessionTaking(starter, (_ending, endingCardId) => {
       asked.push(endingCardId)
       return endingCardId === ENDING ? continueInto(COMPATIBLE) : endingCardId === COMPATIBLE ? continueInto(SECOND_COMPATIBLE) : { kind: 'exit', reason: 'context-line' }
-    })
+    }, Date.now)
     const first = startedOf(taking.start({ cardId: ENDING, lane: null }))
     spawned[0]!.exit(0, null)
     const second = startedOf(taking.start({ cardId: COMPATIBLE, lane: null }))
@@ -2178,7 +2182,7 @@ describe('the launch node picks the next card when one ends', () => {
 
   it('a freed session is taken once: the next card the decision names starts fresh', () => {
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE))
+    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE), Date.now)
     const first = startedOf(taking.start({ cardId: ENDING, lane: null }))
     spawned[0]!.exit(0, null)
     expect(startedOf(taking.start({ cardId: COMPATIBLE, lane: null })).session).toBe(first.session)
@@ -2213,7 +2217,7 @@ describe('the launch node picks the next card when one ends', () => {
 
   it('a continuation of the same card goes through the wrapped starter and frees its session too', () => {
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, (_ending, endingCardId) => endingCardId === ENDING ? continueInto(COMPATIBLE) : null)
+    const taking = new SessionTaking(starter, (_ending, endingCardId) => endingCardId === ENDING ? continueInto(COMPATIBLE) : null, Date.now)
     const continued = startedOf(taking.continueFrom({ cardId: ENDING, lane: null }, { ...ending, worktree: treeOf(ENDING) }))
     expect(spawned[0]!.cwd).toBe(treeOf(ENDING))
     spawned[0]!.exit(0, null)
@@ -2311,7 +2315,7 @@ describe('the launch node picks the next card when one ends', () => {
 
   it('of two freed sessions that both fit the next card, the most recently freed one is taken', () => {
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE))
+    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE), Date.now)
     startedOf(taking.start({ cardId: ENDING, lane: null }))
     const later = startedOf(taking.start({ cardId: HOLDER, lane: null }))
     spawned[0]!.exit(0, null)

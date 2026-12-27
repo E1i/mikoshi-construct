@@ -103,6 +103,7 @@ describe('the launch node is given a repository', () => {
       base: () => 'b'.repeat(40),
       spawnDetached: run => spawned.push(run) + PID,
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => 's',
       envOf: () => ({}),
