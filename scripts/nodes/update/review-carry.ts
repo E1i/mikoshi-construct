@@ -1,4 +1,4 @@
-import type { GitRunner } from '../../ladder/sketch.js'
+import type { GitRead } from '../../ports/git.js'
 import { pairMarkers } from '../../ladder/sketch.js'
 
 export type ReviewCarry
@@ -13,7 +13,7 @@ function lines(output: string): string[] {
   return output.split('\n').filter(line => line !== '')
 }
 
-function succeeds(git: GitRunner, args: string[]): boolean {
+function succeeds(git: GitRead, args: string[]): boolean {
   try {
     git(args)
     return true
@@ -23,7 +23,7 @@ function succeeds(git: GitRunner, args: string[]): boolean {
   }
 }
 
-function uncleanMerge(git: GitRunner, merge: string): string | undefined {
+function uncleanMerge(git: GitRead, merge: string): string | undefined {
   const parents = lines(git(['rev-list', '--parents', '-n', '1', merge]))[0]?.split(' ').slice(1) ?? []
   if (parents.length !== 2)
     return `merge ${short(merge)} has ${parents.length} parents, not 2`
@@ -38,7 +38,7 @@ function uncleanMerge(git: GitRunner, merge: string): string | undefined {
   return merged === tree ? undefined : `merge ${short(merge)} holds tree ${short(tree)}, not the ${short(merged)} git merge-tree gives its parents`
 }
 
-export function reviewCarry(git: GitRunner, from: string, to: string, main: string): ReviewCarry {
+export function reviewCarry(git: GitRead, from: string, to: string, main: string): ReviewCarry {
   const refused = (why: string): ReviewCarry => ({ ok: false, reason: `the review of ${short(from)} does not carry to ${short(to)}: ${why}; review again` })
   if (!succeeds(git, ['merge-base', '--is-ancestor', from, to]))
     return refused(`${short(from)} is not an ancestor of ${short(to)}`)

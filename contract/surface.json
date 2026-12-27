@@ -41,6 +41,16 @@
         "lanes": {
           "type": "string"
         },
+        "mutationMinutes": {
+          "type": "string"
+        },
+        "mutations": {
+          "options": [
+            "ci",
+            "off"
+          ],
+          "type": "enum"
+        },
         "plain": {
           "type": "boolean"
         },
@@ -2285,6 +2295,18 @@
       ],
       "json": false,
       "unknownFlag": "strict parseArgs"
+    },
+    "decisions:drop": {
+      "entries": [
+        "scripts/cli/decisions-drop-root.ts"
+      ],
+      "exits": [],
+      "flags": [
+        "reason",
+        "yes"
+      ],
+      "json": false,
+      "unknownFlag": "not read"
     },
     "declarations:update": {
       "entries": [

@@ -204,25 +204,13 @@ export interface FakeWaitLiftProduct {
   decisionsAt: (db: DatabaseSync, at: Date) => readonly BoundDecision[]
   pathsOutsideTheBody: (db: DatabaseSync, card: number, named: string | readonly string[]) => string[]
   launchGenerationOf: (db: DatabaseSync, card: number) => string | null
-  liftOfAnUnliftedWait?: WaitLiftParts['liftOfAnUnliftedWait']
+  unliftedWaitRows?: WaitLiftParts['unliftedWaitRows']
 }
-
-const STATES_A_LIFTED_STOP_QUEUES: readonly (string | undefined)[] = ['stopped', QUEUED]
 
 export function waitLiftPartsOnFakeStore(rejection: RejectionClass, db: DatabaseSync, clock: () => Date, product: FakeWaitLiftProduct): WaitLiftParts {
   const store = new BusFakeStore(db, rejection)
   const tasks = new TaskQueueFake(store, {})
   const latestVerdict = (type: EventType, pr: number, head: string): unknown => store.events({ types: [type], pr, head }).at(-1)?.data?.verdict
-  const taskAfterALiftedStop = ({ card, pr, actor, event }: Parameters<WaitLiftParts['taskAfterALiftedStop']>[0]): ReturnType<WaitLiftParts['taskAfterALiftedStop']> => {
-    if (!STATES_A_LIFTED_STOP_QUEUES.includes(product.cardsOf(db).cardsWithAState().get(card)))
-      return null
-    if (actor?.startsWith('worker:answer:') === true) {
-      const head = pr === null ? null : currentHeadIn(store, pr)
-      return { queue: 'answer', cardId: card, ...(pr === null ? {} : { pr }), ...(head === null ? {} : { head }), stop: event }
-    }
-    const generation = product.launchGenerationOf(db, card)
-    return generation === null ? null : { queue: 'launch', cardId: card, generation }
-  }
   return {
     waits: {
       events: query => store.events(query),
@@ -245,10 +233,10 @@ export function waitLiftPartsOnFakeStore(rejection: RejectionClass, db: Database
       return product.decisionsAt(db, clock()).some(each => each.cards.includes(card) && recorded.includes(each.decisionId))
     },
     unmergedDependencies: card => tasks.unmergedDependenciesOf(product.mergedCards(db), card),
-    liftOfAnUnliftedWait: product.liftOfAnUnliftedWait ?? (() => null),
+    unliftedWaitRows: product.unliftedWaitRows ?? [],
     cardMerged: card => product.mergedCards(db).includes(card) || store.events({ types: [MERGE_DONE], card }).length > 0,
     pathsOutsideTheTouches: (card, paths) => product.pathsOutsideTheBody(db, card, paths),
-    taskAfterALiftedStop,
+    launchGenerationOf: card => product.launchGenerationOf(db, card),
     holds: product.holdsOf(db),
   }
 }

@@ -3,6 +3,8 @@
   "layer": "policy",
   "paths": [
     "scripts/policy/policy.ts",
+    "scripts/policy/decisions-drop.ts",
+    "scripts/policy/decisions-in-use.ts",
     "scripts/policy/morse/",
     "scripts/policy/port-starts.ts",
     "scripts/policy/question-decider.ts",
@@ -24,6 +26,8 @@
   "shared": [],
   "contract": [
     "scripts/core/push-policy.ts",
+    "scripts/policy/decisions-drop.ts",
+    "scripts/policy/decisions-in-use.ts",
     "scripts/policy/morse/predict.ts",
     "scripts/policy/morse/rules.ts",
     "scripts/policy/policy.ts",

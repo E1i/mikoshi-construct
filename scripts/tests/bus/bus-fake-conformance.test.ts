@@ -1422,6 +1422,7 @@ describe('the window buses of the fake answer as the real ones', () => {
   it('the request port carries the limits and the writes of the bus itself, never a copy of them', () => {
     expect(REAL_REQUESTS).toMatchObject({ reviewRounds: RULE_READS.reviewRounds, failuresToStop: queueModule.FAILURES_TO_STOP, windowActor: ROLE_BUS.windowActor, ownerWaits: { openOwnerWait: LAUNCH_BUS.ownerWait } })
     expect([REAL_REQUESTS.queueTask, REAL_REQUESTS.ownerWaits.closeOwnerWait]).toEqual([queueModule.queueTask, closeOwnerWait])
+    expect(FAKE_REQUESTS.queues).toEqual(REAL_REQUESTS.queues)
   })
 
   beforeEach(() => {

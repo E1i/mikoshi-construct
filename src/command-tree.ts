@@ -126,6 +126,8 @@ const attach = withKnownFlags(defineCommand({
     lanes: { type: 'string', description: 'How many parallel lanes the bus runs, recorded in .construct/attach.json' },
     serve: { type: 'string', description: 'The command that brings the server up for a browser witness; needs --serveUrl' },
     serveUrl: { type: 'string', description: 'The URL that answers once the server is up; needs --serve' },
+    mutations: { type: 'enum', options: MUTATIONS_RUNS, description: 'Mutation testing in the CI: ci | off; ci writes one workflow a person commits (default: off)' },
+    mutationMinutes: { type: 'string', description: 'How many minutes the mutations of a pull request may take (default: 15)' },
     yes: { type: 'boolean', alias: 'y', description: 'Non-interactive: skip the confirmation; needs --harness', default: false },
     entry: { type: 'boolean', description: 'Print the entry protocol the agent follows to propose one harness; reads and writes nothing', default: false },
     upgrade: { type: 'boolean', description: 'Rewrite the carriers to this version and add the browser lab exclusion to the local settings; data, handoff and bus stay', default: false },
@@ -139,7 +141,7 @@ const attach = withKnownFlags(defineCommand({
         return
       }
       const prompter = isTTY(process.stdout) && process.stdin.isTTY === true ? createClackPrompter(console.lore) : undefined
-      const options = { dir: args.dir, harness: args.harness, requiredCheck: args.requiredCheck, ai: args.ai, lanes: args.lanes, serve: args.serve, serveUrl: args.serveUrl, yes: args.yes }
+      const options = { dir: args.dir, harness: args.harness, requiredCheck: args.requiredCheck, ai: args.ai, lanes: args.lanes, serve: args.serve, serveUrl: args.serveUrl, mutations: args.mutations, mutationMinutes: args.mutationMinutes, yes: args.yes }
       const result = args.upgrade ? await runAttachUpgrade(console, options, prompter) : await runAttach(console, options, prompter)
       process.exitCode = attachExitOf(result)
     }
