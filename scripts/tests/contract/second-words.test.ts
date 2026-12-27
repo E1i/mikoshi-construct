@@ -14,7 +14,6 @@ const SOURCE_FILE = /\.[cm]?[jt]s$/
 const GIT_PORT = 'scripts/ports/git.ts'
 
 const SECOND_WORDS: readonly Place[] = [
-  { word: 'InForceDecision', file: 'scripts/policy/decisions/index.ts' },
   { word: 'PidAlive', file: 'scripts/nodes/launch/session-stops.ts' },
   { word: 'PidAlive', file: 'scripts/supervisor/recorded-worker.ts' },
   { word: 'isAlive', file: 'scripts/quality/lock.ts' },
@@ -22,6 +21,7 @@ const SECOND_WORDS: readonly Place[] = [
 ]
 
 const DECISION_RECORDER = 'recordDecision'
+const SECOND_TYPE_OF_A_DECISION_IN_FORCE = 'InForceDecision'
 
 const CI_AND_BUS_READ_WORDS = ['BusReadOnlyPort', 'BusReader', 'CiState']
 const WORDS_WITH_NO_ROW_LEFT = {
@@ -38,7 +38,7 @@ const OWNERS: Readonly<Record<string, string>> = {
   [DECISION_RECORDER]: 'scripts/policy/decisions/index.ts',
 }
 
-const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, DECISION_RECORDER])
+const WATCHED: ReadonlySet<string> = new Set([...SECOND_WORDS.map(({ word }) => word), ...Object.values(WORDS_WITH_NO_ROW_LEFT).flat(), ...CI_AND_BUS_READ_WORDS, DECISION_RECORDER, SECOND_TYPE_OF_A_DECISION_IN_FORCE])
 
 function declaredName(node: ts.Node): ts.Node | undefined {
   if (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
@@ -109,6 +109,10 @@ describe('the second words of a concept', () => {
       .toEqual([{ word: DECISION_RECORDER, file: 'scripts/policy/decisions/index.ts' }])
   })
 
+  it('a decision in force has no second type name left in the code', () => {
+    expect(watchedWordsUnder(REPO_ROOT).filter(({ word }) => word === SECOND_TYPE_OF_A_DECISION_IN_FORCE)).toEqual([])
+  })
+
   it.each(Object.entries(WORDS_WITH_NO_ROW_LEFT))('%s has no second word left in the code', (_concept, words) => {
     expect(secondWordsUnder(REPO_ROOT).filter(place => words.includes(place.split(':')[0]!))).toEqual([])
   })
@@ -132,12 +136,14 @@ describe('the second words of a concept', () => {
       'scripts/ports/hands-on.ts': 'export type { GitRunner } from \'./git.js\'\n',
       'scripts/quality/lock.ts': 'export { pidAlive as isAlive }\n',
       'scripts/ports/main-merge.ts': 'export interface TreeGit {}\n',
+      'scripts/policy/live.ts': 'export type InForceDecision = ScopedDecision\n',
       'src/new.ts': 'export function recordDecision() {}\nexport const portGit = 1\nexport class WindowRequests {}\n',
       'src/session.ts': 'export function isSessionAlive() {}\nexport const sessionLiveness = 1\n',
     })).toEqual([
       'GitRun: scripts/ports/worktree.ts',
       'GitRunner: scripts/ladder/sketch.ts',
       'GitRunner: scripts/ports/hands-on.ts',
+      'InForceDecision: scripts/policy/live.ts',
       'TreeGit: scripts/ports/main-merge.ts',
       'WindowRequests: src/new.ts',
       'isAlive: scripts/quality/lock.ts',

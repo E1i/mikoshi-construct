@@ -1,6 +1,6 @@
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { SHARD_REVOKED } from '../core/events.js'
 import type { DecisionsInForce, ShardRules, WindowShardRules } from '../core/rule-reads.js'
-import type { InForceDecision } from './decisions/index.js'
 import { SHARD_EXPIRED } from '../core/events.js'
 import { decisionCommand, lapsed, termOf, visibleToCard } from './decisions/decisions.js'
 import { inForceDecisions } from './decisions/index.js'
@@ -127,12 +127,12 @@ export function expiredWindowShards(reads: WindowShardRules, now: Date, actor: s
 
 interface HeldDecisions {
   at: number
-  decisions: InForceDecision[]
+  decisions: ScopedDecision[]
 }
 
 const heldDecisions = new WeakMap<DecisionsInForce, HeldDecisions>()
 
-export function decisionsInForceAt(decisions: DecisionsInForce, now: Date): InForceDecision[] {
+export function decisionsInForceAt(decisions: DecisionsInForce, now: Date): ScopedDecision[] {
   const held = heldDecisions.get(decisions)
   if (held !== undefined && held.at === now.getTime())
     return held.decisions
@@ -165,11 +165,11 @@ export function shardActive(reads: Pick<ShardRules, 'shardUsedByRun'>, run: stri
   return reads.shardUsedByRun(run)
 }
 
-function covers(under: unknown, decisions: readonly InForceDecision[]): under is number | null {
+function covers(under: unknown, decisions: readonly ScopedDecision[]): under is number | null {
   return under === null || (typeof under === 'number' && decisions.some(decision => decision.decisionId === under))
 }
 
-export function unspentShard(reads: Pick<ShardRules, 'unspentShardRows'>, cardId: number, pr: number | null, decisions: readonly InForceDecision[] = []): UnspentShard | null {
+export function unspentShard(reads: Pick<ShardRules, 'unspentShardRows'>, cardId: number, pr: number | null, decisions: readonly ScopedDecision[] = []): UnspentShard | null {
   for (const row of reads.unspentShardRows(cardId, pr)) {
     if (typeof row.id === 'string' && covers(row.under, decisions))
       return { id: row.id, under: row.under }

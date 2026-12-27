@@ -1,4 +1,4 @@
-import type { InForceDecision } from './decisions/index.js'
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { ImportBinding, PatchSide } from './port-starts.js'
 import { readBodyCard } from '../../src/card/grammar.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
@@ -63,7 +63,7 @@ export interface MergeFacts {
   shardActive: boolean
   shardUnder: number | null
   windowShard: string | null
-  decisions: readonly InForceDecision[]
+  decisions: readonly ScopedDecision[]
   weightsAtHead?: string | null
 }
 
@@ -463,7 +463,7 @@ function ownerPathOf(facts: MergeFacts): string | undefined {
   return facts.files.find(file => meetsAny(file, globs))
 }
 
-export function ownerPrDecisionOf(decisions: readonly InForceDecision[]): number | null {
+export function ownerPrDecisionOf(decisions: readonly ScopedDecision[]): number | null {
   return decisions.find(decision => decision.decisionId === OWNER_PR_MERGED_BY_THE_BUS)?.decisionId ?? null
 }
 

@@ -7,6 +7,7 @@ import type { SliceParentsBackfill } from '../core/card-bodies.js'
 import type { CardDecisionSources } from '../core/card-decisions.js'
 import type { CardBus, CardReads, OpenDecisionWait } from '../core/card-reads.js'
 import type { OnAConnection } from '../core/card-wait-rows.js'
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
 import type { CardTransitions, HolderStart, Lease, PullHead } from '../core/lease.js'
@@ -30,7 +31,6 @@ import type { DriftWatch } from '../nodes/merge/weights-drift.js'
 import type { UpdateSourceParts } from '../nodes/update/update-candidates.js'
 import type { DerivedHolds, ThresholdSet } from '../nodes/update/update-executor.js'
 import type { WitnessParts } from '../nodes/witness/witness-candidates.js'
-import type { InForceDecision } from '../policy/decisions/index.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GhCaller } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
@@ -520,7 +520,7 @@ function reduceRoles(db: BusConnection): void {
     BUS_CONTRACT.reduceProjection(db, projection)
 }
 
-const decisionsAt = (db: BusConnection, ts: string): InForceDecision[] => decisionsInForceAt(decisionsInForceOn(db), new Date(ts))
+const decisionsAt = (db: BusConnection, ts: string): ScopedDecision[] => decisionsInForceAt(decisionsInForceOn(db), new Date(ts))
 
 const MERGED_PR_STATE = 'merged'
 
