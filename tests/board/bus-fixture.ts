@@ -14,6 +14,7 @@ CREATE TABLE decisions (decision_id INTEGER PRIMARY KEY, text TEXT NOT NULL, sco
 CREATE TABLE heartbeats (process TEXT NOT NULL, type TEXT NOT NULL, ts TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (process, type));
 CREATE TABLE projection_watermarks (projection TEXT PRIMARY KEY, through_event_id INTEGER NOT NULL);
 CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, answer TEXT, opened_at TEXT NOT NULL, event_id INTEGER NOT NULL);
+CREATE TABLE mutation_records (id TEXT PRIMARY KEY, file TEXT NOT NULL, line INTEGER NOT NULL, operator TEXT NOT NULL, source TEXT NOT NULL, replacement TEXT NOT NULL, card_id INTEGER NOT NULL, pr INTEGER NOT NULL, release TEXT, module TEXT, state TEXT NOT NULL, event_id INTEGER NOT NULL, reason TEXT, run INTEGER);
 `
 
 const CARD_STATE_EVENT = 'card.state'
