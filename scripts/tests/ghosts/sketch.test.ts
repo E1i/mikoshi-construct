@@ -1,4 +1,4 @@
-import type { GitRunner } from '../../ladder/sketch.js'
+import type { GitRead } from '../../ports/git.js'
 import { describe, expect, it } from 'vitest'
 import { describeSketch, pairMarkers, parseSketch, rangeDiffVerdict } from '../../ladder/sketch.js'
 
@@ -41,7 +41,7 @@ const APPROVED = 'a'.repeat(40)
 const LAUNCHED = 'b'.repeat(40)
 const MAIN = 'c'.repeat(40)
 
-function fakeGit(overrides: Record<string, string | Error>): GitRunner {
+function fakeGit(overrides: Record<string, string | Error>): GitRead {
   return (args) => {
     const answer = overrides[args[0]]
     if (answer instanceof Error)
