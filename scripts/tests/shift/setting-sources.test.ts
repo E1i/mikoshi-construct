@@ -56,6 +56,7 @@ function launchArgv(): string[] {
       return 4242
     },
     pgidOf: () => 4242,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => SESSION,
     envOf: () => ({}),

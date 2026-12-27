@@ -33,7 +33,7 @@ import { FENCED_SESSION } from '../../nodes/launch/fenced-session.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { killQuietly, pathTokens, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
+import { killQuietly, pathTokens, psIdentity, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
@@ -43,6 +43,7 @@ import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
@@ -67,6 +68,7 @@ const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions())
+const table = new OsProcessTable()
 const bodiesFileAt = (busPath: string): CardBodiesFile => cardBodiesOn(readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)(busPath))
 
 function busStarterPorts(busPath: string): StarterPorts {
@@ -197,7 +199,8 @@ function realStarter(root: string, shiftClaude: string | undefined, cardId: numb
       groups.push(pid)
       return pid
     },
-    pgidOf: psPgid,
+    pgidOf: pid => psPgid(pid, table),
+    identityOf: pid => psIdentity(pid, table),
     kill: killQuietly,
     uuid: () => `session-${cardId}`,
     envOf: (cardId, stamp) => ({ ...sessionEnv(claudeClient, env, cardId), ...heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp) }),
@@ -268,7 +271,7 @@ describe('the launch queue', () => {
     const admitted = runAdmit({ file, dir: process.cwd(), dryRun: false, autoConfirm: true, parkingRoot: parking, contourMap: path.join(root, 'contour-map.json'), decisions: new InMemoryDecisions([]), events: busCardEvents(bench.db), cardStates: () => cardStatesOfTheBus(bench.db), admissions: busCardAdmissions(bench.db) })
     expect(admitted.status).toBe('admitted')
     expect(eventsOf(bench.db, 'card.waiting')).toEqual([{ depends: [900, 901], code: 'depends', detail: expect.stringContaining('#900, #901 not merged, the bus lifts it by') }])
-    const candidate = (): boolean => launchCandidates(LAUNCH_BUS.launches(bench.db), () => false).some(each => each.cardId === 1124)
+    const candidate = (): boolean => launchCandidates(LAUNCH_BUS.launches(bench.db), () => false, Date.now).some(each => each.cardId === 1124)
     const launchQueued = (): boolean => bench.db.prepare(`SELECT 1 FROM tasks WHERE queue = 'launch' AND card_id = 1124 AND state = 'queued'`).get() !== undefined
     bench.tick()
     expect([candidate(), launchQueued()]).toEqual([false, false])
@@ -316,7 +319,7 @@ describe('the launch queue', () => {
 
     expect(taskState(bench.db, launch(915))).toBeUndefined()
     expect(launchableCard(LAUNCH_BUS.launches(bench.db), 915)).toBeNull()
-    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), () => false).map(each => each.cardId)).not.toContain(915)
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), () => false, Date.now).map(each => each.cardId)).not.toContain(915)
     expect(taskState(bench.db, launch(916))).toMatchObject({ state: 'queued' })
     bench.close()
   })
@@ -554,7 +557,7 @@ describe('the launch queue', () => {
     launchedWithPr(bench, 1290, 1087)
     bench.gitHub.close(1087, false)
     bench.tick()
-    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), undefined, Date.now)).toEqual([])
 
     readmitted(bench, 1290)
     expect(taskState(bench.db, launch(1290, 'again-1290'))).toMatchObject({ state: 'queued' })
@@ -567,7 +570,7 @@ describe('the launch queue', () => {
     launchedWithPr(bench, 1229, 1064)
 
     readmitted(bench, 1229)
-    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), undefined, Date.now)).toEqual([])
     expect(taskState(bench.db, launch(1229, 'again-1229'))).toBeUndefined()
     bench.close()
   })
@@ -706,6 +709,7 @@ describe('the launch queue', () => {
         return 5151
       },
       pgidOf: () => 5151,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => `sess-${cardId}`,
       envOf: () => ({}),
@@ -752,7 +756,7 @@ describe('the launch queue', () => {
     expect(held.spawned).toEqual([])
     expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault', paths: ['scripts/core/report.ts'] })
     bench.tick()
-    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), undefined, Date.now)).toEqual([])
     bench.close()
   })
 
@@ -794,9 +798,9 @@ describe('the launch queue', () => {
     const card = (outcome as Extract<LaunchOutcome, { kind: 'started' }>).card
     await written(stub.argsFile)
     expect(card.pid).not.toBe(process.pid)
-    expect(psPgid(card.pid)).toBe(card.pid)
+    expect(psPgid(card.pid, table)).toBe(card.pid)
     expect(card.pgid).toBe(card.pid)
-    expect(psPgid(card.pid)).not.toBe(psPgid(process.pid))
+    expect(psPgid(card.pid, table)).not.toBe(psPgid(process.pid, table))
     expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch', factoryText) }])
     expect(taskState(bench.db, launch(920))).toMatchObject({ state: 'completed' })
     bench.tick()
@@ -1104,7 +1108,7 @@ describe('the launch queue', () => {
 
     expect(taskState(bench.db, launch(1186))).toMatchObject({ state: 'queued' })
     expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1186)).toBeNull()
-    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), undefined, Date.now)).toEqual([])
     bench.close()
   })
 

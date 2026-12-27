@@ -53,7 +53,7 @@ export type OverlapCatch = (cardId: number, generation: string) => void
 
 export interface StartableCard { cardId: number, admittedTs: string, hold: StartableHold }
 
-export function startableCards(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere()): StartableCard[] {
+export function startableCards(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere()): StartableCard[] {
   const view = queuedView(launches, treeLive, now(), shared, true)
   return view.queued
     .filter(life => view.unsatisfied(life.depends).length === 0)
@@ -98,7 +98,7 @@ function logSkips(launches: LaunchRepository, onSkip: LaunchCatch['skipped'], ve
   }
 }
 
-export function launchCandidates(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number = Date.now, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere(), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
+export function launchCandidates(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere(), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
   const lives = withAssignedLanes(launches, cardLives(launches))
   const inScope = releaseScopeOf(launches, lives)
   const laneLimit = lanes()
@@ -165,12 +165,12 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
   return chosen
 }
 
-export function launchTasks(launches: LaunchRepository, onOverlap?: OverlapCatch, host?: LaunchHost): QueuedLaunch[] {
-  return launchCandidates(launches, undefined, undefined, onOverlap, undefined, host?.lanes, host?.machine, host?.thermal).map(({ cardId, generation }) => ({ queue: 'launch', cardId, generation }))
+export function launchTasks(launches: LaunchRepository, now: () => number, onOverlap?: OverlapCatch, host?: LaunchHost): QueuedLaunch[] {
+  return launchCandidates(launches, undefined, now, onOverlap, undefined, host?.lanes, host?.machine, host?.thermal).map(({ cardId, generation }) => ({ queue: 'launch', cardId, generation }))
 }
 
 export const launchLeaseOrder = (launches: LaunchRepository, lives = cardLives(launches)): { onePerCard: boolean, firstCards: number[] } => ({ onePerCard: false, firstCards: START_PICK.firstLeases([...cardSet(launches, OPEN_LAUNCHES)], cardId => lives.get(cardId)?.priority ?? null) })
 
-export function launchSource<Bus>(launchesOf: (bus: Bus) => LaunchRepository): { queue: 'launch', enqueue: (bus: Bus) => QueuedLaunch[] } {
-  return { queue: 'launch', enqueue: bus => launchTasks(launchesOf(bus)) }
+export function launchSource<Bus>(launchesOf: (bus: Bus) => LaunchRepository, now: () => number): { queue: 'launch', enqueue: (bus: Bus) => QueuedLaunch[] } {
+  return { queue: 'launch', enqueue: bus => launchTasks(launchesOf(bus), now) }
 }

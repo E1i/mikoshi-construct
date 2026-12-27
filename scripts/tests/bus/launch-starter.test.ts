@@ -148,6 +148,7 @@ function heldTree(changed: string[], overrides: Partial<StarterPorts> = {}): { s
       return 4242
     },
     pgidOf: pid => pid,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => 'sess-next',
     envOf: () => ({}),
@@ -585,6 +586,7 @@ function launchOnContract(touches: string[], ownerPlan: { path: string, plan: st
       return 4242
     },
     pgidOf: () => 4242,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => `session-${SANDBOX_CARD}`,
     envOf: () => ({}),
@@ -663,6 +665,7 @@ function launchOnTheBus(closure: string[], ownerPlan: OwnerPlanned[]) {
       return 4343
     },
     pgidOf: () => 4343,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => `sess-${cardId}`,
     envOf: () => ({}),

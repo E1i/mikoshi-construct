@@ -31,6 +31,7 @@ import { messageOf } from '../../core/errors.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
 import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
@@ -45,6 +46,7 @@ import { ghApi } from '../../ports/github.js'
 import { HOST_THERMAL } from '../../ports/host-thermal.js'
 import { realIsolationReader } from '../../ports/isolation.js'
 import { prepareTree, readyForSession } from '../../ports/prepare-tree.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { cardSessionOverlay, cardSizeIn, clientCommand, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
@@ -56,7 +58,7 @@ import { stampLogOutput } from '../../supervisor/stamp.js'
 import { LAUNCH_NODE } from '../node-rows.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
 import { LAUNCH_LOG_PREFIX } from './lane-assign.js'
-import { gitChangedPaths, killQuietly, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
+import { gitChangedPaths, killQuietly, psIdentity, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
 import { LEGACY_REASON, WITHDRAW_LEGACY_FLAG, withdrawLegacyLaunchTasks } from './launch-withdraw.js'
 import { LaunchDuty } from './launch-worker.js'
 import { renderPrompt } from './prompt.js'
@@ -291,7 +293,7 @@ export interface TakingParts {
 }
 
 export function takingParts(run: Pick<LaunchRun, 'starter' | 'continuer' | 'taking'>, nextCard: NextCardOf): TakingParts {
-  const taking = run.taking === undefined ? null : new SessionTaking(run.taking, nextCard)
+  const taking = run.taking === undefined ? null : new SessionTaking(run.taking, nextCard, Date.now)
   return { starter: taking ?? run.starter, continuer: taking ?? run.continuer }
 }
 
@@ -352,6 +354,7 @@ export class CutTreeOrigins {
 
 export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, bodyOf: CardBodyReader = () => null, cardSessions: (cardId: number) => string[] = () => [], installed: string | null = installedPackage(), busPath: string = busPathOf(env, os.homedir(), repo), prepare: TreePreparer = prepareTree, origins: CutTreeOrigins = new CutTreeOrigins(), decisionsOf: (cardId: number) => string[] = () => [], programs: Programs = processPrograms): StarterPorts {
   const taskStart = taskStartCommand(installed)
+  const table = new StoredProcessTable(machineProcesses())
   return {
     client,
     read: bodyOf,
@@ -368,7 +371,8 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
         console.error(`${PREFIX}card session in ${detached.cwd}: ${unprepared}`)
       return spawnDetached(detached, programs)
     },
-    pgidOf: psPgid,
+    pgidOf: pid => psPgid(pid, table),
+    identityOf: pid => psIdentity(pid, table),
     kill: killQuietly,
     uuid,
     envOf: (cardId, stamp) => ({ ...sessionEnv(client, env, cardId, cardSessionOverlay(repo, env, cardSizeIn(bodyOf(cardId)))), ...launchSessionEnv(cardId, stamp), ...HTTPS_ORIGIN_ENV }),

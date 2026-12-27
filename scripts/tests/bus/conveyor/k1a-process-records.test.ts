@@ -20,7 +20,7 @@ import { Rejection } from '../../../core/stored-event.js'
 import { realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
-import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
+import { psIdentity, psPgid, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
@@ -233,7 +233,7 @@ class RealSessionStarter implements CardStarter {
 
   constructor(private readonly root: string) {}
 
-  readonly identify = (pid: number): ProcessIdentity | null => ShiftCardStarter.prototype.identify(pid)
+  readonly identify = (pid: number): ProcessIdentity | null => psIdentity(pid, table)
 
   start(_card: QueuedCard, ended?: ChildExit): CardStart {
     const pid = spawnDetached({ command: 'sh', args: ['-c', 'sleep 1; exit 5'], cwd: this.root, env: process.env, input: '', log: path.join(this.root, 'session.log'), ended: (exit, signal) => {
@@ -242,7 +242,7 @@ class RealSessionStarter implements CardStarter {
     } })
     groups.push(pid)
     this.identity = identityOf(table.snapshot(), pid)
-    return { kind: 'started', card: { session: 'session-k1a', worktree: this.root, branch: 'feat/k1a', base: 'f'.repeat(40), pid, pgid: psPgid(pid) } }
+    return { kind: 'started', card: { session: 'session-k1a', worktree: this.root, branch: 'feat/k1a', base: 'f'.repeat(40), pid, pgid: psPgid(pid, table) } }
   }
 
   stop(card: StartedCard): void {

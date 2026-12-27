@@ -155,6 +155,6 @@ describe('startOrder', () => {
     start(db, 1)
     admit(db, 2, 'src/b.ts')
     admit(db, 3, 'src/a.ts', 'p0')
-    expect(launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)).toEqual([2])
+    expect(launchCandidates(LAUNCH_BUS.launches(db), () => false, Date.now).map(candidate => candidate.cardId)).toEqual([2])
   })
 })
