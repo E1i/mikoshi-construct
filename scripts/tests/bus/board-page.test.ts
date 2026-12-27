@@ -213,6 +213,7 @@ const SLOT_ENDS: Record<string, string> = {
   flow: '\n</section>',
   backlog: '</div>\n<div class="scroll"',
   rows: '\n</table>',
+  gaps: '</div></section>',
   status: '</footer>',
   subtitle: '</p></div>\n<div class="head-side"',
 }
@@ -1291,7 +1292,7 @@ describe('board.html', () => {
     before.scroller.scrollTop = 120
     before.scroller.dispatch('scroll')
     before.click('TR', 'card-862')
-    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {} })
+    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {}, gaps: {} })
     const after = boardWindow(html, storage)
     expect(after.location.hash).toBe('#show-queue')
     expect(after.scroller.scrollTop).toBe(120)

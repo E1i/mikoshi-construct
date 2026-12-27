@@ -5,10 +5,17 @@ import { MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED }
 import { GONE_MUTATION, KILLED_MUTATION, MUTATION_CONTRACT, mutationIdOf, OPEN_MUTATION, parseMutation, UNCHECKED_MUTATION } from './mutation-record.js'
 import { payloadOf, reject } from './stored-event.js'
 
+export interface ClosedCount {
+  module: string | null
+  file: string
+  closed: number
+}
+
 export interface MutationRows {
   record: (id: string) => MutationRecord | null
   openRecords: () => MutationRecord[]
   uncheckedRecords: () => MutationRecord[]
+  closedCounts: () => ClosedCount[]
   lastRun: (id: string) => number | null
 }
 
@@ -25,6 +32,7 @@ const RUN_BEFORE_EVERY_OTHER = 0
 const RECORD_COLUMNS = 'file, line, operator, source, replacement, card_id, pr, release, module, state, reason'
 const RECORD_BY_ID = `SELECT ${RECORD_COLUMNS} FROM mutation_records WHERE id = ?`
 const RECORDS_IN_STATE = `SELECT ${RECORD_COLUMNS} FROM mutation_records WHERE state = ? ORDER BY file, line, id`
+const CLOSED_COUNTS = 'SELECT module, file, COUNT(*) AS closed FROM mutation_records WHERE state IN (?, ?) GROUP BY module, file ORDER BY file, module'
 const STANDING = 'SELECT state, run FROM mutation_records WHERE id = ?'
 const RECORDED = `INSERT INTO mutation_records (id, ${RECORD_COLUMNS}, event_id, run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 const SEEN_AGAIN = 'UPDATE mutation_records SET line = ?, card_id = ?, pr = ?, release = ?, module = ?, state = ?, reason = ?, event_id = ?, run = ? WHERE id = ?'
@@ -45,6 +53,7 @@ export function mutationRowsOf(db: DatabaseSync): MutationRows {
     },
     openRecords: () => inState(OPEN_MUTATION),
     uncheckedRecords: () => inState(UNCHECKED_MUTATION),
+    closedCounts: () => (db.prepare(CLOSED_COUNTS).all(KILLED_MUTATION, GONE_MUTATION) as unknown as ClosedCount[]).map(count => ({ ...count })),
     lastRun: id => standingOf(db, id)?.run ?? null,
   }
 }

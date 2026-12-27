@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { boardBusBindingOf } from '../../../../src/commands/board/bus-binding.js'
 import type { goalOf } from '../../../../src/commands/board/goal.js'
-import type { BoardDecisions, boardFactViewsOf, BoardPageBus, LaunchStalls } from '../../../cli/board-page/bus-port.js'
+import type { BoardDecisions, boardFactViewsOf, BoardMutations, BoardPageBus, LaunchStalls } from '../../../cli/board-page/bus-port.js'
 import type { BusContract } from '../../../core/bus-contract.js'
 import type * as cardHold from '../../../core/card-hold.js'
 import type { CardBusEvent, cardReadsOf } from '../../../core/card-reads.js'
@@ -125,6 +125,7 @@ export interface FakeBoardParts {
   factViewsOf: typeof boardFactViewsOf
   openBoard: typeof openBoardRepository
   launch: (db: DatabaseSync) => LaunchStalls
+  mutations: (db: DatabaseSync) => BoardMutations
   contract: BusContract
   openReadOnly: (file: string) => DatabaseSync
   serviceEvents: ReadonlySet<string>
@@ -167,6 +168,7 @@ export function boardPageBusOnFakeStore(Database: StoreDatabase, rejection: Reje
         return stale === null ? { stale, rows: read(), at: storeOf(current).events({ types: READ_PROJECTIONS.decisions!.inOrder }).at(-1)?.id ?? 0 } : { stale }
       }),
       launch: parts.launch(db),
+      mutations: parts.mutations(db),
     }),
     cursorReads: db => ({
       lastEventId: () => storeOf(db).lastEventId(),

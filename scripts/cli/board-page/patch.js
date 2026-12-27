@@ -1,5 +1,5 @@
 (() => {
-  const KEYS = ['id', 'data-svc', 'data-card', 'data-agents', 'data-task', 'data-lane', 'data-slot-queue', 'data-family', 'data-event', 'data-node', 'data-cell', 'data-open']
+  const KEYS = ['id', 'data-svc', 'data-card', 'data-gaps', 'data-agents', 'data-task', 'data-lane', 'data-slot-queue', 'data-family', 'data-event', 'data-node', 'data-cell', 'data-open']
   const keyOf = (node) => {
     if (node.nodeType !== 1)
       return null
