@@ -56,7 +56,7 @@ export interface AdmitOptions {
   cardStates?: CardStatesPort
   admissions?: CardAdmissionsPort
   decisions?: DecisionsPort
-  cardWaits?: CardWaitsPort
+  cardWaits?: BlockingCardsPort
   cardHead?: CardHeadPort
   writeRuns?: boolean
   priorityEdited?: boolean
@@ -74,12 +74,12 @@ function nameFilterTree(base: DirectoryFacts, head: CardTreeReader | null, creat
   }
 }
 
-export interface CardWait {
+export interface BlockingCard {
   card: number
   why: string
 }
 
-export type CardWaitsPort = (cardId: number) => CardWait[]
+export type BlockingCardsPort = (cardId: number) => BlockingCard[]
 
 type RefusedWithReasons = 'invalidTestPattern' | 'sharedCodeMask'
 
@@ -166,15 +166,15 @@ function dependsOnDropped(cardId: number, dropped: readonly number[]): string {
   return `#${cardId} depends on ${named}, dropped in the bus and never merging, so it would wait for ever; take ${named} out of its depends`
 }
 
-interface WaitStep extends CardWait {
+interface BlockingStep extends BlockingCard {
   from: number
 }
 
 const DEPENDS_WHY = 'depends on '
 
-function waitsBackOn(cardId: number, start: number, cardWaits: CardWaitsPort): WaitStep[] | null {
+function waitsBackOn(cardId: number, start: number, cardWaits: BlockingCardsPort): BlockingStep[] | null {
   const seen = new Set<number>()
-  const walk = (from: number): WaitStep[] | null => {
+  const walk = (from: number): BlockingStep[] | null => {
     if (seen.has(from))
       return null
     seen.add(from)
@@ -189,11 +189,11 @@ function waitsBackOn(cardId: number, start: number, cardWaits: CardWaitsPort): W
   return walk(start)
 }
 
-function stepText(step: WaitStep): string {
+function stepText(step: BlockingStep): string {
   return step.why.startsWith(DEPENDS_WHY) ? `#${step.from} ${step.why}` : `#${step.from} waits on #${step.card} (${step.why})`
 }
 
-function waitCycleText(cardId: number, depended: number, chain: readonly WaitStep[]): string {
+function waitCycleText(cardId: number, depended: number, chain: readonly BlockingStep[]): string {
   const none = chain.length === 1 ? 'neither ever moves' : 'none of them ever moves'
   return `#${cardId} depends on #${depended}, and ${chain.map(stepText).join(', ')}, so ${none}; drop the depends or settle #${cardId} first`
 }
@@ -204,7 +204,7 @@ function newlyBound(depends: readonly number[], recorded: RecordedIntake | null)
   return depends.filter(id => !bound.has(id))
 }
 
-function waitCycle(cardId: number, depends: readonly number[], cardWaits: CardWaitsPort | undefined): string | null {
+function waitCycle(cardId: number, depends: readonly number[], cardWaits: BlockingCardsPort | undefined): string | null {
   if (cardWaits === undefined)
     return null
   for (const depended of depends) {
