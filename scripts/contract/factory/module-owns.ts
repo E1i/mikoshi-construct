@@ -737,6 +737,8 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ci/mutants/survivors.ts`,
     `${FACTORY_ROOT}/ci/no-match-reporter.ts`,
     `${FACTORY_ROOT}/ci/prepush.ts`,
+    `${FACTORY_ROOT}/ci/repository-paths.ts`,
+    `${FACTORY_ROOT}/ci/repository-places.ts`,
     `${FACTORY_ROOT}/ci/sandbox-failing.jsonl`,
     `${FACTORY_ROOT}/ci/sandbox-failing.ts`,
     `${FACTORY_ROOT}/ci/sandbox-liveness.ts`,

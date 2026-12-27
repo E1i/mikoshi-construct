@@ -131,10 +131,10 @@ describe('the session gate of an XS or S card has a five-minute budget', () => {
     expect(skippedLines({ sandbox: [], slow: [], budget: { trimmed: [], seconds: 12, limit: SESSION_BUDGET_SECONDS } })[0]).toContain('nothing is left out')
   })
 
-  it('a witness heavier than the budget is still kept, and the other tests fill what is left lightest first', () => {
-    const plan = budgetPlan(['a.test.ts', 'b.test.ts', 'c.test.ts', 'w.test.ts'], ['w.test.ts'], [], { 'a.test.ts': 2, 'b.test.ts': 1, 'c.test.ts': 9, 'w.test.ts': 6 }, 10)
-    expect(plan).toEqual({ kept: ['a.test.ts', 'b.test.ts', 'w.test.ts'], trimmed: ['c.test.ts'], seconds: 9 })
-    expect(budgetPlan(['w.test.ts', 'x.test.ts'], ['w.test.ts'], [], { 'w.test.ts': 400, 'x.test.ts': 0.1 }).kept).toEqual(['w.test.ts'])
+  it('a witness goes before a lighter test, one heavier than the budget is left to CI, and the other tests fill what is left lightest first', () => {
+    const plan = budgetPlan(['a.test.ts', 'b.test.ts', 'c.test.ts', 'w.test.ts'], ['w.test.ts'], [], { 'a.test.ts': 2, 'b.test.ts': 1, 'c.test.ts': 9, 'w.test.ts': 7 }, 10)
+    expect(plan).toEqual({ kept: ['a.test.ts', 'b.test.ts', 'w.test.ts'], trimmed: ['c.test.ts'], seconds: 10 })
+    expect(budgetPlan(['w.test.ts', 'x.test.ts'], ['w.test.ts'], [], { 'w.test.ts': 400, 'x.test.ts': 0.1 })).toEqual({ kept: ['x.test.ts'], trimmed: ['w.test.ts'], seconds: 0.1 })
     expect(budgetPlan(['a.test.ts', 'b.test.ts', 'c.test.ts'], [], [], { 'a.test.ts': 1, 'b.test.ts': 2, 'c.test.ts': 3 }, 4)).toEqual({ kept: ['a.test.ts', 'b.test.ts'], trimmed: ['c.test.ts'], seconds: 3 })
   })
 
