@@ -1,5 +1,5 @@
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeBench } from './merge-bench.js'
@@ -88,7 +88,7 @@ function liveSession(made: MergeBench, root: string): { node: LaunchNodeOnFakeSt
     treeFile: () => null,
   }
   const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'agent', treePr: 'tree-pr' }, ports, {})
-  const processes: ProcessTable = { commandLine: () => live.size === 0 ? null : `sh -c agent ${[...live].at(-1)}`, signalGroup: () => {} }
+  const processes: ProcessControl = { commandLine: () => live.size === 0 ? null : `sh -c agent ${[...live].at(-1)}`, signalGroup: () => {} }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
   return { node, spawned, live }
 }

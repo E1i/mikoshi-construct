@@ -1,5 +1,5 @@
 import type { ChainRow, ChainState } from '../../core/chain.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -40,7 +40,7 @@ function chainRow(dir: string, leader: number | null, pid = leader ?? 1, state: 
   return { dir, card_id: 809, parking: '/parking', sha: MAIN_1, pid, leader, boundary: 1, state }
 }
 
-function fakeTable(commandLine: string | null): { table: ProcessTable, signalled: number[] } {
+function fakeTable(commandLine: string | null): { table: ProcessControl, signalled: number[] } {
   const signalled: number[] = []
   return { table: { commandLine: () => commandLine, signalGroup: leader => signalled.push(leader) }, signalled }
 }
@@ -105,7 +105,7 @@ describe('stopping a running chain before its restart', () => {
 
   it('a chain leader is read only at its recorded pid, so a stranger naming the dir elsewhere is never signalled', () => {
     const signalled: number[] = []
-    const table: ProcessTable = {
+    const table: ProcessControl = {
       commandLine: pid => pid === 4242 ? null : 'node /opt/runner.js /shift/lane-1',
       signalGroup: leader => signalled.push(leader),
     }
@@ -121,7 +121,7 @@ describe('stopping a running chain before its restart', () => {
   })
 
   it('a failed signal is not swallowed', () => {
-    const table: ProcessTable = { commandLine: () => 'node /usr/local/bin/pnpm shift /shift/lane-1 --chain', signalGroup: () => {
+    const table: ProcessControl = { commandLine: () => 'node /usr/local/bin/pnpm shift /shift/lane-1 --chain', signalGroup: () => {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
     } }
     expect(() => stopChain(chainRow('/shift/lane-1', 4242), table)).toThrow('kill ESRCH')

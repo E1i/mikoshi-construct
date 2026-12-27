@@ -1,6 +1,6 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { TreePrPorts } from '../../nodes/launch/tree-pr.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeBench } from '../bus/merge-bench.js'
@@ -171,7 +171,7 @@ describe('the shift report lives in the card tree and the bus collects it', () =
       start: (_card: QueuedCard): CardStart => ({ kind: 'started', card: { session: 's-951', worktree: tree.worktree, branch: 'feat/x', base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }),
       stop: (_card: StartedCard) => {},
     }
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, collected: reportCollector(tree.launchDir), disk: roomy, isolation: sandboxed })
     const controller = new AbortController()
 
