@@ -14,14 +14,14 @@ import * as requests from '../../window/window-requests.js'
 export * from '../../window/window-requests.js'
 
 type RestOf<Arguments extends unknown[], Taken extends unknown[]> = Arguments extends [...Taken, ...infer Rest] ? Rest : never
-type AfterTheTools = RestOf<ConstructorParameters<typeof requests.WindowRequests>, [WindowRequestRepository, () => Date, RequestTools]>
+type AfterTheTools = RestOf<ConstructorParameters<typeof requests.WindowRequestRunner>, [WindowRequestRepository, () => Date, RequestTools]>
 type ContextParts = ConstructorParameters<typeof ContextOverARepository>
 
 export function requestRepositoryOn(db: DatabaseSync, bus: WindowRequestBus): WindowRequestRepository {
   return requests.requestRepositoryOver(bus)(db)
 }
 
-export class WindowRequests extends requests.WindowRequests {
+export class WindowRequests extends requests.WindowRequestRunner {
   constructor(db: DatabaseSync, clock: () => Date, tools: RequestTools, bus: WindowRequestBus, ...rest: AfterTheTools) {
     super(requestRepositoryOn(db, bus), clock, tools, ...rest)
   }
