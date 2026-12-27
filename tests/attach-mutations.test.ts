@@ -244,6 +244,23 @@ describe('attach asks about the mutations', () => {
     expect(workflowOf(unread)).toBe(MINE)
   })
 
+  it('the way out named for a workflow under an unreadable index leads to the workflow in one pass', async () => {
+    const dir = repository()
+    writeWorkflow(dir, MINE)
+    commitWorkflow(dir)
+    git(dir, 'update-index', '--index-version', '4')
+    const { output } = await attach(dir, { mutations: 'ci' })
+    expect(output).toContain(PLAIN_LORE.attachMutationsHeldUnread(MUTATIONS_WORKFLOW_FILE))
+    const named = /git (update-index --index-version \d)/.exec(output)?.[1]
+    expect(named).toBeDefined()
+    git(dir, ...named!.split(' '))
+    rmSync(path.join(dir, MUTATIONS_WORKFLOW_FILE))
+    commitWorkflow(dir)
+    expect((await detach(dir)).result.status).toBe('done')
+    expect((await attach(dir, { mutations: 'ci' })).output).toContain(PLAIN_LORE.attachMutationsToCommit(MUTATIONS_WORKFLOW_FILE))
+    expect(recordOf(dir).mutations?.run).toBe('ci')
+  })
+
   it('the header of the workflow names the record and the command of an attached repository', async () => {
     const dir = await attachedWithCi()
     const header = workflowOf(dir).split('\nname:')[0]!.replaceAll('\n# ', ' ')
