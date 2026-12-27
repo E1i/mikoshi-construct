@@ -3,7 +3,7 @@ import type { LayerMap } from '../core/layer-map.js'
 import type { ProgramResult, Programs } from '../ports/child-process.js'
 import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
 import type { GateMode, GateRun } from './gate-runs.js'
-import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
+import type { BaseText, Graph, Judges, LayeredRun, Run } from './layers.js'
 import type { Capability, OutsideReading, SandboxFailing } from './sandbox-failing.js'
 import type { Stale } from './sandbox-liveness.js'
 import type { GateBase, Git, GreenRuns, SizedBudget } from './select.js'
@@ -26,10 +26,10 @@ import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
 import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
-import { isSeal, isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, repositoryTests, reverseGraph, sealsIn, sessionRun, touchesShared } from './layers.js'
+import { importingTests, isSeal, isTest, NARROW_WHY, narrowRun, NO_BASE, NO_JUDGES, registryTier, repositoryTests, reverseGraph, sealsIn, sessionRun, touchesShared, withJudgesMet } from './layers.js'
 import { CAPABILITIES, normLine, outsideLine, outsideTheChange, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
-import { baseTextOf, budgetLine, cruise, hasNarrowGate, lastGreenMain, planBesideSeals, readTest, readTestWeights, runSummary } from './select.js'
+import { baseTextOf, budgetLine, cruise, hasNarrowGate, lastGreenMain, planWithSeals, readTest, readTestWeights, runSummary } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
 import { outcomesOf, testKey } from './vitest-report.js'
 
@@ -192,7 +192,12 @@ export function slowThroughACentralFile(run: LayeredRun, changed: readonly strin
   return run.tests.filter(test => isSessionSlow(test, slow) && !isSeal(test) && !repository.includes(test) && !named.has(test) && !(graph.get(test) ?? []).some(file => subjects.has(file)))
 }
 
-export function sessionSkips(selection: Selection, graph: Graph, card: SessionCard, lists: SessionLists = SESSION_LISTS, repository: readonly string[] = []): Selection {
+function judgesSelected(selection: Selection, judges: Judges): string[] {
+  return selection.run.tests.filter(test => judges.has(test))
+}
+
+export function sessionSkips(selection: Selection, graph: Graph, card: SessionCard, lists: SessionLists = SESSION_LISTS, judges: Judges = NO_JUDGES): Selection {
+  const repository = judgesSelected(selection, judges)
   const named = new Set([...selection.changed, ...card.witnesses, ...(card.touches ?? []), ...card.reading.paths, ...card.reading.tests])
   const sandbox = sandboxSkipped(selection.run, lists.failing, repository)
   const slow = slowThroughACentralFile(selection.run, selection.changed, graph, named, lists.slow, repository).filter(test => !sandbox.includes(test))
@@ -236,33 +241,36 @@ export function gateWidthOf(env: Readonly<Record<string, string | undefined>> = 
   return width
 }
 
-export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf(), repository: readonly string[] = repositoryTests(graph, testText)): Selection {
-  const held = [...sealsIn(graph), ...repository]
+export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf(), judges: Judges = repositoryTests(graph, testText)): Selection {
+  const near = narrowRun(changed, graph, map)
+  const always = [...sealsIn(graph), ...card.witnesses]
+  const judged = (selection: Selection, importers: readonly string[]): Selection => withWitnesses({ ...selection, run: withJudgesMet(selection.run, judges, changed, graph, importers) }, always, graph)
   if (width === 'narrow')
-    return withWitnesses({ changed, run: narrowRun(changed, graph, map), why: NARROW_ONLY_WHY }, [...held, ...card.witnesses], graph)
-  const reached = width === 'closure' || (touchesShared(changed) && !hasNarrowGate(card.size))
+    return judged({ changed, run: near, why: NARROW_ONLY_WHY }, near.tests)
+  const isWide = width === 'closure' || (touchesShared(changed) && !hasNarrowGate(card.size))
+  const reached = isWide
     ? sessionSelection(changed, graph, testText, card.reading, map, base)
-    : { changed, run: withCardRuns(narrowRun(changed, graph, map), card.reading, graph), why: NARROW_WHY }
-  return withWitnesses(reached, [...registryTier(graph, testText), ...held, ...card.witnesses], graph)
+    : { changed, run: withCardRuns(near, card.reading, graph), why: NARROW_WHY }
+  return judged(withWitnesses(reached, registryTier(graph, testText), graph), isWide ? importingTests(changed, graph) : near.tests)
 }
 
 export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
-  const repository = repositoryTests(graph, testText)
+  const judges = repositoryTests(graph, testText)
   if (card === null)
-    return heldWithoutACard(sessionSelection(changed, graph, testText, null, map, base), repository, graph, lists.failing)
-  const skipped = sessionSkips(cardSelection(changed, graph, card, testText, map, base, width, repository), graph, card, lists, repository)
-  return width === 'closure' ? skipped : withinBudget(skipped, graph, card, lists.weights?.() ?? {}, map, repository)
+    return selectionWithoutACard(sessionSelection(changed, graph, testText, null, map, base), judges, graph, lists.failing)
+  const skipped = sessionSkips(cardSelection(changed, graph, card, testText, map, base, width, judges), graph, card, lists, judges)
+  return width === 'closure' ? skipped : withinBudget(skipped, graph, card, lists.weights?.() ?? {}, map, judges)
 }
 
-function heldWithoutACard(selection: Selection, repository: readonly string[], graph: Graph, failing: readonly SandboxFailing[]): Selection {
-  const refused = refusedOf(repository, failing)
-  const held = withWitnesses(selection, [...sealsIn(graph), ...repository], graph)
-  return refused.length === 0 ? held : { ...held, skipped: { sandbox: [], slow: [], refused } }
+function selectionWithoutACard(selection: Selection, judges: Judges, graph: Graph, failing: readonly SandboxFailing[]): Selection {
+  const { changed, run } = selection
+  const judged = withWitnesses({ ...selection, run: withJudgesMet(run, judges, changed, graph, importingTests(changed, graph)) }, sealsIn(graph), graph)
+  const refused = refusedOf(judgesSelected(judged, judges), failing)
+  return refused.length === 0 ? judged : { ...judged, skipped: { sandbox: [], slow: [], refused } }
 }
 
-export function withinBudget(selection: Selection, graph: Graph, card: SessionCard, weights: TestWeights, map?: LayerMap, repository: readonly string[] = []): Selection {
-  const selected = new Set(selection.run.tests)
-  const { tests, budget } = planBesideSeals(selection.run.tests, graph, card, narrowRun(selection.changed, graph, map).tests, weights, repository.filter(test => selected.has(test)))
+export function withinBudget(selection: Selection, graph: Graph, card: SessionCard, weights: TestWeights, map?: LayerMap, judges: Judges = NO_JUDGES): Selection {
+  const { tests, budget } = planWithSeals(selection.run.tests, graph, card, narrowRun(selection.changed, graph, map).tests, weights, judges)
   const skipped = selection.skipped ?? { sandbox: [], slow: [] }
   return { ...selection, run: { ...selection.run, tests }, skipped: { ...skipped, budget } }
 }

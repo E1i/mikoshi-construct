@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { isSeal, NO_BASE, registryTier, SEAL_TESTS, sealsIn } from '../../ci/layers.js'
 import { gateSelection, leftOut, SESSION_SLOW_TESTS, sessionArgs, skippedLines } from '../../ci/prepush.js'
 import { SANDBOX_FAILING } from '../../ci/sandbox-failing.js'
-import { budgetLine, budgetOf, planBesideSeals, readTestWeights, windowPlan } from '../../ci/select.js'
+import { budgetLine, budgetOf, planWithSeals, readTestWeights, windowPlan } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -55,7 +55,7 @@ describe('the seals are never trimmed', () => {
     expect(budget.trimmed.filter(isSeal)).toEqual([])
     expect(budget.limit).toBe(budgetOf('M'))
     expect(budget.seconds).toBeLessThanOrEqual(budget.limit)
-    expect(budget.seconds).toBeCloseTo(secondsOf(run.tests.filter(test => !isSeal(test))), 0)
+    expect(budget.seconds).toBeCloseTo(secondsOf(run.tests), 0)
   })
 
   it('a narrow gate, an XS card and the window gate hold every seal too', () => {
@@ -66,7 +66,7 @@ describe('the seals are never trimmed', () => {
       const run = { kind: 'layers' as const, layers: [], tests: [NEAR] }
       const plan = windowPlan(run, [SUBJECT], GRAPH, { witnesses: [], ...(size === undefined ? {} : { size }) }, WEIGHTS, MAP)
       expect(plan.run.tests, `window ${size ?? 'unsized'}`).toEqual([NEAR, ...SEAL_TESTS].sort())
-      expect(plan.budget.seconds).toBe(weightOf(NEAR, WEIGHTS))
+      expect(plan.budget.seconds).toBeCloseTo(secondsOf([NEAR, ...SEAL_TESTS]), 0)
       expect(plan.budget.limit).toBe(budgetOf(size))
     }
   })
@@ -103,24 +103,31 @@ describe('the seals are never trimmed', () => {
     expect(sessionArgs(run, ofSeal)).toEqual(sessionArgs(run, []))
   })
 
-  it('the seconds of the seals are printed beside the budget and not charged to it, a seal that is a witness included', () => {
+  it('the seconds of the seals are charged to the budget, a seal that is a witness once, and what no longer fits is named', () => {
     const [first, second] = SEAL_TESTS as [string, string]
     const graph: Graph = new Map<string, string[]>([[NEAR, []], [first, []], [second, []]])
-    const { tests, budget } = planBesideSeals([NEAR, first], graph, { size: 'M', witnesses: [first] }, [], { [NEAR]: 480, [first]: 400.25, [second]: 100 })
-    expect(tests).toEqual([NEAR, first, second].sort())
-    expect(budget).toEqual({ trimmed: [], seconds: 480, limit: 480, size: 'M', seals: { count: 2, seconds: 500.3 } })
+    const { tests, budget } = planWithSeals([NEAR, first], graph, { size: 'M', witnesses: [first] }, [NEAR], { [NEAR]: 100, [first]: 300.25, [second]: 100 })
+    expect(tests).toEqual([first, second].sort())
+    expect(budget).toEqual({ trimmed: [NEAR], seconds: 400.3, limit: 480, size: 'M' })
     const line = budgetLine('prepush', budget)
-    expect(line).toContain('planned at 480 s of its 480 s budget')
-    expect(line).toContain('; 2 seals run beside it, 500.3 s not charged to it; nothing is left out')
+    expect(line).toContain(`planned at 400.3 s of its 480 s budget by the measured test weights, the card's witnesses kept; 1 test files over it are left to CI: ${NEAR}`)
+    expect(line).not.toContain('beside')
     expect(skippedLines({ sandbox: [], slow: [], budget })).toEqual([line])
+  })
+
+  it('only witnesses and seals heavier than the budget by themselves take the plan over it', () => {
+    const [first, second] = SEAL_TESTS as [string, string]
+    const graph: Graph = new Map<string, string[]>([[NEAR, []], [first, []], [second, []]])
+    const { tests, budget } = planWithSeals([NEAR], graph, { size: 'S', witnesses: [] }, [NEAR], { [NEAR]: 1, [first]: 200, [second]: 200 })
+    expect(tests).toEqual([first, second].sort())
+    expect(budget).toEqual({ trimmed: [NEAR], seconds: 400, limit: 300, size: 'S' })
   })
 
   it('a graph that holds no seal gets none, and its budget line names none', () => {
     const graph: Graph = new Map([[NEAR, []]])
     expect(sealsIn(graph)).toEqual([])
-    const { tests, budget } = planBesideSeals([NEAR], graph, { witnesses: [] }, [], {})
+    const { tests, budget } = planWithSeals([NEAR], graph, { witnesses: [] }, [], {})
     expect(tests).toEqual([NEAR])
-    expect(budget.seals).toBeUndefined()
     expect(budgetLine('window', budget)).not.toContain('seals')
   })
 })

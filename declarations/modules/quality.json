@@ -77,6 +77,8 @@
     "scripts/ci/mutants/survivors.ts",
     "scripts/ci/no-match-reporter.ts",
     "scripts/ci/prepush.ts",
+    "scripts/ci/repository-paths.ts",
+    "scripts/ci/repository-places.ts",
     "scripts/ci/sandbox-failing.jsonl",
     "scripts/ci/sandbox-failing.ts",
     "scripts/ci/sandbox-liveness.ts",

@@ -1,7 +1,7 @@
 import type { LayerMap } from '../core/layer-map.js'
 import type { Programs } from '../ports/child-process.js'
 import type { CiRuns } from '../ports/ci-reading.js'
-import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
+import type { BaseText, Graph, Judges, LayeredRun, Run } from './layers.js'
 import type { TestWeights } from './shard.js'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -11,7 +11,7 @@ import { pnpmCommand } from '../core/owner-commands.js'
 import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
-import { isSeal, narrowRun, repositoryTests, sealsIn, selectRun, windowGate } from './layers.js'
+import { importingTests, narrowRun, NO_JUDGES, readsEverything, repositoryTests, sealsIn, selectRun, windowGate, withJudgesMet } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
 import { WEIGHTS_PATH } from './weights-law.js'
@@ -156,25 +156,16 @@ export interface BudgetPlan {
   seconds: number
 }
 
-export interface HeldTests { count: number, seconds: number }
-
 export interface SizedBudget {
   trimmed: readonly string[]
   seconds: number
   limit: number
   size?: string
-  seals?: HeldTests
-  repository?: HeldTests
-}
-
-function heldLine(what: string, held: HeldTests | undefined): string {
-  return held === undefined ? '' : `; ${held.count} ${what} run beside it, ${held.seconds} s not charged to it`
 }
 
 export function budgetLine(gate: string, budget: SizedBudget): string {
   const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
-  const beside = [heldLine('seals', budget.seals), heldLine('tests that judge the whole repository', budget.repository)].join('')
-  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept${beside}; ${over}`
+  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept; ${over}`
 }
 
 function secondsOf(tests: readonly string[], weights: TestWeights): number {
@@ -185,10 +176,14 @@ function tenths(seconds: number): number {
   return Math.round(seconds * 10) / 10
 }
 
-export function budgetPlan(tests: readonly string[], always: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS): BudgetPlan {
+export function budgetPlan(tests: readonly string[], always: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS, next: readonly string[] = []): BudgetPlan {
   const kept = tests.filter(test => always.includes(test))
   let seconds = secondsOf(kept, weights)
-  const rank = (test: string): number => preferred.includes(test) ? 0 : 1
+  const groups = [preferred, next].map(group => new Set(group))
+  const rank = (test: string): number => {
+    const at = groups.findIndex(group => group.has(test))
+    return at === -1 ? groups.length : at
+  }
   const rest = tests.filter(test => !always.includes(test)).sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
   const trimmed: string[] = []
   for (const test of rest) {
@@ -205,25 +200,13 @@ export function budgetPlan(tests: readonly string[], always: readonly string[], 
 
 export interface SealedPlan { tests: string[], budget: SizedBudget }
 
-function heldOf(tests: readonly string[], weights: TestWeights): HeldTests | undefined {
-  return tests.length === 0 ? undefined : { count: tests.length, seconds: tenths(secondsOf(tests, weights)) }
-}
-
-export function planBesideSeals(tests: readonly string[], graph: Graph, card: WindowCard, preferred: readonly string[], weights: TestWeights, repository: readonly string[] = []): SealedPlan {
-  const sealed = heldOf(sealsIn(graph), weights)
-  const judging = heldOf(repository, weights)
-  const held = new Set([...sealsIn(graph), ...repository])
+export function planWithSeals(tests: readonly string[], graph: Graph, card: WindowCard, direct: readonly string[], weights: TestWeights, judges: Judges = NO_JUDGES): SealedPlan {
+  const seals = sealsIn(graph)
   const limit = budgetOf(card.size)
-  const plan = budgetPlan(tests.filter(test => !isSeal(test) && !held.has(test)), card.witnesses, preferred, weights, limit)
-  const budget: SizedBudget = {
-    trimmed: plan.trimmed,
-    seconds: plan.seconds,
-    limit,
-    ...(card.size === undefined ? {} : { size: card.size }),
-    ...(sealed === undefined ? {} : { seals: sealed }),
-    ...(judging === undefined ? {} : { repository: judging }),
-  }
-  return { tests: [...plan.kept, ...held].sort(), budget }
+  const judging = tests.filter(test => judges.has(test))
+  const readingAll = judging.filter(test => readsEverything(judges, test))
+  const plan = budgetPlan([...new Set([...tests, ...seals])], [...card.witnesses, ...seals], [...direct, ...judging.filter(test => !readingAll.includes(test))], weights, limit, readingAll)
+  return { tests: plan.kept, budget: { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) } }
 }
 
 export function readTestWeights(root: string = REPO_ROOT): TestWeights {
@@ -264,11 +247,11 @@ export function windowCardOf(args: readonly string[]): WindowCard {
 
 export interface WindowPlan { run: LayeredRun, budget: SizedBudget }
 
-export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap, repository: readonly string[] = []): WindowPlan {
+export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap, judges: Judges = NO_JUDGES): WindowPlan {
   const near = narrowRun(changed, graph, map)
-  const reached = run.kind === 'layers' ? run : near
   const witnesses = card.witnesses.filter(test => graph.has(test))
-  const { tests, budget } = planBesideSeals([...new Set([...reached.tests, ...witnesses])], graph, { ...card, witnesses }, near.tests, weights, repository)
+  const reached = withJudgesMet(run.kind === 'layers' ? run : near, judges, changed, graph, [...importingTests(changed, graph), ...witnesses])
+  const { tests, budget } = planWithSeals([...new Set([...reached.tests, ...witnesses])], graph, { ...card, witnesses }, near.tests, weights, judges)
   return { run: { kind: 'layers', layers: reached.layers, tests }, budget }
 }
 
