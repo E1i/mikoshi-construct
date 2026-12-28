@@ -1,4 +1,4 @@
-import type { GeneratedRow } from '../../core/generated-files.js'
+import type { GeneratedRow } from '../../core/layout/generated-files.js'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,11 +7,11 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { launchedBy } from '../../../tsup.config.js'
-import { commandLine, GENERATED_FILES, GENERATED_ROWS, LEFT_OUT_OF_THE_UPDATE, RATCHET_FILE } from '../../core/generated-files.js'
-import { placeProblems, renderUpdate, updateSteps } from '../../core/generated-update.js'
+import { commandLine, GENERATED_FILES, GENERATED_ROWS, LEFT_OUT_OF_THE_UPDATE, RATCHET_FILE } from '../../core/layout/generated-files.js'
+import { placeProblems, renderUpdate, updateSteps } from '../../core/layout/generated-update.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const ENTRY = 'scripts/core/generated-update.ts'
+const ENTRY = 'scripts/core/layout/generated-update.ts'
 const SLOW = 60_000
 const DECLARATIONS = commandLine(GENERATED_FILES.moduleFiles.rebuild)
 const RATCHET = commandLine(RATCHET_FILE.rebuild)

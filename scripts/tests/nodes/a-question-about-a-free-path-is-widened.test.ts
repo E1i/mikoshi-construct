@@ -11,10 +11,10 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { Rejection } from '../../core/stored-event.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
 import { ANSWER_RESTARTS } from '../../nodes/answer/answer-executor.js'
 import { ownerQuestionPath, windowGateRule } from '../../nodes/answer/answer-prompts.js'
 import { FreshBaseConflict } from '../../nodes/answer/answer-publication.js'
@@ -38,7 +38,7 @@ const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejec
 
 const CARD = 3061
 const TOUCHED = 'scripts/a.ts'
-const FREE = 'scripts/core/layer-map.ts'
+const FREE = 'scripts/core/quality/layer-map.ts'
 const SECOND_FREE = 'scripts/core/lanes.ts'
 const NEW_FREE = 'scripts/core/new-helper.ts'
 const RESERVED = 'eslint.config.mjs'
@@ -401,7 +401,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
 
   it('the questions the bus raises are records of a kind that is not widened, and the one the session wrote keeps its kind', async () => {
     const unresolved = await answererRound({ files: { [FREE]: 'import { gone } from \'./gone.js\'\nexport { gone }\n' } })
-    expect(unresolved.owner).toMatchObject({ record: { kind: 'agent-question', card: CARD, text: expect.stringContaining('scripts/core/gone.js') } })
+    expect(unresolved.owner).toMatchObject({ record: { kind: 'agent-question', card: CARD, text: expect.stringContaining('scripts/core/quality/gone.js') } })
 
     const unmerged = await answererRound({ conflict: true })
     expect(unmerged.owner).toMatchObject({ record: { kind: 'agent-question', card: CARD, text: expect.stringContaining(FREE), paths: [FREE] } })

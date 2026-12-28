@@ -1,7 +1,7 @@
 import type { AdmitsWitness, HeldTask, WitnessRepository, witnessRepositoryOf } from '../../core/repositories/witness-repository.js'
 import type { settleSource } from '../../supervisor/derive-queues.js'
-import { POLICY_DENIED, WITNESS_RECORDED } from '../../core/events.js'
-import { WITHDRAWN } from '../../core/stored-event.js'
+import { POLICY_DENIED, WITNESS_RECORDED } from '../../core/events/events.js'
+import { WITHDRAWN } from '../../core/events/stored-event.js'
 
 export type QueuedWitness = ReturnType<WitnessRepository['openWitnesses']>[number]
 type WitnessRequeue = ReturnType<NonNullable<ReturnType<typeof settleSource>['requeue']>>[number]

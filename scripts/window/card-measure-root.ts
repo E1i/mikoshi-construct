@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { boardJournalAt } from '../core/repositories/window-board-repository.js'
 import { busContract } from '../supervisor/composition.js'
 import { runCardMeasure } from './card-measure.js'

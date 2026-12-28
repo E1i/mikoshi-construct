@@ -1,7 +1,7 @@
-import type { CardEventRules, WitnessRecordRules } from '../core/rule-reads.js'
+import type { CardEventRules, WitnessRecordRules } from '../core/decisions/rule-reads.js'
 import type { Witness } from '../ports/witnesses.js'
 import { isChangeWitness, judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
-import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
+import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events/events.js'
 import { createdPaths } from './touch-scope.js'
 
 export const WITNESS_REASON = 'witness'

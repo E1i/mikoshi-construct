@@ -1,6 +1,6 @@
 import type { ReviewReadings } from '../../core/repositories/review-repository.js'
 import type { HeldCards, Tail, TailIntake, TailPass } from './tail-card.js'
-import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events/events.js'
 import { latestGitHubNumber } from './pr-close.js'
 import { nextTailNumber, SUPERSEDED_TARGET, supersededReason, TAIL_ACTOR, TAIL_SOURCE, tailBodySha, tailCardLine, tailCardText, tailFiles, tailKey, tailParentOf, tailTextSha } from './tail-card.js'
 

@@ -1,8 +1,8 @@
-import type { BuiltEntry } from '../../core/built-entry.js'
+import type { BuiltEntry } from '../../core/layout/built-entry.js'
 import type { MutantProcess } from '../../ports/mutant-process.js'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { builtEntry } from '../../core/built-entry.js'
+import { builtEntry } from '../../core/layout/built-entry.js'
 import { startMutantProcess } from '../../ports/mutant-process.js'
 
 export type ChildOrder

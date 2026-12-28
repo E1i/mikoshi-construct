@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { CARD_ADMITTED } from '../scripts/core/events/events.js'
 import { OWNER_MERGES } from '../scripts/policy/touch-scope.js'
 import { splitSignal } from '../src/card/complexity.js'
 import { parkingFileText, WINDOW_WHO } from '../src/card/parking.js'

@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import * as events from '../../core/events.js'
+import * as events from '../../core/events/events.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const CORE_EVENTS = 'scripts/core/events.ts'
+const CORE_EVENTS = 'scripts/core/events/events.ts'
 const STRING_CONSTANT = /^(?:export )?const (\w+)(?::[^=]+)? = '([^']*)'/gm
 
 const eventNames = Object.entries(events as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !entry[0].endsWith('_LANE'))

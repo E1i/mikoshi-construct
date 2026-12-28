@@ -6,12 +6,12 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { busDownOf } from '../../cli/board-page.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
-import { statusLineOf, statusOf, statusOfFile } from '../../core/handoff-status.js'
+import { statusLineOf, statusOf, statusOfFile } from '../../core/session/handoff-status.js'
 import { RATCHET_GROWTH } from '../../policy/shards.js'
 import { OWNER_BOUNDARIES, ownerUnderDecisionsShardRefusal } from '../../window/handoff-write.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const OWNER = 'scripts/core/handoff-status.ts'
+const OWNER = 'scripts/core/session/handoff-status.ts'
 const PLANTED_FILE = 'scripts/window/planted.ts'
 const SCAN_TIMEOUT = 180_000
 const STATUS_CONCEPTS = CONCEPTS.filter(concept => concept.id === 'handoff-status')

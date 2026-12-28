@@ -5,12 +5,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED } from '../../../scripts/core/events.js'
-import { GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
 import { CONCEPT_RULES, conceptWidening } from '../../../scripts/nodes/launch/tree-pr-widening.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
 import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, retiredWideningOf, SEAM_AREAS, seamRefusal, settleTouches, SHARED_REASON, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { GENERATED_FILES } from '../../core/layout/factory-paths.js'
 
 const roots: string[] = []
 
@@ -34,9 +34,9 @@ interface StopFixture {
   left?: string
 }
 
-const SLICE_BODY = 'This slice: move every import, type-only included, of scripts/core/card-readings.ts out of the source files in the touches onto the module contract the cli/board slice adds (`busCardReads(db): CardReads`, types in scripts/core/card-reads.ts).'
+const SLICE_BODY = 'This slice: move every import, type-only included, of scripts/core/card-readings.ts out of the source files in the touches onto the module contract the cli/board slice adds (`busCardReads(db): CardReads`, types in scripts/core/card/card-reads.ts).'
 const CARD_READINGS_IMPORT = 'import { cardContract } from \'../core/card-readings.js\'\n'
-const CARD_READS_TREE = { 'scripts/core/card-readings.ts': '', 'scripts/core/card-reads.ts': '', 'scripts/core/bus-readings.ts': '' }
+const CARD_READS_TREE = { 'scripts/core/card-readings.ts': '', 'scripts/core/card/card-reads.ts': '', 'scripts/core/bus-readings.ts': '' }
 
 const TOUCH_STOPS: Record<number, StopFixture> = {
   16537229: {
@@ -102,17 +102,17 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
     tree: { ...CARD_READS_TREE, 'scripts/supervisor/heartbeat.ts': CARD_READINGS_IMPORT },
     touches: ['scripts/supervisor/heartbeat.ts'],
     body: SLICE_BODY,
-    live: [{ id: 2637, touches: ['scripts/core/card-reads.ts', 'src/commands/board/goal.ts'] }, { id: 2603, touches: ['scripts/core/card-readings.ts'] }],
-    gets: ['scripts/core/card-reads.ts'],
+    live: [{ id: 2637, touches: ['scripts/core/card/card-reads.ts', 'src/commands/board/goal.ts'] }, { id: 2603, touches: ['scripts/core/card-readings.ts'] }],
+    gets: ['scripts/core/card/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
-    shared: { 'scripts/core/card-reads.ts': '#2637' },
+    shared: { 'scripts/core/card/card-reads.ts': '#2637' },
   },
   16579226: {
     card: 2641,
     tree: { ...CARD_READS_TREE, 'scripts/window/board.ts': CARD_READINGS_IMPORT },
     touches: ['scripts/window/board.ts'],
     body: SLICE_BODY,
-    gets: ['scripts/core/card-reads.ts'],
+    gets: ['scripts/core/card/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
     left: 'scripts/core/bus-readings.ts is neither named nor an importer: its new reads are a design choice of the slice',
   },
@@ -121,7 +121,7 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
     tree: { ...CARD_READS_TREE, 'scripts/nodes/close/close-executor.ts': CARD_READINGS_IMPORT.replace('../core', '../../core') },
     touches: ['scripts/nodes/close/close-executor.ts'],
     body: SLICE_BODY,
-    gets: ['scripts/core/card-reads.ts'],
+    gets: ['scripts/core/card/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
   },
   16581373: {

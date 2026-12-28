@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import * as factoryPaths from '../../core/factory-paths.js'
+import * as factoryPaths from '../../core/layout/factory-paths.js'
 import { classify, MorseRefusal as RulesMorseRefusal } from '../../policy/morse/rules.js'
 import { MorseRefusal, TOUCHED } from '../../ports/diff.js'
 
@@ -31,16 +31,16 @@ describe('the diff shapes live in ports and the report paths in layout', () => {
     expect(RulesMorseRefusal).toBe(MorseRefusal)
   })
 
-  it('core/factory-paths.ts owns reportPath and treeReportPath, and core/places.ts re-exports them from there', () => {
+  it('core/layout/factory-paths.ts owns reportPath and treeReportPath, and core/session/places.ts re-exports them from there', () => {
     expect(factoryPaths.reportPath('/launch', '7')).toBe('/launch/report-7.md')
     expect(factoryPaths.treeReportPath('/tree')).toBe('/tree/.construct/report.md')
-    const places = sourceOf('../../core/places.ts')
-    expect(places).toContain('export { reportPath, treeReportPath } from \'./factory-paths.js\'')
+    const places = sourceOf('../../core/session/places.ts')
+    expect(places).toContain('export { reportPath, treeReportPath } from \'../layout/factory-paths.js\'')
     expect(places).not.toMatch(/export function (?:reportPath|treeReportPath)\(/)
   })
 
-  it('no port reaches up to morse/rules.ts or core/places.ts for these symbols', () => {
+  it('no port reaches up to morse/rules.ts or core/session/places.ts for these symbols', () => {
     expect(importsOf('../../ports/diff.ts')).not.toContain('../policy/morse/rules.js')
-    expect(importsOf('../../ports/tree-publish.ts')).not.toContain('../core/places.js')
+    expect(importsOf('../../ports/tree-publish.ts')).not.toContain('../core/session/places.js')
   })
 })

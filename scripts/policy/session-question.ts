@@ -1,8 +1,8 @@
-import type { OptionAction, Question } from '../core/question.js'
+import type { OptionAction, Question } from '../core/ports/question.js'
 import type { Role } from '../ports/client/contract.js'
 import path from 'node:path'
-import { RATCHET_FILE } from '../core/factory-paths.js'
-import { parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../core/question.js'
+import { RATCHET_FILE } from '../core/layout/factory-paths.js'
+import { parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../core/ports/question.js'
 import { isTheOwners } from './question-decider.js'
 import { mayDecide } from './role-contract.js'
 

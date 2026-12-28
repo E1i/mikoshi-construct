@@ -54,7 +54,7 @@ describe('the window session loop stands off the bus', () => {
       `export { latestTurnOf } from '../core/queue.js'`,
       `import {\n  events,\n} from '../core/events-query.js'`,
       `const db = await import('../core/db.js')`,
-      `import { objectOrEmpty } from '../core/stored-event.js'`,
+      `import { objectOrEmpty } from '../core/events/stored-event.js'`,
     ].join('\n')
     expect(busImportsOf(SLICE[0]!, sample, busPaths)).toEqual([TASKS_QUERY, QUEUE, EVENTS_QUERY, DB])
   })

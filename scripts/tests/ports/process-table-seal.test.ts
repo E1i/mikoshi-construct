@@ -9,7 +9,7 @@ import { knownLivenessSites, LIVENESS_JUDGE, livenessSources, SESSION_LIVENESS }
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const PORT = 'scripts/ports/process-table.ts'
-const LISTING_LINE = 'scripts/core/process-listing.ts'
+const LISTING_LINE = 'scripts/core/ports/process-listing.ts'
 const PLANTED_FILE = 'scripts/nodes/planted.ts'
 const SCAN_TIMEOUT = 180_000
 const LIVENESS_WORDS = /\balive\b|\bliveness\b|\bisAlive\b|process\.kill\(/i
@@ -83,11 +83,11 @@ describe('the seal of the process table', () => {
     const liveSession = CONCEPTS.filter(concept => concept.id === 'live-session')
     for (const [ofTheGroup, ofTheMarker] of [['sessionLiveness', 'isSessionAlive'], ['sessionGroupLives', 'markedSessionRuns']]) {
       const root = treeWith({
-        'scripts/core/machine-sessions.ts': `export function ${ofTheGroup}() { return 1 }`,
+        'scripts/core/quality/machine-sessions.ts': `export function ${ofTheGroup}() { return 1 }`,
         'scripts/ladder/watch-process.ts': `export function ${ofTheMarker}() { return true }`,
       })
 
-      expect(Object.keys(overlapsSection(findSites(root, liveSession), liveSession)['live-session'] ?? {}).sort(), `${ofTheGroup}, ${ofTheMarker}`).toEqual(['scripts/core/machine-sessions.ts', 'scripts/ladder/watch-process.ts'])
+      expect(Object.keys(overlapsSection(findSites(root, liveSession), liveSession)['live-session'] ?? {}).sort(), `${ofTheGroup}, ${ofTheMarker}`).toEqual(['scripts/core/quality/machine-sessions.ts', 'scripts/ladder/watch-process.ts'])
     }
   })
 

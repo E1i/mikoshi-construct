@@ -6,7 +6,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
 const RELATIVE_IMPORT = /from '(\.{1,2}\/[^']+)'/g
 
-const DECISIONS_FILES = ['scripts/core/inbox.ts', 'scripts/core/card-decisions.ts']
+const DECISIONS_FILES = ['scripts/core/decisions/inbox.ts', 'scripts/core/decisions/card-decisions.ts']
 const OWNERS_ABOVE_DECISIONS = ['pr']
 
 function sourceOfImport(file: string, specifier: string): string {

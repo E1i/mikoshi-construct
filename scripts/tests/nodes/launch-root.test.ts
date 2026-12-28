@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 

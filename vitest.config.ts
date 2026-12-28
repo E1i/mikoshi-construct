@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config'
 import { BaseSequencer } from 'vitest/node'
 import { witnessGuard } from './scripts/ci/no-match-reporter.js'
 import { balanceShards } from './scripts/ci/shard.js'
-import { MACHINE_DIR_VARIABLE, setMachineLimit } from './scripts/core/machine-sessions.js'
+import { MACHINE_DIR_VARIABLE, setMachineLimit } from './scripts/core/quality/machine-sessions.js'
 import { LOCK_DIR_VARIABLE, sessionWorkers } from './scripts/quality/lock.js'
 
 const SUITE_MACHINE_DIR = path.join(tmpdir(), 'construct-test-machine')

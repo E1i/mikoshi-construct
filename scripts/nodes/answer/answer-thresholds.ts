@@ -1,5 +1,5 @@
 import os from 'node:os'
-import { defaultBusPath } from '../../core/bus-path.js'
+import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../../ports/session.js'
 import { projectRoot, realExitReadings, UNKNOWN } from '../../window/eddies-measure.js'
 

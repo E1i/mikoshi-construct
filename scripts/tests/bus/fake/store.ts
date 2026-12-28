@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusProjection } from '../../../core/bus-contract.js'
-import type { Fold, StoredEvent } from '../../../core/stored-event.js'
+import type { Fold, StoredEvent } from '../../../core/events/stored-event.js'
+import type { BusProjection } from '../../../core/ports/bus-contract.js'
 
 export const EITHER_JOURNAL = 'either'
 

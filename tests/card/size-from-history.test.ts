@@ -6,8 +6,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_CLOSED } from '../../scripts/core/events.js'
-import { Rejection } from '../../scripts/core/stored-event.js'
+import { CARD_CLOSED } from '../../scripts/core/events/events.js'
+import { Rejection } from '../../scripts/core/events/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
 import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
@@ -147,10 +147,10 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-slices-'))
     roots.push(root)
     const repo = path.join(root, 'repo')
-    const touches = ['scripts/core/queue.ts', 'scripts/core/inbox.ts']
-    mkdirSync(path.join(repo, 'scripts/core'), { recursive: true })
-    writeFileSync(path.join(repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
-    writeFileSync(path.join(repo, 'scripts/core/inbox.ts'), '')
+    const touches = ['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts']
+    mkdirSync(path.join(repo, 'scripts/core/decisions'), { recursive: true })
+    writeFileSync(path.join(repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
+    writeFileSync(path.join(repo, 'scripts/core/decisions/inbox.ts'), '')
     const draft = path.join(root, 'draft.json')
     writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
     const history = [601, 602, 603].map(card => closed(card, 10, 90, 2))

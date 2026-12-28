@@ -1,4 +1,4 @@
-import type { EventType } from '../../../core/events.js'
+import type { EventType } from '../../../core/events/events.js'
 import type { OverlapDeclarations } from '../../../core/order/overlap.js'
 import type { OrderEventSource } from '../../../core/order/turn.js'
 import type { MainMerge } from '../../../ports/main-merge.js'
@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { COMPOSITION_ROOTS_RECORD, INTERNAL_MODULES_FILE, MODULE_FILES, readDeclarations, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
-import { EVENT_CATALOG, READINGS_CATALOG, renderEvents, renderReadings } from '../../../core/declared-events.js'
-import { EVENT_PAYLOADS, OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events.js'
-import { GENERATED_PATHS, isRebuiltOnUpdate } from '../../../core/generated-files.js'
+import { EVENT_PAYLOADS, OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { COMPOSITION_ROOTS_RECORD, INTERNAL_MODULES_FILE, MODULE_FILES, readDeclarations, trackedFrom, validateDeclarations } from '../../../core/layout/declarations.js'
+import { EVENT_CATALOG, READINGS_CATALOG, renderEvents, renderReadings } from '../../../core/layout/declared-events.js'
+import { GENERATED_PATHS, isRebuiltOnUpdate } from '../../../core/layout/generated-files.js'
 import { overlapDeclarationsOf } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, readOrder } from '../../../core/order/turn.js'
-import { Rejection } from '../../../core/stored-event.js'
 import { mainMergeInCardTree } from '../../../ports/main-merge.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
 import { busOnFakeStore, IN_ORDER_MARK, windowSessionBusOnFakeStore } from '../bus-fake.js'
@@ -251,7 +251,7 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
       expect(GENERATED_PATHS).toContain(file)
       expect(isRebuiltOnUpdate(file)).toBe(true)
     }
-    expect(EVENT_CATALOG).toBe('scripts/core/events.ts')
+    expect(EVENT_CATALOG).toBe('scripts/core/events/events.ts')
   })
 
   it('declares every catalogued event in its own file, and the readings in theirs', () => {

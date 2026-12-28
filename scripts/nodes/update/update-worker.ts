@@ -1,11 +1,11 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
+import type { StoredEvent } from '../../core/events/stored-event.js'
 import type { QueuedUpdate } from '../../core/repositories/update-repository.js'
-import type { StoredEvent } from '../../core/stored-event.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeMain } from '../../ports/main-merge.js'
 import type { DerivedHolds, ThresholdSet, UpdateOutcome } from './update-executor.js'
-import { CARD_ADMITTED, PR_GROUPS, PR_OBSERVED, REDUCED } from '../../core/events.js'
+import { CARD_ADMITTED, PR_GROUPS, PR_OBSERVED, REDUCED } from '../../core/events/events.js'
 
 export const SETTLE_MS = 2000
 

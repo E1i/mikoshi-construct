@@ -13,18 +13,18 @@ import { catalogDocumentReads, catalogModules, catalogTests } from '../../cli/ch
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
-import { MAY_USE_KIND, MODULES_KIND } from '../../core/declarations.js'
-import { GENERATED_FILES as REEXPORTED } from '../../core/factory-paths.js'
-import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, isRowRegistry, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, ROW_REGISTRIES, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/generated-files.js'
-import { readLayerMap, recordsOf } from '../../core/layer-map.js'
+import { MAY_USE_KIND, MODULES_KIND } from '../../core/layout/declarations.js'
+import { GENERATED_FILES as REEXPORTED } from '../../core/layout/factory-paths.js'
+import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, isRowRegistry, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, ROW_REGISTRIES, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/layout/generated-files.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
+import { readLayerMap, recordsOf } from '../../core/quality/layer-map.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
 import { catalogIn } from '../ci/catalog-in.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const OWNER = 'scripts/core/generated-files.ts'
+const OWNER = 'scripts/core/layout/generated-files.ts'
 const SLOW = 300_000
 const FACTORY = GENERATED_FILES.factory.path
 const OWN = 'scripts/own.ts'
@@ -276,7 +276,7 @@ describe('an update on a card that carries a generated file', () => {
 })
 
 describe('the registry of generated files, their generators and inputs', () => {
-  const REQUIRED = ['scripts/cli/board-page/ui-version.json', 'contract/factory/files.entries~+7e.jsonl', FACTORY, GENERATED_FILES.moduleFiles.path, GENERATED_FILES.surface.path, 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/core/layer-map.json']
+  const REQUIRED = ['scripts/cli/board-page/ui-version.json', 'contract/factory/files.entries~+7e.jsonl', FACTORY, GENERATED_FILES.moduleFiles.path, GENERATED_FILES.surface.path, 'scripts/core/events/events.ts', 'scripts/core/layout/factory-paths.ts', 'scripts/core/quality/layer-map.json']
 
   it('names a generator with inputs for every twin the law admits by its source', () => {
     for (const file of REQUIRED) {
@@ -284,16 +284,16 @@ describe('the registry of generated files, their generators and inputs', () => {
       expect(generatorOf(file)!.inputs.length, file).toBeGreaterThan(0)
       expect(judgedBySource(file), file).toBe(true)
     }
-    expect(generatorOf('scripts/core/generated-files.ts')).toBeNull()
+    expect(generatorOf('scripts/core/layout/generated-files.ts')).toBeNull()
     expect(judgedBySource('architecture/composition/init.yaml')).toBe(false)
   })
 
   it('admits a twin when a touch reaches an input of its generator, in either direction', () => {
-    expect(admittedBySource('scripts/core/events.ts', ['declarations/events/card.admitted.json'])).toBe(true)
+    expect(admittedBySource('scripts/core/events/events.ts', ['declarations/events/card.admitted.json'])).toBe(true)
     expect(admittedBySource(GENERATED_FILES.moduleFiles.path, ['declarations/**'])).toBe(true)
     expect(admittedBySource(GENERATED_FILES.surface.path, ['src/commands/doctor/'])).toBe(true)
     expect(admittedBySource(FACTORY, ['docs/cli.md'])).toBe(false)
-    expect(sourceTouched(FACTORY, ['scripts/core/events.ts'])).toBe(false)
+    expect(sourceTouched(FACTORY, ['scripts/core/events/events.ts'])).toBe(false)
   })
 
   it('admits a twin whose head text is the one on main, and nothing that no generator writes', () => {

@@ -14,7 +14,7 @@ import { CARD_PATH_REASON, layerMasksOf, runsOf } from '../../../src/card/gramma
 import { COMPANION_TABLE, PACKAGE_MANIFEST, publishedRootsOf } from '../../../src/commands/intake/check.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { cardReadingOf } from '../../ci/card-runs.js'
-import { commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, pathCovers, pathsRebuiltBy } from '../../core/generated-files.js'
+import { commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, pathCovers, pathsRebuiltBy } from '../../core/layout/generated-files.js'
 import { classify, MorseRefusal } from '../../policy/morse/rules.js'
 import { pathWithoutMatrix } from '../../policy/policy.js'
 import { matchGlob } from '../../policy/shredder/glob.js'

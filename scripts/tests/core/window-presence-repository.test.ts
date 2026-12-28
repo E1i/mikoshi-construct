@@ -1,13 +1,13 @@
 import type { DatabaseSync as Connection } from 'node:sqlite'
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { WindowPresenceBus, WindowPresenceFile } from '../../core/repositories/window-presence-repository.js'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PROCESS_ENDED, PROCESS_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { PROCESS_ENDED, PROCESS_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { windowPresenceAt, windowPresenceReadAt, windowPresenceRepositoryOf, windowRolesAt } from '../../core/repositories/window-presence-repository.js'
-import { rolesProjection } from '../../core/roles.js'
-import { Rejection } from '../../core/stored-event.js'
+import { rolesProjection } from '../../core/session/roles.js'
 import { LEASE_MS, netWatchBusOnFakeStore, roleBusOnFakeStore, watchBusOnFakeStore } from '../bus/bus-fake.js'
 
 const { inTransaction, heartbeats } = netWatchBusOnFakeStore(DatabaseSync, Rejection)

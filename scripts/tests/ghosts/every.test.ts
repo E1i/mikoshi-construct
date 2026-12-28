@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseEverySeconds } from '../../core/cadence.js'
+import { parseEverySeconds } from '../../core/session/cadence.js'
 
 describe('parseEverySeconds', () => {
   it.each(['1', '5', '600'])('reads %s as whole seconds', (raw) => {

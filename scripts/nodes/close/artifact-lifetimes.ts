@@ -1,7 +1,7 @@
 import type { CloseRepository } from '../../core/repositories/close-repository.js'
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events/events.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 
 export type ArtifactBase = 'home' | 'bus'

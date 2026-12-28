@@ -1,5 +1,5 @@
 import type { ReleaseEntry } from './changelog.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 
 const LEAD = `# Releases
 

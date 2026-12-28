@@ -1,6 +1,6 @@
 import type { LadderBus } from '../../ladder/journal.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
-import { GHOST_LINE } from '../../core/events.js'
+import { GHOST_LINE } from '../../core/events/events.js'
 
 export interface LadderBusFake extends LadderBus {
   readonly appended: BusEvent[]

@@ -1,5 +1,5 @@
-import type { MergedAt, OwnerInboxBus } from '../core/inbox.js'
-import { runInboxOn } from '../core/inbox.js'
+import type { MergedAt, OwnerInboxBus } from '../core/decisions/inbox.js'
+import { runInboxOn } from '../core/decisions/inbox.js'
 
 export interface OwnerInboxReads {
   inbox: () => OwnerInboxBus

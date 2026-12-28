@@ -53,7 +53,7 @@ describe('cost and liveness import no bus-owned file', () => {
       `import type { ReadOnlyBus } from '../../../scripts/core/bus-readings.js'`,
       `export { openBus } from '../../../scripts/core/db.js'`,
       `import {\n  latestOfEachType,\n} from '../../scripts/core/bus-readings.js'`,
-      `import { CARD_CLOSED } from '../../../scripts/core/events.js'`,
+      `import { CARD_CLOSED } from '../../../scripts/core/events/events.js'`,
     ].join('\n')
     const owned = busOwnedPaths()
     expect(busImportsOf('src/commands/cost/sample.ts', sample, owned)).toEqual(['scripts/core/bus-readings.ts', 'scripts/core/db.ts'])

@@ -1,7 +1,7 @@
 {
   "entry": "ghCallers",
   "group": "named",
-  "path": "scripts/core/gh-callers.ts",
+  "path": "scripts/core/ports/gh-callers.ts",
   "layer": null,
   "lists": []
 }

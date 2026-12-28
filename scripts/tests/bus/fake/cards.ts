@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract } from '../../../core/bus-contract.js'
-import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTaskFilter, CardEventReads } from '../../../core/card-reads.js'
+import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTaskFilter, CardEventReads } from '../../../core/card/card-reads.js'
+import type { BusContract } from '../../../core/ports/bus-contract.js'
 import type { RecutPort } from '../../../core/repositories/pull-request-repository.js'
 import type { ReviewSliceBus } from '../../../core/repositories/review-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'

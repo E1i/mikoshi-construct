@@ -1,10 +1,10 @@
-import type { ChainObservation, ChainRow } from '../../core/chain.js'
 import type { ChainRepository } from '../../core/repositories/chain-repository.js'
+import type { ChainObservation, ChainRow } from '../../core/session/chain.js'
 import type { Lease, RestartTasks } from '../../nodes/restart/restart-executor.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
+import { CARD_STOPPED, POLICY_DENIED } from '../../core/events/events.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/restart')

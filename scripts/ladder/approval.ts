@@ -4,7 +4,7 @@ import type { GhostJournal } from './journal.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { formatTokens } from './expect-sample.js'
 import { journalText } from './journal.js'
 

@@ -1,7 +1,7 @@
-import type { ModuleDeclaration } from '../../core/declarations.js'
+import type { ModuleDeclaration } from '../../core/layout/declarations.js'
 import path from 'node:path'
-import { ownershipOf } from '../../core/declarations.js'
-import { generatorOf, isRebuiltOnUpdate } from '../../core/generated-files.js'
+import { ownershipOf } from '../../core/layout/declarations.js'
+import { generatorOf, isRebuiltOnUpdate } from '../../core/layout/generated-files.js'
 import { isTestScope } from '../../policy/touch-scope.js'
 
 export const UNKNOWN_CONTOUR = 'unknown'

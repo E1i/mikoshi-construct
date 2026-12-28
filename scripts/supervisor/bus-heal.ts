@@ -1,4 +1,4 @@
-import type { BusWaitAsk } from '../core/bus-contract.js'
+import type { BusWaitAsk } from '../core/ports/bus-contract.js'
 import type { BusFile, BusFileCheck, LiveBusFile, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
 import type { BgResult, DetachedLaunch, Starter } from './bg.js'
 import { Buffer } from 'node:buffer'
@@ -6,9 +6,9 @@ import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { backupsDirOf, BUS_FILE, busDirOf } from '../core/bus-path.js'
-import { busRepairQuestion } from '../core/bus-questions.js'
-import { BUS_HEAL_HELD } from '../core/events.js'
+import { BUS_HEAL_HELD } from '../core/events/events.js'
+import { backupsDirOf, BUS_FILE, busDirOf } from '../core/layout/bus-path.js'
+import { busRepairQuestion } from '../core/ports/bus-questions.js'
 import { PREFIX } from './bg.js'
 
 export const CORRUPT_SIGNATURE = /SQLITE_CORRUPT|database disk image is malformed|errcode:?\s*11\b/

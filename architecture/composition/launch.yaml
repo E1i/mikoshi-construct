@@ -45,7 +45,7 @@ description: >-
   This is the flow as the code runs it: a continued session reopens the same card in the same tree, and no
   continuation moves a session to another card. The picker and LaunchNode decision of #2645 and the resume
   into the next tree of #2526 change this model together with their code.
-  A continuation claims its session slot of the machine through `scripts/core/machine-sessions.ts`, the one
+  A continuation claims its session slot of the machine through `scripts/core/quality/machine-sessions.ts`, the one
   home of the order: a freed slot goes first to a waiting continuation, then to an answer or a review, then to
   a new launch, on every bus of the machine. A continuation refused a slot waits in `card.waiting` with the
   reason `session-slot`, one event per ended session, and keeps its place until it is continued or its card

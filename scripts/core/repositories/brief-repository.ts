@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft } from '../bus-contract.js'
+import type { BusEventDraft } from '../ports/bus-contract.js'
 
 export interface BodyAdmission {
   bodySha: string

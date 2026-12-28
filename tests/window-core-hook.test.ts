@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
+import { HANDOFF_DIR_VARIABLE } from '../scripts/core/layout/handoff-dir.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../scripts/ports/session.js'
 import { WAKE_UP } from '../scripts/window/compact-start.js'
 import { MIKO_HANDOFF_NAME, repositoryContinuePrompt, TAB_MODE } from '../scripts/window/loop.js'

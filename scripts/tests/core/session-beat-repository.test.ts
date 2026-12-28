@@ -1,11 +1,11 @@
 import type { DatabaseSync as Connection } from 'node:sqlite'
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WORKER_STARTED } from '../../core/events.js'
+import { PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WORKER_STARTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { CARD_PROCESS, sessionBeatRepositoryOf, sessionBeatsAt, WINDOW_PROCESS } from '../../core/repositories/session-beat-repository.js'
 import { workerRepositoryOf, workersAt } from '../../core/repositories/worker-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { heartbeatBusOnFakeStore, leaseHoldersOnFakeStore } from '../bus/bus-fake.js'
 
 const BEATS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)

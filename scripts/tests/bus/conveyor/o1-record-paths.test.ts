@@ -5,10 +5,10 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readAttachRecord } from '../../../../src/commands/attach/record.js'
-import { TICK_MS } from '../../../core/cadence.js'
-import { EVENT_PAYLOADS, MAIN_ADVANCED, PR_OBSERVED } from '../../../core/events.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { Rejection } from '../../../core/stored-event.js'
+import { EVENT_PAYLOADS, MAIN_ADVANCED, PR_OBSERVED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
+import { TICK_MS } from '../../../core/session/cadence.js'
 import { NetWatch } from '../../../ports/netwatch.js'
 import { MAIN_FILES_CAP, PULL_FILES_PAGE, PULL_FILES_PAGES, requiredCheckOf } from '../../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../../supervisor/bg.js'
@@ -50,7 +50,7 @@ const EVENT_CONSUMERS = [
   'scripts/core/bus-readings.ts',
   'scripts/core/queue.ts',
   'scripts/core/reducer.ts',
-  'scripts/core/report.ts',
+  'scripts/core/session/report.ts',
   'scripts/nodes/answer/answer-source.ts',
   'scripts/nodes/answer/answer-worker.ts',
   'scripts/nodes/answer/duties/publishing.ts',
@@ -74,20 +74,20 @@ const filesOf = (pr: number): RegExp => new RegExp(`^repos/\\{owner\\}/\\{repo\\
 describe('conveyor O1: the bus records the paths a pull request and main changed', () => {
   it('pr.observed carries the paths of pulls/N/files, fetched once per new head and not on every tick', () => {
     const { db, gitHub, tick } = setUp((fake) => {
-      fake.open({ number: 920, files: ['scripts/core/events.ts', 'docs/index.md'] })
+      fake.open({ number: 920, files: ['scripts/core/events/events.ts', 'docs/index.md'] })
       return fake.client
     })
     expect(gitHub.calls.filter(call => filesOf(920).test(call))).toEqual([`${REPO}/pulls/920/files?per_page=${PULL_FILES_PAGE}&page=1`])
-    expect(payloads(db, PR_OBSERVED)).toEqual([expect.objectContaining({ head: sha('a'), paths: ['scripts/core/events.ts', 'docs/index.md'], pathsTruncated: false })])
+    expect(payloads(db, PR_OBSERVED)).toEqual([expect.objectContaining({ head: sha('a'), paths: ['scripts/core/events/events.ts', 'docs/index.md'], pathsTruncated: false })])
 
     gitHub.calls = []
-    gitHub.open({ number: 920, mergeable_state: 'behind', files: ['scripts/core/events.ts', 'docs/index.md'] })
+    gitHub.open({ number: 920, mergeable_state: 'behind', files: ['scripts/core/events/events.ts', 'docs/index.md'] })
     tick()
     tick()
     expect(gitHub.calls.filter(call => filesOf(920).test(call))).toEqual([])
     expect(payloads(db, PR_OBSERVED).map(payload => [payload.mergeable, payload.paths])).toEqual([
-      ['clean', ['scripts/core/events.ts', 'docs/index.md']],
-      ['behind', ['scripts/core/events.ts', 'docs/index.md']],
+      ['clean', ['scripts/core/events/events.ts', 'docs/index.md']],
+      ['behind', ['scripts/core/events/events.ts', 'docs/index.md']],
     ])
 
     gitHub.open({ number: 920, head: sha('b'), files: ['scripts/ports/snapshot.ts'] })

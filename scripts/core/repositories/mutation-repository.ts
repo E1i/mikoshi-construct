@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft } from '../bus-contract.js'
-import type { MutationRecord } from '../mutation-record.js'
-import type { MutationRows } from '../mutation-rows.js'
-import { MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED } from '../events.js'
-import { MUTATION_CONTRACT, mutationIdOf } from '../mutation-record.js'
+import type { BusEventDraft } from '../ports/bus-contract.js'
+import type { MutationRecord } from '../quality/mutation-record.js'
+import type { MutationRows } from '../quality/mutation-rows.js'
+import { MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED } from '../events/events.js'
+import { MUTATION_CONTRACT, mutationIdOf } from '../quality/mutation-record.js'
 
 export type Survivor = Omit<MutationRecord, 'contract' | 'state' | 'reason'>
 export type UncheckedMutation = Survivor & { reason: string }

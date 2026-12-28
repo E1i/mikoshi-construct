@@ -1,7 +1,7 @@
 {
   "entry": "busCardAutomaton",
   "group": null,
-  "path": "scripts/core/card-automaton.ts",
+  "path": "scripts/core/card/card-automaton.ts",
   "layer": null,
   "lists": [
     "busShared"

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_PATH_EXCLUSIONS, FACTORY_PATH_ROOTS, FACTORY_ROOT, FACTORY_RUNTIME, FACTORY_WORKERS, inScopes, scopeOf } from '../../core/factory-paths.js'
+import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_PATH_EXCLUSIONS, FACTORY_PATH_ROOTS, FACTORY_ROOT, FACTORY_RUNTIME, FACTORY_WORKERS, inScopes, scopeOf } from '../../core/layout/factory-paths.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { builtEntryOf } from '../../supervisor/bg.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
@@ -10,7 +10,7 @@ import { busLaunches } from '../../supervisor/workers.js'
 import { fakeReviewLaunch } from '../bus/bus-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const REGISTRY = 'scripts/core/factory-paths.ts'
+const REGISTRY = 'scripts/core/layout/factory-paths.ts'
 const FACTORY_SOURCE_ROOTS = [FACTORY_ROOT, 'src']
 const FACTORY_SOURCE_FILES = ['tsup.config.ts']
 const NOT_YET_MIGRATED = [

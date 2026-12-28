@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusQueuedTask, BusWaitAsk, BusWaitLift } from '../bus-contract.js'
-import type { CardReads } from '../card-reads.js'
+import type { CardReads } from '../card/card-reads.js'
+import type { BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusQueuedTask, BusWaitAsk, BusWaitLift } from '../ports/bus-contract.js'
 
 export type LiftedWaitAsk = BusWaitAsk & { lift: BusWaitLift }
 

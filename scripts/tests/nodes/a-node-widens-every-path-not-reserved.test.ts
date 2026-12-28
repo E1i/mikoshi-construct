@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
-import { Rejection } from '../../core/stored-event.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answer-tree-scope.js'
 import { realAnswererTools } from '../../nodes/answer/answerer-tools.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
@@ -48,11 +48,11 @@ const TABLE_OF_MAIN = '{ "a.test.ts": 2 }\n'
 const TABLE_OF_THE_CARD = '{ "a.test.ts": 3 }\n'
 
 const REASONS: Record<string, string> = {
-  'scripts/core/stored-event.ts': `imported by the touched ${TOUCH}`,
+  'scripts/core/events/stored-event.ts': `imported by the touched ${TOUCH}`,
   'scripts/core/bus-version.ts': `imported by the touched ${TOUCH}`,
-  'scripts/core/card-reads.ts': `imported by the touched ${TOUCH}`,
+  'scripts/core/card/card-reads.ts': `imported by the touched ${TOUCH}`,
   'scripts/window/requests/amend.ts': `imported by the untouched ${BETWEEN}`,
-  'scripts/core/gh-callers.ts': NO_IMPORT_LINK,
+  'scripts/core/ports/gh-callers.ts': NO_IMPORT_LINK,
   'scripts/harness-command/render.ts': NO_IMPORT_LINK,
   'scripts/core/zz-reader.ts': `imports the touched ${TOUCH}`,
   'scripts/tests/ghosts/world.sh': 'a file under a test root',
@@ -69,8 +69,8 @@ const RESERVED = ['scripts/release/version-pr-guard.ts', 'scripts/nodes/close/cl
 const BASE: Record<string, string> = {
   ...Object.fromEntries([...WIDENED, ...RESERVED, DERIVED].map(file => [file, 'export const value = 1\n'])),
   'construct.json': `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [] } })}\n`,
-  [TOUCH]: 'import \'./stored-event.js\'\nimport \'./bus-version.js\'\nimport \'./card-reads.js\'\n',
-  [BETWEEN]: `import '../core/card-reads.js'\nimport './requests/amend.js'\n`,
+  [TOUCH]: 'import \'./events/stored-event.js\'\nimport \'./bus-version.js\'\nimport \'./card/card-reads.js\'\n',
+  [BETWEEN]: `import '../core/card/card-reads.js'\nimport './requests/amend.js'\n`,
   'scripts/core/zz-reader.ts': 'import \'./touched.js\'\n',
   [OWNER_MERGES_FILE]: `# Owner-merged kinds (data)\n\n| kind | paths (globs) | what it covers |\n|---|---|---|\n| core | \`${OWNER_PATH}\` | an owner path |\n`,
 }
@@ -302,7 +302,7 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
   })
 
   it('an R1 path, an owner path and a registered derived file still stop the card', async () => {
-    const launched = launchChanging([...RESERVED, DERIVED, 'scripts/core/gh-callers.ts'])
+    const launched = launchChanging([...RESERVED, DERIVED, 'scripts/core/ports/gh-callers.ts'])
     expect(launched.result).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [...RESERVED].sort() }, { reason: 'derived-unreproduced', paths: [DERIVED] }] })
     expect(launched.calls).not.toContain('create')
 
@@ -313,7 +313,7 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
       expect(atTheEdit.steps).toEqual([])
     }
 
-    const beforeThePush = answerChanging([...RESERVED, 'scripts/core/gh-callers.ts'], PR, false)
+    const beforeThePush = answerChanging([...RESERVED, 'scripts/core/ports/gh-callers.ts'], PR, false)
     await expect(beforeThePush.answer()).rejects.toThrow(`left changes to ${RESERVED.join(', ')}, outside`)
     expect(beforeThePush.aborted()).toBe(false)
     expect(beforeThePush.steps).toEqual([])
@@ -323,8 +323,8 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
   })
 
   it('the pull request body lists every widened path with its reason, and a body that misses one is not published', async () => {
-    const created = launchChanging(['scripts/core/card-reads.ts', 'scripts/core/gh-callers.ts'])
-    expect(created.body()).toContain(`\n- widened \`scripts/core/card-reads.ts\` — imported by the touched ${TOUCH}\n- widened \`scripts/core/gh-callers.ts\` — ${NO_IMPORT_LINK}`)
+    const created = launchChanging(['scripts/core/card/card-reads.ts', 'scripts/core/ports/gh-callers.ts'])
+    expect(created.body()).toContain(`\n- widened \`scripts/core/card/card-reads.ts\` — imported by the touched ${TOUCH}\n- widened \`scripts/core/ports/gh-callers.ts\` — ${NO_IMPORT_LINK}`)
     expect(launchChanging([]).body()).not.toContain('widened')
 
     const [first, second] = LISTED as [WidenedPath, WidenedPath]
@@ -343,18 +343,18 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
     expect(open.calls).toEqual(['view', 'edit', 'view', 'view'])
     expect(() => listWidenedOnPr(gitHub('a body', false).gh, String(PR), [first])).toThrow(first.path)
 
-    const onTheOpenPr = launchChanging(['scripts/core/gh-callers.ts'], 'a body')
-    expect(onTheOpenPr.result).toEqual({ kind: 'pr', number: String(PR), followed: [], widened: ['scripts/core/gh-callers.ts'] })
-    expect(onTheOpenPr.body()).toContain('- widened `scripts/core/gh-callers.ts` — ')
+    const onTheOpenPr = launchChanging(['scripts/core/ports/gh-callers.ts'], 'a body')
+    expect(onTheOpenPr.result).toEqual({ kind: 'pr', number: String(PR), followed: [], widened: ['scripts/core/ports/gh-callers.ts'] })
+    expect(onTheOpenPr.body()).toContain('- widened `scripts/core/ports/gh-callers.ts` — ')
     expect(onTheOpenPr.pushed).toBe(true)
-    const lost = launchChanging(['scripts/core/gh-callers.ts'], 'a body', false)
+    const lost = launchChanging(['scripts/core/ports/gh-callers.ts'], 'a body', false)
     expect(lost.result).toMatchObject({ kind: 'problem' })
     expect(lost.pushed).toBe(false)
 
-    const unlisted = answerChanging(['scripts/core/gh-callers.ts'], PR, true, true)
+    const unlisted = answerChanging(['scripts/core/ports/gh-callers.ts'], PR, true, true)
     await expect(unlisted.answer()).rejects.toThrow('the body lists nothing')
     expect(unlisted.steps).toEqual([`list ${PR}`])
-    const withoutPr = answerChanging(['scripts/core/gh-callers.ts'], null)
+    const withoutPr = answerChanging(['scripts/core/ports/gh-callers.ts'], null)
     await withoutPr.answer()
     expect(withoutPr.steps).toEqual(['publish'])
     const nothingWidened = answerChanging([])
@@ -452,7 +452,7 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
 
   it('the reason of a path a touch imports names the touch, whatever importer is listed before it', () => {
     const concept = { touches: [TOUCH], creates: [], ownerPath: () => false }
-    const file = 'scripts/core/card-reads.ts'
+    const file = 'scripts/core/card/card-reads.ts'
     expect(widenedPaths([file], concept, CONCEPT_RULES, () => new Map([[file, [BETWEEN, TOUCH]]]))).toEqual([{ path: file, reason: `imported by the touched ${TOUCH}` }])
   })
 

@@ -1,5 +1,5 @@
 import type { Lore } from './types.js'
-import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/owner-commands.js'
+import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/command-registry/owner-commands.js'
 import { BUS_PICKER_MARK } from '../header-lore.js'
 import { LIMIT_LORE } from '../limit-lore.js'
 import { EXPECT_LORE } from './expect.js'

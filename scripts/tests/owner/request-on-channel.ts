@@ -1,8 +1,8 @@
 import type { WindowRequestBus } from '../../window/window-requests.js'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { Rejection } from '../../core/stored-event.js'
+import { ANSWER_SOURCE } from '../../core/decisions/inbox.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { busOnFakeStore, decisionRequestsOnFakeStore } from '../bus/bus-fake.js'
 import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 

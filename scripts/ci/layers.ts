@@ -1,12 +1,12 @@
-import type { LayerMap } from '../core/layer-map.js'
+import type { LayerMap } from '../core/quality/layer-map.js'
 import path from 'node:path'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, NAMED_READERS, PACKAGE_MANIFEST, PACKAGE_SCRIPT_READERS, SCANNED_TREES } from '../../src/card/covering-tests.js'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
-import { MODULES_KIND } from '../core/declarations.js'
-import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
-import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
-import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
-import { Slot } from '../core/slot.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../core/layout/built-entry.js'
+import { MODULES_KIND } from '../core/layout/declarations.js'
+import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/layout/factory-paths.js'
+import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/layout/generated-files.js'
+import { Slot } from '../core/layout/slot.js'
+import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/quality/layer-map.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
 import { EVERYTHING, meets } from './repository-paths.js'
 import { RepositoryReaders, scansATree } from './tree-scanners.js'
@@ -403,7 +403,7 @@ export function withJudgesMet(run: LayeredRun, judges: Judges, changed: readonly
 }
 
 const SHARED_FOLDERS: readonly string[] = ['contract/', `${DECLARATIONS_FOLDER}/`]
-const LAYER_MAP_MODULE = 'scripts/core/layer-map.ts'
+const LAYER_MAP_MODULE = 'scripts/core/quality/layer-map.ts'
 const SHARED_FILES: ReadonlySet<string> = new Set([...BUS_SHARED, RATCHET_FILE.path, LAYER_MAP, LAYER_MAP_MODULE])
 
 export const NARROW_WHY = 'the direct importers of the changed paths and the registry tier'

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { repoIdOf as busRepoIdOf } from '../scripts/core/bus-path.js'
+import { repoIdOf as busRepoIdOf } from '../scripts/core/layout/bus-path.js'
 import { useIsolatedHome } from './isolated-home.js'
 
 const TWINS = [

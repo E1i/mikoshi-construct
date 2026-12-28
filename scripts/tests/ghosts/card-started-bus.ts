@@ -2,7 +2,7 @@ import type { BusEvent } from '../../ports/bus-shapes.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { CARD_STARTED } from '../../core/events.js'
+import { CARD_STARTED } from '../../core/events/events.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { BusFake } from '../bus/bus-fake.js'
 

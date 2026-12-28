@@ -1,4 +1,4 @@
-import { FACTORY_WORKERS } from '../core/factory-paths.js'
+import { FACTORY_WORKERS } from '../core/layout/factory-paths.js'
 
 export type LawNode = keyof typeof FACTORY_WORKERS
 

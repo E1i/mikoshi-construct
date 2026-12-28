@@ -1,8 +1,8 @@
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { AdmitsMerge, MergeOrder, MergePr, MergeQueue, MergeRepository, MergeRow, MergeTask, OpenMerge } from '../../core/repositories/merge-repository.js'
 import type { MergeTechnicalReason } from './merge-executor.js'
-import { messageOf } from '../../core/errors.js'
-import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, TASK_FAILED, TASK_REQUEUED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, TASK_FAILED, TASK_REQUEUED } from '../../core/events/events.js'
+import { messageOf } from '../../core/layout/errors.js'
 
 export type { MergeParts, MergeRules } from '../../core/repositories/merge-repository.js'
 

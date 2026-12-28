@@ -1,5 +1,5 @@
-import type { BusCardTransitions } from '../../core/bus-contract.js'
-import type { MachineSessions } from '../../core/machine-sessions.js'
+import type { BusCardTransitions } from '../../core/ports/bus-contract.js'
+import type { MachineSessions } from '../../core/quality/machine-sessions.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
@@ -10,7 +10,7 @@ import type { LaunchHost } from './host-gate.js'
 import type { CardStarter, LaunchOutcome, Lease, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
 import type { SessionStart } from './session-continuation.js'
-import { objectOrEmpty } from '../../core/stored-event.js'
+import { objectOrEmpty } from '../../core/events/stored-event.js'
 
 export interface DelayStep {
   kind: 'waiting'

@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { admittedBySource } from '../../core/generated-files.js'
+import { admittedBySource } from '../../core/layout/generated-files.js'
 import { pathsIn } from '../../policy/touch-scope.js'
 import { processGit } from '../../ports/git.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'

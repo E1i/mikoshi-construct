@@ -1,6 +1,6 @@
 import type { CrossedFigures } from '../../ci/weights-law.js'
 import { crossedLines } from '../../ci/weights-law.js'
-import { messageOf } from '../../core/errors.js'
+import { messageOf } from '../../core/layout/errors.js'
 
 export interface MainRun {
   databaseId: number

@@ -1,11 +1,11 @@
-import type { BusEventDraft, BusEventRow, BusEventsWhere } from '../../core/bus-contract.js'
+import type { BusEventDraft, BusEventRow, BusEventsWhere } from '../../core/ports/bus-contract.js'
 import type { DeadEndWaitAsk, RoundRepository } from '../../core/repositories/round-repository.js'
 import type { DeadEndEvents } from '../../supervisor/dead-ends.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { STOPPED_CARD } from '../../core/card-automaton.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, QUESTION_OWNER } from '../../core/events.js'
+import { STOPPED_CARD } from '../../core/card/card-automaton.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, QUESTION_OWNER } from '../../core/events/events.js'
 import { DEAD_END, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 
 const SUPERVISOR_DIR = path.join(import.meta.dirname, '../../supervisor')

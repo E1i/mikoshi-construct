@@ -1,7 +1,7 @@
-import type { WaitRows } from '../../core/card-wait-rows.js'
+import type { WaitRows } from '../../core/card/card-wait-rows.js'
 import type { OwnerWaitParts } from '../../supervisor/card-waits.js'
 import { describe, expect, it } from 'vitest'
-import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../core/events/events.js'
 import { OWNER_WAIT_FOLDS } from '../../supervisor/card-waits.js'
 
 const CARD = 7

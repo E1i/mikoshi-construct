@@ -1,6 +1,6 @@
-import type { ByCard, CardBus, CardBusEvent } from '../../core/card-reads.js'
-import { CARD_TURNS } from '../../core/card-reads.js'
-import { CARD_ADMITTED, CARD_STOPPED, QUESTION_AGENT, UPDATE_DONE } from '../../core/events.js'
+import type { ByCard, CardBus, CardBusEvent } from '../../core/card/card-reads.js'
+import { CARD_TURNS } from '../../core/card/card-reads.js'
+import { CARD_ADMITTED, CARD_STOPPED, QUESTION_AGENT, UPDATE_DONE } from '../../core/events/events.js'
 
 export interface QuestionPr {
   pr: number

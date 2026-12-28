@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { callsBrowserWitness, VERIFICATION_WORDS } from '../../core/verification.js'
+import { callsBrowserWitness, VERIFICATION_WORDS } from '../../core/quality/verification.js'
 
 const CALLED = 'Acceptance: no horizontal scroll at 375 — witness: `node scripts/construct/browser-witness.mjs --serve \'pnpm dev --port {port}\' --page / --at 375 --no-hscroll`; the build is green — witness: `pnpm build`'
 const GEOMETRY = 'Acceptance: nothing moved outside the changed page — witness: `node scripts/construct/geometry-witness.mjs --base dist-base --head dist --page / --affected /`'

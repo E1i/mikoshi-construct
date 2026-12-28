@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { BUS_DB_VARIABLE, BUS_FILE, repoHome, repoIdOf } from '../../../scripts/core/bus-path.js'
+import { BUS_DB_VARIABLE, BUS_FILE, repoHome, repoIdOf } from '../../../scripts/core/layout/bus-path.js'
 
 export interface FactoryBeside {
   home: string

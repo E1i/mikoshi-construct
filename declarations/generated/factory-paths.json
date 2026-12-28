@@ -1,7 +1,7 @@
 {
   "id": "factory-paths",
   "module": "layout",
-  "path": "scripts/core/factory-paths.ts",
+  "path": "scripts/core/layout/factory-paths.ts",
   "rebuild": [
     "declarations:update"
   ],

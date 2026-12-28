@@ -1,7 +1,7 @@
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { WindowScope, WindowShard } from './shards.js'
-import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events/events.js'
 import { isWindowScope, printedTerm, WINDOW_SHARD_HOURS, windowShardEnded } from './shards.js'
 
 export const PREFIX = '[shard] '

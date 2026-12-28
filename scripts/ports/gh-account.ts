@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
-import { START_BIN } from '../core/owner-commands.js'
+import { START_BIN } from '../core/command-registry/owner-commands.js'
+import { GH_ACCOUNT_VARIABLE } from '../core/layout/bus-path.js'
 
 export const TECHNOLOGY_WORDS = ['errno', 'exec', 'gh', 'spawn', 'stderr', 'stdout'] as const
 

@@ -21,7 +21,7 @@ const CLOSED_EDGES: readonly (readonly [from: string, to: string])[] = [
   ['scripts/cli/mutate-root.ts', INTAKE_ROOT],
   ['scripts/cli/slot.ts', COMPOSITION_MODULE],
   ['scripts/core/reducer.ts', COMPOSITION_MODULE],
-  ['scripts/core/report.ts', COMPOSITION_MODULE],
+  ['scripts/core/session/report.ts', COMPOSITION_MODULE],
   [BACKFILL, COMPOSITION_MODULE],
   ['scripts/owner/answer.ts', DECISIONS_ADD_ROOT],
   ['scripts/owner/inbox.ts', COMPOSITION_MODULE],

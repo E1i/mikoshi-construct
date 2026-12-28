@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { derivedHoldOf, refusedTwinAnswer } from '../../policy/touch-scope.js'
 
 const TOUCHED = 'scripts/nodes/answer/answer-executor.ts'
-const SOURCE_OUTSIDE = 'scripts/core/card-bodies.ts'
+const SOURCE_OUTSIDE = 'scripts/core/card/card-bodies.ts'
 const FACTORY = 'contract/factory.json'
 const RATCHET = 'contract/ratchet.json'
 const SCOPE = { touches: [TOUCHED], creates: [] }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { CHECK_MS, TICK_MS } from '../../../core/cadence.js'
+import { CHECK_MS, TICK_MS } from '../../../core/session/cadence.js'
 import { slotsOf } from '../../../supervisor/scheduler.js'
 import { nodeSupplyOnFakeStore } from '../../bus/bus-fake.js'
 import { cardTransitionsOnTheFake } from '../../bus/merge-bench.js'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { admittedBySource, generatorOf, judgedBySource } from '../../core/generated-files.js'
+import { admittedBySource, generatorOf, judgedBySource } from '../../core/layout/generated-files.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 
 const UI_VERSION = 'scripts/cli/board-page/ui-version.json'
@@ -7,7 +7,7 @@ const BOARD_CARD_TOUCHES = ['scripts/cli/board-page/live-cards.ts', 'scripts/tes
 const FACTORY_PART = 'contract/factory/files.entries~+7e.jsonl'
 const CONCEPT_CARD_TOUCHES = ['scripts/contract/factory/by-concept.ts', 'scripts/contract/update.ts', 'tests/contract/factory-by-concept.test.ts']
 const CARD_GRANT_PART = 'contract/factory/ports.modules~c.jsonl'
-const GENERATED_FILES_OWNER = 'scripts/core/generated-files.ts'
+const GENERATED_FILES_OWNER = 'scripts/core/layout/generated-files.ts'
 const NOT_GENERATED = 'scripts/cli/board-page/live-lines.ts'
 
 function outsideAtMerge(touches: readonly string[], changed: readonly string[], regeneratedOnMain: (file: string) => boolean = () => false): string[] {

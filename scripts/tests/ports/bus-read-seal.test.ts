@@ -174,7 +174,7 @@ describe('the seal of the bus read', () => {
   it('the queue reads only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
     const QUEUE = 'scripts/core/queue.ts'
     const ANSWER_CANDIDATES = 'scripts/nodes/answer/answer-candidates.ts'
-    const PR_READINGS = 'scripts/core/pr-readings.ts'
+    const PR_READINGS = 'scripts/core/pr/pr-readings.ts'
     const readsOfTheBusOwnTables = 'export const sql = \'SELECT tasks.task_key FROM tasks JOIN events ON events.card_id = tasks.card_id\''
     const readOfAForeignTable = 'export const sql = \'SELECT tasks.task_key FROM tasks JOIN plans ON plans.card = tasks.card_id\''
     const fragmentOfAJoin = `export const joinOf = (prOf: string) => \`LEFT JOIN prs ON prs.pr = ${interpolated('prOf')}\``
@@ -189,8 +189,8 @@ describe('the seal of the bus read', () => {
 
   it('core pr and card read only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
     const CORE = 'scripts/core/'
-    const PR_READINGS = 'scripts/core/pr-readings.ts'
-    const CARD_READS = 'scripts/core/card-reads.ts'
+    const PR_READINGS = 'scripts/core/pr/pr-readings.ts'
+    const CARD_READS = 'scripts/core/card/card-reads.ts'
     const readsOfThePrTables = 'export const sql = \'SELECT prs.pr FROM prs JOIN mains ON mains.sha = prs.head\''
     const readsOfTheCardTables = 'export const sql = \'SELECT cards.card_id FROM cards JOIN owner_waits ON owner_waits.card_id = cards.card_id\''
     const readOfATableOfTheBus = 'export const sql = \'SELECT id FROM events\''
@@ -214,8 +214,8 @@ describe('the seal of the bus read', () => {
       'scripts/core/observations.ts': 'events',
       'scripts/core/stored.ts': 'events',
       'scripts/core/tasks-query.ts': 'tasks',
-      'scripts/core/plan-readings.ts': 'plans',
-      'scripts/core/chain.ts': 'chains',
+      'scripts/core/plan/plan-readings.ts': 'plans',
+      'scripts/core/session/chain.ts': 'chains',
     }
     const readOf = (table: string): string => `export const sql = 'SELECT 1 FROM ${table}'`
     const modules = JSON.parse(readFileSync(path.join(REPO_ROOT, MODULE_FILES), 'utf8')) as Record<string, string[]>

@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { busPathOf } from '../../../scripts/core/bus-path.js'
+import { busPathOf } from '../../../scripts/core/layout/bus-path.js'
 import { ladderRunPayloads } from './bus.js'
 
 export const LEDGER_FILE = '.construct/runs.jsonl'

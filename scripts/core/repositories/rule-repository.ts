@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { RoundRulePort, RoundRules, ShardPort, ShardRules, WitnessRecordPort, WitnessRecordRules } from '../rule-reads.js'
-import { roundRulesOf, shardRulesOf, witnessRecordRulesOf } from '../rule-reads.js'
+import type { RoundRulePort, RoundRules, ShardPort, ShardRules, WitnessRecordPort, WitnessRecordRules } from '../decisions/rule-reads.js'
+import { roundRulesOf, shardRulesOf, witnessRecordRulesOf } from '../decisions/rule-reads.js'
 
-export type { CardEventPort, RoundReview, RoundRulePort, RoundRules, ShardPort, WindowShardPort, WitnessRecordPort } from '../rule-reads.js'
-export { cardEventRulesOf, decisionsInForceOn, roundRulesOf, shardRulesOf, windowShardRulesOf, witnessRecordRulesOf } from '../rule-reads.js'
+export type { CardEventPort, RoundReview, RoundRulePort, RoundRules, ShardPort, WindowShardPort, WitnessRecordPort } from '../decisions/rule-reads.js'
+export { cardEventRulesOf, decisionsInForceOn, roundRulesOf, shardRulesOf, windowShardRulesOf, witnessRecordRulesOf } from '../decisions/rule-reads.js'
 
 export type RulePort = ShardPort & WitnessRecordPort & RoundRulePort
 

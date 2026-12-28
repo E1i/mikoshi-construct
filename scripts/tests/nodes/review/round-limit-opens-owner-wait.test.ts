@@ -1,6 +1,6 @@
 import type { LimitStop } from '../../../nodes/review/round-limit-question.js'
 import { describe, expect, it } from 'vitest'
-import { parseQuestion } from '../../../core/question.js'
+import { parseQuestion } from '../../../core/ports/question.js'
 import { roundLimitQuestion } from '../../../nodes/review/round-limit-question.js'
 import * as tail from '../../../nodes/review/tail-card.js'
 

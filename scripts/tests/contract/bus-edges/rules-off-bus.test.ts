@@ -47,7 +47,7 @@ describe('the policy rules stand off the bus', () => {
     const sample = [
       `import type { EventQuery } from '../core/events-query.js'`,
       `import { readFileSync } from 'node:fs'`,
-      `import { CARD_ADMITTED } from '../core/events.js'`,
+      `import { CARD_ADMITTED } from '../core/events/events.js'`,
       `import { ofCard } from '../core/events-query.js'`,
       `export { MERGE_RECORD } from '../core/events-query.js'`,
     ].join('\n')

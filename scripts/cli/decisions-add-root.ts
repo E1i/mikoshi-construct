@@ -2,7 +2,7 @@ import type { WindowRequestRepository } from '../core/repositories/window-reques
 import type { Invoker } from '../owner/channel.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
-import { REQUEST_DONE, REQUEST_REFUSED } from '../core/events.js'
+import { REQUEST_DONE, REQUEST_REFUSED } from '../core/events/events.js'
 import { asksForHelp, sayToOwnerChannel } from '../owner/channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from '../owner/say.js'
 import { withOwnerShellBus } from '../owner/shell-bus.js'

@@ -1,6 +1,6 @@
 import type { Graph } from '../../ci/layers.js'
 import type { SessionCard } from '../../ci/prepush.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -12,10 +12,10 @@ import { isSeal, NARROW_WHY, NO_BASE } from '../../ci/layers.js'
 import { cardOfBranch, cardSizeOf, gateSelection, skippedLines } from '../../ci/prepush.js'
 import { budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
-import { appendCardEvent } from '../../core/card-bodies.js'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { appendCardEvent } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
@@ -28,7 +28,7 @@ interface Fixture { card: number, changed: string[], witnesses: string[], gateRu
 const TODAYS_S_CARDS: readonly Fixture[] = [
   { card: 2474, changed: ['.dependency-cruiser-known-violations.json', '.dependency-cruiser.mjs', 'scripts/tests/ci/layers.test.ts', 'scripts/tests/contract/module-graph-boundary.test.ts'], witnesses: ['scripts/tests/ci/layers.test.ts', 'scripts/tests/contract/module-graph-boundary.test.ts'], gateRun: { seconds: 756, tests: 484 } },
   { card: 2481, changed: ['contract/factory.json', 'contract/module-files.json', 'scripts/nodes/close/artifact-lifetimes.ts', 'scripts/nodes/close/close-executor.ts', 'scripts/nodes/close/close-worker.ts', 'scripts/nodes/close/ended-card-trees.ts', 'scripts/nodes/review/reviewer.ts', 'scripts/ports/prepare-tree.ts', 'scripts/tests/ports/failure-of-one-home.test.ts'], witnesses: ['scripts/tests/ports/failure-of-one-home.test.ts'], gateRun: null },
-  { card: 2482, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'declarations/modules/layout.json', 'scripts/contract/factory/module-owns.ts', 'scripts/core/known-sites.ts', 'scripts/core/projection-writes.ts', 'scripts/supervisor/liveness-sites.ts', 'scripts/tests/core/known-site-ratchet-one-home.test.ts'], witnesses: ['scripts/tests/core/known-site-ratchet-one-home.test.ts'], gateRun: { seconds: 1041, tests: 1041 } },
+  { card: 2482, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'declarations/modules/layout.json', 'scripts/contract/factory/module-owns.ts', 'scripts/core/layout/known-sites.ts', 'scripts/core/projection-writes.ts', 'scripts/supervisor/liveness-sites.ts', 'scripts/tests/core/known-site-ratchet-one-home.test.ts'], witnesses: ['scripts/tests/core/known-site-ratchet-one-home.test.ts'], gateRun: { seconds: 1041, tests: 1041 } },
   { card: 2502, changed: ['scripts/ci/test-weights.json'], witnesses: ['scripts/tests/ci/test-weights-fresh.test.ts'], gateRun: { seconds: 583, tests: 228 } },
 ]
 
@@ -202,7 +202,7 @@ describe('the size of the branch card is read from the bus', () => {
 
 const MERGED_M_AND_L_CARDS: readonly Pick<Fixture, 'card' | 'changed' | 'witnesses'>[] = [
   { card: 2508, changed: ['.changeset/answer-touches-at-the-edit.md', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/nodes/answer/answer-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/stream-edits.ts', 'scripts/tests/ci/prepush-session-selection.test.ts', 'scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'], witnesses: ['scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'] },
-  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
+  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/session/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
 ]
 const M_AND_L_CASES = MERGED_M_AND_L_CARDS.flatMap(fixture => (['M', 'L'] as const).map(size => ({ ...fixture, size })))
 

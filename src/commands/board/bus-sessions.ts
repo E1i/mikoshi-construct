@@ -2,7 +2,7 @@ import type { BoardBus, BoardEvents, BusCard, BusService, BusWindow, CrawlerRead
 import type { BusDb } from './index.js'
 import type { CardStage } from './live-view.js'
 import type { TranscriptReader } from './sessions.js'
-import { CARD_PULSE, CARD_STARTED, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
+import { CARD_PULSE, CARD_STARTED, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events/events.js'
 import { PLAIN_LORE } from '../../ui/lore/index.js'
 import { SESSION_STARTS, sessionMoves, share, STAGE_OF_QUEUE } from './bus-lanes.js'
 import { payloadOf, text } from './bus-panel.js'

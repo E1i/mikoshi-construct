@@ -1,10 +1,10 @@
+import type { StoredEvent } from '../../core/events/stored-event.js'
 import type { CloseBus, CloseBusFile } from '../../core/repositories/close-repository.js'
-import type { StoredEvent } from '../../core/stored-event.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { FreedArtifact, RootSize } from './artifact-lifetimes.js'
 import type { CardTreeRemover, CloseOutcome, CloseRepositories, ReportedVerification } from './close-executor.js'
 import type { EndedTree } from './ended-card-trees.js'
-import { PR_CLOSED, REDUCED } from '../../core/events.js'
+import { PR_CLOSED, REDUCED } from '../../core/events/events.js'
 import { cardVerifiedClosings, closingVerificationOf, legacyLines } from './task-close.js'
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED])

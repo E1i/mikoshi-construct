@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { callsGitHub, GH_ACCOUNT_PORT, GH_PORT, ghCallers, knownCallers, repositorySources, staleCallers, unrecordedCallers } from '../../core/gh-callers.js'
+import { callsGitHub, GH_ACCOUNT_PORT, GH_PORT, ghCallers, knownCallers, repositorySources, staleCallers, unrecordedCallers } from '../../core/ports/gh-callers.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 

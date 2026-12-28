@@ -1,13 +1,13 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CatalogRebuilt } from '../../cli/check-catalog.js'
-import type { BusContract, BusStoredEvent } from '../../core/bus-contract.js'
+import type { BusContract, BusStoredEvent } from '../../core/ports/bus-contract.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MainOverlap, MergeOutcome } from './merge-executor.js'
 import type { SurvivorsWatch } from './mutation-survivors.js'
 import type { VersionSmoke } from './version-smoke.js'
 import type { DriftWatch } from './weights-drift.js'
-import { DECISION_RECORDED, MERGE_DONE, PR_GROUPS, REDUCED } from '../../core/events.js'
+import { DECISION_RECORDED, MERGE_DONE, PR_GROUPS, REDUCED } from '../../core/events/events.js'
 
 export const CATALOG_REBUILD_FAILED = 'catalog_rebuild_failed'
 

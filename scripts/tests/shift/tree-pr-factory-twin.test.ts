@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { FACTORY_CONCEPT_FOLDER, GENERATED_FILES } from '../../core/generated-files.js'
+import { FACTORY_CONCEPT_FOLDER, GENERATED_FILES } from '../../core/layout/generated-files.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 
 const FACTORY_TWIN = GENERATED_FILES.factory.path

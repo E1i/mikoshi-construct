@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as marks from '../../core/session-marks.js'
-import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../../core/session-marks.js'
+import * as marks from '../../core/layout/session-marks.js'
+import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../../core/layout/session-marks.js'
 import * as session from '../../ports/session.js'
 
 const WINDOW_MODES: Record<string, { env: NodeJS.ProcessEnv, mode: 'loop' | 'tab' | null }> = {

@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventData, EventRow, EventsQuery, Reading, ReadProjection, StaleProjection } from '../events-query.js'
-import type { EventType, PayloadKey } from '../events.js'
+import type { EventType, PayloadKey } from '../events/events.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer, readCurrent, staleProjection } from '../events-query.js'
-import { EVENT_PAYLOADS } from '../events.js'
+import { EVENT_PAYLOADS } from '../events/events.js'
 
 export const BUS_TABLES = ['card_bodies', 'card_releases', 'cards', 'chains', 'decisions', 'events', 'heartbeats', 'mains', 'mutation_records', 'node_cursors', 'owner_waits', 'plan_items', 'plans', 'projection_watermarks', 'prs', 'roles', 'tasks'] as const
 
@@ -85,7 +85,7 @@ export class BusRead {
   slice<T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[], take: SliceTake = 'all'): EventSlice<T, K>[] {
     const undeclared = undeclaredFields(type, [...fields, ...this.filter.present ?? []])
     if (undeclared.length > 0)
-      throw new Error(`${type} declares no payload field ${undeclared.join(', ')} in EVENT_PAYLOADS of scripts/core/events.ts, so no slice reads it`)
+      throw new Error(`${type} declares no payload field ${undeclared.join(', ')} in EVENT_PAYLOADS of scripts/core/events/events.ts, so no slice reads it`)
     const rows = SLICE_BY_TAKE[take](this.db, sliceMatch(type, this.filter), this.filter.present ?? [], this.filter.limit)
     return rows.map(row => ({
       id: row.id,

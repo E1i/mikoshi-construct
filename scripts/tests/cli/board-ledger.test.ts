@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { ledgerSection } from '../../cli/board-page/ledger.js'
-import { CARD_STARTED, MERGE_DONE, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { CARD_STARTED, MERGE_DONE, WINDOW_HEARTBEAT } from '../../core/events/events.js'
 import { DayLedger, normMsOf } from '../../window/card-overhead.js'
 
 type Ledger = NonNullable<NonNullable<LedgerFacts['overhead']>['ledger']>

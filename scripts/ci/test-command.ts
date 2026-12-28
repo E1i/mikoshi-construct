@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { processPrograms } from '../ports/child-process.js'
 
 export const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')

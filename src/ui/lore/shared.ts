@@ -1,5 +1,5 @@
 import type { BoardDaemonState, Lore } from './types.js'
-import { constructCommand } from '../../../scripts/core/owner-commands.js'
+import { constructCommand } from '../../../scripts/core/command-registry/owner-commands.js'
 import { BUS_PICKER_LORE } from '../header-lore.js'
 
 const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_STARTED, PR_OBSERVED } from '../../core/events.js'
+import { CARD_STARTED, PR_OBSERVED } from '../../core/events/events.js'
 import { FAST_LANE_FILES, fastLaneOf, STARTER_ACTOR, windowFastLane } from '../../window/fast-lane.js'
 import { BusFake } from '../bus/bus-fake.js'
 
@@ -35,7 +35,7 @@ function aWindowDiff(paths: readonly unknown[]): BusFake {
 const REGISTRY_REASON = 'a registry the bus or the gate reads'
 
 afterEach(() => {
-  vi.doUnmock('../../core/factory-paths.js')
+  vi.doUnmock('../../core/layout/factory-paths.js')
   vi.doUnmock('../../../src/card/risk.js')
   vi.resetModules()
 })
@@ -72,7 +72,7 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
     const ownReason = {
       '.github/workflows/release.yml': 'R1,',
       '.claude/agents/review.md': 'R1,',
-      'scripts/core/events.ts': 'the bus core',
+      'scripts/core/events/events.ts': 'the bus core',
       'scripts/supervisor/card-waits.ts': 'the bus core',
       'scripts/ports/git.ts': 'the bus core',
       'declarations/modules/window.json': 'a registry the bus or the gate reads',
@@ -147,10 +147,10 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
   it('the known-violations list and the ratchet are registries in their own right, not only through the generated-files rows or their risk level', async () => {
     vi.resetModules()
     const { KNOWN_VIOLATIONS } = await import('../../policy/touch-scope.js')
-    const { RATCHET_FILE } = await import('../../core/factory-paths.js')
+    const { RATCHET_FILE } = await import('../../core/layout/factory-paths.js')
     const named: readonly string[] = [KNOWN_VIOLATIONS, RATCHET_FILE.path]
-    vi.doMock('../../core/factory-paths.js', async (importOriginal) => {
-      const real = await importOriginal<typeof import('../../core/factory-paths.js')>()
+    vi.doMock('../../core/layout/factory-paths.js', async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../core/layout/factory-paths.js')>()
       return { ...real, GENERATED_FILES: Object.fromEntries(Object.entries(real.GENERATED_FILES).filter(([, row]) => !named.includes(row.path))) }
     })
     vi.doMock('../../../src/card/risk.js', async (importOriginal) => {

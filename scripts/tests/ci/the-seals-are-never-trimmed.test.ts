@@ -1,7 +1,7 @@
 import type { Graph } from '../../ci/layers.js'
 import type { GateWidth, SessionCard, SessionLists } from '../../ci/prepush.js'
 import type { SandboxFailing } from '../../ci/sandbox-failing.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

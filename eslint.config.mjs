@@ -183,7 +183,7 @@ const aHookReadsStdinToItsEnd = {
   },
 }
 
-const AN_EVENT_IS_READ_THROUGH_THE_CONTRACT = 'An event payload crosses the bus boundary through one reader: payloadOf in scripts/core/stored.ts, then declaredPart or catalogued, which scripts/core/events.ts generates from contract/factory.json — never a hand-written JSON.parse of a payload'
+const AN_EVENT_IS_READ_THROUGH_THE_CONTRACT = 'An event payload crosses the bus boundary through one reader: payloadOf in scripts/core/stored.ts, then declaredPart or catalogued, which scripts/core/events/events.ts generates from contract/factory.json — never a hand-written JSON.parse of a payload'
 
 const NO_HAND_EVENT_READERS = [
   { selector: 'CallExpression[callee.object.name="JSON"][callee.property.name="parse"]:matches([arguments.0.name="payload"], [arguments.0.property.name="payload"])', message: AN_EVENT_IS_READ_THROUGH_THE_CONTRACT },
@@ -191,11 +191,11 @@ const NO_HAND_EVENT_READERS = [
 
 export const HAND_EVENT_READERS_EXCEPTED = [
   'scripts/core/bus-version.ts',
-  'scripts/core/card-bodies.ts',
-  'scripts/core/inbox.ts',
+  'scripts/core/card/card-bodies.ts',
+  'scripts/core/decisions/inbox.ts',
   'scripts/core/lease.ts',
   'scripts/core/legacy-history.ts',
-  'scripts/core/report.ts',
+  'scripts/core/session/report.ts',
   'scripts/window/window-requests.ts',
 ]
 
@@ -221,7 +221,7 @@ function jsonParseAt(at) {
 
 export const HAND_SURFACE_BOUNDARIES_EXCEPTED = [
   'scripts/cli/board-page.ts',
-  'scripts/core/factory-paths.ts',
+  'scripts/core/layout/factory-paths.ts',
 ]
 
 function literalName(node) {
@@ -514,7 +514,7 @@ const MODULE_OF_FILE = new Map(Object.entries(MODULE_FILES).flatMap(([module, fi
 const A_TABLE_IS_READ_THROUGH_ITS_OWNER = 'SQL names {{table}}, a table {{owner}} owns, from a file of {{module}}: reach it through an operation of {{owner}}. Only a replay of the journal history into a store of its own is excepted, by name and with its reason, in JOURNAL_HISTORY_REPLAYS'
 
 export const JOURNAL_HISTORY_REPLAYS = {
-  'scripts/core/report.ts': 'replays the journal history into events of openBus(\':memory:\'), a throwaway replay copy and never the bus file (write-scan separate store report-replay)',
+  'scripts/core/session/report.ts': 'replays the journal history into events of openBus(\':memory:\'), a throwaway replay copy and never the bus file (write-scan separate store report-replay)',
 }
 
 export const TABLE_NAME_PARAMETERS = {

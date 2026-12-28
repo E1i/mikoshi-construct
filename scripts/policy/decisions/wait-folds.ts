@@ -1,4 +1,4 @@
-import type { DecisionRepository } from '../../core/decision-tables.js'
+import type { DecisionRepository } from '../../core/decisions/decision-tables.js'
 import { allowLiveCommandsEverPrinted, namesQueueLive } from '../live-decision.js'
 import { waitsTheDecisionNames } from './index.js'
 

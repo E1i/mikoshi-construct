@@ -58,7 +58,7 @@ describe('the restart, update and witness nodes take the bus as a port', () => {
       `export { SWITCH_FLAG } from '../../core/node.js'`,
       `import {\n  openBus,\n} from '../../core/db.js'`,
       `const sqlite = await import('../../core/sqlite.js')`,
-      `import { CARD_ADMITTED } from '../../core/events.js'`,
+      `import { CARD_ADMITTED } from '../../core/events/events.js'`,
     ].join('\n')
     expect(importsOf(RESTART_ROOT, sample).filter(target => busPaths.includes(target))).toEqual([LEASE, NODE, DB, SQLITE])
   })

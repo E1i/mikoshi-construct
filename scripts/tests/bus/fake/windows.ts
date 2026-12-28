@@ -2,17 +2,17 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { boardBusBindingOf } from '../../../../src/commands/board/bus-binding.js'
 import type { goalOf } from '../../../../src/commands/board/goal.js'
 import type { BoardDecisions, boardFactViewsOf, BoardMutations, BoardPageBus, LaunchStalls } from '../../../cli/board-page/bus-port.js'
-import type { BusContract } from '../../../core/bus-contract.js'
-import type * as cardHold from '../../../core/card-hold.js'
-import type { CardBusEvent, cardReadsOf } from '../../../core/card-reads.js'
-import type { EventType } from '../../../core/events.js'
+import type * as cardHold from '../../../core/card/card-hold.js'
+import type { CardBusEvent, cardReadsOf } from '../../../core/card/card-reads.js'
+import type { EventType } from '../../../core/events/events.js'
+import type { Fold, StoredEvent } from '../../../core/events/stored-event.js'
+import type { BusContract } from '../../../core/ports/bus-contract.js'
 import type { openBoardRepository } from '../../../core/repositories/board-repository.js'
 import type { BeatWrites } from '../../../core/repositories/session-beat-repository.js'
 import type { OpenStore } from '../../../core/repositories/watch-cursor-rows.js'
 import type { windowBoardRepositoryOf, WindowCountRepository } from '../../../core/repositories/window-board-repository.js'
 import type { WindowPresenceFile } from '../../../core/repositories/window-presence-repository.js'
 import type { HeldCardReads, WindowTurnBus, WindowWatchRepository, windowWatchRepositoryOf } from '../../../core/repositories/window-watch-repository.js'
-import type { Fold, StoredEvent } from '../../../core/stored-event.js'
 import type { BoardReads as WindowBoardReads } from '../../../window/board.js'
 import type { MergedReading, QuestionReading } from '../../../window/handoff-write.js'
 import type { TurnWatchBus } from '../../../window/turn-watch.js'
@@ -379,7 +379,7 @@ export function sessionBusOnFakeStore(Database: StoreDatabase, rejection: Reject
     reduce: (db, scope, projections) => {
       const undeclared = projections.folds.flatMap(folds => Object.keys(folds)).find(type => !Object.hasOwn(payloads, type))
       if (undeclared !== undefined)
-        throw new Error(`${undeclared} declares no payload in EVENT_PAYLOADS of scripts/core/events.ts, so nothing may write or fold it`)
+        throw new Error(`${undeclared} declares no payload in EVENT_PAYLOADS of scripts/core/events/events.ts, so nothing may write or fold it`)
       return reduce(db, scope, projections)
     },
     storedByKey: (db, dedupeKey) => storedOf(new BusFakeStore(db, rejection).byKey(dedupeKey)!),

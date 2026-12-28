@@ -17,13 +17,13 @@ import { SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
-import { cardBodyText } from '../../core/card-bodies.js'
-import { busCardDecisions, CARD_DECISIONS_HEADING, withCardDecisions } from '../../core/card-decisions.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
-import { FACTORY_WORKERS } from '../../core/factory-paths.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyText } from '../../core/card/card-bodies.js'
+import { busCardDecisions, CARD_DECISIONS_HEADING, withCardDecisions } from '../../core/decisions/card-decisions.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
 import { intakeWritesOf } from '../../intake/intake-repository.js'
@@ -463,7 +463,7 @@ describe('the launch queue', () => {
     const draft = path.join(root, 'draft.json')
     writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [
       slice('owner-loop-r1', ['scripts/ladder/hash.ts', 'scripts/ladder/approval.ts', 'scripts/tests/ghosts/hash.test.ts', 'scripts/core/queue.ts', 'scripts/tests/bus/merge-queue.test.ts', 'scripts/construct/check-acceptance.mjs', 'templates/ai/claude/scripts/construct/check-acceptance.mjs', 'scripts/ladder/launch.ts', '.changeset/**']),
-      slice('owner-loop-r3', ['scripts/core/inbox.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/core/lease.ts', 'scripts/window/watch.ts', 'scripts/nodes/launch/launch-worker.ts', '.changeset/**']),
+      slice('owner-loop-r3', ['scripts/core/decisions/inbox.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/core/lease.ts', 'scripts/window/watch.ts', 'scripts/nodes/launch/launch-worker.ts', '.changeset/**']),
       slice('owner-loop-item-3', ['scripts/core/queue.ts', 'scripts/policy/round-limit-decision.ts', '.changeset/**']),
     ] }))
     const refuse = (): never => {
@@ -742,7 +742,7 @@ describe('the launch queue', () => {
   })
 
   it('a held tree with an unnamed changed path is stopped, not continued', () => {
-    const held = heldTreeStarter(1136, ['notes.md', 'scripts/core/report.ts'], 'result: stopped at a boundary\nnotes.md holds the half-written plan\n')
+    const held = heldTreeStarter(1136, ['notes.md', 'scripts/core/session/report.ts'], 'result: stopped at a boundary\nnotes.md holds the half-written plan\n')
     const bench = launchBench(held.starter)
     const tree = path.join(tempRoot(), 'mc-1136')
     mkdirSync(tree)
@@ -751,17 +751,17 @@ describe('the launch queue', () => {
 
     const outcome = bench.launch(bench.leaseLaunch()!)
 
-    expect(outcome).toMatchObject({ kind: 'denied', denial: { reason: 'held_tree_changed', paths: ['scripts/core/report.ts'] }, next: 'withdrawn' })
+    expect(outcome).toMatchObject({ kind: 'denied', denial: { reason: 'held_tree_changed', paths: ['scripts/core/session/report.ts'] }, next: 'withdrawn' })
     expect(held.cuts).toEqual([])
     expect(held.spawned).toEqual([])
-    expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault', paths: ['scripts/core/report.ts'] })
+    expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault', paths: ['scripts/core/session/report.ts'] })
     bench.tick()
     expect(launchCandidates(LAUNCH_BUS.launches(bench.db), undefined, Date.now)).toEqual([])
     bench.close()
   })
 
   it('a changed path is named only as a whole path, never inside a longer one', () => {
-    const held = heldTreeStarter(1137, ['report.ts', 'a.ts'], 'result: stopped at a boundary\nleft `scripts/core/report.ts` and data.ts as they were\n')
+    const held = heldTreeStarter(1137, ['report.ts', 'a.ts'], 'result: stopped at a boundary\nleft `scripts/core/session/report.ts` and data.ts as they were\n')
     const bench = launchBench(held.starter)
     const tree = path.join(tempRoot(), 'mc-1137')
     mkdirSync(tree)
@@ -770,7 +770,7 @@ describe('the launch queue', () => {
 
     expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'denied', denial: { reason: 'held_tree_changed', paths: ['report.ts', 'a.ts'] } })
     expect(held.spawned).toEqual([])
-    expect([...pathTokens('see `scripts/core/report.ts`, (notes.md). and "a b.ts":')]).toEqual(['see', 'scripts/core/report.ts', 'notes.md', 'and', 'a', 'b.ts'])
+    expect([...pathTokens('see `scripts/core/session/report.ts`, (notes.md). and "a b.ts":')]).toEqual(['see', 'scripts/core/session/report.ts', 'notes.md', 'and', 'a', 'b.ts'])
     bench.close()
   })
 

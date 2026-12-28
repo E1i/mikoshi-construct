@@ -1,5 +1,5 @@
 import type { VersionedSection } from '../../contract/factory-bump.js'
-import type { ObstacleTerm } from '../../core/events.js'
+import type { ObstacleTerm } from '../../core/events/events.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -9,10 +9,10 @@ import { sectionVerdict, VERSIONED_SECTIONS } from '../../contract/factory-bump.
 import { recordedFactory as factoryOfTheConcepts } from '../../contract/factory/by-concept.js'
 import { cardObstaclesCode, cardSection, GENERATED_WAITS_FROM } from '../../contract/factory/card.js'
 import { catalogueOf, eventsCode, GENERATED_EVENTS_FROM } from '../../contract/factory/payloads.js'
-import { CARD_OBSTACLES, EVENT_PAYLOADS } from '../../core/events.js'
+import { CARD_OBSTACLES, EVENT_PAYLOADS } from '../../core/events/events.js'
 
 const ROOT = process.cwd()
-const EVENTS_MODULE = 'scripts/core/events.ts'
+const EVENTS_MODULE = 'scripts/core/events/events.ts'
 const SEEDED_ENTRY = 'seededByTheCompatibilityTest'
 
 interface RecordedFactory {

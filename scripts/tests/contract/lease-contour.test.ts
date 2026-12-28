@@ -10,7 +10,7 @@ import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const LEASE = 'scripts/core/lease.ts'
-const CARD_AUTOMATON = 'scripts/core/card-automaton.ts'
+const CARD_AUTOMATON = 'scripts/core/card/card-automaton.ts'
 const SESSION = 'session'
 const BUS_TO_SESSION = 'boundary:bus->session'
 const JUDGED_ROWS = /^(?:boundary|lines):/

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_STARTED, DECISION_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, DECISION_RECORDED } from '../../core/events/events.js'
 import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { ANSWER_BUS, answerPartsOf } from '../bus/answer-detection.js'
 import { mergeBench } from '../bus/merge-bench.js'

@@ -2,7 +2,7 @@ import type { Card } from '../../src/card/grammar.js'
 import type { RiskLevel } from '../../src/card/risk.js'
 import type { ReviewDepth } from './verdict.js'
 import path from 'node:path'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { approvalOf, approvalSha256, canonicalImplementText, revocationOf } from './approval.js'
 
 export type LadderStep

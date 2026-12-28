@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { cardRunsOf } from '../../ci/card-runs.js'
 import { BUS_CORE, BUS_SERVICE, fullRunReason, selectRun } from '../../ci/layers.js'
 import { cruise, readTest } from '../../ci/select.js'
-import * as layerMap from '../../core/layer-map.js'
-import { isCheckPipeline, layersIn, readLayerMap, recordsOf } from '../../core/layer-map.js'
+import * as layerMap from '../../core/quality/layer-map.js'
+import { isCheckPipeline, layersIn, readLayerMap, recordsOf } from '../../core/quality/layer-map.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const TEST_ROOT = 'scripts/tests/'

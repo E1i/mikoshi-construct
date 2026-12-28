@@ -35,13 +35,13 @@ describe('the projection tables are written by the reducer, and every other writ
   })
 
   it('a new chains or cards write outside the reducer fails', () => {
-    const chained = projectionWriteSites(withExtra('scripts/core/chain.ts', `export function sneakChain(db, event) {\n  CHAIN_FOLDS[event.type](db, event)\n}`))
+    const chained = projectionWriteSites(withExtra('scripts/core/session/chain.ts', `export function sneakChain(db, event) {\n  CHAIN_FOLDS[event.type](db, event)\n}`))
     expect(unrecordedSites(chained, known)).toEqual([
-      { file: 'scripts/core/chain.ts', unit: 'sneakChain', table: 'chains', operation: 'delete' },
-      { file: 'scripts/core/chain.ts', unit: 'sneakChain', table: 'chains', operation: 'insert' },
+      { file: 'scripts/core/session/chain.ts', unit: 'sneakChain', table: 'chains', operation: 'delete' },
+      { file: 'scripts/core/session/chain.ts', unit: 'sneakChain', table: 'chains', operation: 'insert' },
     ])
 
-    const carded = projectionWriteSites(withExtra('scripts/core/lease.ts', `import { CARD_FOLDS } from './card-automaton.js'\nexport function sneakCard(db, event) {\n  CARD_FOLDS[event.type](db, event)\n}`))
+    const carded = projectionWriteSites(withExtra('scripts/core/lease.ts', `import { CARD_FOLDS } from './card/card-automaton.js'\nexport function sneakCard(db, event) {\n  CARD_FOLDS[event.type](db, event)\n}`))
     expect(unrecordedSites(carded, known)).toEqual([{ file: 'scripts/core/lease.ts', unit: 'sneakCard', table: 'cards', operation: 'insert' }])
   })
 

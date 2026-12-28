@@ -1,6 +1,6 @@
-import type { BusEventDraft, BusEventRow, BusEventsWhere } from '../../core/bus-contract.js'
+import type { BusEventDraft, BusEventRow, BusEventsWhere } from '../../core/ports/bus-contract.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../../core/events/events.js'
 import { AlarmClears, ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM, LAUNCH_REFUSAL_ALARMS, OUTSIDE_TOUCHES_CAUSE, READY_UNMERGED_ALARM } from '../../supervisor/alarm-clears.js'
 
 const TS = '2026-12-24T10:00:00.000Z'

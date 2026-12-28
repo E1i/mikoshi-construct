@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import config from '../../docs/.vitepress/config.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { REPO_ROOT } from '../release-notes/changelog.js'
 import { brokenFileLinks } from './file-links.js'
 

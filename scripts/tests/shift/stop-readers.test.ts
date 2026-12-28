@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { closedTasks, mergedTasks } from '../../../src/card/closed.js'
 import { readCheapTasks } from '../../../src/commands/cost/cheap.js'
 import { UNREAD_BUS } from '../../../tests/cost-roots.js'
-import { defaultBusPath } from '../../core/bus-path.js'
+import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
 import { ladderBusFake } from '../bus/ladder-bus-fake.js'
 

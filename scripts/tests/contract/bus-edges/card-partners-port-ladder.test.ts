@@ -61,7 +61,7 @@ describe('the ladder importers bind the bus card-body port at their own roots', 
       `export { openDatabase } from '../core/sqlite.js'`,
       `import {\n  readOnlyBusAt,\n} from '../core/bus-readings.js'`,
       `import '../core/db.js'`,
-      `import { defaultBusPath } from '../core/bus-path.js'`,
+      `import { defaultBusPath } from '../core/layout/bus-path.js'`,
     ].join('\n')
     expect(busImportsOf('scripts/ladder/sample.ts', sample, busOwnedPaths())).toHaveLength(4)
   })

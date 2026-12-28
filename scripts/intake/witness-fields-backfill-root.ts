@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { cardBodyRepositoryOf } from '../core/repositories/card-body-repository.js'
 import { busContract, SESSION_BUS } from '../supervisor/composition.js'
 import { backfillWitnessFields } from './witness-fields-backfill.js'

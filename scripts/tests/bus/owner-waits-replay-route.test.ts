@@ -1,8 +1,8 @@
 import type { CardDecision, JudgedEnd, RouteNode } from '../../supervisor/route-table.js'
 import type { RecordedEvent, RecordedWait } from './owner-waits-replay.js'
 import { describe, expect, it } from 'vitest'
-import { QUEUED_CARD } from '../../core/card-automaton.js'
-import { BOARD_ALARM } from '../../core/events.js'
+import { QUEUED_CARD } from '../../core/card/card-automaton.js'
+import { BOARD_ALARM } from '../../core/events/events.js'
 import { DEAD_END, deadEndMoveOf, routedAwayFromTheOwner } from '../../supervisor/route-table.js'
 import { recordedWaits, replayOwnerWaits, todaysRoute } from './owner-waits-replay.js'
 

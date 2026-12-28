@@ -1,4 +1,4 @@
-import type { BusReduceScope, BusWaitAsk } from '../../core/bus-contract.js'
+import type { BusReduceScope, BusWaitAsk } from '../../core/ports/bus-contract.js'
 import type { BusFile, BusFileCheck, HeldRepair, SupervisorRepository } from '../../core/repositories/supervisor-repository.js'
 import type { NodeControl } from '../../supervisor/bus-heal.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { specifiersIn } from '../../contract/module-graph/imports.js'
-import { backupsDirOf, BUS_FILE } from '../../core/bus-path.js'
+import { backupsDirOf, BUS_FILE } from '../../core/layout/bus-path.js'
 import { CONTROL_FILE, healBus } from '../../supervisor/bus-heal.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')

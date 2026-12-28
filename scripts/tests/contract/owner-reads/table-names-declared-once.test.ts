@@ -12,7 +12,7 @@ const SOURCE_TREES = ['scripts', 'src']
 const SOURCE_FILE = /\.[cm]?[jt]s$/
 const TEST_TREE = 'scripts/tests/'
 const BUS_READINGS = 'scripts/core/bus-readings.ts'
-const CARD_WAIT_ROWS = 'scripts/core/card-wait-rows.ts'
+const CARD_WAIT_ROWS = 'scripts/core/card/card-wait-rows.ts'
 const OWNER_WAITS = 'OWNER_WAITS'
 const SQL_OVER_OWNER_WAITS = /\b(?:FROM|JOIN|INTO|UPDATE)\s+owner_waits\b/i
 const WHOLE_TREE_MS = 60_000
@@ -101,8 +101,8 @@ describe('a table name has one declaration, and the waits table is reached throu
     const sources = sourceTexts()
     expect(declaredTwice(sources)).toEqual([])
     const files = filesDeclaring(sources)
-    expect(files.get('CARD_BODIES')).toEqual(['scripts/core/card-reads.ts'])
-    expect(files.get(OWNER_WAITS)).toEqual(['scripts/core/stored-event.ts'])
+    expect(files.get('CARD_BODIES')).toEqual(['scripts/core/card/card-reads.ts'])
+    expect(files.get(OWNER_WAITS)).toEqual(['scripts/core/events/stored-event.ts'])
   }, WHOLE_TREE_MS)
 
   it('a planted second declaration is found, and the same name with another value is not', () => {
@@ -111,7 +111,7 @@ describe('a table name has one declaration, and the waits table is reached throu
     const another = { file: 'src/card/another.ts', text: `export const DECISIONS = ['owner', 'auto', 'none'] as const\nconst OWNER_WAITS = 'waits'` }
     expect(declaredTwice([home, another])).toEqual([])
     expect(declaredTwice([home, second, another])).toEqual(['DECISIONS is declared in scripts/core/home.ts and src/second.ts'])
-    expect(declaredTwice([...sourceTexts(), { file: 'src/planted.ts', text: `const OWNER_WAITS = 'owner_waits'` }])).toEqual(['OWNER_WAITS is declared in scripts/core/stored-event.ts and src/planted.ts'])
+    expect(declaredTwice([...sourceTexts(), { file: 'src/planted.ts', text: `const OWNER_WAITS = 'owner_waits'` }])).toEqual(['OWNER_WAITS is declared in scripts/core/events/stored-event.ts and src/planted.ts'])
   }, WHOLE_TREE_MS)
 
   it('bus-readings.ts holds no SQL over owner_waits, and card-wait-rows.ts holds both operations', () => {

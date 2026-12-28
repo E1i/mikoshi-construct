@@ -1,7 +1,7 @@
 import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
 import type { BoardBusReads } from './index.js'
-import { LEASES_DRAINING, RESTARTED } from '../../../scripts/core/events.js'
+import { LEASES_DRAINING, RESTARTED } from '../../../scripts/core/events/events.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { SHORT_SHA } from './bus.js'
 

@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { BusRunPort, SlotLease } from '../../core/repositories/bus-run-repository.js'
 import { describe, expect, it } from 'vitest'
-import { GATE_RUN, REDUCED, WORKER_DOWN } from '../../core/events.js'
+import { GATE_RUN, REDUCED, WORKER_DOWN } from '../../core/events/events.js'
 import { busRunRepositoryOf, eventsWakerOf, reducerRecordsOf } from '../../core/repositories/bus-run-repository.js'
 
 const TS = '2026-12-25T12:00:00.000Z'

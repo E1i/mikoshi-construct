@@ -10,7 +10,7 @@ import { countsTowardSteps, expectFor, formatContour as formatContourIn, formatR
 import { LEDGER_FILE, parseLedgerLine } from '../../src/commands/cost/ledger.js'
 import { readSubagentRecords } from '../../src/commands/cost/turns.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
-import { defaultHandoffDir } from '../core/handoff-dir.js'
+import { defaultHandoffDir } from '../core/layout/handoff-dir.js'
 import { roleExpects } from './role-sample.js'
 
 export type { ImplementSubsample, SampleRow, SampleSource, StepExpect, Subsample } from '../../src/commands/cost/expect.js'

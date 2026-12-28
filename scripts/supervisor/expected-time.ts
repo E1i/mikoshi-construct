@@ -1,7 +1,7 @@
-import type { BusLease, BusQueueName } from '../core/bus-contract.js'
+import type { BusLease, BusQueueName } from '../core/ports/bus-contract.js'
 import type { RoundEvents, RoundJournal, RoundReads } from '../core/repositories/round-repository.js'
 import { SIZES } from '../../src/card/grammar.js'
-import { BOARD_ALARM, GATE_RUN } from '../core/events.js'
+import { BOARD_ALARM, GATE_RUN } from '../core/events/events.js'
 
 export const MIN_SAMPLES = 3
 export const EXPECTED_PERCENTILE = 0.9

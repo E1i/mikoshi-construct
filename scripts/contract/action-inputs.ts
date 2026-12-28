@@ -3,7 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 
 export const ACTION_INPUTS_RECORD = 'contract/action-inputs.json'
 const WORKFLOWS_DIR = '.github/workflows'

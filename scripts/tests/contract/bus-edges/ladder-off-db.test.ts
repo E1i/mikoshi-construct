@@ -51,7 +51,7 @@ describe('the ladder is off the bus core', () => {
       `import type { DatabaseSync } from '../core/db.js'`,
       `export { BUS_CONTRACT } from '../core/bus-adapter.js'`,
       `import {\n  ghostLinesText,\n} from '../core/bus-history.js'`,
-      `import { GHOST_LINE } from '../core/events.js'`,
+      `import { GHOST_LINE } from '../core/events/events.js'`,
     ].join('\n')
     expect(busImportsOf('scripts/ladder/sample.ts', sample, busOwnedPaths())).toEqual(['scripts/core/bus-adapter.ts', 'scripts/core/bus-history.ts', 'scripts/core/db.ts'])
   })
@@ -66,10 +66,10 @@ describe('the ladder is off the bus core', () => {
       .toEqual(CUT_FILES.map(file => ({ file, busCore: [] })))
   })
 
-  it('handoff.ts takes startedEntryOf from core/entry-line.ts and declares no copy of its own', () => {
+  it('handoff.ts takes startedEntryOf from core/events/entry-line.ts and declares no copy of its own', () => {
     const handoff = textOf('scripts/ladder/handoff.ts')
     expect(handoff).not.toMatch(/function startedEntryOf\b/)
-    expect(handoff).toMatch(/import \{[^}]*\bstartedEntryOf\b[^}]*\} from '\.\.\/core\/entry-line\.js'/)
-    expect(textOf('scripts/core/entry-line.ts')).toMatch(/export function startedEntryOf\b/)
+    expect(handoff).toMatch(/import \{[^}]*\bstartedEntryOf\b[^}]*\} from '\.\.\/core\/events\/entry-line\.js'/)
+    expect(textOf('scripts/core/events/entry-line.ts')).toMatch(/export function startedEntryOf\b/)
   })
 })

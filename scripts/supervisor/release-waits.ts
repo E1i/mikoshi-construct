@@ -1,10 +1,10 @@
-import type { BusWaitLift } from '../core/bus-contract.js'
-import type { EventType, PayloadKey } from '../core/events.js'
+import type { EventType, PayloadKey } from '../core/events/events.js'
+import type { BusWaitLift } from '../core/ports/bus-contract.js'
 import type { WaitRepository } from '../core/repositories/wait-repository.js'
-import { releaseRunQuestion } from '../core/bus-questions.js'
-import { OWNER_ANSWER_START } from '../core/consumer-commands.js'
-import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events.js'
+import { OWNER_ANSWER_START } from '../core/command-registry/consumer-commands.js'
+import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events/events.js'
 import { RED_CI } from '../core/order/turn.js'
+import { releaseRunQuestion } from '../core/ports/bus-questions.js'
 
 export const RELEASE_WAIT_ACTOR = 'worker:supervisor:release-run'
 export const RELEASE_WATCH_DEPTH = 3

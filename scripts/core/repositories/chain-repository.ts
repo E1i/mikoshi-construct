@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EitherJournal } from '../card-reads.js'
-import type { ChainLog, ChainObservation, ChainRow } from '../chain.js'
-import { chainOfCard, chainOfDir, observeChain } from '../chain.js'
-import { CHAIN_OBSERVED, CHAIN_RESTARTED } from '../events.js'
+import type { EitherJournal } from '../card/card-reads.js'
+import type { ChainLog, ChainObservation, ChainRow } from '../session/chain.js'
+import { CHAIN_OBSERVED, CHAIN_RESTARTED } from '../events/events.js'
+import { chainOfCard, chainOfDir, observeChain } from '../session/chain.js'
 
 export interface ChainJournal extends ChainLog {
   events: (db: DatabaseSync, query: { types: readonly string[], legacy: EitherJournal }) => { data: Record<string, unknown> | null }[]

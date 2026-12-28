@@ -1,7 +1,7 @@
-import type { Answer, Question } from '../../core/question.js'
+import type { Answer, Question } from '../../core/ports/question.js'
 import { describe, expect, it } from 'vitest'
 import { readContourSchema, violations } from '../../contract/contours.js'
-import { chosenOption, OPTION_ACTIONS, parseAnswer, parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../../core/question.js'
+import { chosenOption, OPTION_ACTIONS, parseAnswer, parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../../core/ports/question.js'
 import { deciderOf, OWNER_DECIDES, STOP_KINDS } from '../../policy/shards.js'
 
 const QUESTION: Question = {
@@ -10,7 +10,7 @@ const QUESTION: Question = {
   kind: 'outside-touches',
   card: 3086,
   text: 'May the card edit one more file?',
-  paths: ['scripts/core/question.ts'],
+  paths: ['scripts/core/ports/question.ts'],
   options: [{ label: 'widen', effect: 'the card goes on' }, { label: 'cut', effect: 'a second card is opened' }],
   recommended: 1,
   why: 'The file belongs to the same concept.',

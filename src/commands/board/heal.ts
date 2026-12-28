@@ -1,7 +1,7 @@
 import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
 import type { BoardBusReads } from './index.js'
-import { BUS_HEAL_HELD, BUS_HEALED } from '../../../scripts/core/events.js'
+import { BUS_HEAL_HELD, BUS_HEALED } from '../../../scripts/core/events/events.js'
 import { readOnlyBus } from '../cost/bus.js'
 
 export const HEALED_SHOWN_HOURS = 24

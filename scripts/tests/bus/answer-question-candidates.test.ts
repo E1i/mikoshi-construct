@@ -1,6 +1,6 @@
 import type { QuestionPr, QuestionReads } from '../../nodes/answer/question-candidates.js'
 import { describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, UPDATE_DONE } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, UPDATE_DONE } from '../../core/events/events.js'
 import { questionCandidatesOn } from '../../nodes/answer/question-candidates.js'
 import { BusFake } from './bus-fake.js'
 

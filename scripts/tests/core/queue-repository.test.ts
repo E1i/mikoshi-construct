@@ -2,9 +2,9 @@ import type { DatabaseSync as Connection } from 'node:sqlite'
 import type { QueuePass, ReviewRules } from '../../core/repositories/queue-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_MOVED } from '../../core/events.js'
+import { CARD_MOVED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus, appendEvent } = busOnFakeStore(DatabaseSync, Rejection)

@@ -1,7 +1,7 @@
 import type { ParsedFile } from './factory/walk.js'
 import path from 'node:path'
 import ts from 'typescript'
-import { FACTORY_ROOT } from '../core/factory-paths.js'
+import { FACTORY_ROOT } from '../core/layout/factory-paths.js'
 import { eachNode, parsedFiles } from './factory/walk.js'
 import { specifiersIn } from './module-graph/imports.js'
 

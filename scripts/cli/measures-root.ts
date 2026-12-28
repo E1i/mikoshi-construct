@@ -3,7 +3,7 @@ import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { measureLines, measures } from '../conveyor/measures.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { measureRepositoryOf } from '../core/repositories/measure-repository.js'
 
 export const USAGE = 'usage: conveyor:measures --from <ts> --to <ts> [--bus <bus.db>] [--json]'

@@ -132,17 +132,17 @@ describe('the second words of a concept', () => {
     expect(sorted(watchedWordsUnder(REPO_ROOT).filter(({ word }) => ofACard.has(word)))).toEqual([])
     expect(secondWordsOfTree({
       'scripts/window/board.ts': 'export interface CardWait {}\nexport function cardWaits() {}\n',
-      'scripts/core/events.ts': 'export const CARD_WAITS = {}\nexport type WaitKind = keyof typeof CARD_WAITS\nexport interface WaitTerm {}\n',
+      'scripts/core/events/events.ts': 'export const CARD_WAITS = {}\nexport type WaitKind = keyof typeof CARD_WAITS\nexport interface WaitTerm {}\n',
       'scripts/contract/factory/card.ts': 'export function cardWaitsCode() {}\n',
       'src/commands/intake/admit.ts': 'export type CardWaitsPort = () => void\nexport const options = { cardWaits: 1 }\n',
       'src/commands/intake/index.ts': 'export interface IntakeWait {}\n',
     })).toEqual([
-      'CARD_WAITS: scripts/core/events.ts',
+      'CARD_WAITS: scripts/core/events/events.ts',
       'CardWait: scripts/window/board.ts',
       'CardWaitsPort: src/commands/intake/admit.ts',
       'IntakeWait: src/commands/intake/index.ts',
-      'WaitKind: scripts/core/events.ts',
-      'WaitTerm: scripts/core/events.ts',
+      'WaitKind: scripts/core/events/events.ts',
+      'WaitTerm: scripts/core/events/events.ts',
       'cardWaits: scripts/window/board.ts',
       'cardWaitsCode: scripts/contract/factory/card.ts',
     ])
@@ -154,11 +154,11 @@ describe('the second words of a concept', () => {
     expect(watchedWordsUnder(REPO_ROOT).filter(({ word }) => ofADelay.has(word))).toEqual([{ word: OWNER_WAIT_WORD, file: OWNER_WAIT_FILE }])
     expect(secondWordsOfTree({
       [OWNER_WAIT_FILE]: 'export type Wait = string\n',
-      'scripts/core/bus-contract.ts': 'export interface BusWait {}\n',
+      'scripts/core/ports/bus-contract.ts': 'export interface BusWait {}\n',
       'scripts/core/lease.ts': 'export type Wait = string\nexport function waitTask() {}\n',
       'scripts/core/node.ts': 'export interface WaitStep {}\nexport function isWait() {}\n',
     })).toEqual([
-      'BusWait: scripts/core/bus-contract.ts',
+      'BusWait: scripts/core/ports/bus-contract.ts',
       'Wait: scripts/core/lease.ts',
       'WaitStep: scripts/core/node.ts',
       'isWait: scripts/core/node.ts',

@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardTransitions, BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusLease, BusOpenOwnerWait, BusQueueName, BusSlice, BusSliceReader, BusStoredTask, BusWaitAsk, BusWaitLift, BusWaitLiftKind } from '../bus-contract.js'
-import type { CardReads } from '../card-reads.js'
-import { ANSWER_STEP, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GATE_RUN, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../events.js'
-import * as prs from '../pr-readings.js'
+import type { CardReads } from '../card/card-reads.js'
+import type { BusCardTransitions, BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusLease, BusOpenOwnerWait, BusQueueName, BusSlice, BusSliceReader, BusStoredTask, BusWaitAsk, BusWaitLift, BusWaitLiftKind } from '../ports/bus-contract.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GATE_RUN, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../events/events.js'
+import * as prs from '../pr/pr-readings.js'
 
 const ANY = 'any'
 const ENDS_OF_A_START = [CARD_SESSION_ENDED, CARD_STOPPED, CARD_ANSWERED, MERGE_DONE, CARD_CLOSED, CARD_DROPPED] as const

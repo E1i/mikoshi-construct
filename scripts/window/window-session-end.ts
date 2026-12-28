@@ -1,9 +1,9 @@
-import type { CardBusEvent } from '../core/card-reads.js'
+import type { CardBusEvent } from '../core/card/card-reads.js'
 import type { SessionEndRepository, SessionStartRepository, SessionTurnRepository } from '../core/repositories/window-request-repository.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED } from '../core/events.js'
+import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card/card-automaton.js'
+import { CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED } from '../core/events/events.js'
 import { startedByTheWindow } from './window-prs.js'
 
 export const WINDOW_SESSION_END_ACTOR = 'worker:supervisor:window-session-end'
