@@ -45,7 +45,6 @@ export const FACTORY_WORKERS = {
 } as const
 
 export const FACTORY_NAMED = {
-  busAdmissions: 'scripts/intake/admissions.ts',
   busCloseExecutor: 'scripts/nodes/close/close-executor.ts',
   busComposition: 'scripts/supervisor/composition.ts',
   busDatabase: 'scripts/core/db.ts',

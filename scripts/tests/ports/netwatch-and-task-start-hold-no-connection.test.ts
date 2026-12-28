@@ -11,6 +11,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_STARTED, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { runTaskStart } from '../../ladder/task-start.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -115,7 +116,7 @@ describe('the watch of GitHub and the start of a task are given a repository', (
     const prClosed = (): never => {
       throw new Error('no pull request closed')
     }
-    const bus = { pathsOfTheLastObservation: () => null, prClosed }
+    const bus = { pathsOfTheLastObservation: () => null, prClosed, recordProcessBeat: recordProcessHeartbeatOn }
     const netWatch = new NetWatch(bus, watch, { append: () => true, recordBeat: beat => beats.push(beat.process) > 0 }, gitHub.client, clock.now, NETWATCH_SCRIPT, () => 'required')
 
     expect(netWatch.poll()).toMatchObject({ kind: 'ticked', reason: 'start', written: 2 })
@@ -132,7 +133,7 @@ describe('the watch of GitHub and the start of a task are given a repository', (
     const failing = (): never => {
       throw new Error('GitHub is away')
     }
-    const bus = { pathsOfTheLastObservation: () => null, prClosed: failing }
+    const bus = { pathsOfTheLastObservation: () => null, prClosed: failing, recordProcessBeat: recordProcessHeartbeatOn }
     const netWatch = new NetWatch(bus, watch, { append: () => true, recordBeat: () => true }, failing, new Clock().now, NETWATCH_SCRIPT, () => 'required')
 
     expect(netWatch.poll()).toMatchObject({ kind: 'skipped', cause: 'failed', detail: 'GitHub is away' })
@@ -226,7 +227,7 @@ describe('the watch of GitHub and the start of a task are given a repository', (
       seen.push(reopening)
       return { ts, type: PR_CLOSED, actor: 'netwatch', cardId: null, pr: closed.pr, head: null, dedupeKey: 'closed', payload: {}, legacy: false }
     }
-    new NetWatch({ pathsOfTheLastObservation: () => null, prClosed } as unknown as ConstructorParameters<typeof NetWatch>[0], watch, { append: () => true, recordBeat: () => true }, gitHub.client, new Clock().now, NETWATCH_SCRIPT, () => 'required').poll()
+    new NetWatch({ pathsOfTheLastObservation: () => null, prClosed, recordProcessBeat: recordProcessHeartbeatOn } as unknown as ConstructorParameters<typeof NetWatch>[0], watch, { append: () => true, recordBeat: () => true }, gitHub.client, new Clock().now, NETWATCH_SCRIPT, () => 'required').poll()
     expect(seen).toEqual([5])
   })
 })

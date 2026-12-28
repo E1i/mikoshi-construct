@@ -8,7 +8,7 @@ import type { ReportBus } from '../../../core/report.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
 import type { PreviousObservation, PullRequestObservationPort } from '../../../core/repositories/pull-request-observation-repository.js'
 import type { RoundPort, roundRepositoryOf } from '../../../core/repositories/round-repository.js'
-import type { BeatWrites, SessionBeatBus, sessionBeatsAt } from '../../../core/repositories/session-beat-repository.js'
+import type { BeatRecorder, BeatWrites, SessionBeatBus, sessionBeatsAt } from '../../../core/repositories/session-beat-repository.js'
 import type { SupervisorPort } from '../../../core/repositories/supervisor-repository.js'
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
@@ -33,6 +33,7 @@ import type { StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FakeCloseParts } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, FakeStoreProjections, RejectionClass } from './store.js'
 import { shardTermQuestion, unprovenHolderQuestion } from '../../../core/bus-questions.js'
+import { recordProcessHeartbeatOn } from '../../../supervisor/heartbeat.js'
 import { heartbeatBusOnFakeStore } from './cards.js'
 import { slicesOnFakeStore } from './contract.js'
 import { openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, shardReadsOnFakeStore } from './decisions.js'
@@ -138,6 +139,7 @@ export interface NetWatchBusOnFakeStore extends PullRequestObservationPort {
   appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
   pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => { paths: string[], pathsTruncated: boolean } | null
   prClosed: (ts: string, closed: ClosedPrOnTheBus, reopening?: number | null) => BusEvent
+  recordProcessBeat: (beats: BeatRecorder, ts: string, process: string) => void
   heartbeats: BeatWrites
 }
 
@@ -157,6 +159,7 @@ export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: Rejec
     inTransaction: (db, work) => storeOf(db).within(work),
     heartbeats: { appendEvent, recordBeat: (db, beat) => storeOf(db).recordBeat(beat) },
     prClosed: (ts, closed, reopening = null) => prClosedAfter(reopening, ts, closed),
+    recordProcessBeat: recordProcessHeartbeatOn,
     reopeningOf: db => pr => reopeningIn(storeOf(db), pr),
     pathsOfTheLastObservation: (previous, head) => {
       const seen = previous?.event
