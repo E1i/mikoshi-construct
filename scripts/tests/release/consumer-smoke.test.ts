@@ -23,6 +23,7 @@ import {
   consumerSmokeArgsOf,
   defaultSmokeRecord,
   MACHINE_SMOKE_PARTS,
+  OPTIONAL_CAPABILITIES,
   packedCheckoutOf,
   postSmokeStatus,
   prepareConsumer,
@@ -50,7 +51,7 @@ import {
   sessionTranscript,
   withSandboxHosts,
 } from '../../release/smoke-client.js'
-import { READING_DEFECT, recordsOfTranscript } from '../../release/smoke-transcript.js'
+import { failureReasonOf, READING_DEFECT, recordsOfTranscript } from '../../release/smoke-transcript.js'
 import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
@@ -118,8 +119,8 @@ describe('the consumer smoke runs the first step of every claimed capability in 
 describe('a red smoke names what to fix', () => {
   it('a capability whose first step failed in a role is named with that role in the red verdict', () => {
     const session = new StubSession((step) => {
-      if (step.role === 'window' && step.capability === 'codex-exec')
-        return { exit: 1, output: 'error: second client is not logged in\nmore' }
+      if (step.role === 'window' && step.capability === 'browser-lab')
+        return { exit: 1, output: 'error: the browser is not installed\nmore' }
       if (step.role === 'answer' && step.capability === 'git-commit')
         return { exit: null, output: 'Permission to use Bash has been denied' }
       return { exit: 0, output: 'ok' }
@@ -129,19 +130,97 @@ describe('a red smoke names what to fix', () => {
 
     expect(run.verdict.passed).toBe(false)
     const text = run.verdict.lines.join('\n')
-    expect(text).toContain('window: codex-exec exited 1 — error: second client is not logged in')
+    expect(text).toContain('window: browser-lab exited 1 — error: the browser is not installed')
     expect(text).toContain('answer: git-commit did not run — Permission to use Bash has been denied')
     expect(text).not.toContain('launch:')
-    expect(smokeStatus(run)).toEqual({ state: 'failure', context: SMOKE_STATUS_CONTEXT, description: 'red: answer git-commit, window codex-exec' })
+    expect(smokeStatus(run)).toEqual({ state: 'failure', context: SMOKE_STATUS_CONTEXT, description: 'red: answer git-commit, window browser-lab' })
+  })
+})
+
+describe('codex is optional in the smoke', () => {
+  const LIMIT = 'You\'ve hit your usage limit. Try again at Jan 9th, 2027.'
+  const limited = `Exit code 1\n{"type":"thread.started","thread_id":"t"}\n{"type":"error","message":"Reconnecting... 1/5"}\n{"type":"turn.failed","error":{"message":"${LIMIT}"}}`
+  const runWith = (codexOutcome: Outcome | null, others: (step: SmokeStep) => Outcome = () => ({ exit: 0, output: 'ok' })): SmokeRun =>
+    runSmoke(HEAD, smokePlan(SETTING), new StubSession(step => step.capability === 'codex-exec' ? codexOutcome : others(step)))
+  const NOTED = { state: 'success', context: SMOKE_STATUS_CONTEXT, description: '14 steps green in launch, answer, review, window; codex-exec not checked in launch, answer, review, window' }
+
+  it('the one optional capability is codex-exec, and it is still asked of every role', () => {
+    expect(OPTIONAL_CAPABILITIES).toEqual(['codex-exec'])
+    expect(smokePlan(SETTING).filter(step => step.capability === 'codex-exec').map(step => step.role)).toEqual([...SMOKE_ROLES])
+  })
+
+  it('codex-exec refused by its usage limit in every role leaves the smoke green and shows the reason', () => {
+    const run = runWith({ exit: 1, output: limited })
+
+    expect(smokeStatus(run)).toEqual(NOTED)
+    expect(smokeStatus(run).description.length).toBeLessThanOrEqual(STATUS_DESCRIPTION_LIMIT)
+    expect(run.verdict.passed).toBe(true)
+    expect(run.verdict.lines).toHaveLength(1 + SMOKE_ROLES.length)
+    for (const [index, role] of SMOKE_ROLES.entries())
+      expect(run.verdict.lines[index + 1]).toContain(`${role}: codex-exec exited 1 — ${LIMIT} (`)
+  })
+
+  it.each([
+    ['the last event that reports a failure', limited, LIMIT],
+    ['an error line under a banner', `Exit code 1\nOpenAI Codex\nERROR: ${LIMIT}`, `ERROR: ${LIMIT}`],
+    ['plain text with no error mark', `Exit code 1\nOpenAI Codex\n${LIMIT}`, `OpenAI Codex ${LIMIT}`],
+    ['a failed turn with no text', 'Exit code 1\n{"type":"turn.failed"}', '{"type":"turn.failed"}'],
+    ['an exit code alone', 'Exit code 1', 'Exit code 1'],
+    ['nothing', '', 'no output'],
+  ])('the reason of a failure is read from %s', (_, output, reason) => {
+    expect(failureReasonOf(output)).toBe(reason)
+  })
+
+  it('a required step that failed beside codex-exec decides the status and is named first', () => {
+    const run = runWith({ exit: 1, output: limited }, step => step.role === 'answer' && step.capability === 'git-commit' ? { exit: 1, output: 'refused' } : { exit: 0, output: 'ok' })
+
+    expect(smokeStatus(run)).toMatchObject({ state: 'failure', description: 'red: answer git-commit' })
+    expect(run.verdict.passed).toBe(false)
+    expect(run.verdict.lines[0]).toContain('1 of 14 required steps failed')
+    expect(run.verdict.lines[1]).toContain('answer: git-commit exited 1 — refused')
+    expect(run.verdict.lines.slice(2).every(text => text.includes('codex-exec') && text.includes(LIMIT))).toBe(true)
+  })
+
+  it('codex-exec with no program on the machine is a noted success, not an error', () => {
+    const run = runWith({ exit: 127, output: 'Exit code 127\nzsh: command not found: codex' })
+
+    expect(smokeStatus(run)).toEqual(NOTED)
+    expect(run.verdict.lines[1]).toContain('launch: codex-exec exited 127 — zsh: command not found: codex')
+  })
+
+  it.each<[string, Outcome | null]>([
+    ['never started', { exit: null, output: 'the session never ran this command' }],
+    ['was denied', { exit: null, output: 'Permission to use Bash has been denied' }],
+    ['left no record', null],
+    ['printed only its exit code', { exit: 1, output: 'Exit code 1' }],
+  ])('codex-exec that %s is a noted success', (_, outcome) => {
+    const run = runWith(outcome)
+
+    expect(smokeStatus(run)).toEqual(NOTED)
+    expect(run.verdict.passed).toBe(true)
+    expect(run.verdict.lines[1]).toContain(outcome?.output ?? 'the session returned no record of this step')
+  })
+
+  it('a second client that refuses to build its command is a noted success, and the session is not asked for it', () => {
+    const session = new StubSession()
+    const secondClient = (): string => {
+      throw new Error('the second client refused its first step: no review')
+    }
+
+    const run = runSmoke(HEAD, smokePlan({ ...SETTING, secondClient }), session)
+
+    expect(smokeStatus(run)).toEqual(NOTED)
+    expect(run.verdict.lines[1]).toContain('the second client refused its first step: no review')
+    expect(session.asked.flatMap(asked => asked.steps).some(step => step.capability === 'codex-exec')).toBe(false)
   })
 })
 
 describe('a red of the environment or of the reader is told apart from a red of the candidate', () => {
   const statusWith = (outcome: (step: SmokeStep) => Outcome | null): ReturnType<typeof smokeStatus> => smokeStatus(runSmoke(HEAD, smokePlan(SETTING), new StubSession(step => outcome(step) ?? { exit: 0, output: 'ok' })))
-  const missingTool: Outcome = { exit: 127, output: 'Exit code 127\nzsh: command not found: codex' }
+  const missingTool: Outcome = { exit: 127, output: 'Exit code 127\nzsh: command not found: node' }
 
   it('a missing tool posts error and names the capability, not failure', () => {
-    expect(statusWith(step => step.capability === 'codex-exec' ? missingTool : null)).toEqual({ state: 'error', context: SMOKE_STATUS_CONTEXT, description: 'environment: codex-exec tool missing (exit 127)' })
+    expect(statusWith(step => step.capability === 'browser-lab' ? missingTool : null)).toEqual({ state: 'error', context: SMOKE_STATUS_CONTEXT, description: 'environment: browser-lab tool missing (exit 127)' })
   })
 
   it('a step that never ran and a record that was not read post error, each capability beside its cause', () => {
@@ -155,7 +234,7 @@ describe('a red of the environment or of the reader is told apart from a red of 
   })
 
   it('one capability that ran and failed beside a missing tool still posts failure', () => {
-    const missing = (step: SmokeStep): Outcome | null => step.capability === 'codex-exec' ? missingTool : null
+    const missing = (step: SmokeStep): Outcome | null => step.capability === 'browser-lab' ? missingTool : null
     const status = statusWith(step => step.capability === 'git-push' ? { exit: 1, output: 'Exit code 1\nrejected' } : missing(step))
 
     expect(status.state).toBe('failure')
@@ -309,6 +388,13 @@ describe('the smoke posts its verdict as a commit status', () => {
 
   it('a smoke with no step recorded is not green', () => {
     expect(smokeStatus({ head: HEAD, records: [], verdict: { passed: true, lines: [] } }).state).toBe('failure')
+    for (const exit of [0, 1]) {
+      const records = smokePlan(SETTING).filter(step => step.capability === 'codex-exec').map(step => ({ ...step, exit, output: 'ok' }))
+      const verdict = smokeVerdict(records)
+      expect(verdict.passed).toBe(false)
+      expect(verdict.lines[0]).toBe('consumer smoke red: no required step ran.')
+      expect(smokeStatus({ head: HEAD, records, verdict })).toMatchObject({ state: 'failure', description: 'red: no required step ran' })
+    }
   })
 
   it('smokeAndPost runs the smoke as a function and posts its verdict on the head it was given', () => {

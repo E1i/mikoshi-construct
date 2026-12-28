@@ -1,6 +1,6 @@
 import type { Answered, Answerer } from '../../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../../ports/card-tree.js'
 import type { Lease } from '../../bus/bus-fake.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'

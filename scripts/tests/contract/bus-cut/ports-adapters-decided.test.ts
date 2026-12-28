@@ -23,8 +23,6 @@ const DECLARED_IN_BUS = [
   'scripts/ports/worktree-home.ts',
 ]
 
-const DECLARED_IN_NODE_ANSWER = ['scripts/ports/card-tree.ts']
-
 const DECLARED_IN_QUALITY = ['scripts/ports/witnesses.ts']
 
 const DECLARED_IN_PROJECT = ['scripts/ports/serve-record.ts', 'scripts/ports/shift-settings.ts', 'scripts/ports/prepare-tree.ts']
@@ -63,10 +61,9 @@ describe('ports holds the adapters it merged in', () => {
     expect(ports?.may_use).toEqual(['layout', 'command-registry'])
     expect(ports?.owns).toContain(CONTOUR_READER)
     expect([...ADAPTERS, CONTOUR_READER].filter(file => !ports?.contract.includes(file))).toEqual([])
-    expect(ports?.owns.filter(glob => glob.startsWith('!scripts/ports/')).map(glob => glob.slice(1)).sort()).toEqual([...DECLARED_IN_BUS, ...DECLARED_IN_NODE_ANSWER, ...DECLARED_IN_QUALITY, ...DECLARED_IN_PROJECT, ...DECLARED_IN_SESSION, ...COMPOSITION_ROOTS_IN_PORTS].sort())
+    expect(ports?.owns.filter(glob => glob.startsWith('!scripts/ports/')).map(glob => glob.slice(1)).sort()).toEqual([...DECLARED_IN_BUS, ...DECLARED_IN_QUALITY, ...DECLARED_IN_PROJECT, ...DECLARED_IN_SESSION, ...COMPOSITION_ROOTS_IN_PORTS].sort())
     expect(COMPOSITION_ROOTS_IN_PORTS.filter(file => MODULE_GRAPH.composition_roots.includes(file))).toEqual(COMPOSITION_ROOTS_IN_PORTS)
     expect(DECLARED_IN_BUS.filter(file => MODULE_GRAPH.modules.bus?.owns.includes(file))).toEqual(DECLARED_IN_BUS)
-    expect(DECLARED_IN_NODE_ANSWER.filter(file => MODULE_GRAPH.modules['node-answer']?.owns.includes(file))).toEqual(DECLARED_IN_NODE_ANSWER)
     expect(DECLARED_IN_QUALITY.filter(file => MODULE_GRAPH.modules.quality?.owns.includes(file))).toEqual(DECLARED_IN_QUALITY)
     expect(DECLARED_IN_PROJECT.filter(file => MODULE_GRAPH.modules.project?.owns.includes(file))).toEqual(DECLARED_IN_PROJECT)
     expect(DECLARED_IN_SESSION.filter(file => MODULE_GRAPH.modules.session?.owns.includes(file))).toEqual(DECLARED_IN_SESSION)

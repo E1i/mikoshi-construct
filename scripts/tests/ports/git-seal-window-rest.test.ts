@@ -25,7 +25,7 @@ const THROUGH_THE_PORT = [
   'scripts/cli/shard-root.ts',
   'scripts/done/tree.ts',
   'scripts/ladder/task-start.ts',
-  'scripts/ports/card-tree.ts',
+  'scripts/nodes/answer/card-tree.ts',
   'scripts/ports/diff.ts',
   'scripts/ports/prepare-tree.ts',
   'scripts/ports/tree-publish.ts',

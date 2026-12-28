@@ -177,7 +177,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   ],
   'node-answer': [
     `${FACTORY_ROOT}/nodes/answer/**`,
-    `${FACTORY_ROOT}/ports/card-tree.ts`,
   ],
   'node-close': [
     `${FACTORY_ROOT}/nodes/close/**`,
@@ -540,7 +539,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'node-answer': [
     `${FACTORY_ROOT}/nodes/answer/answer-worker.ts`,
-    `${FACTORY_ROOT}/ports/card-tree.ts`,
+    `${FACTORY_ROOT}/nodes/answer/card-tree.ts`,
     `${FACTORY_ROOT}/nodes/answer/answer-executor.ts`,
     `${FACTORY_ROOT}/nodes/answer/amended-stop.ts`,
     `${FACTORY_ROOT}/nodes/answer/answer-candidates.ts`,

@@ -8,7 +8,7 @@ const BOUNDARY = 'boundary:'
 
 const ANSWER_SOURCE = 'scripts/nodes/answer/answer-source.ts'
 const TREE_PR = 'scripts/nodes/launch/tree-pr.ts'
-const CARD_TREE = 'scripts/ports/card-tree.ts'
+const CARD_TREE_FOLDER = 'scripts/nodes/answer/'
 
 const MOVED_MODULES = ['node-answer', 'node-launch', 'pr']
 
@@ -68,6 +68,6 @@ describe('answer-source and tree-pr belong to pr, card-tree to node-answer', () 
     const nodeAnswer = json<Declaration>('declarations/modules/node-answer.json')
 
     expect(pr.paths).toEqual(expect.arrayContaining([ANSWER_SOURCE, TREE_PR]))
-    expect(nodeAnswer.paths).toContain(CARD_TREE)
+    expect(nodeAnswer.paths).toContain(CARD_TREE_FOLDER)
   })
 })
