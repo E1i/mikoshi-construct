@@ -16,7 +16,6 @@ const PARTNERS = [
   'scripts/core/backfill-source.ts',
   'scripts/core/card-hold.ts',
   'scripts/intake/parking-reads.ts',
-  'scripts/intake/admissions.ts',
   'scripts/supervisor/card-waits.ts',
 ]
 const CORE_AND_OWNER_IMPORTERS = [

@@ -95,7 +95,6 @@ const CORE: readonly (readonly [string, string])[] = [
   ['eslint.config.mjs', ALWAYS_HIGH],
   [OWNER_MERGES, ALWAYS_HIGH],
   [FACTORY_NAMED.busQueue, FACTORY_REASON],
-  [FACTORY_NAMED.busAdmissions, FACTORY_REASON],
   [FACTORY_NAMED.busCloseExecutor, FACTORY_REASON],
   [FACTORY_NAMED.busMergeExecutor, FACTORY_REASON],
   [FACTORY_NAMED.busRoundLimitDecision, FACTORY_REASON],
