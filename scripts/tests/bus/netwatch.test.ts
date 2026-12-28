@@ -15,6 +15,7 @@ import { prBodySha } from '../../ports/identifier-shapes.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf, touchesMechanics } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { watchedOn } from './bound-netwatch.js'
 import { lastProcessBeatsOn } from './bound-supervisor.js'
 import { busOnFakeStore, heartbeatBusOnFakeStore, netWatchBusOnFakeStore } from './bus-fake.js'
@@ -22,7 +23,7 @@ import { cardBody, Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, MERGER, REPO, sha 
 import { projectionsOnTheFake as busProjections } from './merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), recordProcessBeat: recordProcessHeartbeatOn }
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
