@@ -105,7 +105,7 @@ async function modeOf(root: string, args: readonly string[]): Promise<DetectionM
 
 async function modesOfTheLaunches(root: string): Promise<Record<string, DetectionMode>> {
   const modes: Record<string, DetectionMode> = {}
-  for (const { script, args } of wantedLaunches(root, NO_PREFLIGHT).filter(launch => launch.script !== 'bus:run'))
+  for (const { script, args } of wantedLaunches(root, NO_PREFLIGHT, [], new Date()).filter(launch => launch.script !== 'bus:run'))
     modes[script] = await modeOf(root, args)
   return modes
 }
@@ -251,7 +251,7 @@ describe('close live', () => {
       expect(switchDetection(root, 'close', true)).toEqual(['close'])
       const closeLive = await modesOfTheLaunches(root)
       expect(closeLive).toEqual({ ...Object.fromEntries(Object.keys(closeLive).map(script => [script, 'shadow'])), 'bus:close': 'live' })
-      const closeArgs = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:close')!.args
+      const closeArgs = wantedLaunches(root, NO_PREFLIGHT, [], new Date()).find(launch => launch.script === 'bus:close')!.args
       expect(closeArgs).toEqual(['--on', '--live'])
 
       switchWorker(root, 'merge', false)
@@ -292,7 +292,7 @@ describe('close live', () => {
       switchDetection(root, 'close', true)
       switchDetection(root, 'merge', true)
       switchWorker(root, 'merge', false)
-      const launches = wantedLaunches(root, NO_PREFLIGHT).filter(launch => launch.script !== 'bus:run')
+      const launches = wantedLaunches(root, NO_PREFLIGHT, [], new Date()).filter(launch => launch.script !== 'bus:run')
       expect(launches.map(launch => launch.script)).toEqual(['bus:update'])
       expect(launches.map(launch => launch.args)).toEqual([['--on']])
       expect(liveWorkers(root)).toEqual(['merge', 'close'])

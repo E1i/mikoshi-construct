@@ -93,7 +93,7 @@ async function once(node: ReviewNodeOnFakeStore): Promise<void> {
 }
 
 async function modeOfTheReviewLaunch(root: string): Promise<DetectionMode> {
-  const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:review')!
+  const { args } = wantedLaunches(root, NO_PREFLIGHT, [], new Date()).find(launch => launch.script === 'bus:review')!
   const modes: DetectionMode[] = []
   const build = (_db: DatabaseSync, mode: DetectionMode): never => {
     modes.push(mode)

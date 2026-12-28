@@ -43,6 +43,7 @@ export interface SupervisorProcessParts {
   decisionsInForce: () => ScopedDecision[]
   cards: () => BusCardTransitions
   table: ProcessTable
+  now: () => number
 }
 
 export interface SupervisorProcessBus extends SupervisorProcessParts, SupervisorOpeners {
@@ -58,7 +59,7 @@ export function supervisorProcessBusOf(parts: SupervisorProcessParts, review: Re
     openWorkers,
     openBeats,
     review: launchOf(() => busShadowProblemsOn(openSupervisor, parts.busPath())),
-    startReviewWorker: (launch, busDir, env, processes) => startReviewWorkerOn(review, launch, busDir, env, processes, { table: parts.table }),
+    startReviewWorker: (launch, busDir, env, processes) => startReviewWorkerOn(review, launch, busDir, env, processes, { table: parts.table, now: parts.now }),
   }
 }
 
@@ -114,7 +115,7 @@ export function gitCode(cwd: string): BusCode {
   }
 }
 
-export const builtStartsOn = (bus: Pick<SupervisorProcessBus, 'openWorkers' | 'startReviewWorker' | 'table'>, build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(bus.startReviewWorker, build), supervisor: builtStart(recordingStart(bus.openWorkers, { table: bus.table }), build) })
+export const builtStartsOn = (bus: Pick<SupervisorProcessBus, 'openWorkers' | 'startReviewWorker' | 'table' | 'now'>, build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(bus.startReviewWorker, build), supervisor: builtStart(recordingStart(bus.openWorkers, { table: bus.table, now: bus.now }), build) })
 
 export interface SupervisorParts {
   known: DetachedLaunch[]
@@ -517,11 +518,11 @@ function replacedBy(head: string, started: BgResult): { lines: string[], replace
   return { replaced, lines: [...started.stdout, ...started.stderr, replaced ? `${PREFIX}the supervisor ran the code it started with; a fresh supervisor runs on ${head} and this one exits` : `${PREFIX}the supervisor could not start a fresh supervisor on ${head}; it keeps running the code it started with and retries on the next tick`] }
 }
 
-export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, 'openWorkers' | 'busPath' | 'table'>, parts: SupervisingParts): Promise<void> {
+export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, 'openWorkers' | 'busPath' | 'table' | 'now'>, parts: SupervisingParts): Promise<void> {
   for (;;) {
     const lines = await parts.supervisor.step()
     const head = parts.supervisor.ownCodeBehind
-    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, registeredStart(bus.busPath(), parts.relaunch.start ?? recordingStart(bus.openWorkers, { table: bus.table }))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup(bus.table)))
+    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, registeredStart(bus.busPath(), parts.relaunch.start ?? recordingStart(bus.openWorkers, { table: bus.table, now: bus.now }))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup(bus.table)))
     const ticked = [...lines, ...replacement.lines, ...replacement.replaced ? [] : [...parts.keeper.step(), ...await parts.judge?.step() ?? [], ...parts.windowEnds?.step() ?? [], ...parts.windowSubagents?.step() ?? [], ...parts.order?.step() ?? [], ...await parts.handover?.step() ?? []]]
     for (const line of [...ticked, ...await parts.heal?.step(ticked) ?? [], ...parts.snapshot?.step() ?? []])
       parts.print(line)
@@ -559,7 +560,7 @@ export interface AgentHand {
   ownPackage: string
   stop: (running: RunningProcess, launch: DetachedLaunch) => Promise<void>
   freeLeases: (stopped: DetachedLaunch[]) => string[]
-  start?: Parameters<typeof runBusBg>[4]
+  start: Starter
 }
 
 function restampable(instance: RunningProcess, hand: AgentHand): boolean {
@@ -585,16 +586,16 @@ export async function startUnderAgentEnv(busDir: string, launches: DetachedLaunc
   return { ...started, stdout: [...lines, ...freed, ...started.stdout] }
 }
 
-function freeLeasesOnBus(bus: Pick<SupervisorProcessBus, 'busPath' | 'openWorkers' | 'cards'>, stopped: DetachedLaunch[]): string[] {
-  return withOpened(bus.openWorkers, bus.busPath(), workers => freeLeasesOf(workers, bus.cards(), new Date().toISOString(), stopped))
+function freeLeasesOnBus(bus: Pick<SupervisorProcessBus, 'busPath' | 'openWorkers' | 'cards' | 'now'>, stopped: DetachedLaunch[]): string[] {
+  return withOpened(bus.openWorkers, bus.busPath(), workers => freeLeasesOf(workers, bus.cards(), new Date(bus.now()).toISOString(), stopped))
 }
 
-export async function startBusOn(bus: SupervisorProcessBus, busDir: string, everyProcess: (() => (RunningProcess & Partial<GroupedProcess>)[]) | undefined, code: Pick<BusCode, 'head'> | undefined, start: AgentHand['start'], table: ProcessTable, env: NodeJS.ProcessEnv): Promise<BgResult> {
-  const listed = servingBus(everyProcess ?? identifiedOnBus(bus.openWorkers, bus.busPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(bus.review)].map(each => each.markers)), thisBus(env))
+export async function startBusOn(bus: SupervisorProcessBus, busDir: string, everyProcess: (() => (RunningProcess & Partial<GroupedProcess>)[]) | undefined, code: Pick<BusCode, 'head'> | undefined, start: Starter | undefined, table: ProcessTable, env: NodeJS.ProcessEnv): Promise<BgResult> {
+  const listed = servingBus(everyProcess ?? identifiedOnBus(bus.openWorkers, bus.busPath, readAsNoneRunning(table), { markers: [SUPERVISOR_LAUNCH, ...busLaunches(bus.review)].map(each => each.markers), clock: () => new Date(bus.now()) }), thisBus(env))
   const processes: ProcessList = () => withOpened(bus.openSupervisor, bus.busPath(), supervisor => withoutRetiringOn(supervisor, listed)())
   const blind = unreadReason(table)
-  const judged = [...await restartSilentSupervisorOnBus(bus.openBeats, bus.busPath(), busDir, listed), ...unreadLines(PREFIX, blind)]
-  const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, bus.review, bus.decisionsInForce()), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
+  const judged = [...await restartSilentSupervisorOnBus(bus.openBeats, bus.busPath(), busDir, listed, bus.now), ...unreadLines(PREFIX, blind)]
+  const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, bus.review, bus.decisionsInForce(), new Date(bus.now())), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
     env: generationEnv(code ?? installedGeneration() ?? gitCode(process.cwd()), env),
     processes,
     ownPackage: ownPackage(),

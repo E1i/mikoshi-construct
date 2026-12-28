@@ -93,7 +93,7 @@ export function identifiedProcesses(bus: WorkerPart, table: Parameters<typeof re
   return recorded.identifiedProcesses(workersOn(bus, db), table, adoption)
 }
 
-export function signalLog(bus: WorkerPart & BeatPart, db: DatabaseSync, why: string, clock?: () => Date): signals.SignalSent {
+export function signalLog(bus: WorkerPart & BeatPart, db: DatabaseSync, why: string, clock: () => Date): signals.SignalSent {
   return signals.signalLog(workersOn(bus, db), beatsOn(bus, db), why, clock)
 }
 
@@ -146,6 +146,7 @@ function processBusOn({ supervisor, ...parts }: SupervisorProcessBusOnFakeStore)
     ...supervisorOpenersOf(supervisor as unknown as SupervisorBusParts),
     busPath: defaultBusPath,
     table: new OsProcessTable(),
+    now: Date.now,
     decisionsInForce: () => withOpened(openBus, defaultBusPath(), inForceDecisions),
   }
 }

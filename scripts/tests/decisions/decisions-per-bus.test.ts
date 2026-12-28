@@ -82,7 +82,7 @@ function answerOf(db: DatabaseSync, request: number): { type: string, detail: st
 
 function liveLaunches(bus: Bus, decisions = inForceDecisions(bus.db)): string[] {
   startingMode(busDirOf(bus.path))
-  return wantedLaunches(busDirOf(bus.path), fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG), decisions).filter(launch => launch.args.includes(LIVE_FLAG)).map(launch => launch.script)
+  return wantedLaunches(busDirOf(bus.path), fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG), decisions, new Date()).filter(launch => launch.args.includes(LIVE_FLAG)).map(launch => launch.script)
 }
 
 describe('owner decisions belong to the bus of their repository', () => {

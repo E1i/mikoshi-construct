@@ -14,6 +14,6 @@ export function busShadowProblems(busPath: string): string[] {
   return busShadowProblemsOn(REVIEW_BG_BUS.openSupervisor, busPath)
 }
 
-export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, table: ProcessTable): BgResult {
-  return startReviewWorkerByHandOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table })
+export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, table: ProcessTable, now: () => number): BgResult {
+  return startReviewWorkerByHandOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table, now })
 }

@@ -252,7 +252,7 @@ describe('a lease whose holder process is dead is freed at once', () => {
     const read = psStartOf(process.pid, new OsProcessTable())
     expect(read.state).toBe('running')
     const started = read.state === 'running' ? Date.parse(read.started) : Number.NaN
-    expect(Math.abs(started - Date.parse(ownStart().started))).toBeLessThan(SAME_START_MS)
+    expect(Math.abs(started - Date.parse(ownStart(Date.now).started))).toBeLessThan(SAME_START_MS)
   })
 
   it.skipIf(PS_REFUSED_HERE)('a pid whose process has exited reads as gone', () => {

@@ -105,7 +105,7 @@ describe('the node registry names every node, whoever starts it', () => {
   it('a review worker started by hand is in the node registry with its pid, and a refused second start leaves it there', () => {
     const launch = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
     const reviewBus = reviewBgBusOf({ reviewProcess: launch.script }, leaseHoldersOnFakeStore(DatabaseSync, Rejection), REVIEW_INSTANCE_FILE, launch.markers, () => [])
-    const options = { argv: ['nohup', 'node'], table: NO_PROCESSES, programs: new InMemoryPrograms() }
+    const options = { argv: ['nohup', 'node'], table: NO_PROCESSES, programs: new InMemoryPrograms(), now: Date.now }
 
     const first = startReviewWorkerByHandOn(reviewBus, launch, busDir, process.env, () => [], options)
     const second = startReviewWorkerByHandOn(reviewBus, launch, busDir, process.env, () => [{ pid: FIRST_PID, args: `node ${launch.markers[0]}`, bus: busPath }], options)

@@ -9,7 +9,7 @@ import process from 'node:process'
 import { machineProcessesWriter } from '../core/machine-sessions.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { identityOf, lstartOf, rowOf, rowsOf, SampledProcessTable, spawnedIdentity } from '../ports/process-table.js'
-import { alive, carriesMarker, provenOnBus, servesBus, spawnedActor, startDetached, thisBus, withBuses } from './bg.js'
+import { alive, carriesMarker, detachedStart, provenOnBus, servesBus, spawnedActor, thisBus, withBuses } from './bg.js'
 import { beatsLive } from './liveness-sites.js'
 
 export type IdentifiedWorkers = Pick<WorkerRepository, 'recordedWorkers' | 'childrenNotEnded' | 'recordIdentity'>
@@ -27,7 +27,7 @@ export function processBeatsOn(open: OpenSessionBeats, busPath: string | undefin
   }
 }
 
-export function recordSpawned(open: OpenWorkers, env: NodeJS.ProcessEnv, script: string, handed: NodeJS.ProcessEnv, pid: number, table: ProcessTable): boolean {
+export function recordSpawned(open: OpenWorkers, env: NodeJS.ProcessEnv, script: string, handed: NodeJS.ProcessEnv, pid: number, table: ProcessTable, now: () => number): boolean {
   try {
     const busPath = thisBus(env)
     const identity = busPath === undefined || !existsSync(busPath) ? null : identityOf(table.snapshot(), pid)
@@ -36,7 +36,7 @@ export function recordSpawned(open: OpenWorkers, env: NodeJS.ProcessEnv, script:
     const workers = open(busPath)
     try {
       const instance = handed[INSTANCE_VARIABLE] ?? UNHANDED
-      return workers.recordIdentity(new Date().toISOString(), { worker: spawnedActor(script, instance), pid, started: identity.lstart, instance, generation: handed[GENERATION_VARIABLE] ?? UNHANDED, pgid: identity.pgid, lstart: identity.lstart })
+      return workers.recordIdentity(new Date(now()).toISOString(), { worker: spawnedActor(script, instance), pid, started: identity.lstart, instance, generation: handed[GENERATION_VARIABLE] ?? UNHANDED, pgid: identity.pgid, lstart: identity.lstart })
     }
     finally {
       workers.close()
@@ -50,7 +50,7 @@ export function recordSpawned(open: OpenWorkers, env: NodeJS.ProcessEnv, script:
 export type RecordedStartOptions = Omit<StartOptions, 'record'> & { table: ProcessTable }
 
 export function recordingStart(open: OpenWorkers, { table, ...options }: RecordedStartOptions): Starter {
-  return (launch, busDir, env, processes) => startDetached(launch, busDir, env, processes, { ...options, record: (spawnedEnv, script, handed, pid) => recordSpawned(open, spawnedEnv, script, handed, pid, table) })
+  return detachedStart({ ...options, record: (env, script, handed, pid) => recordSpawned(open, env, script, handed, pid, table, options.now) })
 }
 
 export type SessionLife = 'live' | 'dead' | 'unknown'
@@ -75,7 +75,7 @@ export function recordedPid(file: string): number | null {
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-export function recordedWorker(open: OpenSessionBeats, site: RecordedWorkerSite, processes: ProcessList, isAlive: PidAlive = alive, nowMs: number = Date.now()): RunningProcess | undefined {
+export function recordedWorker(open: OpenSessionBeats, site: RecordedWorkerSite, processes: ProcessList, nowMs: number, isAlive: PidAlive = alive): RunningProcess | undefined {
   const pid = recordedPid(site.file)
   if (pid === null || pid === process.pid || !recordedPidLives(pid, isAlive) || !processBeatsOn(open, site.bus, site.node, nowMs))
     return undefined
@@ -144,6 +144,7 @@ export function runningAs(snapshot: ProcessSnapshot, recorded: { pid: number, ls
 export interface Adoption {
   bus: string
   markers: readonly (readonly string[])[]
+  clock: () => Date
 }
 
 export const ADOPTED_KIND = 'adopted'
@@ -154,12 +155,12 @@ function adoptable(row: ProcessRow, adoption: Adoption): boolean {
   return row.pid !== process.pid && ofThisBus && adoption.markers.some(markers => carriesMarker(row.command, markers))
 }
 
-function adopt(workers: Pick<WorkerRepository, 'recordIdentity'>, snapshot: ProcessSnapshot, row: ProcessRow): ProcessRow | null {
+function adopt(workers: Pick<WorkerRepository, 'recordIdentity'>, snapshot: ProcessSnapshot, row: ProcessRow, clock: () => Date): ProcessRow | null {
   const identity = identityOf(snapshot, row.pid)
   if (identity === null)
     return null
   const worker = `worker:${ADOPTED_KIND}:${row.pid}-${Date.parse(identity.lstart)}`
-  workers.recordIdentity(new Date().toISOString(), { worker, pid: row.pid, started: identity.lstart, instance: UNHANDED, generation: UNHANDED, pgid: identity.pgid, lstart: identity.lstart })
+  workers.recordIdentity(clock().toISOString(), { worker, pid: row.pid, started: identity.lstart, instance: UNHANDED, generation: UNHANDED, pgid: identity.pgid, lstart: identity.lstart })
   return row
 }
 
@@ -173,18 +174,18 @@ export function identifiedProcesses(workers: IdentifiedWorkers, table: ProcessTa
       return row === null || children.has(row.pid) ? [] : [row]
     })
     const recorded = new Set(running.map(row => row.pid))
-    const adopted = adoption === undefined ? [] : rows.filter(row => !recorded.has(row.pid) && !children.has(row.pid) && adoptable(row, adoption)).flatMap(row => adopt(workers, snapshot, row) ?? [])
+    const adopted = adoption === undefined ? [] : rows.filter(row => !recorded.has(row.pid) && !children.has(row.pid) && adoptable(row, adoption)).flatMap(row => adopt(workers, snapshot, row, adoption.clock) ?? [])
     const unique = [...new Map([...running, ...adopted].map(row => [row.pid, row])).values()]
     return withBuses(unique.map(row => ({ pid: row.pid, group: row.pgid, args: row.command })))
   }
 }
 
-export function identifiedOnBus(open: OpenWorkers, busPath: () => string, table: ProcessTable, markers?: Adoption['markers']): () => IdentifiedProcess[] {
+export function identifiedOnBus(open: OpenWorkers, busPath: () => string, table: ProcessTable, adoption?: Omit<Adoption, 'bus'>): () => IdentifiedProcess[] {
   return () => {
     const file = busPath()
     const workers = open(file)
     try {
-      return identifiedProcesses(workers, table, markers === undefined ? undefined : { bus: file, markers })()
+      return identifiedProcesses(workers, table, adoption === undefined ? undefined : { ...adoption, bus: file })()
     }
     finally {
       workers.close()

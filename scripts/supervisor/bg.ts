@@ -124,6 +124,7 @@ export function spawnedActor(script: string, instance: string): string {
 export type SpawnRecord = (env: NodeJS.ProcessEnv, script: string, handed: NodeJS.ProcessEnv, pid: number) => boolean
 
 export interface StartOptions {
+  now: () => number
   argv?: readonly string[]
   checkout?: string
   record?: SpawnRecord
@@ -226,8 +227,8 @@ function readStartLock(file: string): StartLock | null {
 
 export { pidAlive as alive }
 
-function holdsStart({ holder, mtimeMs }: StartLock, processes: RunningProcess[]): boolean {
-  if (Date.now() - mtimeMs > START_LOCK_LIMIT_MS)
+function holdsStart({ holder, mtimeMs }: StartLock, processes: RunningProcess[], nowMs: number): boolean {
+  if (nowMs - mtimeMs > START_LOCK_LIMIT_MS)
     return false
   const ownArgs = processes.find(candidate => candidate.pid === process.pid)?.args
   if (ownArgs === undefined)
@@ -235,7 +236,7 @@ function holdsStart({ holder, mtimeMs }: StartLock, processes: RunningProcess[])
   return processes.some(candidate => candidate.pid === holder && candidate.args === ownArgs)
 }
 
-function startHolder(lock: string, processes: ProcessList): number | null {
+function startHolder(lock: string, processes: ProcessList, now: () => number): number | null {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' })
@@ -245,7 +246,7 @@ function startHolder(lock: string, processes: ProcessList): number | null {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
         throw error
       const found = readStartLock(lock)
-      if (found !== null && holdsStart(found, processes()))
+      if (found !== null && holdsStart(found, processes(), now()))
         return found.holder
       rmSync(lock, { force: true })
     }
@@ -253,13 +254,13 @@ function startHolder(lock: string, processes: ProcessList): number | null {
   return readStartLock(lock)?.holder ?? 0
 }
 
-export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: StartOptions = {}): BgResult {
+export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: StartOptions): BgResult {
   const { prefix, script } = launch
   const { programs = processPrograms } = options
   const lock = path.join(busDir, launch.startLock)
   const log = path.join(busDir, launch.log)
   mkdirSync(busDir, { recursive: true })
-  const holder = startHolder(lock, processes)
+  const holder = startHolder(lock, processes, options.now)
   if (holder !== null)
     return { stdout: [], stderr: [`${prefix}another start (pid ${holder}) is starting ${script} (${lock}); nothing started`], exitCode: 1, ...holder > 0 ? { startingAs: holder } : {} }
   try {
@@ -294,6 +295,10 @@ export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJ
 
 export type Starter = (launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList) => BgResult
 
+export function detachedStart(options: StartOptions): Starter {
+  return (launch, busDir, env, processes) => startDetached(launch, busDir, env, processes, options)
+}
+
 export const BUILD_SCRIPT = 'build'
 export const BUILD_TIMEOUT_MS = 5 * 60_000
 
@@ -324,7 +329,7 @@ export function launchName(launch: DetachedLaunch): string {
   return [launch.script, ...launch.args].join(' ')
 }
 
-export function runBusBg(busDir: string, launches: DetachedLaunch[], env: NodeJS.ProcessEnv, processes: ProcessList, start: (launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList) => BgResult = startDetached): BgResult {
+export function runBusBg(busDir: string, launches: DetachedLaunch[], env: NodeJS.ProcessEnv, processes: ProcessList, start: Starter): BgResult {
   const result: BgResult = { stdout: [], stderr: [], exitCode: 0 }
   const bus = thisBus(env)
   let up = 0

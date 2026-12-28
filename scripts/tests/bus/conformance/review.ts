@@ -355,13 +355,13 @@ export function reviewCases(): void {
         const env = { [BUS_DB_VARIABLE]: file }
         const running = [{ pid: 4401, args: `node ${launch.markers[0]}`, bus: file }]
         const starts = [
-          start(launch, busDirOf(file), env, () => running, NO_PROCESSES),
-          start({ ...launch, preflight: () => problemsOf(absent) }, busDirOf(file), env, () => [], NO_PROCESSES),
+          start(launch, busDirOf(file), env, () => running, NO_PROCESSES, Date.now),
+          start({ ...launch, preflight: () => problemsOf(absent) }, busDirOf(file), env, () => [], NO_PROCESSES, Date.now),
         ]
         return JSON.parse(JSON.stringify({ problems, starts }).replaceAll(root, 'ROOT')) as unknown
       }
       const real = refusedBy(startReviewWorker, busShadowProblems)
-      expect(refusedBy((asked, busDir, env, processes, table) => startReviewWorkerOn(fakeBus, asked, busDir, env, processes, { table }), file => busShadowProblemsOn(fakeBus.openSupervisor, file))).toEqual(real)
+      expect(refusedBy((asked, busDir, env, processes, table, now) => startReviewWorkerOn(fakeBus, asked, busDir, env, processes, { table, now }), file => busShadowProblemsOn(fakeBus.openSupervisor, file))).toEqual(real)
       expect(real).toMatchObject({ problems: [[expect.stringContaining('there is no bus.db')], [expect.any(String)]], starts: [{ exitCode: 1 }, { exitCode: 1 }] })
     })
   })

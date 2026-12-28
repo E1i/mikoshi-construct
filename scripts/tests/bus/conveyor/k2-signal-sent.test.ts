@@ -179,7 +179,7 @@ describe('k2 [needs ps]: scenario 04, exit by an outside signal is not restart_c
     expect(child?.fields).toMatchObject({ pid: bench.session, pgid: bench.worker.pid })
     const lstart = child!.fields.lstart
     const running: RunningProcess = { pid: bench.worker.pid!, args: `node -e worker` }
-    await stopInstance(running, () => alive(running.pid) ? [running] : [], async () => bench.workerExited, signalLog(SUPERVISOR_BUS, bench.db, RESTART_WHY))
+    await stopInstance(running, () => alive(running.pid) ? [running] : [], async () => bench.workerExited, signalLog(SUPERVISOR_BUS, bench.db, RESTART_WHY, () => new Date()))
     const ended = await bench.sessionEnded
     expect(ended).toEqual({ code: null, signal: 'SIGTERM' })
     expect(alive(bench.session)).toBe(false)
