@@ -17,13 +17,16 @@ export interface Evidence {
   console: string | null
   network?: string
   agent: string | null
+  preparation?: string
 }
 
 export interface DaemonResult {
   status: string
   run: string
+  line?: string
   objects: Evidence[]
   unobserved: string[]
+  triage: { object: string, line: string }[]
 }
 
 export interface AgentOptions {
