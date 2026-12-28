@@ -1866,7 +1866,8 @@ figure quoted without the version of the binary that measured it says nothing ab
 `candidates` where the project key is in question, `runs` when there are any, `daemon` when
 `.construct/daemon/<run>/<object>/evidence.json` files exist and the report is not `unsupported` (the
 runtime is `cursor`, or the Claude Code projects directory cannot be read), `ledger` and
-`reconciliation` as described below, and `turns` in every report: the turn journal, described below.
+`reconciliation` as described below, and `turns` and `eddies` in every report: the turn journal and the
+spend the eddies hook measured, both described below.
 `daemon` holds one element per object whose `evidence.json` parses with a string `verdict`: `run`,
 `object`, `verdict`, `agent` (the label of the object's agent, `null` for an object recorded unobserved
 before an agent started) and `tokens`, the token sum of that agent's transcript without cache reads, `null`
@@ -2006,6 +2007,26 @@ turn `usage: "unknown"` with a `reset` naming why, never a number, and the next 
 usage is `unknown`), `unread` (events the hook could not read), `gaps` and `malformed` (each with its line and reason). An absent journal reads
 `not recorded`, never as zero: it means no hook ran here, not that nothing was spent. The figures are
 never added to the runs' figures above.
+
+### The spend the eddies hook measured
+
+The eddies hook measures the sessions of a repository whether or not a ladder ever ran there, and `cost`
+reads both places it writes, on every runtime and with no `.construct/runs.jsonl`:
+
+- `.construct/eddies.d/` holds one state per transcript the hook read. Their sum is the total: input,
+  cache-write and cache-read tokens over all those transcripts.
+- `.construct/eddies.jsonl` gets a spend line only once a threshold is passed. Each session with a
+  `session-spend` line is shown at its latest one: what it had spent (input, cache writes at 1.25 and
+  cache reads at 0.1, its subagents included), its limit and the time. Lines of one session are never
+  summed, because each already holds the whole session up to that moment; the session may have spent more
+  since. `session-context` lines are a context size, not spend, and are not counted.
+
+The hook counts no output tokens, so these figures stand on lines of their own and are never added to the
+runs' figures above.
+
+`eddies` in `--json` is `{ "status": "not recorded" }` when the hook wrote neither, and otherwise `status`
+`recorded` with `measured` (`transcripts` and `tokens`, or `null` when no state could be read), `unreadStates`,
+`sessions` (`session`, `spent`, `limit`, `at`) and `malformed` (each with its line and reason).
 
 ### A forecast by task class
 

@@ -11,6 +11,9 @@ description: >-
   parallel the root reads the ladder's own record, `.construct/runs.jsonl`, which `/implement` appends
   to. Where both sides can be read, `reconcile` joins what the ladder said it did to what the session
   files show it spent, and the two are reported side by side rather than merged into one number.
+  `readEddies` reads what the eddies hook wrote, `.construct/eddies.d/` for the total over the
+  transcripts and `.construct/eddies.jsonl` for the sessions past the spend warning, whether or not the
+  runtime is readable; the hook counts no output tokens, so its figures are never added to the runs.
   `recordedSteps` splits every run the ledger names into its steps — role, attempt, effort, tokens and
   seconds of each agent, in start order — and appends a run not cached yet to `.construct/steps.jsonl`;
   a cached run is read from that line and never rewritten, so the split survives the transcripts. No
@@ -71,6 +74,10 @@ nodes:
     label: readLedger → .construct/runs.jsonl · what the ladder recorded about itself
     path: src/commands/cost/ledger.ts
     boundary: read
+  - id: eddies
+    label: readEddies → .construct/eddies.jsonl + eddies.d/ · the spend the eddies hook measured
+    path: src/commands/cost/eddies.ts
+    boundary: read
   - id: reconcile
     label: reconcile · ladder entries against the runs the session files hold
     path: src/commands/cost/ledger.ts
@@ -104,6 +111,8 @@ edges:
   - {from: source, to: claude, kind: route, label: claude-code}
   - {from: claude, to: usage, kind: wires}
   - {from: run, to: ledger, kind: sequence}
+  - {from: run, to: eddies, kind: sequence}
+  - {from: eddies, to: print, kind: fan-in, label: never added to the runs}
   - {from: claude, to: reconcile, kind: fan-in}
   - {from: ledger, to: reconcile, kind: fan-in}
   - {from: reconcile, to: print, kind: sequence}
