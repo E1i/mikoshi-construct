@@ -108,6 +108,12 @@ export interface TreeCard {
   cardBody?: string
 }
 
+export type PathCard = Pick<TreeCard, 'contour' | 'namedPathReason'>
+
+export function pathCardOf(task: Pick<ShiftTask, 'card' | 'body'>): PathCard {
+  return { contour: task.card.contour, namedPathReason: CARD_PATH_REASON.exec(task.body)?.[1]?.trim() ?? null }
+}
+
 export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog, creates: readonly string[] = []): TreeCard {
   const { runs, fullReading } = cardReadingOf(task.touches, runsOf(task.body), layerMasksOf(task.body), catalog)
   return {
@@ -115,10 +121,9 @@ export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog, creates: rea
     title: `${task.card.name} (#${task.id})`,
     commitMessage: `${task.card.name} (#${task.id})\n\nCommitted by the shift from the card's worktree after its session ended.`,
     cardLine: task.card.line,
-    contour: task.card.contour,
+    ...pathCardOf(task),
     touches: task.touches,
     runs,
-    namedPathReason: CARD_PATH_REASON.exec(task.body)?.[1]?.trim() ?? null,
     cardBody: task.body,
     ...(creates.length === 0 ? {} : { creates }),
     ...(Number.isInteger(Number(task.id)) ? { cardId: Number(task.id) } : {}),
@@ -129,6 +134,8 @@ export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog, creates: rea
 const SHIFTED_RANGE = `${PR_BASE}...HEAD`
 const PUBLISHED_CODE = COMPANION_TABLE.find(row => row.kind === 'published code') as CompanionRow
 const CHANGESET_FILE = /^\.changeset\/(?!readme\.md$)[^/]+\.md$/i
+const REPORTED_REASON = `cheap holds by the session report's D-76 reason: `
+const PATH_LINE = /^Path: (?:cheap|ladder) · [^\r\n]*/m
 const CHEAP_DEFAULT_REASON = 'cheap holds as the default path of D-224'
 const REMOVED_LINE = /^-(?!--)(.*)$/gm
 const IMPORT_OR_BLANK = /^\s*(?:import\s.*)?$/
@@ -156,16 +163,15 @@ function reportPathReason(report: string | null): string | null {
   return report === null ? null : CARD_PATH_REASON.exec(report)?.[1]?.trim() ?? null
 }
 
-function pathReason(git: TreePrPorts['git'], worktree: string, card: TreeCard, prediction: Prediction, report: string | null): string {
+function pathReason(git: TreePrPorts['git'], worktree: string, card: PathCard, prediction: Prediction, reported: string | null): string {
   if (prediction.verdict === card.contour)
     return `the card's contour and MORSE agree`
   if (card.contour === 'ladder')
     return 'the card takes the ladder by its contour where MORSE predicts cheap'
   if (card.namedPathReason !== null)
     return `cheap holds by the card's D-76 reason: ${card.namedPathReason}`
-  const reported = reportPathReason(report)
   if (reported !== null)
-    return `cheap holds by the session report's D-76 reason: ${reported}`
+    return `${REPORTED_REASON}${reported}`
   if (prediction.rule === 'tests-shrunk' && removesOnlyImportsOrBlanks(git, worktree, prediction.why))
     return `cheap holds: the shrunk test files are ${prediction.why.join(', ')}, and every line the diff removes from them is an import or blank`
   return CHEAP_DEFAULT_REASON
@@ -176,10 +182,10 @@ interface ShiftedPath {
   files: DiffEntry[]
 }
 
-function predictedLine(git: TreePrPorts['git'], worktree: string, card: TreeCard, report: string | null, nameStatus: string): string {
+function predictedLine(git: TreePrPorts['git'], worktree: string, card: PathCard, reported: string | null, nameStatus: string): string {
   try {
     const prediction = classify(changedFilesFrom(nameStatus, git(worktree, ['diff', '--no-renames', '-z', '--numstat', SHIFTED_RANGE])))
-    return `Path: ${card.contour} · MORSE predicts ${prediction.verdict} by rule ${prediction.rule} (${prediction.why.join(', ')}) · ${pathReason(git, worktree, card, prediction, report)}`
+    return `Path: ${card.contour} · MORSE predicts ${prediction.verdict} by rule ${prediction.rule} (${prediction.why.join(', ')}) · ${pathReason(git, worktree, card, prediction, reported)}`
   }
   catch (error) {
     if (!(error instanceof MorseRefusal))
@@ -190,7 +196,36 @@ function predictedLine(git: TreePrPorts['git'], worktree: string, card: TreeCard
 
 function shiftedPath(git: TreePrPorts['git'], worktree: string, card: TreeCard, report: string | null): ShiftedPath {
   const nameStatus = nameStatusOf(git, worktree)
-  return { line: predictedLine(git, worktree, card, report, nameStatus), files: diffEntriesOf(nameStatus) }
+  return { line: predictedLine(git, worktree, card, reportPathReason(report), nameStatus), files: diffEntriesOf(nameStatus) }
+}
+
+function reasonReportedOn(line: string): string | null {
+  const at = line.indexOf(REPORTED_REASON)
+  return at === -1 ? null : line.slice(at + REPORTED_REASON.length)
+}
+
+export function pushedHead(git: TreePrPorts['git'], worktree: string, branch: string): string | null {
+  try {
+    return git(worktree, ['rev-parse', '-q', '--verify', `refs/remotes/origin/${branch}`]).trim() || null
+  }
+  catch {
+    return null
+  }
+}
+
+export function refreshPathLine(ports: Pick<TreePrPorts, 'git' | 'gh'>, worktree: string, card: PathCard, pr: string, report: string | null): void {
+  try {
+    const body = ports.gh(['pr', 'view', pr, '--json', 'body', '-q', '.body']).replace(/\n$/, '')
+    const written = PATH_LINE.exec(body)?.[0]
+    if (written === undefined)
+      return
+    const line = predictedLine(ports.git, worktree, card, reportPathReason(report) ?? reasonReportedOn(written), nameStatusOf(ports.git, worktree))
+    if (line !== written)
+      ports.gh(['pr', 'edit', pr, '--body', body.replace(PATH_LINE, () => line)])
+  }
+  catch (error) {
+    console.error(`the Path line of PR #${pr} was not refreshed after the push, and the push stands: ${failureOf(error)}`)
+  }
 }
 
 function publishedRootsAt(git: TreePrPorts['git'], worktree: string): string[] {
@@ -494,17 +529,21 @@ export function treePr(ports: TreePrPorts, card: TreeCard, worktree: string, rep
     if (unselected !== null)
       return lacking(card.branch, [unselected])
     const onTheBranch: string[] = []
-    const leaveTheTableToTheBus = (): void => {
+    let headBefore: string | null = null
+    const afterFetch = (): void => {
+      headBefore = pushedHead(ports.git, worktree, card.branch)
       if (weightsTableAsOnMain(ports.git, worktree, card.touches))
         console.log(weightsTableLine(card.title))
     }
-    const pushed = commitAndPush(ports.git, worktree, card.branch, card.commitMessage, ports.rebuild, () => onTheBranch.push(...listedOnTheOpenPr(ports, worktree, card)), leaveTheTableToTheBus)
+    const pushed = commitAndPush(ports.git, worktree, card.branch, card.commitMessage, ports.rebuild, () => onTheBranch.push(...listedOnTheOpenPr(ports, worktree, card)), afterFetch)
     if (pushed.kind === 'clean')
       return { kind: 'clean' }
     if (pushed.kind === 'conflict')
       return staleBase(card.branch, worktree, pushed)
     const open = openPrOf(ports, card.branch)
     if (open !== null) {
+      if (pushedHead(ports.git, worktree, card.branch) !== headBefore)
+        refreshPathLine(ports, worktree, card, open, report)
       const gap = openPrMatrixGap(ports, worktree, open, report)
       return gap === null ? { kind: 'pr', number: open, followed: [], ...(onTheBranch.length === 0 ? {} : { widened: onTheBranch }) } : lacking(card.branch, [gap])
     }
