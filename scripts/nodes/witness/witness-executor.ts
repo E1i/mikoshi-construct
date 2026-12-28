@@ -1,4 +1,4 @@
-import type { CardScope } from '../../../src/commands/test-runner.js'
+import type { CardScope } from '../../../src/card/test-runner.js'
 import type { ServeRecord } from '../../../src/presets/index.js'
 import type { BusAfterFailure, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease } from '../../core/bus-contract.js'
 import type { VERIFICATION_WORDS } from '../../core/verification.js'

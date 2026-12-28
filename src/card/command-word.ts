@@ -1,4 +1,3 @@
-import { accessSync, constants, statSync } from 'node:fs'
 import path from 'node:path'
 
 const ENV_ASSIGNMENT = /^[A-Z_]\w*=/i
@@ -53,26 +52,16 @@ export function pathsNamedBy(command: string, readable: (relative: string) => bo
     .filter(readable)
 }
 
-function isExecutableFile(file: string): boolean {
-  try {
-    accessSync(file, constants.X_OK)
-    return statSync(file).isFile()
-  }
-  catch {
-    return false
-  }
-}
-
-function resolvesOnPath(word: string, searchPath: string): boolean {
+function resolvesOnPath(word: string, searchPath: string, isExecutable: (file: string) => boolean): boolean {
   return searchPath
     .split(path.delimiter)
     .filter(directory => path.isAbsolute(directory))
-    .some(directory => isExecutableFile(path.join(directory, word)))
+    .some(directory => isExecutable(path.join(directory, word)))
 }
 
-export function unresolvedCommandWord(command: string, searchPath: string): string | null {
+export function commandWordMissingFrom(command: string, searchPath: string, isExecutable: (file: string) => boolean): string | null {
   const word = commandWord(command)
   if (word == null || word.includes('/') || SHELL_WORDS.has(word))
     return null
-  return resolvesOnPath(word, searchPath) ? null : word
+  return resolvesOnPath(word, searchPath, isExecutable) ? null : word
 }

@@ -1,7 +1,7 @@
-import type { CardScope } from '../test-runner.js'
+import type { CardScope } from '../../card/test-runner.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../test-runner.js'
+import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../../card/test-runner.js'
 
 export interface BaseScope {
   dir: string
