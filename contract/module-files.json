@@ -777,6 +777,7 @@
     "scripts/tests/bus/policy.test.ts",
     "scripts/tests/bus/pr-branch-link.test.ts",
     "scripts/tests/bus/pr-close.test.ts",
+    "scripts/tests/bus/pr-path-line-after-amend.test.ts",
     "scripts/tests/bus/pr-reopen.test.ts",
     "scripts/tests/bus/pr-status.test.ts",
     "scripts/tests/bus/prepush-timeout-relaunches-on-its-tree.test.ts",
