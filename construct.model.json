@@ -1057,7 +1057,6 @@
         "name": "Intake",
         "purpose": "Admits, parks and moves cards into the bus",
         "files": [
-          "scripts/intake/admissions.ts",
           "scripts/intake/card-archive.ts",
           "scripts/intake/card-contract.ts",
           "scripts/intake/import.ts",
