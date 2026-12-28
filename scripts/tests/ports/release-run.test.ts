@@ -14,6 +14,7 @@ import { TICK_MS } from '../../core/session/cadence.js'
 import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
 import { NetWatch, NETWATCH_ACTOR, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, releaseWaitsTick, unreleasedMainShas } from '../../supervisor/release-waits.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { busOnFakeStore, netWatchBusOnFakeStore, releaseWaitsOnFakeStore } from '../bus/bus-fake.js'
@@ -70,7 +71,7 @@ function bench(run: ReleaseRun, jobs: RunJob[], bus: NetWatchBusOnFakeStore = NE
   const clock = new Clock()
   const releaseRuns: Record<string, ReleaseRun> = { [MAIN_1]: run }
   const ci = new InMemoryCi({ releaseRuns, jobs: { [run.databaseId]: jobs } })
-  const netWatch = new NetWatch(bus, ...watchedOn(bus, db), new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckOf(readAttachRecord), ci)
+  const netWatch = new NetWatch({ ...bus, recordProcessBeat: recordProcessHeartbeatOn }, ...watchedOn(bus, db), new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckOf(readAttachRecord), ci)
   const order = benchOrderTick(db, clock)
   const releaseWaits = releaseWaitsTick(releaseWaitsOnFakeStore(Rejection, db), clock.now)
   const payloads = (type: string, actor?: string): Record<string, unknown>[] => (db.prepare(`SELECT payload FROM events WHERE type = ? AND (? IS NULL OR actor = ?) ORDER BY id`).all(type, actor ?? null, actor ?? null)).map(row => JSON.parse(String(row.payload)) as Record<string, unknown>)

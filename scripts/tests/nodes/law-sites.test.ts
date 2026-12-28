@@ -28,6 +28,7 @@ import { NetWatch } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { BUS_ALIVE_MS, STALL_MS, stalledOf } from '../../window/watch.js'
 import { printBoardOnTheFake } from '../bus/board-on-fake.js'
@@ -39,7 +40,7 @@ import { updateCandidatesOf } from '../bus/update-detection.js'
 import { reachesSite } from './law-reach.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), recordProcessBeat: recordProcessHeartbeatOn }
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 

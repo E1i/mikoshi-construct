@@ -8,7 +8,7 @@ import type { StatusBus } from '../../../core/pr/pr-status.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
 import type { PreviousObservation, PullRequestObservationPort } from '../../../core/repositories/pull-request-observation-repository.js'
 import type { RoundPort, roundRepositoryOf } from '../../../core/repositories/round-repository.js'
-import type { BeatRecorder, BeatWrites, SessionBeatBus, sessionBeatsAt } from '../../../core/repositories/session-beat-repository.js'
+import type { BeatWrites, SessionBeatBus, sessionBeatsAt } from '../../../core/repositories/session-beat-repository.js'
 import type { SupervisorPort } from '../../../core/repositories/supervisor-repository.js'
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { ReportBus } from '../../../core/session/report.js'
@@ -138,7 +138,6 @@ export interface NetWatchBusOnFakeStore extends PullRequestObservationPort {
   appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
   pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => { paths: string[], pathsTruncated: boolean } | null
   prClosed: (ts: string, closed: ClosedPrOnTheBus, reopening?: number | null) => BusEvent
-  recordProcessBeat: (beats: BeatRecorder, ts: string, process: string) => void
   heartbeats: BeatWrites
 }
 
@@ -158,7 +157,6 @@ export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: Rejec
     inTransaction: (db, work) => storeOf(db).within(work),
     heartbeats: { appendEvent, recordBeat: (db, beat) => storeOf(db).recordBeat(beat) },
     prClosed: (ts, closed, reopening = null) => prClosedAfter(reopening, ts, closed),
-    recordProcessBeat: (beats, ts, process) => void beats.recordBeat({ process, type: PROCESS_HEARTBEAT, ts, payload: { process } }),
     reopeningOf: db => pr => reopeningIn(storeOf(db), pr),
     pathsOfTheLastObservation: (previous, head) => {
       const seen = previous?.event
