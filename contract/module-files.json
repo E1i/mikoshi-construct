@@ -1187,6 +1187,7 @@
     "scripts/tests/contract/low-folders/daemon-commands.test.ts",
     "scripts/tests/contract/low-folders/decisions-drop.test.ts",
     "scripts/tests/contract/low-folders/policy.test.ts",
+    "scripts/tests/contract/low-folders/ports-facts.test.ts",
     "scripts/tests/contract/low-folders/watch-cursor.test.ts",
     "scripts/tests/contract/may-use-is-used.test.ts",
     "scripts/tests/contract/module-contract-seal.test.ts",
