@@ -2,11 +2,13 @@ import type { Ui } from '../../ui/console.js'
 import type { Signal, SignalStyle } from '../../ui/signal.js'
 import type { CheapClassReading, CheapReading } from './cheap.js'
 import type { DaemonCostReport } from './daemon.js'
+import type { EddiesSummary } from './eddies.js'
 import type { LedgerSummary, Reconciliation, TokenCount } from './ledger.js'
 import type { CostReport, CostStatus } from './source.js'
 import type { TurnSummary } from './turns.js'
 import type { WorkflowRun } from './usage.js'
 import { renderSignal, themePainter } from '../../ui/signal.js'
+import { EDDIES_JOURNAL_FILE, EDDIES_STATE_DIR } from './eddies.js'
 import { MINIMUM_SAMPLE } from './sample.js'
 import { TURN_JOURNAL_FILE } from './turns.js'
 import { add, emptyUsage, PRICE_RELATIVE_TO_INPUT, tokensWithoutCacheReads, weighted } from './usage.js'
@@ -40,6 +42,7 @@ export function costJson(report: DaemonCostReport, last: boolean): Record<string
     ...(report.ledger == null ? {} : { ledger: report.ledger }),
     ...(report.reconciliation == null ? {} : { reconciliation: report.reconciliation }),
     turns: report.turns,
+    eddies: report.eddies,
   }
 }
 
@@ -76,6 +79,24 @@ function printTurns(ui: Ui, turns: TurnSummary): void {
   ui.line(ui.theme.dim(ui.lore.turnsCounts(turns.turns, turns.sessions, fmt(tokensWithoutCacheReads(turns.main)), fmt(tokensWithoutCacheReads(turns.subagents)), turns.unmeasured, turns.unread, turns.gaps)))
   if (turns.malformed.length > 0)
     ui.glitch(ui.lore.turnsMalformed(turns.malformed.length), turns.malformed.map(entry => `line ${entry.line}: ${entry.reason}`))
+}
+
+function printEddies(ui: Ui, eddies: EddiesSummary): void {
+  if (eddies.status === 'not recorded') {
+    ui.line(ui.theme.dim(ui.lore.eddiesNotRecorded(EDDIES_JOURNAL_FILE, EDDIES_STATE_DIR)))
+    return
+  }
+  const { measured, sessions, unreadStates, malformed } = eddies
+  ui.line(ui.theme.dim(measured == null
+    ? ui.lore.eddiesNoTranscripts(EDDIES_STATE_DIR)
+    : ui.lore.eddiesTranscripts(measured.transcripts, fmt(measured.tokens.input), fmt(measured.tokens.cacheWrite), fmt(measured.tokens.cacheRead))))
+  ui.line(ui.theme.dim(sessions.length === 0 ? ui.lore.eddiesNoSessions(EDDIES_JOURNAL_FILE) : ui.lore.eddiesSessions(sessions.length)))
+  for (const { session, spent, limit, at } of sessions)
+    ui.line(ui.theme.dim(`    ${ui.lore.eddiesSession(session, fmt(Math.round(spent)), fmt(limit), at)}`))
+  if (unreadStates > 0)
+    ui.glitch(ui.lore.eddiesUnreadStates(unreadStates, EDDIES_STATE_DIR))
+  if (malformed.length > 0)
+    ui.glitch(ui.lore.eddiesMalformed(malformed.length), malformed.map(entry => `line ${entry.line}: ${entry.reason}`))
 }
 
 function tenths(value: number): number {
@@ -149,6 +170,7 @@ export function printCost(ui: Ui, report: CostReport, last: boolean): number {
   }
   printLedger(ui, report.ledger, report.reconciliation)
   printTurns(ui, report.turns)
+  printEddies(ui, report.eddies)
   printCheap(ui, report.cheap)
   return COST_EXIT[report.status]
 }

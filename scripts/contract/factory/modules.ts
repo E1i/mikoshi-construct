@@ -347,7 +347,7 @@ const LADDER_JOURNAL = factory('ladder/journal.ts')
 const REVIEW_CARRY = factory('nodes/update/review-carry.ts')
 
 const LADDER_PARTS: readonly DrawnPart[] = [
-  { id: 'readings', owns: [...within('src/commands/cost', 'bus.ts', 'cheap.ts', 'claude-code.ts', 'expect.ts', 'ledger.ts', 'sample.ts', 'source.ts', 'step-cache.ts', 'steps.ts', 'turns.ts', 'usage.ts'), 'src/commands/run-record.ts'], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'readings', owns: [...within('src/commands/cost', 'bus.ts', 'cheap.ts', 'claude-code.ts', 'eddies.ts', 'expect.ts', 'ledger.ts', 'sample.ts', 'source.ts', 'step-cache.ts', 'steps.ts', 'turns.ts', 'usage.ts'), 'src/commands/run-record.ts'], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'records', owns: LADDER_RECORDS, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'journal', owns: [LADDER_JOURNAL], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'review-carry', owns: [REVIEW_CARRY], contract: OWNS_ARE_THE_CONTRACT },

@@ -13,6 +13,7 @@
   { "path": ".construct/attach.json", "names": [".construct/attach.json"] },
   { "path": ".construct/report.md", "names": [".construct/report.md"] },
   { "path": ".construct/eddies.jsonl", "names": ["eddies.jsonl"] },
+  { "path": ".construct/eddies.d", "names": [".construct/eddies.d"], "owner": "src/commands/cost/eddies.ts" },
   { "path": ".construct/roles.jsonl", "names": ["roles.jsonl"] },
   { "path": ".construct/window-agents.jsonl", "names": ["window-agents.jsonl"] },
   { "path": ".construct/reports/vitest.json", "names": [".construct/reports/vitest.json"] },
