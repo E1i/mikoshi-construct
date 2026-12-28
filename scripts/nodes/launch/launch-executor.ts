@@ -14,8 +14,9 @@ import { messageOf } from '../../core/layout/errors.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
-import { launchableCard } from './card-lives.js'
+import { heldAtFallLimit, launchableCard } from './card-lives.js'
 import { fencedSessionEnd } from './fenced-session.js'
+import { FELL_TWICE } from './launch-holds.js'
 import { SANDBOX_UNMET } from './sandbox-contract.js'
 
 export type { BusProcessIdentity as ProcessIdentity } from '../../core/ports/bus-contract.js'
@@ -183,7 +184,7 @@ export class LaunchExecutor {
       launches.assertHeld(lease)
       const launchable = launchableCard(launches, lease.cardId)
       if (launchable === null)
-        return this.denied(lease, technical('card_not_queued', `card #${lease.cardId} is no longer queued`))
+        return this.denied(lease, technical('card_not_queued', heldAtFallLimit(launches, lease.cardId) ? `card #${lease.cardId} is not launched: ${FELL_TWICE}` : `card #${lease.cardId} is no longer queued`))
       const stale = staleAdmissionDetail(launches, lease)
       if (stale !== null)
         return this.denied(lease, technical(launches.staleAdmission, stale))
