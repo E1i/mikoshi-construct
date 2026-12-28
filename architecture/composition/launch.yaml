@@ -10,8 +10,9 @@ description: >-
   The `LaunchNode` is the decision point, and every route of the flow starts at it. It leases the launch task
   of a queued card and starts it with the starter of its contour: a cheap card with no held tree gets a fresh
   tree and branch cut by `task:start`, a card whose candidate carries `continueIn` is relaunched in the tree
-  it already holds. Between ticks `stopOverdue` watches every running session, and once a session's process
-  is gone `stopEnded` decides. It reads what the session left through readers that route nothing:
+  it already holds. Between ticks `stopOverdue` of `scripts/nodes/launch/running-sessions.ts` watches every
+  running session, and once a session's process is gone `stopEnded` of `scripts/nodes/launch/ended-session.ts`
+  decides. It reads what the session left through readers that route nothing:
   `scripts/nodes/launch/continuation.ts` (`reachedContextLine` and `stoppedOnSpend` on the Eddies journal of
   the session, `reportedQuestions` and `reportedStopReason` on its report, `builtHandoff` for the handoff the
   bus writes when the session wrote none, and the `MAX_RESTARTS` limit), `scripts/nodes/launch/report-collect.ts`
@@ -71,7 +72,7 @@ nodes:
     path: scripts/nodes/launch/launch-candidates.ts
     boundary: decide
   - id: node
-    label: LaunchNode · leases the launch task · stopOverdue · stopEnded decides every route
+    label: LaunchNode · leases the launch task · stopOverdue in running-sessions.ts · stopEnded in ended-session.ts decides every route
     path: scripts/nodes/launch/launch-worker.ts
     boundary: decide
   - id: waiting

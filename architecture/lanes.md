@@ -13,11 +13,10 @@ is an overlap of their touches; nothing else puts two cards in one lane.
 
 Today's mechanics, as facts:
 
-- `src/commands/intake/move.ts:73` creates the lane directory when `pnpm intake --move --to`, the
-  bus-wired run, names one that does not exist yet; the published `construct intake --move` has no bus
-  and refuses before it.
-- `scripts/intake/admissions.ts:64` (`parkingLane`) finds the lane of a card as the parking directory that
-  holds `<id>.md`.
+- `moveIntoLane` in `src/commands/intake/move.ts` records a `card.moved` with the lane in the bus and moves
+  no file.
+- The bus holds the lane of a card, and `currentLane` in `scripts/core/bus-readings.ts` reads it from the
+  latest `lane.assigned`.
 
 ## Writing and review are not lane types
 
