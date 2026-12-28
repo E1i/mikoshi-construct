@@ -11,6 +11,7 @@ const EXIT_REFUSED = 1
 const EXIT_USAGE = 2
 const EVIDENCE_FILE = 'evidence.json'
 const CONSOLE_FILE = 'console.json'
+const NETWORK_FILE = 'network.json'
 const LAB_OUTPUT = /^lab-.+\.json$/
 const SCREENSHOT = /\.png$/
 const SAFE_ID = /^[\w.-]+$/
@@ -22,7 +23,7 @@ export const UNOBSERVED = 'unobserved'
 
 const USAGE = [
   'usage: daemon-run.mjs <command> <.construct/daemon/<name> | its adapter.json> …',
-  '  objects <adapter> [--run <id>]                 build the extension, list the objects; prints {run, objects, mechanic, extension}',
+  '  objects <adapter> [--run <id>]                 build the extension, list the objects; prints {run, objects, mechanic, extension}, and models when the adapter has them',
   '  prepare <adapter> <run> <object>               copy the extension, run the adapter\'s prepare on the copy; prints {prepared, labCopy, evidence}',
   '  verdict <adapter> <run> <object> --agent <id> [--lab <path>]  run the adapter\'s success on the evidence directory, write evidence.json, remove the lab copy',
   '  unobserved <adapter> <run> <object> --line <text> [--agent <id>] [--lab <path>]  write evidence.json as unobserved, remove the lab copy',
@@ -108,6 +109,7 @@ export function listObjects(argument, run = runId()) {
     mechanic: adapter.mechanic,
     extension: adapter.extension.directory,
     objects: parseObjects(listed.stdout).map(object => object.id),
+    ...(adapter.models === undefined ? {} : { models: adapter.models }),
   }
 }
 
@@ -166,6 +168,7 @@ export function labOutputs(root, directory) {
     lab: names.filter(name => LAB_OUTPUT.test(name)).map(file),
     screenshot: names.filter(name => SCREENSHOT.test(name)).map(file)[0] ?? null,
     console: names.includes(CONSOLE_FILE) ? file(CONSOLE_FILE) : null,
+    ...(names.includes(NETWORK_FILE) ? { network: file(NETWORK_FILE) } : {}),
   }
 }
 

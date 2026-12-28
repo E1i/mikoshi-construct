@@ -863,5 +863,20 @@
     "target": "scripts/construct/browser-lab.mjs",
     "sha256": "dfb66d9329998ea4b9b10b085514033a01637fbbc8fda7094aa597c2365fcda1",
     "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-adapter.schema.json",
+    "sha256": "eb9c3e0cb8c9ff6799ead017e034a6b544ed29550b6c5219aa513ba1700ae36d",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "fc8a6706390a62420ac0a8eaa17a5e1c783a5aaee965f7148ef4a73fce2f912e",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon.workflow",
+    "sha256": "ccad7120fce10016a74c7599b22f19f9c1c702b5b8f77ff152dd2df5501cf7e2",
+    "date": "2026-12-28"
   }
 ]

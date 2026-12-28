@@ -15,6 +15,7 @@ export interface Evidence {
   lab: string[]
   screenshot: string | null
   console: string | null
+  network?: string
   agent: string | null
 }
 
@@ -28,6 +29,7 @@ export interface DaemonResult {
 export interface AgentOptions {
   label?: string
   schema?: unknown
+  model?: string
 }
 
 export type Agent = (prompt: string, options?: AgentOptions) => Promise<unknown>
