@@ -169,7 +169,7 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
   const held = standing.held.get(card.id)
   const wait = facts.waits.find(each => each.card === card.id)
   const depends = openDepends(card, facts.cards)
-  const lane = facts.laneHeads?.find(head => head.card === card.id)
+  const own = [...facts.startHolds ?? [], ...facts.laneHeads ?? []].find(each => each.card === card.id)
   const queued = facts.queued?.find(standingInQueue => standingInQueue.card === card.id)
   if (held !== undefined)
     return lore.boardCardHeld(held)
@@ -177,15 +177,15 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
     return lore.boardCardWaitsOn(`${wait.id} ${wait.text}`)
   if (depends.length > 0)
     return lore.boardCardBlockedBy(depends)
-  if (lane !== undefined)
-    return lore.boardCardWaitsOn(lane.reason)
+  if (own !== undefined)
+    return lore.boardCardWaitsOn(own.reason)
   const ahead = headAhead(card, facts)
   if (ahead !== undefined)
     return lore.boardCardBehind(`#${ahead.card}`, ahead.reason)
   return queued === undefined ? lore.boardCardNoBlocker : lore.boardCardWaitsOn(queuedLine(queued, new Date(facts.at)))
 }
 
-type StandingFacts = Pick<BusFacts, 'at' | 'cards' | 'waits' | 'laneHeads' | 'queued'>
+type StandingFacts = Pick<BusFacts, 'at' | 'cards' | 'waits' | 'laneHeads' | 'startHolds' | 'queued'>
 
 export function standingLine(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string | null {
   if (!isUnsettled(card))
