@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
-import { MACHINE_LIMIT_FILE, machineLimits } from '../../core/machine-sessions.js'
+import { MACHINE_LIMIT_CHANGED } from '../../core/events/events.js'
+import { MACHINE_LIMIT_FILE, machineLimits } from '../../core/quality/machine-sessions.js'
 import { applyLimit, LIMIT_USAGE, limitEventKey, limitGivenOf, limitPortOf } from '../../window/requests/limit.js'
 
 const NOW = new Date('2026-12-09T10:00:00.000Z')

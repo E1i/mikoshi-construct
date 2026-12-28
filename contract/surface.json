@@ -2313,7 +2313,7 @@
     },
     "declarations:update": {
       "entries": [
-        "scripts/core/declarations.ts",
+        "scripts/core/layout/declarations.ts",
         "scripts/contract/factory/modules.ts"
       ],
       "exits": [
@@ -2433,7 +2433,7 @@
     },
     "generated:update": {
       "entries": [
-        "scripts/core/generated-update.ts"
+        "scripts/core/layout/generated-update.ts"
       ],
       "exits": [
         1

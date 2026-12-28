@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FACTORY_FORMER_FOLDERS, FACTORY_ROOT, inScopes } from '../../core/factory-paths.js'
+import { FACTORY_FORMER_FOLDERS, FACTORY_ROOT, inScopes } from '../../core/layout/factory-paths.js'
 import { mergePolicy, OWNER_MERGES_RULES } from '../../policy/policy.js'
 import { GHOSTS_FILES, readGhostsFiles, readOwnerMergeKinds } from '../../policy/shredder/reader.js'
 

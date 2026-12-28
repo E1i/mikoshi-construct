@@ -4,8 +4,8 @@
   "paths": [
     "scripts/window/plan-export.ts",
     "scripts/window/plan-folds.ts",
-    "scripts/core/plan-readings.ts",
-    "scripts/core/plan-writes.ts",
+    "scripts/core/plan/plan-readings.ts",
+    "scripts/core/plan/plan-writes.ts",
     "scripts/cli/card-chain.ts",
     "src/card/slice-depends.ts",
     "scripts/core/order/"
@@ -16,8 +16,8 @@
     "scripts/cli/card-chain.ts",
     "scripts/core/order/overlap.ts",
     "scripts/core/order/turn.ts",
-    "scripts/core/plan-readings.ts",
-    "scripts/core/plan-writes.ts",
+    "scripts/core/plan/plan-readings.ts",
+    "scripts/core/plan/plan-writes.ts",
     "scripts/window/plan-export.ts",
     "scripts/window/plan-folds.ts",
     "src/card/slice-depends.ts"

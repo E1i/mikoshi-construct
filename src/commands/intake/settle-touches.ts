@@ -1,6 +1,6 @@
 import type { Correction } from './check.js'
 import path from 'node:path'
-import { FACTORY_FOLDERS, GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
+import { FACTORY_FOLDERS, GENERATED_FILES } from '../../../scripts/core/layout/factory-paths.js'
 import { entryCovers, PREFIX_SUFFIX } from '../../../scripts/policy/touch-scope.js'
 import { UNCLEAR_PREFIX } from '../../card/grammar.js'
 import { admitCorrectionsNeedPerson } from './confirm.js'

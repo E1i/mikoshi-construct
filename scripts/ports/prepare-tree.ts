@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { browserLabInstalledScript } from '../core/factory-paths.js'
+import { browserLabInstalledScript } from '../core/layout/factory-paths.js'
 import { processGit } from './git.js'
 import { treeRefusesLine } from './native-files.js'
 import { PREPARE_ENV_KEYS } from './session.js'

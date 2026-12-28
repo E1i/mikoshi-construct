@@ -5,7 +5,7 @@ import path from 'node:path'
 import { ESLint } from 'eslint'
 import { afterEach, describe, expect, it } from 'vitest'
 import INTERNAL_MODULES from '../../../../internal-modules.json' with { type: 'json' }
-import { ESLINT_EDGES, eslintEdgesOf, readDeclarations, renderEslintEdges, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
+import { ESLINT_EDGES, eslintEdgesOf, readDeclarations, renderEslintEdges, trackedFrom, validateDeclarations } from '../../../core/layout/declarations.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MAY_USE = path.join('declarations', 'may-use')
@@ -81,7 +81,7 @@ describe('r-lint: the eslint edge lists are assembled from declarations/may-use'
     expect(named.filter(name => !INTERNAL_MODULES.includes(name))).toEqual([])
     expect(Object.values(edges.allowedInternalImports).flat().filter(name => !INTERNAL_MODULES.includes(name))).toEqual([])
     expect(edges.coreFilesSrcMayImport).toEqual([...new Set(Object.values(edges.allowedFactoryImports).flat().filter(entry => entry.startsWith('core/')))].sort())
-    expect(edges.coreFilesSrcMayImport).toContain('core/owner-commands.js')
+    expect(edges.coreFilesSrcMayImport).toContain('core/command-registry/owner-commands.js')
   })
 
   it('gives every boundary eslint.config.mjs resolves the lists of the assembly', async () => {
@@ -123,10 +123,10 @@ describe('r-lint: the eslint edge lists are assembled from declarations/may-use'
 })
 
 describe('r-lint: what the validator refuses in a may-use entry', () => {
-  const tracked = ['src/detect/index.ts', 'src/ui/console.ts', 'scripts/core/events.ts']
+  const tracked = ['src/detect/index.ts', 'src/ui/console.ts', 'scripts/core/events/events.ts']
 
   it('accepts an entry whose names, factory imports and sub-folders all exist', () => {
-    expect(problemsOf({ ui: { may_use: ['detect'], may_use_factory: ['core/events.js'] } }, tracked)).toEqual([])
+    expect(problemsOf({ ui: { may_use: ['detect'], may_use_factory: ['core/events/events.js'] } }, tracked)).toEqual([])
   })
 
   it('refuses a module or a may_use name that internal-modules.json does not list, and an edge to itself', () => {
@@ -138,9 +138,9 @@ describe('r-lint: what the validator refuses in a may-use entry', () => {
   })
 
   it('refuses a factory import with no file behind it and a sub-folder that holds nothing', () => {
-    expect(problemsOf({ ui: { may_use_factory: ['core/gone.js', 'core/events.ts'], may_use_factory_within: { nowhere: [] } } }, tracked)).toEqual([
+    expect(problemsOf({ ui: { may_use_factory: ['core/gone.js', 'core/events/events.ts'], may_use_factory_within: { nowhere: [] } } }, tracked)).toEqual([
       'declarations/may-use/ui.json: factory import "core/gone.js" names no tracked file under scripts/',
-      'declarations/may-use/ui.json: factory import "core/events.ts" is neither a .js module nor a folder ending in /',
+      'declarations/may-use/ui.json: factory import "core/events/events.ts" is neither a .js module nor a folder ending in /',
       'declarations/may-use/ui.json: may_use_factory_within names "nowhere", and src/ui/nowhere/ holds no tracked file',
     ])
   })

@@ -1,14 +1,14 @@
 import type { BusCard, BusFacts } from '../../../src/commands/board/bus.js'
 import type { BoardPage, CardDetail } from '../../cli/board-page.js'
-import type { ModuleDeclaration } from '../../core/declarations.js'
+import type { ModuleDeclaration } from '../../core/layout/declarations.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { boardData, renderBoard } from '../../cli/board-page.js'
 import { cardContour, contourOfFile } from '../../cli/board-page/card-contour.js'
-import { readDeclarations } from '../../core/declarations.js'
-import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
+import { readDeclarations } from '../../core/layout/declarations.js'
+import { GENERATED_FILES, GENERATED_PATHS } from '../../core/layout/generated-files.js'
 
 const AT = '2026-12-24T10:00:00.000Z'
 const CARD = 7001

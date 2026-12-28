@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { ARRAYS_TOO, objectOrEmpty } from '../core/stored-event.js'
+import { ARRAYS_TOO, objectOrEmpty } from '../core/events/stored-event.js'
 import { WatchRefusal } from './watch-refusal.js'
 
 export interface WokenSignal { kind: string, subject: string, facts: string }

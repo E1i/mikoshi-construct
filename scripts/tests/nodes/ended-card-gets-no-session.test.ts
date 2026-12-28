@@ -3,10 +3,10 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CLOSED_CARD, closedOrDropped, DROPPED_CARD } from '../../core/card-automaton.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { Rejection } from '../../core/stored-event.js'
+import { CLOSED_CARD, closedOrDropped, DROPPED_CARD } from '../../core/card/card-automaton.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { answerCandidatesOf } from '../bus/answer-detection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
@@ -15,8 +15,8 @@ import { sha } from '../bus/github-fake.js'
 import { cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 
-vi.mock('../../core/card-automaton.js', async (importOriginal) => {
-  const automaton = await importOriginal<typeof import('../../core/card-automaton.js')>()
+vi.mock('../../core/card/card-automaton.js', async (importOriginal) => {
+  const automaton = await importOriginal<typeof import('../../core/card/card-automaton.js')>()
   return { ...automaton, closedOrDropped: vi.fn(automaton.closedOrDropped) }
 })
 

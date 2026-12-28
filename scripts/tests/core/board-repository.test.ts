@@ -1,8 +1,8 @@
 import type { BoardPageRepository } from '../../cli/board-page/bus-port.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ANSWER_STEP, CARD_STARTED, PR_OPENED } from '../../core/events.js'
-import { Rejection } from '../../core/stored-event.js'
+import { ANSWER_STEP, CARD_STARTED, PR_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { boardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore, sessionBusOnFakeStore } from '../bus/bus-fake.js'
 

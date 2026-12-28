@@ -1,20 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
-import type { EventType, WaitLifter } from './events.js'
+import type { EventType, WaitLifter } from './events/events.js'
+import type { OwnerWaitNeed } from './events/stored-event.js'
 import type { ReadProjection } from './projection-types.js'
-import type { OwnerWaitNeed } from './stored-event.js'
 import type { CardTasks, TaskRow } from './tasks-query.js'
 import { existsSync } from 'node:fs'
 import { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, lastTextFieldPerCard, latest, latestOfCardWhere, newestEventsOfEachCard, stampsAmong } from './events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT } from './events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT } from './events/events.js'
 import { CARDS, FOLDED_ON_APPEND, PROJECTION_TYPES } from './projection-types.js'
 import { all as allTasks, inStates, ofCard as tasksOfCard, ofQueue as tasksOfQueue } from './tasks-query.js'
 
 export type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
 export { EITHER_JOURNAL, eventsWhere } from './events-query.js'
+export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS } from './events/stored-event.js'
+export type { OwnerWaitNeed } from './events/stored-event.js'
 export { CARDS, DECISIONS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
-export type { ReadProjection } from './projection-types.js'
-export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS } from './stored-event.js'
 
 export type BusOpener = (busPath: string) => DatabaseSync
 
@@ -136,7 +136,7 @@ export function readLastReduced<T>(db: DatabaseSync, projections: readonly ReadP
   return { rows: read(), behind }
 }
 
-export type { OwnerWaitNeed } from './stored-event.js'
+export type { ReadProjection } from './projection-types.js'
 export type { TaskRow } from './tasks-query.js'
 
 export interface OwnerWait {

@@ -2,7 +2,7 @@ import type { GateRun } from '../../ci/gate-runs.js'
 import type { Graph } from '../../ci/layers.js'
 import type { PrepushParts, Suite } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,9 +14,9 @@ import { GATE_RUN_SPOOL, gateRunEvent, spoolGateRun, workingTreeHash } from '../
 import { LAYERS_WHY, MODULE_FILES, selectRun, sessionRun } from '../../ci/layers.js'
 import { CI_DIFF, gateRecorder, gateSelection, greenGateOfCard, prepush, recordedGreenOfTree, recordGateRun, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
 import { runSummary } from '../../ci/select.js'
-import { GATE_RUN } from '../../core/events.js'
+import { GATE_RUN } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busContractOnFakeStore, busOnFakeStore } from '../bus/bus-fake.js'
 import { contract } from '../bus/merge-detection.js'
 
@@ -24,7 +24,7 @@ const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const CATALOGS = checkCatalogsOf(busContractOnFakeStore(DatabaseSync, Rejection, contract))
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const ERRORS = 'scripts/core/errors.ts'
+const ERRORS = 'scripts/core/layout/errors.ts'
 const ERRORS_TEST = 'scripts/tests/core/errors.test.ts'
 const ERRORS_TAKEN_TEST = 'scripts/tests/core/errors-taken.test.ts'
 const QUEUE = 'scripts/core/queue.ts'
@@ -109,7 +109,7 @@ function cardOf(witnesses: readonly string[]): { reading: { layers: string[], pa
 }
 
 describe('the session prepush runs the CI selection and records every run', () => {
-  it('a change to scripts/core/errors.ts selects the tests CI selects plus the witnesses and not the whole suite', async () => {
+  it('a change to scripts/core/layout/errors.ts selects the tests CI selects plus the witnesses and not the whole suite', async () => {
     const witnesses = witnessTestsOf(CARD_TEXT)
     expect(witnesses).toEqual([WITNESS])
 

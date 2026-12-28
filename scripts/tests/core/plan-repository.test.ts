@@ -1,10 +1,10 @@
 import type { PlanRepository } from '../../core/repositories/plan-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PLAN_OPENED } from '../../core/events.js'
-import { plans } from '../../core/plan-readings.js'
+import { PLAN_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { plans } from '../../core/plan/plan-readings.js'
 import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore, sessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
 

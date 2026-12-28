@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Slot } from '../../core/slot.js'
+import { Slot } from '../../core/layout/slot.js'
 
 describe('a slot keeps one value on its owner', () => {
   it('an owner holds nothing until a value is set, and nothing after it is deleted', () => {

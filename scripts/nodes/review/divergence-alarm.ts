@@ -1,6 +1,6 @@
 import type { ReviewReadings } from '../../core/repositories/review-repository.js'
 import { createHash } from 'node:crypto'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events/events.js'
 
 export const FOREIGN_DIVERGENCE = 'foreign-divergence'
 

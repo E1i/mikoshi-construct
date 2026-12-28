@@ -15,7 +15,7 @@ import { AXES, CLIENT_LIVENESS_CONCEPT, CONCEPTS, exportedNumber, withClientDete
 import { lawsSection, withLaws } from '../../scripts/contract/factory/laws.js'
 import { findSites, overlapsSection } from '../../scripts/contract/factory/overlaps.js'
 import { parsedFiles } from '../../scripts/contract/factory/walk.js'
-import { Rejection } from '../../scripts/core/stored-event.js'
+import { Rejection } from '../../scripts/core/events/stored-event.js'
 import { BUS_VERSION_RECORD, busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { claudeClient } from '../../scripts/tests/client/claude-client.js'
 import { SCANNED_TREES } from '../../src/card/covering-tests.js'

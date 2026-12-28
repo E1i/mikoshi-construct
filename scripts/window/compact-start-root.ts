@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { busWorktreeHome, defaultBusPath } from '../core/bus-path.js'
+import { busWorktreeHome, defaultBusPath } from '../core/layout/bus-path.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { sourceOf, startContextOf } from './compact-start.js'

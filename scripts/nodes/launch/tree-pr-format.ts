@@ -1,5 +1,5 @@
 import type { UnselectedWitness } from '../../ports/witnesses.js'
-import { VERIFICATION_WORDS } from '../../core/verification.js'
+import { VERIFICATION_WORDS } from '../../core/quality/verification.js'
 import { MATRIX_COUNT_LINE } from '../../policy/policy.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 

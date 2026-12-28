@@ -27,8 +27,8 @@ const SESSION_TO_INTAKE_RECORDED = 2
 const PARKING_READS = 'scripts/intake/parking-reads.ts'
 
 const LEFT_SESSION_BY_D928: Record<string, readonly string[]> = {
-  layout: ['scripts/core/handoff-dir.ts'],
-  quality: ['scripts/quality/lock.ts', 'scripts/core/machine-sessions.ts'],
+  layout: ['scripts/core/layout/handoff-dir.ts'],
+  quality: ['scripts/quality/lock.ts', 'scripts/core/quality/machine-sessions.ts'],
 }
 const ROWS_D928_KEEPS_AWAY = ['boundary:intake->session', 'boundary:quality->session'] as const
 

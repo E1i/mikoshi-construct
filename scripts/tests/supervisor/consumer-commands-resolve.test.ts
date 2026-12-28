@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { answerBinCommand, cardDecisionCommandOf, cardTargetOf, commandFor, commandsOf, CONSUMER_COMMANDS, consumerDecisionCommand, GENERAL_DECISION_TARGET, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER } from '../../core/consumer-commands.js'
-import { MIKO_COMMAND, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
+import { answerBinCommand, cardDecisionCommandOf, cardTargetOf, commandFor, commandsOf, CONSUMER_COMMANDS, consumerDecisionCommand, GENERAL_DECISION_TARGET, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER } from '../../core/command-registry/consumer-commands.js'
+import { MIKO_COMMAND, ownerMoveCommand, ownerWaitCommand } from '../../core/command-registry/owner-commands.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const TEMPLATES = path.join(REPO_ROOT, 'templates')

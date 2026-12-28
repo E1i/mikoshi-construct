@@ -1,4 +1,4 @@
-import type { CardBusEvent } from '../../core/card-reads.js'
+import type { CardBusEvent } from '../../core/card/card-reads.js'
 import type { WitnessQuery } from '../../quality/witness-records.js'
 import type { ArchivedCardEvents, RequestContext, RequestExecutor, WindowRequestRepository } from './context.js'
 import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEventPort } from './reach.js'

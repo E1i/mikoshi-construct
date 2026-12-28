@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { windowPresenceAt } from '../core/repositories/window-presence-repository.js'
 import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { runWindowSubagent } from './window-subagents.js'

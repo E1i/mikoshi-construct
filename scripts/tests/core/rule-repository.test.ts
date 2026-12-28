@@ -1,9 +1,9 @@
 import type { RulePort } from '../../core/repositories/rule-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from '../../core/events.js'
+import { CARD_ADMITTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { decisionsInForceOn, ruleRepositoryOf } from '../../core/repositories/rule-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { activeWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
 import { BusFakeStore, roundReadsOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 

@@ -1,13 +1,13 @@
-import type { ModuleDeclaration } from '../../core/declarations.js'
+import type { ModuleDeclaration } from '../../core/layout/declarations.js'
 import type { Concept } from './concepts.js'
 import { realpathSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { repositoryRoot } from '../../core/built-entry.js'
-import { declarationFileOf, readDeclarations } from '../../core/declarations.js'
-import { FACTORY_ROOT, FACTORY_WORKERS } from '../../core/factory-paths.js'
-import { commandLine, GENERATED_FILES } from '../../core/generated-files.js'
+import { repositoryRoot } from '../../core/layout/built-entry.js'
+import { declarationFileOf, readDeclarations } from '../../core/layout/declarations.js'
+import { FACTORY_ROOT, FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
+import { commandLine, GENERATED_FILES } from '../../core/layout/generated-files.js'
 import { CONCEPTS } from './concepts.js'
 import { MODULE_CONTRACTS, MODULE_OWNS } from './module-owns.js'
 
@@ -305,7 +305,7 @@ function renderRecord(name: string, record: ModuleRecord): string {
 }
 
 export function renderModuleOwns({ owns, contracts }: ModuleRecords): string {
-  return `import { FACTORY_ROOT } from '../../core/factory-paths.js'\n\n${renderRecord('MODULE_OWNS', owns)}\n${renderRecord('MODULE_CONTRACTS', contracts)}`
+  return `import { FACTORY_ROOT } from '../../core/layout/factory-paths.js'\n\n${renderRecord('MODULE_OWNS', owns)}\n${renderRecord('MODULE_CONTRACTS', contracts)}`
 }
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
@@ -408,19 +408,19 @@ function productBelowScripts(folder: string): readonly DrawnPart[] {
 
 const LAYOUT_PARTS: readonly DrawnPart[] = [
   { id: 'paths', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'declarations', owns: core('layout/declarations.ts', 'layout/declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const EVENTS_PARTS: readonly DrawnPart[] = [
-  { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'stored-event', owns: core('events/stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'catalog', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'entry-line', owns: core('entry-line.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'entry-line', owns: core('events/entry-line.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'node-rows', owns: [factory('nodes/node-rows.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const COMMAND_REGISTRY_PARTS: readonly DrawnPart[] = [
   { id: 'consumer', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'owner', owns: core('owner-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'owner', owns: core('command-registry/owner-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
@@ -432,7 +432,7 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 
 const DECISIONS_PARTS: readonly DrawnPart[] = [
   { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts', 'shell-bus.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'inbox', owns: [...core('decisions/inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'decisions', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'answer', owns: [factory('owner/answer-process.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]

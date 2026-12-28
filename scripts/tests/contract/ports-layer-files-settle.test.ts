@@ -27,7 +27,7 @@ const PORTS_ROWS_AT_BASE: Record<string, number> = {
   'boundary:ports->session': 4,
   'boundary:ports->window': 1,
 }
-const MOVED_TO_LAYOUT = ['scripts/core/bus-path.ts', 'scripts/core/errors.ts']
+const MOVED_TO_LAYOUT = ['scripts/core/layout/bus-path.ts', 'scripts/core/layout/errors.ts']
 const DECLARED_IN_BUS = ['scripts/core/bus-read/index.ts', 'scripts/ports/worktree-home.ts']
 
 describe('the ports layer files settle', () => {

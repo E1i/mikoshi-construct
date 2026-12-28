@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { CARD_ADMITTED } from '../scripts/core/events/events.js'
 import { ADMIT_SOURCE } from '../src/card/grammar.js'
 import { parseParkingFile } from '../src/card/parking.js'
 import { textSha } from '../src/card/text-sha.js'
@@ -139,8 +139,8 @@ describe('intake confirmation gate', () => {
 
     it('slices a window confirms under a shard record the window on every slice', () => {
       vi.stubEnv(WINDOW_SHARD_VARIABLE, SHARD)
-      const w = world([card({ touches: ['scripts/core/queue.ts', 'scripts/core/inbox.ts'] })])
-      writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
+      const w = world([card({ touches: ['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts'] })])
+      writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
       const held = intake(w)
       expect(intake(w, { confirm: held.status === 'awaiting' ? held.token : '' }).status).toBe('written')
       const label = `window under shard ${SHARD}`
@@ -190,8 +190,8 @@ describe('intake confirmation gate', () => {
   })
 
   it('confirmed slices are parked as cards with depends and no manual step', () => {
-    const w = world([card({ touches: ['scripts/core/queue.ts', 'scripts/core/inbox.ts'] })])
-    writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
+    const w = world([card({ touches: ['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts'] })])
+    writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
     const held = intake(w)
     expect(held.status).toBe('awaiting')
     expect(existsSync(w.parking)).toBe(false)
@@ -210,16 +210,16 @@ describe('intake confirmation gate', () => {
       expect(text).toContain('- `pnpm run quality` is green')
     }
     expect(admittedText(w, '13.md')).toContain('touches: scripts/core/queue.ts\n')
-    expect(admittedText(w, '14.md')).toContain('touches: scripts/core/inbox.ts\n')
+    expect(admittedText(w, '14.md')).toContain('touches: scripts/core/decisions/inbox.ts\n')
     expect(admitted(w.bus)).toMatchObject([{ task: '13', confirmation: 'person' }, { task: '14', confirmation: 'person' }])
   })
 
   it('card A of probe 1075 passes intake into cards with depends with no manual step', () => {
-    const touches = ['scripts/ladder/hash.ts', 'scripts/ladder/approval.ts', 'scripts/tests/ghosts/hash.test.ts', 'scripts/core/inbox.ts', 'scripts/core/queue.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/ci/update-branch.ts', 'scripts/tests/bus/round-limit-decision.test.ts', 'scripts/tests/bus/merge-queue.test.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/answer-worker.ts', 'scripts/core/lease.ts', 'scripts/tests/bus/answer-node.test.ts', 'scripts/window/watch.ts', 'scripts/window/watch-store.ts', 'scripts/tests/miko/watch.test.ts', 'scripts/construct/check-acceptance.mjs', 'templates/ai/claude/scripts/construct/check-acceptance.mjs', 'scripts/ladder/launch.ts', 'scripts/nodes/launch/launch-worker.ts', 'package.json', 'architecture/window.md', '.changeset/**']
+    const touches = ['scripts/ladder/hash.ts', 'scripts/ladder/approval.ts', 'scripts/tests/ghosts/hash.test.ts', 'scripts/core/decisions/inbox.ts', 'scripts/core/queue.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/ci/update-branch.ts', 'scripts/tests/bus/round-limit-decision.test.ts', 'scripts/tests/bus/merge-queue.test.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/answer-worker.ts', 'scripts/core/lease.ts', 'scripts/tests/bus/answer-node.test.ts', 'scripts/window/watch.ts', 'scripts/window/watch-store.ts', 'scripts/tests/miko/watch.test.ts', 'scripts/construct/check-acceptance.mjs', 'templates/ai/claude/scripts/construct/check-acceptance.mjs', 'scripts/ladder/launch.ts', 'scripts/nodes/launch/launch-worker.ts', 'package.json', 'architecture/window.md', '.changeset/**']
     const witness = '`pnpm exec vitest run scripts/tests/ghosts/hash.test.ts scripts/tests/bus/round-limit-decision.test.ts scripts/tests/bus/merge-queue.test.ts scripts/tests/bus/answer-node.test.ts scripts/tests/miko/watch.test.ts` exits 0'
     const w = world([card({ name: 'owner-loop-without-relay', milestone: 'operator', size: 'M', touches, task: 'Card A owner-loop-without-relay, eight items as one task.', witnesses: [witness] })])
     writeFileSync(path.join(w.repo, 'package.json'), '{}\n')
-    writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
+    writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
     const held = intake(w)
     expect(held.status).toBe('awaiting')
     const confirmed = intake(w, { confirm: held.status === 'awaiting' ? held.token : '' })

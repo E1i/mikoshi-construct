@@ -1,10 +1,10 @@
-import type { EventPayload } from '../../core/events.js'
-import type { Role, RoleRepository, RoleRow, RoleStop, SignStamp, WindowEnd } from '../../core/roles.js'
-import { roleStartQuestion } from '../../core/bus-questions.js'
-import { MIKO_START } from '../../core/consumer-commands.js'
-import { OWNER_WAIT_CLOSED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
-import { OWNER } from '../../core/roles.js'
+import type { EventPayload } from '../../core/events/events.js'
+import type { Role, RoleRepository, RoleRow, RoleStop, SignStamp, WindowEnd } from '../../core/session/roles.js'
+import { MIKO_START } from '../../core/command-registry/consumer-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
+import { OWNER_WAIT_CLOSED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events/events.js'
+import { roleStartQuestion } from '../../core/ports/bus-questions.js'
+import { OWNER } from '../../core/session/roles.js'
 
 export interface RoleToOwner {
   role: Role

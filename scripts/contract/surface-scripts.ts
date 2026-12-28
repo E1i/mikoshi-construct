@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { packageScriptStarter, repositoryRoot } from '../core/built-entry.js'
+import { packageScriptStarter, repositoryRoot } from '../core/layout/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const MANIFEST_FILE = 'package.json'

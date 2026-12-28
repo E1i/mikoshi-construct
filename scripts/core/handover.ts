@@ -5,7 +5,7 @@ import type { ChildEnd, ChildStart, InstanceOf, ProcessIdentity, WorkerIdentity 
 import type { StoredEvent } from './stored.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { appendEvent } from './db.js'
-import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from './events.js'
+import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from './events/events.js'
 import { CARD_TREE_KINDS, INLINE_QUEUES } from './executor-holds.js'
 import { leaseNext, releaseHeld, sameStart } from './lease.js'
 import { payloadOf } from './stored.js'

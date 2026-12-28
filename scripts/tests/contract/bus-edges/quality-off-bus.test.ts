@@ -68,7 +68,7 @@ describe('the quality readers take the bus as a port', () => {
       `import type { BusEvent } from '../core/db.js'`,
       `export { openDatabase } from '../core/sqlite.js'`,
       `import {\n  busHistory,\n} from '../core/bus-history.js'`,
-      `import { GATE_RUN } from '../core/events.js'`,
+      `import { GATE_RUN } from '../core/events/events.js'`,
     ].join('\n')
     expect(busImportsOf('scripts/ci/sample.ts', sample, busOwnedPaths())).toEqual(['scripts/core/bus-history.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts'])
   })

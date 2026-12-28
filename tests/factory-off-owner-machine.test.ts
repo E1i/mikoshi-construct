@@ -7,11 +7,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { boardProjection } from '../scripts/cli/board-page.js'
-import { BUS_DB_VARIABLE, busDirOf, busPathOf, machineBusPath, pinBus, repoIdOf, repoSlugOf, repoSlugOfUrl } from '../scripts/core/bus-path.js'
-import { CARD_ADMITTED } from '../scripts/core/events.js'
-import { FACTORY_WORKERS } from '../scripts/core/factory-paths.js'
-import { ghInRepositoryOf, noGitRemoteReason } from '../scripts/core/places.js'
-import { Rejection } from '../scripts/core/stored-event.js'
+import { CARD_ADMITTED } from '../scripts/core/events/events.js'
+import { Rejection } from '../scripts/core/events/stored-event.js'
+import { BUS_DB_VARIABLE, busDirOf, busPathOf, machineBusPath, pinBus, repoIdOf, repoSlugOf, repoSlugOfUrl } from '../scripts/core/layout/bus-path.js'
+import { FACTORY_WORKERS } from '../scripts/core/layout/factory-paths.js'
+import { ghInRepositoryOf, noGitRemoteReason } from '../scripts/core/session/places.js'
 import { keepDryRun } from '../scripts/nodes/review/dry-run-record.js'
 import { reviewsDir } from '../scripts/nodes/review/review-worker.js'
 import { SWITCH_FLAG } from '../scripts/ports/bus-process-flags.js'
@@ -35,8 +35,8 @@ const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rej
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PLIST = path.join(ROOT, 'scripts/supervisor/launchd/dev.mikoshi.bus.plist')
 const FACTORY_FILES = [
-  'scripts/core/bus-path.ts',
-  'scripts/core/places.ts',
+  'scripts/core/layout/bus-path.ts',
+  'scripts/core/session/places.ts',
   'scripts/supervisor/launchd/dev.mikoshi.bus.plist',
   'scripts/cli/board-page.ts',
   'scripts/supervisor/run.ts',
@@ -344,7 +344,7 @@ describe('factory sources', () => {
   })
 
   it('no factory source but the bus path module builds a bus place of its own, so the rest of home is owner tooling', () => {
-    const building = FACTORY_FILES.filter(file => file !== 'scripts/core/bus-path.ts' && MACHINE_BUS_PLACES.some(place => place.test(readFileSync(path.join(ROOT, file), 'utf8'))))
+    const building = FACTORY_FILES.filter(file => file !== 'scripts/core/layout/bus-path.ts' && MACHINE_BUS_PLACES.some(place => place.test(readFileSync(path.join(ROOT, file), 'utf8'))))
     expect(building).toEqual([])
   })
 })

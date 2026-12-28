@@ -2,7 +2,7 @@ import type { TestSpecification } from 'vitest/node'
 import type { ChildAnswer, ChildOrder } from './run.js'
 import path from 'node:path'
 import process from 'node:process'
-import { messageOf } from '../../core/errors.js'
+import { messageOf } from '../../core/layout/errors.js'
 import { endGroupWithTheParent } from '../../ports/mutant-process.js'
 import { loadedFromProject, VITEST } from './import-graph.js'
 

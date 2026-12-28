@@ -1,7 +1,7 @@
 import type TS from 'typescript'
 import type { Ways } from './repository-paths.js'
 import path from 'node:path'
-import { GENERATED_ROWS } from '../core/generated-files.js'
+import { GENERATED_ROWS } from '../core/layout/generated-files.js'
 import { anyWay, EVERY_WAY, fileWay, filledWays, inSequence, inside, isUnder, pathsNamed, ROOT_WAY, UNKNOWN_WAY } from './repository-paths.js'
 
 export type FunctionNode = TS.FunctionDeclaration | TS.FunctionExpression | TS.ArrowFunction | TS.MethodDeclaration | TS.ConstructorDeclaration | TS.AccessorDeclaration

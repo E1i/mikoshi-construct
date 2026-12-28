@@ -18,9 +18,9 @@ const TABLE_OF_CONSTANT: Readonly<Record<string, string>> = {
 const WRITERS_OF_TABLE: Readonly<Record<string, readonly string[]>> = {
   node_cursors: ['scripts/core/node-readings.ts'],
   heartbeats: ['scripts/core/db.ts'],
-  cards: ['scripts/core/card-automaton.ts'],
-  owner_waits: ['scripts/core/card-wait-rows.ts'],
-  mutation_records: ['scripts/core/mutation-rows.ts'],
+  cards: ['scripts/core/card/card-automaton.ts'],
+  owner_waits: ['scripts/core/card/card-wait-rows.ts'],
+  mutation_records: ['scripts/core/quality/mutation-rows.ts'],
 }
 
 function sourceFiles(relative: string): string[] {

@@ -8,7 +8,7 @@ import { expect, it } from 'vitest'
 import { judgesMet, NO_BASE, repositoryTests, SEAL_TESTS } from '../../ci/layers.js'
 import { GATE_WIDTHS, gateSelection } from '../../ci/prepush.js'
 import { budgetOf } from '../../ci/select.js'
-import { repositoryRoot } from '../../core/built-entry.js'
+import { repositoryRoot } from '../../core/layout/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const SELF = 'scripts/tests/ports/process-table-default-seal.test.ts'

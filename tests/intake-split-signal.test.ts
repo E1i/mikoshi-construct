@@ -42,7 +42,7 @@ const WITNESS_CARDS: Record<string, { touches: string[], split: boolean, signals
       'src/model/**',
       'src/card/grammar.ts',
       'src/card/closed.ts',
-      'scripts/core/places.ts',
+      'scripts/core/session/places.ts',
       'scripts/shift/shift.ts',
       'scripts/shift/report.ts',
       'src/program.ts',

@@ -1,4 +1,4 @@
-import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_ROOT, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
+import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_ROOT, SEAM_SOURCES } from '../../scripts/core/layout/factory-paths.js'
 import { coreReasonOf, entryScope, FACTORY_REASON, PREFIX_SUFFIX, reaches, SECURITY_REASON, under } from '../../scripts/policy/touch-scope.js'
 
 export const RISK_LEVELS = ['R1', 'R2', 'R3', 'R4'] as const

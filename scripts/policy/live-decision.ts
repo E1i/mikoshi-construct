@@ -1,5 +1,5 @@
-import type { ScopedDecision } from '../core/decision-tables.js'
-import { commandFor, quotedWords } from '../core/consumer-commands.js'
+import type { ScopedDecision } from '../core/decisions/decision-tables.js'
+import { commandFor, quotedWords } from '../core/command-registry/consumer-commands.js'
 import { checkoutDecisionCommand, decisionCommand, OWNER_SOURCE } from './decisions/decisions.js'
 
 const OWNER_PREFIX = `${OWNER_SOURCE.replace(/[[\]]/g, '\\$&')} `

@@ -3,7 +3,7 @@ import type { FailedJobLog } from '../../../ports/ci-reading.js'
 import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { AnswererTools, AnswerRequest } from '../answerer-contract.js'
 import { existsSync, readFileSync } from 'node:fs'
-import { cardDecisionBlock } from '../../../core/card-decisions.js'
+import { cardDecisionBlock } from '../../../core/decisions/card-decisions.js'
 import { ciLogForPrompt } from '../../../ports/ci-reading.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
 

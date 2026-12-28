@@ -1,9 +1,9 @@
 import type { MachineLimitPort } from '../../../src/commands/limit.js'
-import type { LimitKey, LimitValues } from '../../core/machine-sessions.js'
+import type { LimitKey, LimitValues } from '../../core/quality/machine-sessions.js'
 import path from 'node:path'
 import { MACHINE_LIMIT_FLAGS } from '../../../src/ui/limit-lore.js'
-import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
-import { holdsLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineLimits, writeMachineLimits } from '../../core/machine-sessions.js'
+import { MACHINE_LIMIT_CHANGED } from '../../core/events/events.js'
+import { holdsLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineLimits, writeMachineLimits } from '../../core/quality/machine-sessions.js'
 
 export const LIMIT_REQUEST = 'limit'
 export const LIMIT_WHO = ['owner', 'miko'] as const

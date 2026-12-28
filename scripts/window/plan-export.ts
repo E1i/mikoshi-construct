@@ -1,4 +1,4 @@
-import type { PlanCardReads } from '../core/plan-readings.js'
+import type { PlanCardReads } from '../core/plan/plan-readings.js'
 import { cardContract } from '../intake/card-contract.js'
 
 export interface ExportSection {

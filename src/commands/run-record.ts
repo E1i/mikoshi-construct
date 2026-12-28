@@ -2,8 +2,8 @@ import type { Ui } from '../ui/console.js'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { busPathOf, isOwnerCheckout, repositoryRoot } from '../../scripts/core/bus-path.js'
-import { LADDER_RUN } from '../../scripts/core/events.js'
+import { LADDER_RUN } from '../../scripts/core/events/events.js'
+import { busPathOf, isOwnerCheckout, repositoryRoot } from '../../scripts/core/layout/bus-path.js'
 import { appendLedgerLine, LEDGER_FIELDS, parseLedgerLine } from './cost/ledger.js'
 
 export const RUN_RECORD_EXIT = { recorded: 0, refused: 2 } as const

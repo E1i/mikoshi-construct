@@ -8,7 +8,7 @@ import { createServer, STATUS_CODES } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
-import { busIdOf, busIdRefused, busPathOfId, machineBusPath, recordBusFolder } from '../../../scripts/core/bus-path.js'
+import { busIdOf, busIdRefused, busPathOfId, machineBusPath, recordBusFolder } from '../../../scripts/core/layout/bus-path.js'
 import { VERSION } from '../../version.js'
 
 export const TERMINAL_HOST = '127.0.0.1'

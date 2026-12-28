@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FACTORY_FOLDERS } from '../scripts/core/factory-paths.js'
+import { FACTORY_FOLDERS } from '../scripts/core/layout/factory-paths.js'
 import { FACTORY_MANIFEST } from '../scripts/policy/touch-scope.js'
 import { factoryTargetsFor } from '../src/commands/doctor/baseline.js'
 import { runInit } from '../src/commands/init.js'

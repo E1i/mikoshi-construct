@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusFold, BusInTransaction, BusStoredEvent } from '../bus-contract.js'
-import type { CardEventReads, LastHeartbeat } from '../card-reads.js'
-import { cardReadsOf } from '../card-reads.js'
-import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../events.js'
+import type { CardEventReads, LastHeartbeat } from '../card/card-reads.js'
+import type { BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusFold, BusInTransaction, BusStoredEvent } from '../ports/bus-contract.js'
+import { cardReadsOf } from '../card/card-reads.js'
+import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../events/events.js'
 
 export const CARD_PROCESS = 'card:'
 export const WINDOW_PROCESS = 'window:'

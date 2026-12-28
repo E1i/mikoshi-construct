@@ -1,7 +1,7 @@
 import type { RouteEvent, RouteState, RouteTable } from '../../supervisor/route-table.js'
 import { describe, expect, it } from 'vitest'
-import { CLOSED_CARD, DROPPED_CARD, IN_REVIEW_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../../core/card-automaton.js'
-import { BOARD_ALARM, CARD_ADMITTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED } from '../../core/events.js'
+import { CLOSED_CARD, DROPPED_CARD, IN_REVIEW_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../../core/card/card-automaton.js'
+import { BOARD_ALARM, CARD_ADMITTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED } from '../../core/events/events.js'
 import { deadEndMoveOf, missingRoutes, OWNER_NODE, ROUTE_EVENTS, ROUTE_NODES, ROUTE_STATES, ROUTE_TABLE, routedAwayFromTheOwner, routeEventOf, routeOf } from '../../supervisor/route-table.js'
 
 function withoutThePair(state: RouteState, event: RouteEvent): RouteTable {

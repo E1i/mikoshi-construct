@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MODULE_GRAPH } from '../../../contract/factory/modules.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
 import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../../core/db.js'
-import { PR_OBSERVED } from '../../../core/events.js'
+import { PR_OBSERVED } from '../../../core/events/events.js'
 import { reduce } from '../../../core/reducer.js'
 import { busPrFolds } from '../../../supervisor/composition.js'
 
@@ -48,7 +48,7 @@ describe('the reducer takes the projections from its caller', () => {
     expect(reduce(db, 'rebuild', { folds: [busPrFolds()], incremental: [] })).toEqual({ applied: 1, rejected: 0 })
     expect(prRows(db)).toEqual([{ pr: PR, head: HEAD }])
     const { graph } = repositoryReport()
-    expect(graph.imports.filter(({ from, to }) => from === REDUCER && (to === 'scripts/core/chain.ts' || to === 'scripts/nodes/restart/role.ts'))).toEqual([])
+    expect(graph.imports.filter(({ from, to }) => from === REDUCER && (to === 'scripts/core/session/chain.ts' || to === 'scripts/nodes/restart/role.ts'))).toEqual([])
     expect(graph.modules.filter(({ from, to }) => from === 'bus' && to === 'node-restart')).toEqual([])
   })
 

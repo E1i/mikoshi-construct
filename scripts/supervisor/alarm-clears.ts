@@ -1,6 +1,6 @@
-import type { BusEventRow as EventRow } from '../core/bus-contract.js'
+import type { BusEventRow as EventRow } from '../core/ports/bus-contract.js'
 import type { WaitRepository } from '../core/repositories/wait-repository.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../core/events/events.js'
 
 export type AlarmClearRepository = Pick<WaitRepository, 'events' | 'cardsWithAState' | 'currentHeadOf' | 'clearAlarm'>
 

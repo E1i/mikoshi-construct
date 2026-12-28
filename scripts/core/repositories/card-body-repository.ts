@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract, BusEventData, BusEventDraft, BusEventRow } from '../bus-contract.js'
-import type { CardBodyReads } from '../card-body-reads.js'
-import { cardBodyReadsOf } from '../card-body-reads.js'
-import { WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../events.js'
+import type { CardBodyReads } from '../card/card-body-reads.js'
+import type { BusContract, BusEventData, BusEventDraft, BusEventRow } from '../ports/bus-contract.js'
+import { cardBodyReadsOf } from '../card/card-body-reads.js'
+import { WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../events/events.js'
 
-export type { CardBodiesFile, CardBodyReads, CardText, CurrentCardBody } from '../card-body-reads.js'
-export { cardBodiesOn, cardBodyReadsOf } from '../card-body-reads.js'
+export type { CardBodiesFile, CardBodyReads, CardText, CurrentCardBody } from '../card/card-body-reads.js'
+export { cardBodiesOn, cardBodyReadsOf } from '../card/card-body-reads.js'
 
 export interface CardWitnessReads {
   witnessesOn: (pr: number, head: string) => BusEventRow[]

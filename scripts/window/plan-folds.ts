@@ -1,7 +1,7 @@
-import type { PlanRepository } from '../core/plan-readings.js'
-import type { StoredEvent } from '../core/stored-event.js'
-import { CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED } from '../core/events.js'
-import { reject } from '../core/stored-event.js'
+import type { StoredEvent } from '../core/events/stored-event.js'
+import type { PlanRepository } from '../core/plan/plan-readings.js'
+import { CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED } from '../core/events/events.js'
+import { reject } from '../core/events/stored-event.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
 
 export interface PlanParts {

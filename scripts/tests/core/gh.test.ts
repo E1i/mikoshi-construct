@@ -3,7 +3,7 @@ import type { GhPortOptions } from '../../ports/gh.js'
 import { readdirSync } from 'node:fs'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { GH_ACCOUNT_VARIABLE } from '../../core/bus-path.js'
+import { GH_ACCOUNT_VARIABLE } from '../../core/layout/bus-path.js'
 import { GH_TIMEOUT_SECONDS } from '../../ports/gh-account.js'
 import { execGh, GhBudgetWindow, GhFailed, ghPort, ghRunner, GhTimedOut, readGhJson, stdoutOrThrow } from '../../ports/gh.js'
 

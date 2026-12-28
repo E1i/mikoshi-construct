@@ -24,7 +24,7 @@ const CONTOUR_MAP = [
   '| disk.ts | 211 | disk |',
   '| github.ts | 89 | github |',
   '',
-  '### scripts/core/ (1 файлов, 48 строк)',
+  '### scripts/core/session/ (1 файлов, 48 строк)',
   '',
   '| файл | строк | что делает сейчас |',
   '|---|---:|---|',
@@ -50,7 +50,7 @@ function world(): World {
   const root = mkdtempSync(path.join(tmpdir(), 'intake-masks-'))
   roots.push(root)
   const repo = path.join(root, 'repo')
-  for (const file of ['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/tests/bus/queue.test.ts', 'scripts/core/eddies.ts']) {
+  for (const file of ['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/tests/bus/queue.test.ts', 'scripts/core/session/eddies.ts']) {
     mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
     writeFileSync(path.join(repo, file), '')
   }
@@ -121,8 +121,8 @@ describe('intake refuses a ** mask over shared factory code', () => {
   })
 
   it('proposes only the files the contour map lists under the masked directory', () => {
-    expect(contourMapFiles(CONTOUR_MAP, 'scripts/core')).toEqual(['scripts/core/eddies.ts'])
-    expect(contourMapFiles(CONTOUR_MAP, 'scripts')).toEqual(['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/core/eddies.ts'])
+    expect(contourMapFiles(CONTOUR_MAP, 'scripts/core')).toEqual(['scripts/core/session/eddies.ts'])
+    expect(contourMapFiles(CONTOUR_MAP, 'scripts')).toEqual(['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/core/session/eddies.ts'])
   })
 
   it('every shared directory is one this repository has', () => {

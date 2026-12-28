@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { plans, releases } from '../../../core/plan-readings.js'
+import { plans, releases } from '../../../core/plan/plan-readings.js'
 
 const RELEASE = 'factory-0.47.0'
 const OPEN = 'open'

@@ -6,9 +6,9 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { builtEntry } from '../scripts/core/built-entry.js'
-import { FACTORY_RUNTIME, FACTORY_WORKERS } from '../scripts/core/factory-paths.js'
-import { readLayerMap } from '../scripts/core/layer-map.js'
+import { builtEntry } from '../scripts/core/layout/built-entry.js'
+import { FACTORY_RUNTIME, FACTORY_WORKERS } from '../scripts/core/layout/factory-paths.js'
+import { readLayerMap } from '../scripts/core/quality/layer-map.js'
 import { PLANNER_ARGUMENTS, REVIEW_PLANNER_SCRIPT } from '../scripts/ports/review-planner.js'
 import { OWNED_ATLAS_PAGE } from '../src/atlas/index.js'
 import { ATTACH_RUNTIME_BROWSER, ATTACH_RUNTIME_FILES, ATTACH_RUNTIME_RUN_DIRECTORY, ATTACH_RUNTIME_SHOT_SUFFIX, ATTACH_WRITES } from '../src/commands/attach/carriers.js'
@@ -24,12 +24,12 @@ const WORKER_NAMED_BY_URL = /new URL\(\s*'(\.{1,2}\/[^']*\.ts)',\s*import\.meta\
 const BESIDE_THE_BUILD = ['package.json', 'declarations/generated', 'templates']
 const SOURCE_LOADER = 'tsx'
 const REVIEW_PLANNER_PORT = 'scripts/ports/review-planner.ts'
-const LAYER_MAP_READER = 'scripts/core/layer-map.ts'
+const LAYER_MAP_READER = 'scripts/core/quality/layer-map.ts'
 const DAEMON_COMMANDS_READER = 'src/materialize/daemon-commands.ts'
 const ENTRY_FROM_A_TS_URL = /new URL\(\s*['`](\.{1,2}\/[^'`]*\.ts)['`],\s*[\w.]+\s*\)/g
 const THROUGH_BUILT_ENTRY = 'builtEntry('
 const WORKER_START = 'new Worker('
-const IMPORTS_BUILT_ENTRY = /^import \{[^}]*\bbuiltEntry\b[^}]*\} from '[./]+\/core\/built-entry\.js'$/m
+const IMPORTS_BUILT_ENTRY = /^import \{[^}]*\bbuiltEntry\b[^}]*\} from '[./]+\/core\/layout\/built-entry\.js'$/m
 const BOARD_PAGE = 'scripts/cli/board-page.ts'
 const REDUCER_LOOP = 'scripts/supervisor/reducer-loop.ts'
 const REDUCER_THREAD = 'scripts/supervisor/reducer-thread-root.ts'

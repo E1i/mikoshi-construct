@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendCardEvent } from '../../core/card-bodies.js'
+import { appendCardEvent } from '../../core/card/card-bodies.js'
 import { openBus } from '../../core/db.js'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
 
 const INTAKE_ACTOR = 'worker:intake:test'
 const roots: string[] = []

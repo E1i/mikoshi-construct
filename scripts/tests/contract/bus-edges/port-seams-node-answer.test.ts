@@ -53,7 +53,7 @@ describe('the answer node stands off the bus', () => {
       `import type { Lease } from '../../core/lease.js'`,
       `import {\n  keyOf,\n} from '../../core/queue.js'`,
       `const db = await import('../../core/db.js')`,
-      `import type { BusContract } from '../../core/bus-contract.js'`,
+      `import type { BusContract } from '../../core/ports/bus-contract.js'`,
     ].join('\n'), busPaths)).toEqual([LEASE, QUEUE, DB])
     expect(busImportsOf(DUTY, `export { BusRead } from '../../../core/bus-read/index.js'`, busPaths)).toEqual([BUS_READ])
   })

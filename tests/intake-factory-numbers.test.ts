@@ -8,12 +8,12 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { archivePathOf } from '../scripts/core/bus-path.js'
-import { appendCardEvent } from '../scripts/core/card-bodies.js'
-import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
+import { appendCardEvent } from '../scripts/core/card/card-bodies.js'
+import { SESSION_HEARTBEAT } from '../scripts/core/events/events.js'
+import { Rejection } from '../scripts/core/events/stored-event.js'
+import { archivePathOf } from '../scripts/core/layout/bus-path.js'
 import { cardBodyReadsOf } from '../scripts/core/repositories/card-body-repository.js'
 import { recutRecordsOf } from '../scripts/core/repositories/pull-request-repository.js'
-import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { cardContract } from '../scripts/intake/card-contract.js'
 import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
@@ -495,9 +495,9 @@ describe('a draft is admitted once', () => {
 
   it('a draft the intake cut into slices is refused by the slices it became', () => {
     const one = factory()
-    const touches = ['scripts/core/queue.ts', 'scripts/core/inbox.ts']
-    mkdirSync(path.join(one.root, 'scripts/core'), { recursive: true })
-    writeFileSync(path.join(one.root, touches[0]!), 'import { inboxOf } from \'./inbox.js\'\n')
+    const touches = ['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts']
+    mkdirSync(path.join(one.root, 'scripts/core/decisions'), { recursive: true })
+    writeFileSync(path.join(one.root, touches[0]!), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
     writeFileSync(path.join(one.root, touches[1]!), '')
     const card = { ...CARD, touches }
     expect(admitDraft(one, [card])).toMatchObject({ status: 'written', cards: [{ id: FIRST }, { id: FIRST + 1 }] })

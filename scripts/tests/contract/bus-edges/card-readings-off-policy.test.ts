@@ -31,7 +31,7 @@ describe('card-readings is off the policy importers', () => {
       `export { waitIdsAmong } from '../../core/card-readings.js'`,
       `import {\n  cardStatesAmong,\n} from '../../core/card-readings.js'`,
       `import '../../core/card-readings.js'`,
-      `import { cardReadsOf } from '../../core/card-reads.js'`,
+      `import { cardReadsOf } from '../../core/card/card-reads.js'`,
     ].join('\n')
     expect(cardReadingsImportsOf('scripts/policy/decisions/sample.ts', sample)).toHaveLength(4)
   })

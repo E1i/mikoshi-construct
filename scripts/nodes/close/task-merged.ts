@@ -1,7 +1,7 @@
-import type { BusCloseContract, BusEventRow } from '../../core/bus-contract.js'
+import type { BusCloseContract, BusEventRow } from '../../core/ports/bus-contract.js'
 import { existsSync } from 'node:fs'
 import { JOURNAL_HISTORY_ENDS } from '../../../src/card/closed.js'
-import { PR_CLOSED } from '../../core/events.js'
+import { PR_CLOSED } from '../../core/events/events.js'
 
 export interface BusMerge {
   task: string

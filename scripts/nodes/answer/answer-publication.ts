@@ -1,7 +1,7 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { FreshBaseGap } from '../launch/tree-pr.js'
 import type { CardSession, Lease } from './answer-source.js'
-import { pushPolicyOf } from '../../core/push-policy.js'
+import { pushPolicyOf } from '../../core/rules/push-policy.js'
 import { processGit } from '../../ports/git.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { commitAndPush, freshBaseProblem } from '../launch/tree-pr.js'

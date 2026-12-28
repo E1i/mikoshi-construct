@@ -1,4 +1,4 @@
-import type { BusGlance } from '../../core/bus-path.js'
+import type { BusGlance } from '../../core/layout/bus-path.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_PICKER_MARK, LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { BUS_LIST_ID, BUS_PICKER_ATTRIBUTES, busChoiceOf, subtitleSlot } from '../../cli/board-page/bus-picker.js'
 import { escaped } from '../../cli/board-page/session-card.js'
-import { BUS_FILE, BUS_FOLDER_FILE, BUS_LIVE_MS, HOME_BUS_ID, machineBuses, machineBusPath, OWNER_AGENT_FILE, repoHome } from '../../core/bus-path.js'
+import { BUS_FILE, BUS_FOLDER_FILE, BUS_LIVE_MS, HOME_BUS_ID, machineBuses, machineBusPath, OWNER_AGENT_FILE, repoHome } from '../../core/layout/bus-path.js'
 
 const VERSION = '1.2.3'
 const NOW = Date.parse('2026-12-11T12:00:00.000Z')

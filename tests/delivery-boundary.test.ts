@@ -5,14 +5,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { build } from 'tsup'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/layout/bus-path.js'
 import { productBuild } from '../tsup.config.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const FACTORY_SOURCE = 'scripts/'
-const SHARED_WITH_THE_PRODUCT = ['scripts/cli/board-page/question-options.ts', 'scripts/owner/channel.ts', 'scripts/core/consumer-commands.ts', 'scripts/core/session-marks.ts', 'scripts/core/process-listing.ts', 'scripts/core/bus-path.ts', 'scripts/core/bus-readings.ts', 'scripts/core/read-only-bus.ts', 'scripts/core/card-reads.ts', 'scripts/core/events-query.ts', 'scripts/core/tasks-query.ts', 'scripts/core/roles.ts', 'scripts/core/window-live.ts', 'scripts/core/cadence.ts', 'scripts/core/merge-event.ts', 'scripts/core/pr-readings.ts', 'scripts/core/plan-readings.ts', 'scripts/core/question.ts', 'scripts/core/stored.ts', 'scripts/core/stored-event.ts', 'scripts/core/projection-types.ts', 'scripts/core/handoff-dir.ts', 'scripts/core/handoff-status.ts', 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/core/generated-files.ts', 'scripts/core/owner-commands.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/policy/derived-files.ts', 'scripts/policy/live-decision.ts', 'scripts/policy/placement-growth.ts', 'scripts/policy/question-decider.ts', 'scripts/policy/touch-scope.ts']
+const SHARED_WITH_THE_PRODUCT = ['scripts/cli/board-page/question-options.ts', 'scripts/owner/channel.ts', 'scripts/core/command-registry/consumer-commands.ts', 'scripts/core/layout/session-marks.ts', 'scripts/core/ports/process-listing.ts', 'scripts/core/layout/bus-path.ts', 'scripts/core/bus-readings.ts', 'scripts/core/ports/read-only-bus.ts', 'scripts/core/card/card-reads.ts', 'scripts/core/events-query.ts', 'scripts/core/tasks-query.ts', 'scripts/core/session/roles.ts', 'scripts/core/session/window-live.ts', 'scripts/core/session/cadence.ts', 'scripts/core/pr/merge-event.ts', 'scripts/core/pr/pr-readings.ts', 'scripts/core/plan/plan-readings.ts', 'scripts/core/ports/question.ts', 'scripts/core/stored.ts', 'scripts/core/events/stored-event.ts', 'scripts/core/projection-types.ts', 'scripts/core/layout/handoff-dir.ts', 'scripts/core/session/handoff-status.ts', 'scripts/core/events/events.ts', 'scripts/core/layout/factory-paths.ts', 'scripts/core/layout/generated-files.ts', 'scripts/core/command-registry/owner-commands.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/policy/derived-files.ts', 'scripts/policy/live-decision.ts', 'scripts/policy/placement-growth.ts', 'scripts/policy/question-decider.ts', 'scripts/policy/touch-scope.ts']
 const BUS_STORE_MODULE = 'node:sqlite'
-const BUS_STORE_READER = 'scripts/core/read-only-bus.ts'
+const BUS_STORE_READER = 'scripts/core/ports/read-only-bus.ts'
 const SPAWN_MODULE = 'node:child_process'
 const SPAWN_CARRIERS = ['src/commands/board/opener.ts', 'src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts']
 const STATIC_IMPORT = 'import-statement'

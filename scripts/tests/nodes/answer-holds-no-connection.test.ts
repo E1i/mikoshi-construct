@@ -1,4 +1,4 @@
-import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
+import type { BusEventDraft, BusEventRow } from '../../core/ports/bus-contract.js'
 import type { AnswerRounds, AnswerSlices } from '../../core/repositories/answer-repository.js'
 import type { Lease } from '../../nodes/answer/answer-source.js'
 import type { Answerer } from '../../nodes/answer/answerer-contract.js'
@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events/events.js'
 import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/answer')

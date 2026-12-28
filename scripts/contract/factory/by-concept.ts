@@ -1,9 +1,9 @@
-import type { ConceptFiles, ConceptObject as JsonObject, ConceptJson as JsonValue } from '../../core/generated-files.js'
+import type { ConceptFiles, ConceptObject as JsonObject, ConceptJson as JsonValue } from '../../core/layout/generated-files.js'
 import type { GitRunner } from '../../ports/git.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { assembleConcepts, BUCKET_MARK, byCodePoint, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, isConceptObject as isObject, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../core/generated-files.js'
+import { assembleConcepts, BUCKET_MARK, byCodePoint, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, isConceptObject as isObject, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../core/layout/generated-files.js'
 
 export const CONCEPT_FILE_LIMIT = 20 * 1024
 export const CONCEPT_FOLDER = FACTORY_CONCEPT_FOLDER

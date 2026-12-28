@@ -6,8 +6,8 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { ATTACH_CARRIERS } from '../../src/presets/index.js'
-import { repositoryRoot } from '../core/built-entry.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
+import { GENERATED_FILES } from '../core/layout/generated-files.js'
 import { processGit } from '../ports/git.js'
 
 export interface KnownCarrier {

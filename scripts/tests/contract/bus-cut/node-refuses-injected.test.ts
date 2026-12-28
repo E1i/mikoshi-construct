@@ -5,8 +5,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { admittedCardVersion } from '../../../core/card-bodies.js'
-import { Rejection } from '../../../core/stored-event.js'
+import { admittedCardVersion } from '../../../core/card/card-bodies.js'
+import { Rejection } from '../../../core/events/stored-event.js'
 import { REVIEW_NODE } from '../../../nodes/node-rows.js'
 import { busOnFakeStore, refusesForeignCardOnFakeStore } from '../../bus/bus-fake.js'
 import { BUS_CONTRACT } from '../../bus/merge-bench.js'
@@ -18,7 +18,7 @@ const refusesForeignCard = refusesForeignCardOnFakeStore((db, cardId) => admitte
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const CARD_VERSION_KEY = 'cardVersion'
 const NODE = 'scripts/core/node.ts'
-const CARD_BODIES = 'scripts/core/card-bodies.ts'
+const CARD_BODIES = 'scripts/core/card/card-bodies.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const FOREIGN = 9
 const CARD = 4242

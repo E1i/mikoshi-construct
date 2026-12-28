@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const LIBRARIES = ['scripts/core/chain.ts', 'scripts/core/window-live.ts', 'scripts/core/tasks.ts', 'scripts/window/eddies-measure.ts']
+const LIBRARIES = ['scripts/core/session/chain.ts', 'scripts/core/session/window-live.ts', 'scripts/core/session/tasks.ts', 'scripts/window/eddies-measure.ts']
 const DB = 'scripts/core/db.ts'
 const EVENTS_QUERY = 'scripts/core/events-query.ts'
 const SQLITE = 'scripts/core/sqlite.ts'
@@ -46,10 +46,10 @@ describe('the session libraries are off the bus core', () => {
 
   it('the reader sees a type-only import, a re-export and a value import of a bus file, from both folders', () => {
     const sample = [
-      `import type { BusEvent } from './db.js'`,
-      `export { lastEventId } from './watermark.js'`,
-      `import {\n  events,\n} from './events-query.js'`,
-      `import { CARD_STARTED } from './events.js'`,
+      `import type { BusEvent } from '../db.js'`,
+      `export { lastEventId } from '../watermark.js'`,
+      `import {\n  events,\n} from '../events-query.js'`,
+      `import { CARD_STARTED } from '../events/events.js'`,
     ].join('\n')
     expect(busImportsOf(LIBRARIES[0]!, sample, busPaths)).toEqual([DB, WATERMARK, EVENTS_QUERY])
     expect(busImportsOf(LIBRARIES[3]!, `import { openDatabase } from '../core/sqlite.js'`, busPaths)).toEqual([SQLITE])

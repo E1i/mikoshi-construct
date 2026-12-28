@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { specifiersIn } from '../../contract/module-graph/imports.js'
 import { ownerOf } from '../../contract/module-graph/ownership.js'
-import { CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED } from '../../core/events.js'
+import { CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED } from '../../core/events/events.js'
 import * as reducer from '../../core/reducer.js'
 import { busProjections } from '../../supervisor/composition.js'
 

@@ -1,6 +1,6 @@
 import type { ShardOnTerm, ShardTermParts, ShardWait } from '../../supervisor/shard-term.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ownerWaitCommand, shardRenewalCommand } from '../../core/owner-commands.js'
+import { ownerWaitCommand, shardRenewalCommand } from '../../core/command-registry/owner-commands.js'
 import { namesNoticeOf, ShardTerm } from '../../supervisor/shard-term.js'
 
 const NOW = new Date('2026-11-17T18:54:00.000Z')

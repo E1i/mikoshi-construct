@@ -8,7 +8,7 @@ import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
 import { CLIENT_DIR, OWNER_PATCHED, pathsClosedToSessions } from '../../nodes/launch/sandbox-contract.js'
 
 const CARD = 80

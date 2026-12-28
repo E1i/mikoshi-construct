@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventType, PayloadKey } from '../events.js'
+import type { EventType, PayloadKey } from '../events/events.js'
 
 export interface MeasureSlice<K extends string> {
   id: number

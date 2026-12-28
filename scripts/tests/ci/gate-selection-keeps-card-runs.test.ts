@@ -1,5 +1,5 @@
 import type { Graph } from '../../ci/layers.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { describe, expect, it } from 'vitest'
 import { selectRun } from '../../ci/layers.js'
 import { gateSelection } from '../../ci/prepush.js'

@@ -36,7 +36,7 @@ describe('card-readings is off the supervisor importers', () => {
       `export { lastHeartbeat } from '../core/card-readings.js'`,
       `import {\n  closedWaitIds,\n} from '../core/card-readings.js'`,
       `import '../core/card-readings.js'`,
-      `import { cardReadsOf } from '../core/card-reads.js'`,
+      `import { cardReadsOf } from '../core/card/card-reads.js'`,
     ].join('\n')
     expect(cardReadingsImportsOf('scripts/supervisor/sample.ts', sample)).toHaveLength(4)
   })

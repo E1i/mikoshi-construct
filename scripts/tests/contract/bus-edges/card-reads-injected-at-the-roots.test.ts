@@ -29,7 +29,7 @@ describe('the intake readers take their card reads from the roots', () => {
       `import type { EventRow } from '../core/events-query.js'`,
       `import { busCardReads } from '../core/bus-readings.js'`,
       `import {\n  cardIdsInEvents,\n} from '../core/events-query.js'`,
-      `import { cardReadsOf } from '../core/card-reads.js'`,
+      `import { cardReadsOf } from '../core/card/card-reads.js'`,
     ].join('\n')
     expect(takenAwayImportsOf('scripts/intake/sample.ts', sample)).toHaveLength(3)
   })

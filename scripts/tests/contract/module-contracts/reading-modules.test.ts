@@ -2,8 +2,8 @@ import { expect, it } from 'vitest'
 import { MODULE_GRAPH } from '../../../contract/factory/modules.js'
 import { boundaryReport } from '../../../contract/module-graph/boundary.js'
 import { ownerOf } from '../../../contract/module-graph/ownership.js'
-import { repositoryRoot } from '../../../core/built-entry.js'
-import { readDeclarations } from '../../../core/declarations.js'
+import { repositoryRoot } from '../../../core/layout/built-entry.js'
+import { readDeclarations } from '../../../core/layout/declarations.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../../..')
 const READING_MODULES = ['atlas', 'board', 'events', 'ladder', 'layout', 'model']

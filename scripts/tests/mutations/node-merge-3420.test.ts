@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, expect, it } from 'vitest'
-import { OPEN_MUTATION, UNCHECKED_MUTATION } from '../../core/mutation-record.js'
+import { OPEN_MUTATION, UNCHECKED_MUTATION } from '../../core/quality/mutation-record.js'
 import { MutationSurvivorsWatch, NIGHTS_LISTED_EVERY_MS, survivorsLine } from '../../nodes/merge/mutation-survivors.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

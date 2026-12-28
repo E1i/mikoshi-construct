@@ -1,4 +1,4 @@
-import { WITNESS_RECORDED } from '../core/events.js'
+import { WITNESS_RECORDED } from '../core/events/events.js'
 
 export interface WitnessRecord {
   verdict: string

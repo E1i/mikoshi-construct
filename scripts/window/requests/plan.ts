@@ -1,4 +1,4 @@
-import type { CardBusEvent } from '../../core/card-reads.js'
+import type { CardBusEvent } from '../../core/card/card-reads.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { RequestPayload } from './request.js'
 import { existsSync } from 'node:fs'

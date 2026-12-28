@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus, OwnerWaitRow } from '../card-reads.js'
-import type { InboxPrReadings, MergedAt, OwnerInboxBus } from '../inbox.js'
-import { OPEN_WAIT } from '../stored-event.js'
+import type { CardBus, OwnerWaitRow } from '../card/card-reads.js'
+import type { InboxPrReadings, MergedAt, OwnerInboxBus } from '../decisions/inbox.js'
+import { OPEN_WAIT } from '../events/stored-event.js'
 
 export type OwnerAnswerCards = OwnerInboxBus & Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard'>
 

@@ -1,4 +1,4 @@
-import type { WindowShardRules } from '../../core/rule-reads.js'
+import type { WindowShardRules } from '../../core/decisions/rule-reads.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LORE } from '../../../src/ui/lore/index.js'

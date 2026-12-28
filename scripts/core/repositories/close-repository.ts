@@ -1,12 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusCloseContract, BusEventDraft, BusEventRow, BusFailure, BusLease, BusQueueName } from '../bus-contract.js'
-import type { CardEventReads } from '../card-reads.js'
-import { BACKFILL_SOURCE, isBackfill } from '../backfill-source.js'
-import { EITHER_JOURNAL } from '../bus-contract.js'
-import { endsSinceTheLastRevive, STOPPED_CARD } from '../card-automaton.js'
-import { cardReadsOf } from '../card-reads.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../events.js'
-import { ofPr, ofCard as prsOfCard } from '../pr-readings.js'
+import type { CardEventReads } from '../card/card-reads.js'
+import type { BusAfterFailure, BusCardTransitions, BusCloseContract, BusEventDraft, BusEventRow, BusFailure, BusLease, BusQueueName } from '../ports/bus-contract.js'
+import { BACKFILL_SOURCE, isBackfill } from '../card/backfill-source.js'
+import { endsSinceTheLastRevive, STOPPED_CARD } from '../card/card-automaton.js'
+import { cardReadsOf } from '../card/card-reads.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../events/events.js'
+import { EITHER_JOURNAL } from '../ports/bus-contract.js'
+import { ofPr, ofCard as prsOfCard } from '../pr/pr-readings.js'
 
 type CloseLease = BusLease<BusQueueName>
 

@@ -1,8 +1,8 @@
-import type { BusReduceCount, BusSupervisorDb } from '../core/bus-contract.js'
+import type { BusReduceCount, BusSupervisorDb } from '../core/ports/bus-contract.js'
 import type { EventsWaker, ReducerRecords } from '../core/repositories/bus-run-repository.js'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { builtEntry } from '../core/built-entry.js'
+import { builtEntry } from '../core/layout/built-entry.js'
 
 export const REDUCER_PERIOD_MS = 2_000
 export const REDUCER_PREFIX = '[bus:reducer] '

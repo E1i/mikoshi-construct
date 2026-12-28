@@ -2,7 +2,7 @@ import type { BoardBus, BoardEvents, BusCard, BusCardEvent, BusFacts, BusService
 import type { Goal } from './goal.js'
 import type { BusDb } from './index.js'
 import type { CardStage } from './live-view.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, LANE_ASSIGNED, LANE_HELD, PROCESS_HEARTBEAT, SLICE_PARENTS_BACKFILLED, TERMINAL_LANES } from '../../../scripts/core/events.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, LANE_ASSIGNED, LANE_HELD, PROCESS_HEARTBEAT, SLICE_PARENTS_BACKFILLED, TERMINAL_LANES } from '../../../scripts/core/events/events.js'
 import { SLOT_WAIT } from '../../ui/limit-lore.js'
 import { payloadOf, text } from './bus-panel.js'
 import { isUnsettled } from './live-view.js'

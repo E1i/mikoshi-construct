@@ -134,10 +134,10 @@ describe('an open choice is asked at slicing', () => {
 
   it('an unclear field that only slicing adds holds the draft', () => {
     const w = world()
-    const touches = ['scripts/core/queue.ts', 'scripts/core/inbox.ts', 'tests/queue.test.ts']
+    const touches = ['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts', 'tests/queue.test.ts']
     for (const touch of touches) {
       mkdirSync(path.dirname(path.join(w.dir, touch)), { recursive: true })
-      writeFileSync(path.join(w.dir, touch), touch === touches[0] ? 'import { inboxOf } from \'./inbox.js\'\n' : '')
+      writeFileSync(path.join(w.dir, touch), touch === touches[0] ? 'import { inboxOf } from \'./decisions/inbox.js\'\n' : '')
     }
     const result = intake(w, { choices: [], choicesChecked: CHECKED, cards: [{ ...CARD, touches, witnesses: ['`test -f tests/queue.test.ts` passes'] }] })
     expect(result).toMatchObject({ status: 'openChoices', cards: [{ unclear: [] }], wait: WAIT })

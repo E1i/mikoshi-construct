@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 
 export const HOST_FAULT_CODES = ['ENOENT', 'EAGAIN', 'EMFILE'] as const
 

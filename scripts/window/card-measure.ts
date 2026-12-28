@@ -1,7 +1,7 @@
 import type { BoardJournal, OpenBoardJournal } from '../core/repositories/window-board-repository.js'
 import { parseArgs } from 'node:util'
 import { readBodyCard, SIZES } from '../../src/card/grammar.js'
-import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
+import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events/events.js'
 
 export const UNKNOWN_SIZE = 'unknown'
 export const CATEGORIES = ['behaviour', 'touches', 'witnesses', 'mutations', 'form', 'unclassified'] as const

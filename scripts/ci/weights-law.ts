@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { WEIGHTS_PATH } from '../core/factory-paths.js'
+import { WEIGHTS_PATH } from '../core/layout/factory-paths.js'
 import { FILE_WEIGHTS_NAME } from './file-weights-reporter.js'
 import { balanceShards, MIN_WEIGHT, updateWeights, weightsFromFileWeights } from './shard.js'
 

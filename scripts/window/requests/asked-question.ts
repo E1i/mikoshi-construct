@@ -1,7 +1,7 @@
-import type { Answer, Question, QuestionOption, Refused } from '../../core/question.js'
-import type { AnswerJournal } from '../../core/recorded-answer.js'
+import type { AnswerJournal } from '../../core/card/recorded-answer.js'
+import type { Answer, Question, QuestionOption, Refused } from '../../core/ports/question.js'
 import type { RequestContext } from './context.js'
-import { questionOfWait } from '../../core/recorded-answer.js'
+import { questionOfWait } from '../../core/card/recorded-answer.js'
 import { ANSWER_CONTRACT, chosenOption, ownerOptionForm, parseAnswer } from './reach.js'
 
 const OPTION_NUMBER = /^\d+$/

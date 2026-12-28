@@ -1,7 +1,7 @@
-import type { StoredEvent } from '../../core/stored-event.js'
+import type { StoredEvent } from '../../core/events/stored-event.js'
 import type { QueuedWitness } from './witness-candidates.js'
 import type { TimedShell, WitnessTrees } from './witness-executor.js'
-import { REDUCED } from '../../core/events.js'
+import { REDUCED } from '../../core/events/events.js'
 
 export const CI_ENVIRONMENT = { CI: 'true' } as const
 

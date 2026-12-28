@@ -1,7 +1,7 @@
 import type { CardService, EventSlices, SessionCardParts, SessionView, SlicedRow } from '../../cli/board-page/session-card.js'
 import { describe, expect, it } from 'vitest'
 import { nodeViewOf, sessionCard, SESSIONLESS_ROLES } from '../../cli/board-page/session-card.js'
-import { CARD_CLOSED, MERGE_DONE, TASK_LEASED, UPDATE_DONE, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_CLOSED, MERGE_DONE, TASK_LEASED, UPDATE_DONE, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events/events.js'
 
 const NOW = new Date('2026-11-27T08:00:00.000Z')
 const CARD = 2361

@@ -1,10 +1,10 @@
-import type { BusEventRow, BusEventsWhere } from '../../core/bus-contract.js'
-import type { HoldBus } from '../../core/card-hold.js'
+import type { HoldBus } from '../../core/card/card-hold.js'
+import type { BusEventRow, BusEventsWhere } from '../../core/ports/bus-contract.js'
 import type { WaitLiftParts, WaitLiftRepository } from '../../supervisor/wait-lifts.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { OWNER_WAIT_OPENED } from '../../core/events.js'
+import { OWNER_WAIT_OPENED } from '../../core/events/events.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
 
 const SUPERVISOR_DIR = path.join(import.meta.dirname, '../../supervisor')

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
-import { replayDifferences } from '../../core/report.js'
+import { replayDifferences } from '../../core/session/report.js'
 import { busProjections } from '../../supervisor/composition.js'
 
 const TS = '2026-10-11T12:00:00.000Z'

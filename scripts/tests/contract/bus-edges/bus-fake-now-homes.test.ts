@@ -14,7 +14,7 @@ const FAKE_NOW_TESTS = [
   'scripts/tests/ghosts/entry-readers.test.ts',
   'scripts/tests/ghosts/entry-versions.test.ts',
 ]
-const PURE_HOMES = ['scripts/core/entry-line.ts', 'scripts/core/cadence.ts']
+const PURE_HOMES = ['scripts/core/events/entry-line.ts', 'scripts/core/session/cadence.ts']
 const BUS_SECTION = /'bus':\s*\[([^\]]*)\]/
 const OWNED_PATH = /`\$\{FACTORY_ROOT\}\/([^`]+)`|'([^']+)'/g
 const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g
@@ -47,7 +47,7 @@ describe('the fake-now tests reach their constants through non-bus homes', () =>
       `import type { Lease } from '../../core/lease.js'`,
       `import { ENTRY_RESULT } from '../../core/entry.js'`,
       `export { parseEverySeconds } from '../../core/every.js'`,
-      `import { BusLease } from '../../core/bus-contract.js'`,
+      `import { BusLease } from '../../core/ports/bus-contract.js'`,
     ].join('\n')
     expect(busImportsOf('scripts/tests/ghosts/sample.test.ts', sample, busOwnedPaths()))
       .toEqual(['scripts/core/entry.ts', 'scripts/core/every.ts', 'scripts/core/lease.ts'])

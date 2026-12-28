@@ -9,7 +9,7 @@ import { everyWitnessIsRead } from '../../ci/card-runs.js'
 import { OUTSIDE_LINE, prepush, prepushGate, processParts, testsVerdict } from '../../ci/prepush.js'
 import { CAPABILITIES } from '../../ci/sandbox-failing.js'
 import { lineCiJudges } from '../../ci/sandbox-refusals.js'
-import { MACHINE_DIR_VARIABLE, setMachineLimit } from '../../core/machine-sessions.js'
+import { MACHINE_DIR_VARIABLE, setMachineLimit } from '../../core/quality/machine-sessions.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')

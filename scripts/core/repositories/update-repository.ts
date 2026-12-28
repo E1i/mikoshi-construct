@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventRow, BusEventsQuery, BusQueueName } from '../bus-contract.js'
-import type { CardEventReads } from '../card-reads.js'
-import type { PrRow } from '../pr-readings.js'
+import type { CardEventReads } from '../card/card-reads.js'
+import type { BusEventRow, BusEventsQuery, BusQueueName } from '../ports/bus-contract.js'
+import type { PrRow } from '../pr/pr-readings.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
-import { cardPriorityOf, cardReadsOf } from '../card-reads.js'
-import { POLICY_DENIED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../events.js'
-import { all, ofPr, openPrsWhere } from '../pr-readings.js'
+import { cardPriorityOf, cardReadsOf } from '../card/card-reads.js'
+import { POLICY_DENIED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../events/events.js'
+import { all, ofPr, openPrsWhere } from '../pr/pr-readings.js'
 
 const MERGE = 'merge'
 const NEVER = 0

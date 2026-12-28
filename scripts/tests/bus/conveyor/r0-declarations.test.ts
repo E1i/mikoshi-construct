@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MODULE_FILES, moduleFilesOf, ownershipOf, readDeclarations, renderModuleFiles, SLICED_CHECKS, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
-import { GENERATED_FILES, namedRowProblems, readGeneratedRows, rowsFolderAbove } from '../../../core/generated-files.js'
+import { MODULE_FILES, moduleFilesOf, ownershipOf, readDeclarations, renderModuleFiles, SLICED_CHECKS, trackedFrom, validateDeclarations } from '../../../core/layout/declarations.js'
+import { GENERATED_FILES, namedRowProblems, readGeneratedRows, rowsFolderAbove } from '../../../core/layout/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const RESTART_AREA = 'bus-restart'
@@ -71,7 +71,7 @@ describe('scenario 15, the validator part: the declaration folder of this reposi
     const rows = readGeneratedRows(path.join(REPO_ROOT, 'declarations', 'generated'))
     expect(Object.values(GENERATED_FILES)).toEqual(rows)
     expect(rows.map(row => row.path)).toContain(MODULE_FILES)
-    expect(readFileSync(path.join(REPO_ROOT, 'scripts/core/generated-files.ts'), 'utf8')).not.toContain(GENERATED_FILES.factory.path)
+    expect(readFileSync(path.join(REPO_ROOT, 'scripts/core/layout/generated-files.ts'), 'utf8')).not.toContain(GENERATED_FILES.factory.path)
     expect(namedRowProblems(rows)).toEqual([])
   })
 

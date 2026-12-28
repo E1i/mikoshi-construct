@@ -2,10 +2,10 @@ import type { MeasureBus, MeasureRepository } from '../../core/repositories/meas
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { measures } from '../../conveyor/measures.js'
-import { OWNER_WAIT_OPENED, PR_OBSERVED } from '../../core/events.js'
+import { OWNER_WAIT_OPENED, PR_OBSERVED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { briefRepositoryOf } from '../../core/repositories/brief-repository.js'
 import { measureRepositoryOf } from '../../core/repositories/measure-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { BusFakeStore, RESTART_CUT, slicesOnFakeStore } from '../bus/bus-fake.js'
 
 const WINDOW = { from: '2026-12-24T00:00:00.000Z', to: '2026-12-25T00:00:00.000Z' }

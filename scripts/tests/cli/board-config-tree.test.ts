@@ -1,5 +1,5 @@
 import type { ConfigNow, ConfigReading, ConfigSources, LimitChangeRow, LimitChangesAfter, LimitEventsFrom } from '../../cli/board-page/config-tree.js'
-import type { MachineLimits } from '../../core/machine-sessions.js'
+import type { MachineLimits } from '../../core/quality/machine-sessions.js'
 import { mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,8 +8,8 @@ import { LORE } from '../../../src/ui/lore/index.js'
 import { BoardMemory } from '../../cli/board-page/board-memory.js'
 import { busLimitChanges, busyBySupervisor, CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, liveBySupervisor, reviewOverrideOf, supervisorRecorded } from '../../cli/board-page/config-tree.js'
 import { daemonsCell, TERMINAL_SCRIPT } from '../../cli/board-page/miko-panel.js'
-import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
-import { MACHINE_LIMIT_FILE, MachineSessions } from '../../core/machine-sessions.js'
+import { MACHINE_LIMIT_CHANGED } from '../../core/events/events.js'
+import { MACHINE_LIMIT_FILE, MachineSessions } from '../../core/quality/machine-sessions.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 
 const WORDS = LORE.boardConfigTree

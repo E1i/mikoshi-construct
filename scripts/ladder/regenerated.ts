@@ -1,5 +1,5 @@
 import type { Programs } from '../ports/child-process.js'
-import { REGENERATED } from '../core/generated-files.js'
+import { REGENERATED } from '../core/layout/generated-files.js'
 import { processPrograms } from '../ports/child-process.js'
 
 export { REGENERATED }

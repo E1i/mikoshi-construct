@@ -3,7 +3,7 @@ import type { Ways } from './repository-paths.js'
 import type { FunctionNode, Parameter, Place } from './repository-places.js'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { FACTORY_CONCEPT_FOLDER } from '../core/generated-files.js'
+import { FACTORY_CONCEPT_FOLDER } from '../core/layout/generated-files.js'
 import { besideAUrl, EVERYTHING, inSequence, inside, isUnder, parentOf, relativeWays, UNKNOWN_WAY } from './repository-paths.js'
 import { anyOf, ELSEWHERE, EVERY_TRACKED_FILE, filledBy, generatedPlace, isTracked, joined, listedIn, namedInTheRepository, oneOf, placeOfGiven, placeOfText, placeOfTheModule, publishedOnly, readPaths, REPOSITORY, UNTRACKED, UNTRACKED_SEGMENT, WHERE_IT_RUNS, widened } from './repository-places.js'
 

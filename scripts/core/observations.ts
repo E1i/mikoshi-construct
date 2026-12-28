@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ClosedPr } from '../ports/snapshot.js'
 import type { BusEvent } from './db.js'
 import type { StoredEvent } from './stored.js'
-import { CI_RERUN_REQUESTED, declaredPart, PR_CLOSED, PR_OBSERVED } from './events.js'
+import { CI_RERUN_REQUESTED, declaredPart, PR_CLOSED, PR_OBSERVED } from './events/events.js'
 import { payloadOf } from './stored.js'
 
 export const NETWATCH = 'netwatch'

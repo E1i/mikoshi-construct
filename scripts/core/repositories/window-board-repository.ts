@@ -1,19 +1,19 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventData, BusEventsOf, BusJournal, BusStoredTask } from '../bus-contract.js'
-import type { CardBodyReads } from '../card-body-reads.js'
-import type { CardBusEvent, CardBusEventsQuery } from '../card-reads.js'
-import type { ChainRow } from '../chain.js'
-import type { EventType } from '../events.js'
-import type { PlanCardReads } from '../plan-readings.js'
-import type { PrRow } from '../pr-readings.js'
-import type { RoleReading, RoleStampReads } from '../roles.js'
-import { cardBodyReadsOf } from '../card-body-reads.js'
-import { stateEventsOfCardsIn } from '../card-reads.js'
-import { chainOfCard, chainOfDir } from '../chain.js'
-import { NODE_DETECTED, NODE_EQUIVALENCE } from '../events.js'
-import { all as allPrs } from '../pr-readings.js'
-import { replayDifferences } from '../report.js'
-import { roleReadings } from '../roles.js'
+import type { CardBodyReads } from '../card/card-body-reads.js'
+import type { CardBusEvent, CardBusEventsQuery } from '../card/card-reads.js'
+import type { EventType } from '../events/events.js'
+import type { PlanCardReads } from '../plan/plan-readings.js'
+import type { BusEventData, BusEventsOf, BusJournal, BusStoredTask } from '../ports/bus-contract.js'
+import type { PrRow } from '../pr/pr-readings.js'
+import type { ChainRow } from '../session/chain.js'
+import type { RoleReading, RoleStampReads } from '../session/roles.js'
+import { cardBodyReadsOf } from '../card/card-body-reads.js'
+import { stateEventsOfCardsIn } from '../card/card-reads.js'
+import { NODE_DETECTED, NODE_EQUIVALENCE } from '../events/events.js'
+import { all as allPrs } from '../pr/pr-readings.js'
+import { chainOfCard, chainOfDir } from '../session/chain.js'
+import { replayDifferences } from '../session/report.js'
+import { roleReadings } from '../session/roles.js'
 
 export type BoardProjections = Parameters<typeof replayDifferences>[1]
 
@@ -26,7 +26,7 @@ export interface WindowBoardRepository {
   replayMatches: (projections: BoardProjections) => boolean
 }
 
-export type { PlanCardReads } from '../plan-readings.js'
+export type { PlanCardReads } from '../plan/plan-readings.js'
 
 export type BoardJournal = (query: CardBusEventsQuery) => CardBusEvent[]
 

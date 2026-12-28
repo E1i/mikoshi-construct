@@ -6,7 +6,7 @@ import ts from 'typescript'
 import { expect, it } from 'vitest'
 import { judgesMet, NO_BASE, repositoryTests, SEAL_TESTS } from '../../ci/layers.js'
 import { GATE_WIDTHS, gateSelection } from '../../ci/prepush.js'
-import { repositoryRoot } from '../../core/built-entry.js'
+import { repositoryRoot } from '../../core/layout/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const SELF = 'scripts/tests/contract/low-folders-import-nothing-above.test.ts'
@@ -86,7 +86,7 @@ it('a planted import, type import, re-export and import() of a higher folder are
   ].join('\n')
   const lawful = [
     `import { a } from './github.js'`,
-    `import type { B } from '../core/events.js'`,
+    `import type { B } from '../core/events/events.js'`,
     `export { c } from '../policy/shards.js'`,
     `const d = await import('../../src/card/grammar.js')`,
     `import { e } from '../../src/materialize/daemon-commands.js'`,
@@ -124,7 +124,7 @@ it('the gate holds this test as a seal', () => {
   const lists: SessionLists = { failing: [], slow: [SELF], weights: () => ({ [SELF]: 200, ...Object.fromEntries(crowd.map(test => [test, 100])) }) }
 
   expect(SEAL_TESTS).not.toContain(SELF)
-  for (const changed of ['scripts/ports/netwatch.ts', 'scripts/core/events.ts', 'scripts/policy/round-limit-decision.ts']) {
+  for (const changed of ['scripts/ports/netwatch.ts', 'scripts/core/events/events.ts', 'scripts/policy/round-limit-decision.ts']) {
     const graph: Graph = new Map([SELF, changed, ...crowd].map((file): [string, string[]] => [file, []]))
     expect(judgesMet(repositoryTests(graph, textOfGraph), [changed]), changed).toEqual([SELF])
     for (const size of ['XS', 'S', 'M', 'L']) {

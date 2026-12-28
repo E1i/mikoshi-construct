@@ -4,11 +4,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../core/card-functions.js'
-import { openReadOnlyBus } from '../../core/read-only-bus.js'
+import { registerCardFunctions } from '../../core/card/card-functions.js'
+import { openReadOnlyBus } from '../../core/ports/read-only-bus.js'
 
-const OPENER = path.resolve(import.meta.dirname, '../../core/read-only-bus.ts')
-const CARD_FUNCTIONS = path.resolve(import.meta.dirname, '../../core/card-functions.ts')
+const OPENER = path.resolve(import.meta.dirname, '../../core/ports/read-only-bus.ts')
+const CARD_FUNCTIONS = path.resolve(import.meta.dirname, '../../core/card/card-functions.ts')
 const DRIVER = 'node:sqlite'
 
 const roots: string[] = []

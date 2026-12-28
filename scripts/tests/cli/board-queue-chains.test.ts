@@ -7,7 +7,7 @@ import { boardFacts } from '../../../src/commands/board/bus.js'
 import { laneTree } from '../../../src/commands/board/lane-chains.js'
 import { laneMark } from '../../../src/commands/board/live-view.js'
 import { queueTreeHtml } from '../../cli/board-page/queue-tree.js'
-import { LANE_ASSIGNED, LANE_HELD } from '../../core/events.js'
+import { LANE_ASSIGNED, LANE_HELD } from '../../core/events/events.js'
 
 const NOW = new Date('2026-12-16T10:00:00.000Z')
 const SHARED_FILE = 'scripts/supervisor/composition.ts'

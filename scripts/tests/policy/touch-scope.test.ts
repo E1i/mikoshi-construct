@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as coveringTests from '../../../src/card/covering-tests.js'
 import * as intakeCheck from '../../../src/commands/intake/check.js'
-import { GENERATED_FILES, UNREGISTERED_TWINS } from '../../core/generated-files.js'
+import { GENERATED_FILES, UNREGISTERED_TWINS } from '../../core/layout/generated-files.js'
 import { FACTORY_MANIFEST, FOLLOWING_TABLE, followsTouches, narrowestMask, pathsIn, pathsOutside, refusedTwinAnswer, runsCover } from '../../policy/touch-scope.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..', '..', '..')

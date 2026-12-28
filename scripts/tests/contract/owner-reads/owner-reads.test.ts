@@ -20,9 +20,9 @@ const LINT_MS = 300_000
 const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'board': ['src/commands/board/bus.ts', 'src/commands/board/bus-sessions.ts', 'src/commands/board/bus-lanes.ts', 'src/commands/board/bus-panel.ts', 'src/commands/board/drain.ts', 'src/commands/board/heal.ts', 'scripts/cli/board-warnings.ts', 'scripts/cli/board-page.ts'],
   'bus': ['scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/dependency-wait.ts', 'scripts/core/db.ts', 'scripts/core/bus-readings.ts', 'scripts/core/tasks-query.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts', 'scripts/core/bus-read/index.ts'],
-  'card': ['scripts/core/card-automaton.ts', 'scripts/core/card-hold.ts', 'scripts/core/card-wait-rows.ts', 'scripts/supervisor/card-waits.ts'],
+  'card': ['scripts/core/card/card-automaton.ts', 'scripts/core/card/card-hold.ts', 'scripts/core/card/card-wait-rows.ts', 'scripts/supervisor/card-waits.ts'],
   'cli': ['scripts/cli/card.ts'],
-  'decisions': ['scripts/core/inbox.ts', 'scripts/core/card-decisions.ts', 'scripts/policy/decisions/index.ts'],
+  'decisions': ['scripts/core/decisions/inbox.ts', 'scripts/core/decisions/card-decisions.ts', 'scripts/policy/decisions/index.ts'],
   'intake': ['scripts/intake/intake.ts'],
   'ladder': ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts', 'scripts/ladder/ledger.ts', 'scripts/ladder/task-start.ts', 'scripts/ladder/journal.ts'],
   'node-answer': ['scripts/nodes/answer/answer-candidates.ts', 'scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/answer/duties/publishing.ts', 'scripts/nodes/answer/duties/source.ts', 'scripts/nodes/answer/duties/stale-question.ts', 'scripts/nodes/answer/card-tree.ts'],
@@ -33,17 +33,17 @@ const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'node-review': ['scripts/nodes/review/review-executor.ts', 'scripts/nodes/review/divergence-alarm.ts', 'scripts/nodes/review/review-worker.ts'],
   'node-update': ['scripts/nodes/update/update-candidates.ts', 'scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-done.ts'],
   'node-witness': ['scripts/nodes/witness/witness-candidates.ts', 'scripts/nodes/witness/witness-executor.ts'],
-  'plan': ['scripts/cli/card-chain.ts', 'scripts/window/plan-folds.ts', 'scripts/core/plan-readings.ts'],
+  'plan': ['scripts/cli/card-chain.ts', 'scripts/window/plan-folds.ts', 'scripts/core/plan/plan-readings.ts'],
   'ports': ['scripts/ports/netwatch.ts'],
-  'pr': ['scripts/nodes/answer/answer-source.ts', 'scripts/core/pr-readings.ts', 'scripts/nodes/review/pr-close.ts', 'scripts/core/pr-status.ts', 'scripts/core/pr-folds.ts', 'scripts/nodes/review/pr-reopen.ts', 'scripts/nodes/review/record-verdict.ts'],
+  'pr': ['scripts/nodes/answer/answer-source.ts', 'scripts/core/pr/pr-readings.ts', 'scripts/nodes/review/pr-close.ts', 'scripts/core/pr/pr-status.ts', 'scripts/core/pr/pr-folds.ts', 'scripts/nodes/review/pr-reopen.ts', 'scripts/nodes/review/record-verdict.ts'],
   'quality': ['scripts/ci/card-runs.ts', 'scripts/cli/check-catalog.ts'],
   'release': ['scripts/release/evidence.ts'],
   'rules': ['scripts/policy/round-limit-decision.ts', 'scripts/policy/policy.ts', 'scripts/policy/shards.ts', 'scripts/policy/witness-denial.ts'],
-  'session': ['scripts/supervisor/derive-queues.ts', 'scripts/core/tasks.ts', 'scripts/core/chain.ts', 'scripts/core/repositories/queue-repository.ts', 'scripts/core/repositories/update-repository.ts', 'scripts/supervisor/stalled-sessions.ts', 'scripts/intake/witness-fields-backfill.ts', 'scripts/supervisor/bus-heal.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/supervisor/bus-snapshot.ts', 'src/commands/liveness.ts', 'scripts/supervisor/reducer-loop.ts', 'scripts/supervisor/supervisor.ts', 'scripts/window/eddies-measure.ts'],
+  'session': ['scripts/supervisor/derive-queues.ts', 'scripts/core/session/tasks.ts', 'scripts/core/session/chain.ts', 'scripts/core/repositories/queue-repository.ts', 'scripts/core/repositories/update-repository.ts', 'scripts/supervisor/stalled-sessions.ts', 'scripts/intake/witness-fields-backfill.ts', 'scripts/supervisor/bus-heal.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/supervisor/bus-snapshot.ts', 'src/commands/liveness.ts', 'scripts/supervisor/reducer-loop.ts', 'scripts/supervisor/supervisor.ts', 'scripts/window/eddies-measure.ts'],
   'window': ['scripts/window/window-heartbeat.ts', 'scripts/window/board.ts', 'scripts/window/requests/context.ts', 'scripts/window/requests/amend.ts', 'scripts/window/requests/requeue.ts', 'scripts/window/requests/takeover.ts', 'scripts/window/requests/plan.ts', 'scripts/window/requests/owner-answer.ts', 'scripts/window/requests/drop.ts', 'scripts/window/requests/owner-wait-close.ts', 'scripts/window/requests/owner-launch.ts', 'scripts/window/requests/request.ts', 'scripts/window/requests/tree-cut.ts', 'scripts/window/window-requests.ts', 'scripts/window/window-request-tools.ts', 'scripts/window/watch.ts', 'scripts/window/window-session-end.ts', 'scripts/window/window-prs.ts', 'scripts/window/card-measure.ts', 'scripts/window/turn-watch.ts', 'scripts/window/window.ts', 'scripts/window/window-agents.ts', 'scripts/window/handoff-write.ts', 'src/commands/board/goal.ts'],
 }
 const REPLAY_TABLES: Record<string, { module: string, tables: readonly string[] }> = {
-  'scripts/core/report.ts': { module: 'session', tables: ['events'] },
+  'scripts/core/session/report.ts': { module: 'session', tables: ['events'] },
 }
 
 const READERS = Object.values(READERS_OF_MODULE).flat()

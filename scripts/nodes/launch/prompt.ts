@@ -1,6 +1,6 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { ShiftGate } from '../../../src/manifest.js'
-import { CONTINUE_PROMPT, EDIT_MAP_HEADING, HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { CONTINUE_PROMPT, EDIT_MAP_HEADING, HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
 
 const PROBE_SKILL = '.claude/skills/probe/SKILL.md'
 const PROBE_SKILL_LINE = `Прочитай ${PROBE_SKILL} целиком и работай по нему`

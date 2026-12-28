@@ -1,7 +1,7 @@
 import type { ClientProcesses, ProcessCwds } from './client/contract.js'
 import { execFileSync } from 'node:child_process'
 import process from 'node:process'
-import { LISTING_COLUMNS, LISTING_PROGRAM } from '../core/process-listing.js'
+import { LISTING_COLUMNS, LISTING_PROGRAM } from '../core/ports/process-listing.js'
 
 export const TECHNOLOGY_WORDS = ['lsof', 'ps', 'top'] as const
 

@@ -59,7 +59,7 @@ describe('the session entries are off the bus core', () => {
       `import { SESSION_BUS } from '../supervisor/composition.js'`,
     ].join('\n')
     expect(busImportsOf(ENTRIES[0]!, sample, busPaths)).toEqual([IDENTIFIERS, DB, EVENTS_QUERY, LEASE])
-    expect(busImportsOf('scripts/core/report.ts', `import { reduce } from './reducer.js'`, busPaths)).toEqual([REDUCER])
+    expect(busImportsOf('scripts/core/session/report.ts', `import { reduce } from '../reducer.js'`, busPaths)).toEqual([REDUCER])
   })
 
   it('the session entries import no bus-owned file', () => {

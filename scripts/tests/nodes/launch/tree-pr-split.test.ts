@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { riskReading } from '../../../../src/card/risk.js'
-import { FACTORY_FORMER_FOLDERS } from '../../../core/factory-paths.js'
+import { FACTORY_FORMER_FOLDERS } from '../../../core/layout/factory-paths.js'
 import { matrixCountLineOf, unselectedGap } from '../../../nodes/launch/tree-pr-format.js'
 import { CONCEPT_RULES, conceptWidening, widenedPaths } from '../../../nodes/launch/tree-pr-widening.js'
 

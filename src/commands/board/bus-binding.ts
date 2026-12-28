@@ -1,4 +1,4 @@
-import type { EventType } from '../../../scripts/core/events.js'
+import type { EventType } from '../../../scripts/core/events/events.js'
 import type { BoardBusCore, BoardPort, BusDb } from './index.js'
 import { boardBusOf } from './index.js'
 

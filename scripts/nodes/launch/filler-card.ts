@@ -1,13 +1,13 @@
 import type { CardEvent } from '../../../src/card/grammar.js'
-import type { MutationRecord } from '../../core/mutation-record.js'
+import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { MUTATIONS_DIR } from '../../../src/commands/mutate/record.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
-import { MODULE_FILES } from '../../core/declarations.js'
-import { CARD_ADMITTED } from '../../core/events.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card/card-automaton.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { MODULE_FILES } from '../../core/layout/declarations.js'
 
 export const FILLER_SOURCE = 'filler'
 export const FILLER_ACTOR = `worker:intake:${FILLER_SOURCE}`

@@ -1,9 +1,9 @@
-import type { Question, QuestionKind } from '../../core/question.js'
+import type { Question, QuestionKind } from '../../core/ports/question.js'
 import type { AskedIn, RealSpelling, SessionQuestion, TreeText } from '../../policy/session-question.js'
 import type { Role } from '../../ports/client/contract.js'
 import { describe, expect, it } from 'vitest'
-import { RATCHET_FILE } from '../../core/factory-paths.js'
-import { parseQuestion } from '../../core/question.js'
+import { RATCHET_FILE } from '../../core/layout/factory-paths.js'
+import { parseQuestion } from '../../core/ports/question.js'
 import { answerQuestion } from '../../nodes/answer/answer-questions.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { ROLE_CONTRACTS } from '../../policy/role-contract.js'
@@ -11,7 +11,7 @@ import { readSessionQuestion } from '../../policy/session-question.js'
 import { blockOf, questionRecord } from '../nodes/question-report.js'
 
 const ORIGIN = { id: 'asked:1', card: 3126, worktree: '/tree' }
-const FREE_PATH = 'scripts/core/layer-map.ts'
+const FREE_PATH = 'scripts/core/quality/layer-map.ts'
 const R1_PATH = 'eslint.config.mjs'
 const SESSION_ROLES = (Object.keys(ROLE_CONTRACTS) as Role[]).filter(role => role !== 'window')
 

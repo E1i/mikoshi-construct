@@ -1,5 +1,5 @@
 import type { SliceSources } from './grammar.js'
-import { FACTORY_FORMER_FOLDERS, GENERATED_FILES, RATCHET_FILE } from '../../scripts/core/factory-paths.js'
+import { FACTORY_FORMER_FOLDERS, GENERATED_FILES, RATCHET_FILE } from '../../scripts/core/layout/factory-paths.js'
 import { PREFIX_SUFFIX } from '../../scripts/policy/touch-scope.js'
 import { GENERATED_WITH, groupsOf, riskReading, SEAM_PREFIX, sliceLine } from './risk.js'
 

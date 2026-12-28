@@ -1,4 +1,4 @@
-import type { BusHeavyRun } from '../core/bus-contract.js'
+import type { BusHeavyRun } from '../core/ports/bus-contract.js'
 import type { HeavyRunSlots, SlotLease } from '../core/repositories/bus-run-repository.js'
 import { SILENT_MS } from './liveness-sites.js'
 

@@ -11,7 +11,7 @@ import { EVERYTHING } from '../../ci/repository-paths.js'
 import { budgetOf } from '../../ci/select.js'
 import { COMPOSITION_IMPORTS, COMPOSITION_MODULE, COMPOSITION_ROOTS } from '../../contract/factory/modules.js'
 import { eachNode, parsedFiles } from '../../contract/factory/walk.js'
-import { repositoryRoot } from '../../core/built-entry.js'
+import { repositoryRoot } from '../../core/layout/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const SELF = 'scripts/tests/supervisor/clock-and-table-seal.test.ts'

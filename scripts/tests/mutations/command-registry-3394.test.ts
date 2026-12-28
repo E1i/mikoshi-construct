@@ -1,6 +1,6 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3394 asks each title to be the id of its mutation */
 import { expect, it } from 'vitest'
-import { decisionsDropAskOf, decisionsDropCommand, ownerAnswerCommand, ownerWaitCommand } from '../../core/owner-commands.js'
+import { decisionsDropAskOf, decisionsDropCommand, ownerAnswerCommand, ownerWaitCommand } from '../../core/command-registry/owner-commands.js'
 
 it('M6e7b4b4c0ddaf765ac43ac40cb657871c994c25f84bf59d2b187eb025ee29998', () => {
   expect(decisionsDropCommand({ decisions: [12], reason: 'the card is merged', yes: true }))

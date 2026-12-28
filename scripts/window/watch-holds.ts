@@ -1,4 +1,4 @@
-import type { HoldBus, HoldReads } from '../core/card-hold.js'
+import type { HoldBus, HoldReads } from '../core/card/card-hold.js'
 
 export const HOLDS_READ_ONLY = 'a reader of the holds of a card writes none'
 
