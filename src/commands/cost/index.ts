@@ -11,6 +11,7 @@ import { defaultBusPath } from '../../../scripts/core/layout/bus-path.js'
 import { VERSION } from '../../version.js'
 import { defaultShiftRoot, readCheapClasses } from './cheap.js'
 import { readDaemonObjects } from './daemon.js'
+import { readEddies } from './eddies.js'
 import { expectFor, stepsOfRepository } from './expect.js'
 import { hasLedgerFindings, LEDGER_FILE, parseLedgerLine, readLedger, reconcile, summarizeLedger, withoutTokenTotals } from './ledger.js'
 import { resolveRuntime } from './runtime.js'
@@ -21,6 +22,7 @@ import { readTurnJournal } from './turns.js'
 export type { CostBus } from './bus.js'
 export { cheapClass, cheapForecast, cheapForecastOf, cheapRows, defaultShiftRoot, readCheapClasses, readCheapTasks, sessionTokens, SHIFT_JOURNAL_FILE } from './cheap.js'
 export type { CheapClassReading, CheapForecast, CheapNote, CheapReading, CheapRow, CheapSample, CheapSession, CheapTask } from './cheap.js'
+export { EDDIES_JOURNAL_FILE, EDDIES_STATE_DIR, readEddies } from './eddies.js'
 export { EFFORTS, expectFor, expectLines, expectRefusal, formatContour, formatRoleExpect, formatStepExpect, formatTokens, knownSteps, readLedgerEntries, stepExpects, stepsOfRepository } from './expect.js'
 export type { ExpectHead, ExpectInput, ExpectResult, ImplementSubsample, RoleBand, RoleMinutes, SampleRow, SampleSource, StepExpect, Subsample } from './expect.js'
 export { CAUSES, LEDGER_FILE, readLedger, reconcile, summarizeLedger, TOKEN_SOURCES } from './ledger.js'
@@ -59,11 +61,12 @@ export function costReport(cwd: string, options: CostReportOptions): DaemonCostR
   const ledger = summarizeLedger(reading)
   const reported = hasLedgerFindings(ledger)
   const turns = readTurnJournal(cwd)
+  const eddies = readEddies(cwd)
   const projectsDir = options.projectsDir ?? claudeProjectsDir()
   const cheap = readCheapClasses(options.shiftRoot ?? defaultShiftRoot(), projectsDir, options.busPath ?? defaultBusPath(), options.bus)
   const source = costSourceFor(runtime, projectsDir)
   if (source == null || !source.readable())
-    return { status: 'unsupported', runtime, version, turns, cheap, ...(reported ? { ledger: withoutTokenTotals(ledger) } : {}) }
+    return { status: 'unsupported', runtime, version, turns, eddies, cheap, ...(reported ? { ledger: withoutTokenTotals(ledger) } : {}) }
   const ledgerRuns = reading.entries.map(entry => entry.run).filter(run => run != null)
   const result = source.read(cwd, ledgerRuns)
   recordedSteps(cwd, ledgerRuns, source)
@@ -73,6 +76,7 @@ export function costReport(cwd: string, options: CostReportOptions): DaemonCostR
     runtime,
     version,
     turns,
+    eddies,
     cheap,
     ...result,
     ...(daemon.length > 0 ? { daemon } : {}),

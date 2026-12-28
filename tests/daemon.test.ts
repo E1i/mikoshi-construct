@@ -808,7 +808,7 @@ describe('the daemon objects in the cost report', () => {
       { run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: 115, steps: [{ step: 'observe', seconds: 0, tokens: 115, models: [{ model: 'unnamed', input: 100, cacheWrite: 5, cacheRead: 1000, output: 10, dollars: null }], dollars: null, unpriced: ['unnamed'] }] },
       { run: RUN, object: 'broken', verdict: 'unobserved', agent: null, tokens: null, steps: [] },
     ])
-    const json = costJson({ status: 'empty', runtime: 'claude-code', version: '0', turns: { status: 'not recorded' }, daemon: objects }, false)
+    const json = costJson({ status: 'empty', runtime: 'claude-code', version: '0', turns: { status: 'not recorded' }, eddies: { status: 'not recorded' }, daemon: objects }, false)
     expect(json.daemon).toEqual(objects)
   })
 
