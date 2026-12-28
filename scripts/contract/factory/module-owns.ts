@@ -141,7 +141,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'ladder': [
     `${FACTORY_ROOT}/ladder/**`,
     `${FACTORY_ROOT}/done/**`,
-    `${FACTORY_ROOT}/core/journal.ts`,
     `${FACTORY_ROOT}/nodes/update/review-carry.ts`,
     'src/commands/cost/bus.ts',
     'src/commands/cost/cheap.ts',

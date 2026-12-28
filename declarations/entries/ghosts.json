@@ -5,7 +5,6 @@
     "scripts/ladder",
     "scripts/core/entry.ts",
     "scripts/core/every.ts",
-    "scripts/core/journal.ts",
     "scripts/core/tasks.ts",
     "scripts/nodes/close/task-close.ts",
     "scripts/nodes/close/task-merged.ts",

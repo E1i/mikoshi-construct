@@ -3,10 +3,10 @@ import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { ghostLinesText } from '../core/bus-history.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { readOnlyBusAt } from '../core/bus-readings.js'
-import { ghostJournalAt } from '../core/journal.js'
 import { cardBodiesOn } from '../core/repositories/card-body-repository.js'
 import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { runHash } from './hash.js'
+import { ghostJournalAt } from './journal.js'
 
 const busPath = defaultBusPath()
 

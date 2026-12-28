@@ -16,7 +16,7 @@ const CUT_FILES = [
   'scripts/ladder/supervise.ts',
   'scripts/ladder/status.ts',
   'scripts/ladder/watch.ts',
-  'scripts/core/journal.ts',
+  'scripts/ladder/journal.ts',
   'scripts/done/check.ts',
 ]
 const BUS_SECTION = /'bus':\s*\[([^\]]*)\]/

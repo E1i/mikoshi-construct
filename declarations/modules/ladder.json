@@ -4,7 +4,6 @@
   "paths": [
     "scripts/ladder/",
     "scripts/done/",
-    "scripts/core/journal.ts",
     "scripts/nodes/update/review-carry.ts",
     "src/commands/cost/bus.ts",
     "src/commands/cost/cheap.ts",
