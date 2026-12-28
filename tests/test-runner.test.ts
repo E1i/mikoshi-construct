@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { namedPaths } from '../src/commands/test-runner.js'
+import { namedPaths } from '../src/card/test-runner.js'
 
 const FILE = 'scripts/tests/core/owner-commands-pending.json'
 const ABSENT = 'scripts/absent/file.ts'

@@ -365,7 +365,6 @@
     "contract/factory/ports.boundary~commands+2fm.jsonl",
     "contract/factory/ports.boundary~commands+2fr.jsonl",
     "contract/factory/ports.boundary~commands+2fs.jsonl",
-    "contract/factory/ports.boundary~commands+2ft.jsonl",
     "contract/factory/ports.boundary~d.jsonl",
     "contract/factory/ports.boundary~f.jsonl",
     "contract/factory/ports.boundary~m.jsonl",
@@ -1188,6 +1187,7 @@
     "scripts/tests/contract/low-folders/policy.test.ts",
     "scripts/tests/contract/low-folders/ports-facts.test.ts",
     "scripts/tests/contract/low-folders/watch-cursor.test.ts",
+    "scripts/tests/contract/low-folders/witness-command.test.ts",
     "scripts/tests/contract/may-use-is-used.test.ts",
     "scripts/tests/contract/module-contract-seal.test.ts",
     "scripts/tests/contract/module-contracts/command-modules.test.ts",
@@ -1748,6 +1748,7 @@
     "scripts/tests/ports/ci-reading.test.ts",
     "scripts/tests/ports/client/role-policy.test.ts",
     "scripts/tests/ports/codex-outside-sandbox.test.ts",
+    "scripts/tests/ports/command-on-path.test.ts",
     "scripts/tests/ports/commands-start-through-the-port.test.ts",
     "scripts/tests/ports/contract-starts-through-the-port.test.ts",
     "scripts/tests/ports/cut-tree-reuses-a-branch-at-main.test.ts",
@@ -2648,6 +2649,7 @@
     "scripts/ports/client/contract.ts",
     "scripts/ports/client/index.ts",
     "scripts/ports/client/role-policy.ts",
+    "scripts/ports/command-on-path.ts",
     "scripts/ports/decisions-disk.ts",
     "scripts/ports/diff.ts",
     "scripts/ports/disk.ts",
@@ -2678,9 +2680,10 @@
     "scripts/ports/tree-publish.ts",
     "scripts/ports/wide-vitest-guard.ts",
     "scripts/ports/worktree.ts",
+    "src/card/command-word.ts",
     "src/ci-state.ts",
     "src/client-record.ts",
-    "src/commands/intake/command-word.ts"
+    "src/commands/command-on-path.ts"
   ],
   "pr": [
     "scripts/core/cards-nobody-holds.ts",
@@ -3555,12 +3558,12 @@
     "scripts/scratch/vitest-bus.ts",
     "scripts/scratch/vitest-setup.ts",
     "src/card/covering-tests.ts",
+    "src/card/test-runner.ts",
     "src/commands/mutate/apply.ts",
     "src/commands/mutate/journal.ts",
     "src/commands/mutate/judge.ts",
     "src/commands/mutate/lines.ts",
     "src/commands/mutate/record.ts",
-    "src/commands/test-runner.ts",
     "vitest.config.ts"
   ],
   "release": [

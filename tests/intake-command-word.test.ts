@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { commandWord } from '../src/card/command-word.js'
 import { unresolvedCommandWord as attachResolves } from '../src/commands/attach/harness.js'
-import { commandWord, unresolvedCommandWord } from '../src/commands/intake/command-word.js'
+import { unresolvedCommandWord } from '../src/commands/command-on-path.js'
 
 const INTAKE = path.join(import.meta.dirname, '..', 'src', 'commands', 'intake')
 const IMPORT_FROM_ATTACH = /from\s+'\.\.\/attach\//

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { TEST_NAME_ARGUMENT as NAMED_TEST_ARGUMENT } from './intake/command-word.js'
+import { TEST_NAME_ARGUMENT as NAMED_TEST_ARGUMENT } from './command-word.js'
 
 export interface TestRunner {
   runs: (command: string) => boolean
