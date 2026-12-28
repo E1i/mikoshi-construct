@@ -1,5 +1,5 @@
 import type { Needs, RunJob } from '../../ci/required.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'

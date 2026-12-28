@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const REMAINING_SEAMS = [
-  'scripts/ports/card-tree.ts',
+  'scripts/nodes/answer/card-tree.ts',
   'scripts/ports/netwatch.ts',
   'scripts/ladder/task-start.ts',
   'scripts/intake/bus-intake.ts',

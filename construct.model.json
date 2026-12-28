@@ -900,6 +900,7 @@
           "scripts/nodes/answer/answerer-contract.ts",
           "scripts/nodes/answer/answerer-tools.ts",
           "scripts/nodes/answer/answerer.ts",
+          "scripts/nodes/answer/card-tree.ts",
           "scripts/nodes/answer/finding-proofs.ts",
           "scripts/nodes/answer/round-timer.ts",
           "scripts/nodes/close/close-executor.ts",
@@ -1071,7 +1072,6 @@
         "name": "Ports",
         "purpose": "The ways a session reaches git, GitHub and the bus: netwatch and the rest",
         "files": [
-          "scripts/ports/card-tree.ts",
           "scripts/ports/diff.ts",
           "scripts/ports/disk.ts",
           "scripts/ports/gh.ts",

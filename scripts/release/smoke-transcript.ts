@@ -14,6 +14,27 @@ export function gitRefusalOf(output: string): string | null {
   return GIT_REFUSAL.exec(output)?.[0].trim() ?? null
 }
 
+const EXIT_CODE_LINE = /^Exit code \d+$/
+
+const ERROR_LINE = /^(?:error|fatal):/i
+
+const REASON_LIMIT = 600
+
+function reportedErrorOf(line: string): string | null {
+  const [event] = parsedLines(line)
+  if (!isObject(event))
+    return ERROR_LINE.test(line) ? line : null
+  const error = event.type === 'turn.failed' ? event.error : event
+  const failed = event.type === 'turn.failed' || event.type === 'error'
+  return failed && isObject(error) && typeof error.message === 'string' && error.message.trim().length > 0 ? error.message.trim() : null
+}
+
+export function failureReasonOf(output: string): string {
+  const lines = output.split('\n').map(line => line.trim()).filter(line => line.length > 0 && !EXIT_CODE_LINE.test(line))
+  const reported = lines.map(reportedErrorOf).filter(reason => reason !== null).at(-1)
+  return (reported ?? (lines.join(' ') || firstLine(output))).slice(0, REASON_LIMIT)
+}
+
 interface ToolCall {
   id: string
   command: string

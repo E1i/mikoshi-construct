@@ -1,8 +1,8 @@
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { ReadyTree, TreeDeps } from '../../ports/worktree.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -15,7 +15,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { intakeWritesOf } from '../../intake/intake-repository.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees, recordedTreeOf } from '../../ports/card-tree.js'
+import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees, recordedTreeOf } from '../../nodes/answer/card-tree.js'
 import { packagesStayBrokenAfterRecreateLine } from '../../ports/prepare-tree.js'
 import { cutTree, taskWorktree } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -28,6 +28,24 @@ import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './
 const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
 const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const CARD_TREE_FILE = 'scripts/nodes/answer/card-tree.ts'
+const OLD_CARD_TREE_FILE = 'scripts/ports/card-tree.ts'
+const SOURCE_FILE = /\.(?:ts|mts|mjs|js)$/
+const MODULE_SPECIFIER = /(?:\bfrom|\bimport|\bimport\s*\(|\bmock\s*\()\s*['"](\.[^'"]+)['"]/g
+const MODULE_EXTENSION = /\.(?:js|ts)$/
+
+function sourcesOf(folder: string): string[] {
+  return readdirSync(path.join(REPO_ROOT, folder), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && SOURCE_FILE.test(entry.name))
+    .map(entry => path.relative(REPO_ROOT, path.join(entry.parentPath, entry.name)))
+}
+
+function importsOf(file: string): string[] {
+  return [...readFileSync(path.join(REPO_ROOT, file), 'utf8').matchAll(MODULE_SPECIFIER)]
+    .map(match => path.join(path.dirname(file), match[1]!).replace(MODULE_EXTENSION, '.ts'))
+}
 
 const BRANCH = 'feat/card-1199'
 const SESSION = 'card-session-1199'
@@ -113,7 +131,7 @@ async function roundInRecreatedTree(treeOf: (root: string) => string, start: (be
     now: Date.now,
     publish: () => {},
   })
-  const gitTrees = gitCardTrees(repo, path.join(root, 'worktrees'), (cwd: string) => installed.push(cwd), bench.gitHub.client, treeFactory?.(root))
+  const gitTrees = gitCardTrees(repo, path.join(root, 'worktrees'), (cwd: string) => installed.push(cwd), Date.now, bench.gitHub.client, treeFactory?.(root))
   const trees = {
     ...gitTrees,
     recreate: (worktree: string, branch: string) => {
@@ -168,7 +186,7 @@ async function roundInAnExistingTree(prepare: (tree: string) => void) {
     now: Date.now,
     publish: () => {},
   })
-  const trees = { ...gitCardTrees(repo, path.join(root, 'worktrees'), () => {}), branchOf: () => BRANCH }
+  const trees = { ...gitCardTrees(repo, path.join(root, 'worktrees'), () => {}, Date.now), branchOf: () => BRANCH }
   const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
   const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
   return {
@@ -197,12 +215,12 @@ describe('the card tree', () => {
   it('the pull request branch comes through the GitHub port, and a pull request it names no branch for is refused', () => {
     const bench = mergeBench()
     bench.gitHub.open({ number: 1098, ref: BRANCH })
-    const trees = gitCardTrees('/repo', '/worktrees', () => {}, bench.gitHub.client)
+    const trees = gitCardTrees('/repo', '/worktrees', () => {}, Date.now, bench.gitHub.client)
     expect(trees.branchOf(1098)).toBe(BRANCH)
     expect(bench.gitHub.calls).toContain('repos/{owner}/{repo}/pulls/1098')
     bench.gitHub.failing = true
     expect(() => trees.branchOf(1098)).toThrow('gh api: connection refused')
-    expect(() => gitCardTrees('/repo', '/worktrees', () => {}, () => ({ status: 200, headers: {}, body: { head: {} } })).branchOf(1097)).toThrow('GitHub names no head branch for pull request #1097')
+    expect(() => gitCardTrees('/repo', '/worktrees', () => {}, Date.now, () => ({ status: 200, headers: {}, body: { head: {} } })).branchOf(1097)).toThrow('GitHub names no head branch for pull request #1097')
     bench.close()
   })
 
@@ -218,7 +236,7 @@ describe('the card tree', () => {
     const busFile = path.join(tmpdir(), 'bus-card-tree-real', 'bus.db')
     vi.stubEnv('CONSTRUCT_BUS_DB', busFile)
     vi.stubEnv('CONSTRUCT_WORKTREE_HOME', '')
-    expect(realCardTrees(ANSWER_BUS.cardTree).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
+    expect(realCardTrees(ANSWER_BUS.cardTree, process.env, Date.now).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
     vi.unstubAllEnvs()
   })
 
@@ -226,7 +244,7 @@ describe('the card tree', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-cardless-tree-'))
     const { repo } = origin(root)
     const installed: string[] = []
-    const trees = gitCardTrees(repo, path.join(root, 'worktrees'), cwd => installed.push(cwd), undefined, name => path.join(root, 'bus', 'worktrees', name))
+    const trees = gitCardTrees(repo, path.join(root, 'worktrees'), cwd => installed.push(cwd), Date.now, undefined, name => path.join(root, 'bus', 'worktrees', name))
     const expected = path.join(root, 'bus', 'worktrees', cardlessTreeName(BRANCH))
     expect(cardlessTreeName(BRANCH)).toBe('branch-feat-card-1199')
     expect(cardlessTreeOf(BRANCH, trees)).toBe(expected)
@@ -280,7 +298,7 @@ describe('the card tree', () => {
       now: Date.now,
       publish: () => {},
     })
-    const gitTrees = gitCardTrees(repo, path.join(root, 'worktrees'), () => {}, bench.gitHub.client, cardId => path.join(root, 'bus', 'worktrees', cardId))
+    const gitTrees = gitCardTrees(repo, path.join(root, 'worktrees'), () => {}, Date.now, bench.gitHub.client, cardId => path.join(root, 'bus', 'worktrees', cardId))
     const trees = {
       ...gitTrees,
       recreate: (worktree: string, branch: string) => {
@@ -445,15 +463,22 @@ describe('the card tree the answer node takes has whole packages, or the card st
     bench.close()
   })
 
+  it('the card tree stands in the folder of the answer node, and nothing imports its old path', () => {
+    const importers = (target: string): string[] => ['scripts', 'src', 'tests'].flatMap(sourcesOf).filter(file => importsOf(file).includes(target))
+    expect({ stands: existsSync(path.join(REPO_ROOT, CARD_TREE_FILE)), left: existsSync(path.join(REPO_ROOT, OLD_CARD_TREE_FILE)) }).toEqual({ stands: true, left: false })
+    expect(importers(CARD_TREE_FILE)).toContain('scripts/nodes/answer/answer-root.ts')
+    expect(importers(OLD_CARD_TREE_FILE)).toEqual([])
+  })
+
   it('the git and the real card tree tools carry the package check over the store', () => {
     const tree = mkdtempSync(path.join(tmpdir(), 'card-tree-packages-'))
     writeFileSync(path.join(tree, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
     writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ name: 'a-tree', dependencies: { citty: '^0.1.0' } }))
     mkdirSync(path.join(tree, 'node_modules', 'citty'), { recursive: true })
-    const packages = gitCardTrees('/repo', '/worktrees', () => {}).packages!
+    const packages = gitCardTrees('/repo', '/worktrees', () => {}, Date.now).packages!
     const before = packages.whole(tree)
     writeFileSync(path.join(tree, 'node_modules', 'citty', 'package.json'), '{"name":"citty"}')
-    expect({ before, after: packages.whole(tree), real: realCardTrees(ANSWER_BUS.cardTree).packages !== undefined }).toEqual({ before: false, after: true, real: true })
+    expect({ before, after: packages.whole(tree), real: realCardTrees(ANSWER_BUS.cardTree, process.env, Date.now).packages !== undefined }).toEqual({ before: false, after: true, real: true })
     rmSync(tree, { recursive: true, force: true })
   })
 })
