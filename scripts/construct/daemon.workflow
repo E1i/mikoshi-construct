@@ -7,6 +7,7 @@ export const meta = {
     { title: 'Observe', detail: 'a fresh agent per object with the adapter\'s mechanic prompt and the lab commands on a --profile-from copy of the base profile, or on the profile a pass keeps for a later one' },
     { title: 'Verdict', detail: 'daemon-run.mjs verdict: the adapter\'s success on the evidence directory, written to evidence.json' },
     { title: 'Triage', detail: 'an agent per object whose verdict is triage reads the evidence and returns one line for the person who decides' },
+    { title: 'Cost', detail: 'daemon-run.mjs report: the seconds, tokens and dollars of each object and step, written to cost.json and summed per verdict; a cost that cannot be read leaves the run done' },
   ],
 }
 
@@ -70,6 +71,10 @@ function agentLabel(run, object) {
   return `daemon:${run}:${object}`
 }
 
+function stepLabel(step, run, object) {
+  return `${step}:${run}:${object}`
+}
+
 function profileUse(prepared) {
   if (prepared.profile == null)
     return { profile: baseProfile == null ? '' : ` --profile-from ${quoted(baseProfile)}`, rule: 'always on a fresh copy of the base profile', state: [] }
@@ -124,20 +129,21 @@ async function recordUnobserved(listing, object, line, agentName, closing) {
   const { run, models } = listing
   const text = oneLine(line)
   const agentOption = agentName == null ? '' : ` --agent ${quoted(agentName)}`
-  const recorded = await runCommand(`${RUNNER} unobserved ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --line ${quoted(text)}${agentOption}${closing}`, { label: `unobserved:${object}`, phase: 'Verdict' }, models)
+  const recorded = await runCommand(`${RUNNER} unobserved ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --line ${quoted(text)}${agentOption}${closing}`, { label: stepLabel('unobserved', run, object), phase: 'Verdict' }, models)
   return recorded?.value ?? { object, verdict: 'unobserved', line: text, agent: agentName }
 }
 
 const triageLines = new Map()
 
 async function askTriage(listing, object, reason, evidence) {
-  const said = await agent(triagePrompt(object, reason, evidence), { label: `triage:${object}`, phase: 'Triage', ...modelOption('triage', listing.models) })
+  const { run, models } = listing
+  const said = await agent(triagePrompt(object, reason, evidence), { label: stepLabel('triage', run, object), phase: 'Triage', ...modelOption('triage', models) })
   triageLines.set(object, said == null ? 'the triage agent did not return' : oneLine(said))
 }
 
 async function observe(listing, object) {
   const { run, models } = listing
-  const prepared = await runCommand(`${RUNNER} prepare ${quoted(adapter)} ${quoted(run)} ${quoted(object)}${prepareOptions()}`, { label: `prepare:${object}`, phase: 'Prepare' }, models)
+  const prepared = await runCommand(`${RUNNER} prepare ${quoted(adapter)} ${quoted(run)} ${quoted(object)}${prepareOptions()}`, { label: stepLabel('prepare', run, object), phase: 'Prepare' }, models)
   if (prepared?.value == null)
     return recordUnobserved(listing, object, prepared?.stderr || 'prepare did not report', null, '')
   if (prepared.value.prepared !== true)
@@ -147,12 +153,26 @@ async function observe(listing, object) {
   const observed = await agent(mechanicPrompt(listing, object, prepared.value), { label, phase: 'Observe', ...modelOption('object', models) })
   if (observed == null)
     return recordUnobserved(listing, object, 'the agent did not return', label, closing)
-  const judged = await runCommand(`${RUNNER} verdict ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --agent ${quoted(label)}${closing}`, { label: `verdict:${object}`, phase: 'Verdict' }, models)
+  const judged = await runCommand(`${RUNNER} verdict ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --agent ${quoted(label)}${closing}`, { label: stepLabel('verdict', run, object), phase: 'Verdict' }, models)
   if (judged?.value == null)
     return recordUnobserved(listing, object, judged?.stderr || 'verdict did not report', label, closing)
   if (judged.value.verdict === 'triage')
     await askTriage(listing, object, judged.value.line, prepared.value.evidence)
   return judged.value
+}
+
+function unreadCost(reason) {
+  return { status: 'unread', line: `the cost was not read: ${oneLine(reason)}` }
+}
+
+async function readCost(run, models) {
+  try {
+    const reported = await runCommand(`${RUNNER} report ${quoted(run)}`, { label: `report:${run}`, phase: 'Cost' }, models)
+    return reported?.value ?? unreadCost(reported?.stderr || 'report did not report')
+  }
+  catch (error) {
+    return unreadCost(error?.message ?? error)
+  }
 }
 
 async function bounded(items, width, work) {
@@ -178,6 +198,7 @@ const listing = listed.value
 const { run: listedRun } = listing
 log(`${listing.objects.length} objects, at most ${limit} at once`)
 const objects = await bounded(listing.objects, limit, object => observe(listing, object))
+const cost = await readCost(listedRun, listing.models)
 return {
   status: 'done',
   run: listedRun,
@@ -185,4 +206,5 @@ return {
   objects,
   unobserved: objects.filter(object => object.verdict === 'unobserved').map(object => object.object),
   triage: objects.filter(object => object.verdict === 'triage').map(({ object }) => ({ object, line: triageLines.get(object) })),
+  cost,
 }

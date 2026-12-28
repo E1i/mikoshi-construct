@@ -6,7 +6,8 @@ import type { TurnSummary } from './turns.js'
 import type { WorkflowRun } from './usage.js'
 import { ClaudeCodeCostSource } from './claude-code.js'
 
-export { ClaudeCodeCostSource, claudeProjectsDir, collectWorkflowRuns, labelledAgentTokens, labelledTranscripts, projectKey, readAgentRecord } from './claude-code.js'
+export { ClaudeCodeCostSource, claudeProjectsDir, collectWorkflowRuns, labelledAgentCost, labelledAgentTokens, labelledTranscripts, projectKey, readAgentRecord } from './claude-code.js'
+export type { AgentCost, ModelCost } from './claude-code.js'
 
 export type Runtime = 'claude-code' | 'cursor'
 
