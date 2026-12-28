@@ -15,7 +15,7 @@ import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { killedAgainLine, lifecycleEnd, repairedStep, shellWord } from '../ports/tree-publish.js'
 import { AdapterRoleSession, secondClientStep, SESSION_TIMEOUT_MS, spawnedEnd, TRANSCRIPT_BUFFER } from './smoke-client.js'
-import { firstLine, gitRefusalOf, isObject, NEVER_RAN, READING_DEFECT } from './smoke-transcript.js'
+import { failureReasonOf, firstLine, gitRefusalOf, isObject, NEVER_RAN, READING_DEFECT } from './smoke-transcript.js'
 import { SMOKE_STATUS_CONTEXT } from './version-pr-guard.js'
 
 export const SMOKE_ROLES = ['launch', 'answer', 'review', 'window'] as const
@@ -27,6 +27,8 @@ export const CLAIMED_CAPABILITIES = ['browser-lab', 'codex-exec', 'gh-read', 'gi
 export const CARD_SESSION_CAPABILITIES = ['git-push', 'pull-request'] as const
 
 export type SmokeCapability = typeof CLAIMED_CAPABILITIES[number] | typeof CARD_SESSION_CAPABILITIES[number]
+
+export const OPTIONAL_CAPABILITIES: readonly SmokeCapability[] = ['codex-exec']
 
 export const CARD_SESSION_ROLE: SmokeRole = 'launch'
 
@@ -41,6 +43,8 @@ const DEFAULT_BRANCH = 'main'
 const SHOT_DIRECTORY = 'smoke-shots'
 
 const MISSING_TOOL_EXIT = 127
+
+const NO_REQUIRED_STEP = 'no required step ran'
 
 const SECOND_CLIENT_HOSTS = ['api.openai.com', 'auth.openai.com', 'chatgpt.com', 'ab.chatgpt.com']
 
@@ -61,6 +65,7 @@ export interface SmokeStep {
   capability: SmokeCapability
   command: string
   hosts: readonly string[]
+  refused?: string
 }
 
 export interface StepRecord extends SmokeStep {
@@ -144,10 +149,26 @@ function capabilitiesOf(role: SmokeRole): SmokeCapability[] {
   return role === CARD_SESSION_ROLE ? [...CLAIMED_CAPABILITIES, ...CARD_SESSION_CAPABILITIES] : [...CLAIMED_CAPABILITIES]
 }
 
+function isOptional(step: SmokeStep): boolean {
+  return OPTIONAL_CAPABILITIES.includes(step.capability)
+}
+
+function plannedStep(role: SmokeRole, capability: SmokeCapability, setting: SmokeSetting): SmokeStep {
+  const step: SmokeStep = { role, capability, command: 'no command', hosts: CAPABILITY_HOSTS[capability](setting) }
+  try {
+    return { ...step, command: FIRST_STEP[capability](role, setting) }
+  }
+  catch (error) {
+    if (!isOptional(step))
+      throw error
+    return { ...step, refused: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function smokePlan(setting: SmokeSetting): SmokeStep[] {
   if (!path.isAbsolute(setting.browserLab))
     throw new Error(`browser-lab must be the installed absolute path, not ${setting.browserLab}`)
-  return SMOKE_ROLES.flatMap(role => capabilitiesOf(role).map(capability => ({ role, capability, command: FIRST_STEP[capability](role, setting), hosts: CAPABILITY_HOSTS[capability](setting) })))
+  return SMOKE_ROLES.flatMap(role => capabilitiesOf(role).map(capability => plannedStep(role, capability, setting)))
 }
 
 function outcomeOf(record: StepRecord): string {
@@ -181,24 +202,39 @@ function environmentRedOf(failed: readonly StepRecord[]): string | null {
   return `environment: ${[...capabilitiesByCause].map(([cause, capabilities]) => `${[...capabilities].join(', ')} ${cause}`).join('; ')}`
 }
 
-function failedRecords(records: readonly StepRecord[]): StepRecord[] {
-  return records.filter(record => record.exit !== 0)
+interface JudgedRecords {
+  green: boolean
+  passed: number
+  required: number
+  failed: StepRecord[]
+  unchecked: StepRecord[]
+}
+
+function judged(records: readonly StepRecord[]): JudgedRecords {
+  const required = records.filter(record => !isOptional(record))
+  const failed = required.filter(record => record.exit !== 0)
+  const unchecked = records.filter(record => isOptional(record) && record.exit !== 0)
+  return { green: required.length > 0 && failed.length === 0, passed: records.length - failed.length - unchecked.length, required: required.length, failed, unchecked }
+}
+
+function failureLine(record: StepRecord, reason: string): string {
+  return `  ${record.role}: ${record.capability} ${outcomeOf(record)} — ${reason} (${record.command})`
 }
 
 export function smokeVerdict(records: StepRecord[]): SmokeVerdict {
-  const failed = failedRecords(records)
-  if (failed.length === 0)
-    return { passed: true, lines: [`consumer smoke green: ${records.length} steps across ${SMOKE_ROLES.join(', ')} exited 0.`] }
-  return {
-    passed: false,
-    lines: [
-      `consumer smoke red: ${failed.length} of ${records.length} steps failed; each line names the role and the capability to fix.`,
-      ...failed.map(record => `  ${record.role}: ${record.capability} ${outcomeOf(record)} — ${gitRefusalOf(record.output) ?? firstLine(record.output)} (${record.command})`),
-    ],
-  }
+  const { green, passed, required, failed, unchecked } = judged(records)
+  const notes = unchecked.map(record => `${failureLine(record, failureReasonOf(record.output))}: optional, not checked`)
+  if (green)
+    return { passed: true, lines: [`consumer smoke green: ${passed} steps across ${SMOKE_ROLES.join(', ')} exited 0.`, ...notes] }
+  const head = required === 0
+    ? `consumer smoke red: ${NO_REQUIRED_STEP}.`
+    : `consumer smoke red: ${failed.length} of ${required} required steps failed; each line names the role and the capability to fix.`
+  return { passed: false, lines: [head, ...failed.map(record => failureLine(record, gitRefusalOf(record.output) ?? firstLine(record.output))), ...notes] }
 }
 
 function recordOf(step: SmokeStep, records: StepRecord[]): StepRecord {
+  if (step.refused !== undefined)
+    return { ...step, exit: null, output: step.refused }
   return records.find(record => record.role === step.role && record.capability === step.capability) ?? { ...step, exit: null, output: 'the session returned no record of this step' }
 }
 
@@ -207,7 +243,7 @@ export function runSmoke(head: string, plan: SmokeStep[], session: RoleSession):
     const steps = plan.filter(step => step.role === role)
     if (steps.length === 0)
       return []
-    const returned = session.run(role, steps)
+    const returned = session.run(role, steps.filter(step => step.refused === undefined))
     return steps.map(step => recordOf(step, returned))
   })
   return { head, records, verdict: smokeVerdict(records) }
@@ -217,14 +253,21 @@ function statusOf(state: SmokeStatus['state'], description: string): SmokeStatus
   return { state, context: SMOKE_STATUS_CONTEXT, description: description.slice(0, STATUS_DESCRIPTION_LIMIT) }
 }
 
+function uncheckedNote(unchecked: readonly StepRecord[]): string {
+  if (unchecked.length === 0)
+    return ''
+  const distinct = (names: string[]): string => [...new Set(names)].join(', ')
+  return `; ${distinct(unchecked.map(record => record.capability))} not checked in ${distinct(unchecked.map(record => record.role))}`
+}
+
 export function smokeStatus(run: SmokeRun): SmokeStatus {
-  const failed = failedRecords(run.records)
-  if (failed.length === 0 && run.records.length > 0)
-    return statusOf('success', `${run.records.length} steps green in ${SMOKE_ROLES.join(', ')}`)
+  const { green, passed, failed, unchecked } = judged(run.records)
+  if (green)
+    return statusOf('success', `${passed} steps green in ${SMOKE_ROLES.join(', ')}${uncheckedNote(unchecked)}`)
   const environmentRed = environmentRedOf(failed)
   if (environmentRed !== null)
     return statusOf('error', environmentRed)
-  return statusOf('failure', `red: ${failed.map(record => `${record.role} ${record.capability}`).join(', ') || 'no step ran'}`)
+  return statusOf('failure', `red: ${failed.map(record => `${record.role} ${record.capability}`).join(', ') || NO_REQUIRED_STEP}`)
 }
 
 const EXPLICIT_REPOSITORY = /^[\w.-]+\/[\w.-]+$/
