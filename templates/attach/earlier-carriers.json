@@ -863,5 +863,10 @@
     "target": "scripts/construct/browser-lab.mjs",
     "sha256": "dfb66d9329998ea4b9b10b085514033a01637fbbc8fda7094aa597c2365fcda1",
     "date": "2026-12-28"
+  },
+  {
+    "target": ".claude/skills/implement/SKILL.md",
+    "sha256": "5a99fe5732401f764d2d850432fb98b4c775c8f0020b36886e77f1df6c6a21c0",
+    "date": "2026-12-28"
   }
 ]
