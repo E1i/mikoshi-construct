@@ -2016,7 +2016,6 @@
     "src/commands/intake/slice.ts"
   ],
   "ladder": [
-    "scripts/core/journal.ts",
     "scripts/done/check-entry.ts",
     "scripts/done/check.ts",
     "scripts/done/evidence.ts",
@@ -2044,6 +2043,7 @@
     "scripts/ladder/hash-entry.ts",
     "scripts/ladder/hash.ts",
     "scripts/ladder/install.ts",
+    "scripts/ladder/journal.ts",
     "scripts/ladder/ladder-fall.ts",
     "scripts/ladder/ladder.ts",
     "scripts/ladder/launch-entry.ts",

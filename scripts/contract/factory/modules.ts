@@ -343,14 +343,15 @@ export function partsOver(modules: Readonly<Record<string, ModuleSpec>>, drawn: 
 
 const LADDER_FOLDER = factory('ladder')
 const LADDER_RECORDS = within(LADDER_FOLDER, 'role-sample.ts', 'expect-sample.ts', 'expect.ts', 'watch-ledger.ts', 'ledger.ts', 'sketch.ts')
+const LADDER_JOURNAL = factory('ladder/journal.ts')
 const REVIEW_CARRY = factory('nodes/update/review-carry.ts')
 
 const LADDER_PARTS: readonly DrawnPart[] = [
   { id: 'readings', owns: [...within('src/commands/cost', 'bus.ts', 'cheap.ts', 'claude-code.ts', 'expect.ts', 'ledger.ts', 'sample.ts', 'source.ts', 'step-cache.ts', 'steps.ts', 'turns.ts', 'usage.ts'), 'src/commands/run-record.ts'], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'records', owns: LADDER_RECORDS, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'journal', owns: [factory('core/journal.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'journal', owns: [LADDER_JOURNAL], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'review-carry', owns: [REVIEW_CARRY], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'ladder', owns: [tree('ladder'), tree('done'), ...carving(...LADDER_RECORDS)], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'ladder', owns: [tree('ladder'), tree('done'), ...carving(...LADDER_RECORDS, LADDER_JOURNAL)], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const LAUNCH_FOLDER = factory('nodes/launch')

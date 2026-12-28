@@ -1,4 +1,4 @@
-import type { JournalEntry, LadderBus } from '../../core/journal.js'
+import type { JournalEntry, LadderBus } from '../../ladder/journal.js'
 import type { EndedTask, PreparedTask, SupervisorPayload } from '../../ladder/supervise.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { RoleStamp } from '../../ports/client/contract.js'

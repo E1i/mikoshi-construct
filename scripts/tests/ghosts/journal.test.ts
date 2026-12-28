@@ -1,17 +1,42 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { ghostJournalAt, journalText, recordGhostLine, taskLine } from '../../core/journal.js'
 import { Rejection } from '../../core/stored-event.js'
 import { approvalOf, journalEvents, revocationOf, revokeEvent } from '../../ladder/approval.js'
+import { ghostJournalAt, journalText, recordGhostLine, taskLine } from '../../ladder/journal.js'
 import { busContractOnFakeStore } from '../bus/bus-fake.js'
 import { contract } from '../bus/merge-detection.js'
 import { ownBusFilePerTest } from './own-bus.js'
 
 const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
 const { ghostLinesText } = BUS_CONTRACT
+
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+const JOURNAL = 'scripts/ladder/journal.ts'
+const OLD_JOURNAL = 'scripts/core/journal.ts'
+const SOURCE_FOLDERS = ['scripts', 'src', 'tests'] as const
+const SOURCE_FILE = /\.(?:ts|mts|js|mjs)$/
+const SCRIPT_SUFFIX = /\.(?:ts|js)$/
+const SPECIFIER = /\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"]+)['"]/g
+
+function sourceFiles(): string[] {
+  return SOURCE_FOLDERS.flatMap(folder => readdirSync(path.join(ROOT, folder), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(ROOT, path.join(entry.parentPath, entry.name)))
+    .filter(file => SOURCE_FILE.test(file) && !file.split(path.sep).includes('node_modules')))
+}
+
+function importsOf(file: string): string[] {
+  return [...readFileSync(path.join(ROOT, file), 'utf8').matchAll(SPECIFIER)]
+    .map(match => path.join(path.dirname(file), match[1]!).replace(SCRIPT_SUFFIX, ''))
+}
+
+function importersOf(target: string): string[] {
+  const wanted = path.normalize(target).replace(SCRIPT_SUFFIX, '')
+  return sourceFiles().filter(file => importsOf(file).includes(wanted))
+}
 
 function ghostLines(busPath: string): Record<string, unknown>[] {
   return ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
@@ -48,6 +73,15 @@ const BASE_ENTRY = {
 
 const busOf = ownBusFilePerTest(BUS_CONTRACT)
 const journalOf = () => ghostJournalAt(busOf(), BUS_CONTRACT, ghostLinesText)
+
+describe('the place of the journal', () => {
+  it('the journal stands in the folder of the ladder, and nothing imports its old path', () => {
+    expect(existsSync(path.join(ROOT, JOURNAL))).toBe(true)
+    expect(existsSync(path.join(ROOT, OLD_JOURNAL))).toBe(false)
+    expect(importersOf(JOURNAL)).toContain(path.normalize('scripts/ladder/approval.ts'))
+    expect(importersOf(OLD_JOURNAL)).toEqual([])
+  })
+})
 
 describe('taskLine', () => {
   it('builds the task line with the documented keys', () => {
