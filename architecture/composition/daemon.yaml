@@ -13,8 +13,24 @@ description: >-
   Otherwise one fresh agent, labelled `daemon:<run>:<object>`, reads the adapter's mechanic prompt
   and observes through `browser-lab.mjs` on a `--profile-from` copy of the base profile, its hands
   through `browser-lab.mjs hands`, and leaves the lab outputs in the object's evidence directory.
-  A step has one of two roles, `command` for the steps that run one command and `object` for the agent
-  of an object. Its model is the one `models` of the adapter names, then the one `args.models` names,
+  The success command exits 0 for `holds`, 1 for `false` and 3 for `triage`, an object that was seen and
+  needs a person; any other end is `unobserved`. For a `triage` object one more agent reads the evidence
+  directory, changes nothing and returns one line, which the result lists under `triage`; the verdict
+  stays, because a person decides.
+  With `args.keepPreparation`, `prepare --keep` makes a profile `daemon-profile-<object>-*` in the
+  temporary directory, readable by its owner only, from the base profile without the browser's lock
+  files, and names it in `prepared.json` of the evidence directory. The agent works on it with
+  `--profile` and `verdict` leaves it. With `args.preparationOf`, the id of an earlier run,
+  `prepare --from` returns that profile, the agent is told that the state is already prepared, and
+  `verdict` and `unobserved` remove it under the guard of the lab copy. With no kept profile the object
+  is prepared as usual and its evidence says `preparation: fresh`. A kept profile is
+  reusable only once its agent has returned: `verdict` marks it `ready` in `prepared.json`, `--from`
+  takes no other, and `unobserved` removes one that no verdict marked. `--from` also clears the records
+  an unclosed hands session of the earlier pass left in the profile. A prepare that fails with `--from` starts no
+  agent and leaves the profile for the next pass. Both args together are refused before any agent
+  starts, and the lab copy of the extension is new in each pass.
+  A step has one of three roles, `command` for the steps that run one command, `object` for the agent
+  of an object and `triage` for the agent that reads the evidence of a `triage` object. Its model is the one `models` of the adapter names, then the one `args.models` names,
   else that of the session; `objects` runs before the adapter is read, so it knows only `args.models`.
   The agent of an object is told to ask for hands with `--digest`, to read the digest and to open a raw
   file only when the digest does not answer. With `--digest` the hands save the raw output there and print a digest in its place: the chosen
@@ -53,12 +69,16 @@ nodes:
     label: prepare · lab copy of the extension, the adapter's prepare on it
     path: scripts/construct/daemon-run.mjs
     boundary: run
+  - id: kept
+    label: daemon-profile-<object>-* · a profile kept for a later pass, named in prepared.json
+    path: scripts/construct/daemon-run.mjs
+    boundary: run
   - id: mechanic
     label: fresh agent · the adapter's mechanic prompt
     path: scripts/construct/daemon.workflow
     boundary: observe
   - id: lab
-    label: browser-lab.mjs · --profile-from copy, hands
+    label: browser-lab.mjs · --profile-from copy or the kept --profile, hands
     path: scripts/construct/browser-lab.mjs
     boundary: observe
   - id: verdict
@@ -68,6 +88,10 @@ nodes:
   - id: evidence
     label: .construct/daemon/<run>/<object>/evidence.json
     path: scripts/construct/daemon-run.mjs
+    boundary: record
+  - id: triage
+    label: triage agent · reads the evidence, returns one line for the person who decides
+    path: scripts/construct/daemon.workflow
     boundary: record
   - id: cost
     label: readDaemonObjects · each evidence.json joined to its agent's tokens by labelledAgentTokens, emitted by costReport and costJson as the daemon key of cost --json
@@ -79,6 +103,9 @@ edges:
   - {from: objects, to: prepare, kind: fan-out, label: at most limit at once}
   - {from: prepare, to: mechanic, kind: sequence, label: prepared}
   - {from: prepare, to: evidence, kind: route, label: prepare failed · unobserved}
+  - {from: prepare, to: kept, kind: wires, label: --keep makes it · --from returns it}
+  - {from: verdict, to: kept, kind: wires, label: removes a reused profile}
+  - {from: evidence, to: triage, kind: route, label: verdict triage}
   - {from: mechanic, to: lab, kind: wires}
   - {from: mechanic, to: verdict, kind: sequence}
   - {from: verdict, to: evidence, kind: sequence}

@@ -72,12 +72,12 @@ describe('daemon.mjs check', () => {
   })
 
   it('takes a model per role and names no model in the daemon scripts', () => {
-    for (const models of [{}, { command: 'any-name' }, { object: 'any-name' }, { command: 'any-name', object: 'another-name' }]) {
+    for (const models of [{}, { command: 'any-name' }, { object: 'any-name' }, { triage: 'any-name' }, { command: 'any-name', object: 'another-name' }]) {
       writeAdapter({ ...readAdapter(), models })
       expect(check().stdout).toContain('holds to the contract')
     }
     const refused: [unknown, string][] = [
-      [{ triage: 'any-name' }, 'unknown field: models.triage'],
+      [{ judge: 'any-name' }, 'unknown field: models.judge'],
       [{ command: '' }, 'models.command: must not be empty'],
       [{ object: 1 }, 'models.object: must be a string'],
       ['any-name', 'models: must be an object'],
