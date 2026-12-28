@@ -928,8 +928,8 @@ describe('the time, tokens and dollars of a daemon run', () => {
     expect(observed).toMatchObject({ tokens: 33, unpriced: ['model-of-nobody'] })
   })
 
-  function stepCost(dollars: number | null, unpriced: string[] = []): Record<string, unknown> {
-    return { step: 'observe', seconds: 2, tokens: 10, models: [], dollars, unpriced }
+  function stepCost(dollars: number | null, unpriced: string[] = [], step = 'prepare'): Record<string, unknown> {
+    return { step, seconds: 2, tokens: 10, models: [], dollars, unpriced }
   }
 
   function costRow(object: string, verdict: string, steps: unknown[], runId = RUN): Record<string, unknown> {
@@ -984,6 +984,32 @@ describe('the time, tokens and dollars of a daemon run', () => {
       unobserved: { objects: 1, seconds: null, tokens: null, dollars: null, unpriced: [], uncounted: ['gamma'] },
     })
     expect(JSON.parse(readFileSync(path.join(root, '.construct/daemon', RUN, 'cost.json'), 'utf8'))).toEqual({ run: RUN, verdicts, notCounted: ['objects', 'report'], objects: rows })
+  })
+
+  it('report gives null and names the object when a step that ran was not read', () => {
+    const root = repository([])
+    const agent = 'daemon:agent'
+    const row = (object: string, verdict: string, steps: string[]): Record<string, unknown> => ({ ...costRow(object, verdict, steps.map(step => stepCost(0.01, [], step))), agent })
+    constructPrints(root, { status: 'ok', version: '9', daemon: [
+      row('whole', 'holds', ['prepare', 'observe', 'verdict']),
+      row('no-observe', 'false', ['prepare', 'verdict']),
+      row('no-prepare', 'false', ['observe', 'verdict']),
+      row('no-end', 'false', ['prepare', 'observe']),
+      row('closed', 'unobserved', ['prepare', 'observe', 'unobserved']),
+      row('no-triage', 'triage', ['prepare', 'observe', 'verdict']),
+    ] })
+    mkdirSync(path.join(root, '.construct/daemon', RUN), { recursive: true })
+
+    const { verdicts } = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs report ${RUN}`).stdout) as { verdicts: unknown }
+
+    const counted = { objects: 1, seconds: 6, tokens: 30, dollars: 0.03, unpriced: [], uncounted: [] }
+    const unknown = { seconds: null, tokens: null, dollars: null, unpriced: [] }
+    expect(verdicts).toEqual({
+      holds: counted,
+      false: { objects: 3, ...unknown, uncounted: ['no-observe', 'no-prepare', 'no-end'] },
+      unobserved: counted,
+      triage: { objects: 1, ...unknown, uncounted: ['no-triage'] },
+    })
   })
 
   it('report refuses a cost it cannot use and says why', () => {

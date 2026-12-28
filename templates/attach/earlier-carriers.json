@@ -933,5 +933,10 @@
     "target": "scripts/construct/daemon-run.mjs",
     "sha256": "1a408f003c22065bf213e9d1f245651deb623a9561cc2ca34976e43fe84bb606",
     "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "336078029dbec75a09f044d27d188beb8dc187d9b6209419b810b3a450197ae9",
+    "date": "2026-12-28"
   }
 ]

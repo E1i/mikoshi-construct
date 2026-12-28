@@ -1883,7 +1883,7 @@ of the other steps did not carry the run id. The key is in `--json` only; the te
 
 `node scripts/construct/daemon-run.mjs report <run>`, the last step of the daemon workflow, writes the rows
 of its run to `.construct/daemon/<run>/cost.json` and prints the sums of each verdict. A sum with an unknown
-part is `null`: `uncounted` names the objects with no step found, `unpriced` the models with no price, and
+part is `null`: `uncounted` names the objects with a step that ran and was not found, `unpriced` the models with no price, and
 `notCounted` the steps that belong to no object, `objects` and `report`.
 
 ### The run ledger

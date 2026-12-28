@@ -43,7 +43,7 @@ const USAGE = [
   '  verdict and unobserved also take --profile <path>, a kept profile to remove, and --fresh, which writes preparation: fresh into evidence.json',
   '  verdict marks the profile this run kept as ready for --from, and unobserved removes it when no verdict did',
   '  report <run>                                   ask construct for the cost, write the rows of the run to its cost.json; prints the seconds, tokens and dollars of each verdict',
-  '    a sum with an unknown part is null: uncounted names the objects with no step read, unpriced the models with no price; notCounted names the steps left out',
+  '    a sum with an unknown part is null: uncounted names the objects with a step that ran and was not read, unpriced the models with no price; notCounted names the steps left out',
   '  exit: 0 done, 1 the adapter or a step refused, 2 a usage error',
 ].join('\n')
 
@@ -333,9 +333,16 @@ function sumOfKnown(values) {
   return Math.round(values.reduce((sum, value) => sum + value, 0) * SUM_PRECISION) / SUM_PRECISION
 }
 
+function missesStep({ agent, verdict, steps }) {
+  const has = name => steps.some(({ step }) => step === name)
+  const observed = agent == null || (has('observe') && (has('verdict') || has('unobserved')))
+  const triaged = verdict !== 'triage' || has('triage')
+  return !(has('prepare') && observed && triaged)
+}
+
 function costOfRows(rows) {
   const steps = rows.flatMap(row => row.steps)
-  const uncounted = rows.filter(row => row.steps.length === 0).map(row => row.object)
+  const uncounted = rows.filter(missesStep).map(row => row.object)
   const sum = key => uncounted.length > 0 ? null : sumOfKnown(steps.map(step => step[key]))
   return {
     objects: rows.length,
