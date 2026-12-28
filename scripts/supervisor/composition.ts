@@ -87,7 +87,6 @@ import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
 import { decisionJournalOf, decisionRepositoryOf, dropTheStateOfAnEarlierVersion, endDecisionsArchivedByAnEarlierVersion } from '../core/repositories/decision-repository.js'
-import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
 import { nodeRepositoryOf } from '../core/repositories/node-repository.js'
 import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
 import { planRepositoryOf } from '../core/repositories/plan-repository.js'
@@ -104,6 +103,7 @@ import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
 import { cardContract } from '../intake/card-contract.js'
 import { INTAKE_BUS, windowBaseWitnessesOn } from '../intake/intake-ports.js'
+import { intakeRepositoryOf } from '../intake/intake-repository.js'
 import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
@@ -138,8 +138,8 @@ import { derivedQueues, dueAgainSource, restartSource, settleSource } from './de
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
+import { storedMachineIdentities } from './machine-table.js'
 import { mergeOnGitHub } from './merge-on-github.js'
-import { ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
 import { namesNoticeOf, namesTermEndOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
@@ -204,15 +204,15 @@ export interface NodeLiveness {
   silentMs: number
 }
 
-export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): WorkerIdentity {
+export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null): WorkerIdentity {
   return { worker, pid: start.pid, started: start.started, ...instanceOf(env), ...provenIdentity(start, own()) }
 }
 
-export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): boolean {
+export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null): boolean {
   try {
     const { instance } = instanceOf(env)
     const worker = `worker:${kind}:${instance === UNHANDED ? randomUUID() : instance}`
-    return recordWorkerIdentity(db, new Date().toISOString(), workerIdentity(worker, ownStart(), env, own))
+    return recordWorkerIdentity(db, new Date().toISOString(), workerIdentity(worker, ownStart(Date.now), env, own))
   }
   catch {
     return false
@@ -301,6 +301,7 @@ function endedCardBusOf(db: BusConnection): EndedCardBus {
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: BusConnection, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
 export { PROCESS_ENVIRONMENT } from './environment-root.js'
+export { liveMachineTable, liveThenStoredMachineTable } from './machine-table.js'
 
 export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT
@@ -346,8 +347,8 @@ export function nodeSupply(): ComposedNodeSupply {
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
     recordProcessHeartbeat: (db: BusConnection, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
-    ownStart,
-    ...snapshotIdentities(),
+    ownStart: () => ownStart(Date.now),
+    ...storedMachineIdentities(),
     refuses: refusesForeignCard,
     pullRequests,
   }

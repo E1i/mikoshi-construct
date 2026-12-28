@@ -25,6 +25,7 @@ import { requestRepositoryOver, WindowRequestRunner } from '../window/window-req
 import { alive, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
 import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, LEASE_HOLDER_BUS, NETWATCH_BUS, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
+import { tickTables } from './machine-table.js'
 import { ReducerPass } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, BusTickOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, QUIET_REDUCED_MS, reducerLoopOn, startBoardThreadOn, startBusOn, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
 
@@ -74,7 +75,7 @@ export class BusTick extends BusTickOn {
 }
 
 export const BOARD_THREAD = RUN_BUS.boardThread
-export const holdRunLock = (busPath: string, processes: ProcessList, self?: number, nowMs?: number): BgResult => holdRunLockOn(RUN_BUS, busPath, processes, self, nowMs)
+export const holdRunLock = (busPath: string, processes: ProcessList, self: number = process.pid, nowMs: number = Date.now()): BgResult => holdRunLockOn(RUN_BUS, busPath, processes, self, nowMs)
 export const tickLines = (tick: Tick): string[] => tickLinesOn(RUN_BUS, tick)
 export const tickOrLocked = (busTick: BusTickOn): string[] => tickOrLockedOn(RUN_BUS, busTick)
 export const openReducerBus = (busPath: string): BusConnection => SUPERVISOR_BUS.openBus(busPath)
@@ -82,9 +83,9 @@ export const reducerLoopOf = (pass: ReducerPass, periodMs: number): ReturnType<t
 export const startBus = (db: BusConnection, clock: () => Date): string[] => startBusOn(busRunRepository(db), clock)
 export const cardStandings = (db: BusConnection): CardStanding[] => cardStandingsOf(db, BUS_RUN_PORT)
 export const boardThreadDownUnrecordedLine = (error: unknown): string => boardThreadDownUnrecordedLineOf(RUN_BUS.boardThread, error)
-export const keepBoardThread = (busPath: string, periodMs?: number, spawn?: Parameters<typeof keepBoardThreadOn>[3], down?: (down: BoardThreadDown) => void, now?: () => number): ReturnType<typeof keepBoardThreadOn> => keepBoardThreadOn(RUN_BUS, busPath, periodMs, spawn, down, now)
-export const boardThreadDownRecorder = (db: BusConnection): ((down: BoardThreadDown) => void) => boardThreadDownRecorderOn(busRunRepository(db))
-export const startBoardThread = (db: BusConnection, busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof startBoardThreadOn>[4]): ReturnType<typeof startBoardThreadOn> => startBoardThreadOn(RUN_BUS, busRunRepository(db), busPath, periodMs, spawn)
+export const keepBoardThread = (busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof keepBoardThreadOn>[3], down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): ReturnType<typeof keepBoardThreadOn> => keepBoardThreadOn(RUN_BUS, busPath, periodMs, spawn, down, now)
+export const boardThreadDownRecorder = (db: BusConnection): ((down: BoardThreadDown) => void) => boardThreadDownRecorderOn(busRunRepository(db), Date.now)
+export const startBoardThread = (db: BusConnection, busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof startBoardThreadOn>[4]): ReturnType<typeof startBoardThreadOn> => startBoardThreadOn(RUN_BUS, busRunRepository(db), busPath, periodMs, spawn, Date.now)
 export const tickWhileReducing = (busTick: Parameters<typeof tickWhileReducingOn>[1], reducer: Parameters<typeof tickWhileReducingOn>[2]): string[] => tickWhileReducingOn(RUN_BUS, busTick, reducer)
 
 export function composeReducerPass(db: BusConnection, busPath: string, clock: () => Date, home: string, repo: string, env: NodeJS.ProcessEnv, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass {
@@ -106,7 +107,7 @@ export function composeBusTick(db: BusConnection, busPath: string, gitHub: GitHu
     netWatch: new NetWatch(NETWATCH_BUS, pullRequestObservationRepositoryOf(db, NETWATCH_BUS), sessionBeatsOfTheBus(db), gitHub, clock, RUN_SCRIPT, () => requiredCheckAt()),
     deriveQueues: ts => deriveQueuesOfTheBus(db, ts),
     setStatuses: () => setStepStatuses(STATUS_BUS, db, post, clock),
-    client: clientAdapterOfTheBus(),
+    ...tickTables(clientAdapterOfTheBus()),
     stalledRounds: stalledRoundsOf(db, cardTransitions()),
     deadEnds: deadEndParts(db),
     spools,

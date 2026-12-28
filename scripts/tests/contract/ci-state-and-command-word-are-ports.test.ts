@@ -13,7 +13,7 @@ const MODULE_FILES = readJson<Record<string, string[]>>('contract/module-files.j
 
 const PORTS_TO_QUALITY_CEILING = 1
 const PORTS_TO_INTAKE_CEILING = 4
-const MOVED_TO_PORTS = ['src/commands/ci/state.ts', 'scripts/ci/required.ts', 'src/card/command-word.ts']
+const MOVED_TO_PORTS = ['src/ci-state.ts', 'scripts/ci/required.ts', 'src/card/command-word.ts']
 
 describe('the ci state and command word are ports', () => {
   it('ports->quality and ports->intake fall in the ratchet', () => {

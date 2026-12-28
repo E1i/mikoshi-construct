@@ -55,7 +55,6 @@ import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
 import { eventsWakerOf } from '../../core/repositories/bus-run-repository.js'
-import { intakeRepositoryOf } from '../../core/repositories/intake-repository.js'
 import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { roundReadsOf } from '../../core/repositories/round-repository.js'
 import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
@@ -66,6 +65,7 @@ import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
 import * as intakeModule from '../../intake/bus-intake.js'
 import { INTAKE_BUS } from '../../intake/intake-ports.js'
+import { intakeRepositoryOf } from '../../intake/intake-repository.js'
 import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { REVIEW_NODE } from '../../nodes/node-rows.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -1642,7 +1642,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
       db.close()
       return [proven, answers, record(db, 'run', HANDED), events]
     }
-    const own = { ownStart, ownIdentity: () => row(process.pid), uuid: () => 'u1' }
+    const own = { ownStart: () => ownStart(Date.now), ownIdentity: () => row(process.pid), uuid: () => 'u1' }
     const fake = fakeModule.workerRecordsOnFakeStore(Rejection, own)
     const real = recorded({ workerIdentity }, (db, kind, env) => recordOwnStart(db, kind, env, own.ownIdentity))
     expect(recorded(fake, fake.recordOwnStart)).toEqual(real)
@@ -2886,7 +2886,7 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
       return JSON.parse(JSON.stringify(result).replaceAll(root, 'ROOT')) as unknown
     }
     const real = locked(holdRunLock)
-    expect(locked((...asked) => holdRunLockOn(fakeBus, ...asked))).toEqual(real)
+    expect(locked((file, processes, self = process.pid, nowMs = START_MS) => holdRunLockOn(fakeBus, file, processes, self, nowMs))).toEqual(real)
     expect(real).toMatchObject({ answers: [{ exitCode: 0 }, { exitCode: 1 }, { exitCode: 1, stderr: [expect.stringContaining('owner wait Q1')] }, { exitCode: 1 }, { exitCode: 0 }], events: [{ type: OWNER_WAIT_OPENED }] })
   })
 })

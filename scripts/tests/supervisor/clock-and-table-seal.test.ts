@@ -1,24 +1,26 @@
-import type { Graph } from '../../../ci/layers.js'
-import type { GateWidth, Selection } from '../../../ci/prepush.js'
-import type { ParsedFile } from '../../../contract/factory/walk.js'
+import type { Graph } from '../../ci/layers.js'
+import type { GateWidth, Selection } from '../../ci/prepush.js'
+import type { ParsedFile } from '../../contract/factory/walk.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { expect, it } from 'vitest'
-import { NO_BASE, repositoryTests, SEAL_TESTS } from '../../../ci/layers.js'
-import { GATE_WIDTHS, gateSelection } from '../../../ci/prepush.js'
-import { EVERYTHING } from '../../../ci/repository-paths.js'
-import { budgetOf } from '../../../ci/select.js'
-import { COMPOSITION_IMPORTS, COMPOSITION_MODULE, COMPOSITION_ROOTS } from '../../../contract/factory/modules.js'
-import { eachNode, parsedFiles } from '../../../contract/factory/walk.js'
-import { repositoryRoot } from '../../../core/built-entry.js'
+import { NO_BASE, repositoryTests, SEAL_TESTS } from '../../ci/layers.js'
+import { GATE_WIDTHS, gateSelection } from '../../ci/prepush.js'
+import { EVERYTHING } from '../../ci/repository-paths.js'
+import { budgetOf } from '../../ci/select.js'
+import { COMPOSITION_IMPORTS, COMPOSITION_MODULE, COMPOSITION_ROOTS } from '../../contract/factory/modules.js'
+import { eachNode, parsedFiles } from '../../contract/factory/walk.js'
+import { repositoryRoot } from '../../core/built-entry.js'
 
-const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../../..')
-const SELF = 'scripts/tests/nodes/launch/launch-clock-and-table-seal.test.ts'
-const LAUNCH_NODE = 'scripts/nodes/launch'
-const LAUNCH_ROOT = `${LAUNCH_NODE}/launch-root.ts`
-const TREE_PR_ENTRY = `${LAUNCH_NODE}/tree-pr-cli.ts`
-const PLANTED = `${LAUNCH_NODE}/planted.ts`
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
+const SELF = 'scripts/tests/supervisor/clock-and-table-seal.test.ts'
+const NODES = 'scripts/nodes'
+const SUPERVISOR = 'scripts/supervisor'
+const WINDOW = 'scripts/window'
+const JUDGED_IN_EACH_FOLDER = [`${NODES}/answer/answer-source.ts`, `${NODES}/launch/launch-holds.ts`, `${NODES}/restart/chain-process.ts`, `${SUPERVISOR}/bg.ts`, `${SUPERVISOR}/heartbeat.ts`, `${SUPERVISOR}/stamp.ts`, `${WINDOW}/watch.ts`]
+const ROOT_IN_EACH_FOLDER = [`${NODES}/launch/launch-root.ts`, `${NODES}/launch/tree-pr-cli.ts`, `${SUPERVISOR}/supervisor.ts`, `${WINDOW}/watch-root.ts`]
+const PLANTED = `${SUPERVISOR}/planted.ts`
 const ROOTS: ReadonlySet<string> = new Set([...COMPOSITION_ROOTS, ...COMPOSITION_IMPORTS[COMPOSITION_MODULE]!])
 const TABLES: ReadonlySet<string> = new Set(['OsProcessTable', 'StoredProcessTable'])
 
@@ -57,12 +59,12 @@ function textOf(file: string): string {
   return readFileSync(path.join(REPO_ROOT, file), 'utf8')
 }
 
-it('no file of the launch node outside its roots reads the clock or makes a process table', () => {
-  const files = parsedFiles(REPO_ROOT, [LAUNCH_NODE])
+it('no file of the nodes, the supervisor and the window outside the roots reads the clock or makes a process table', () => {
+  const files = parsedFiles(REPO_ROOT, [NODES, SUPERVISOR, WINDOW])
   const judged = files.filter(({ file }) => !ROOTS.has(file))
 
-  expect(files.map(({ file }) => file).filter(file => ROOTS.has(file))).toEqual([LAUNCH_ROOT, TREE_PR_ENTRY])
-  expect(judged.length).toBeGreaterThan(0)
+  expect(files.map(({ file }) => file).filter(file => ROOTS.has(file))).toEqual(expect.arrayContaining(ROOT_IN_EACH_FOLDER))
+  expect(judged.map(({ file }) => file)).toEqual(expect.arrayContaining(JUDGED_IN_EACH_FOLDER))
   expect(judged.flatMap(findingsIn)).toEqual([])
 })
 
@@ -87,18 +89,20 @@ it('a called clock, a clock that is only named, a bare new Date and a table made
 })
 
 it('the gate holds this test as a seal', () => {
-  const changed = `${LAUNCH_NODE}/launch-holds.ts`
-  const graph: Graph = new Map([[changed, []], [SELF, []]])
   const card = { reading: { layers: [], paths: [], tests: [] }, witnesses: [], touches: [], size: 'XS' }
-  const selected = (seconds: number, width: GateWidth): Selection =>
-    gateSelection([changed], graph, card, textOf, { files: {}, folders: {} }, { failing: [], slow: [SELF], weights: () => ({ [SELF]: seconds }) }, NO_BASE, width)
   const overBudget = budgetOf(card.size) + 1
 
   expect(SEAL_TESTS).not.toContain(SELF)
-  expect(repositoryTests(graph, textOf)).toEqual(new Map([[SELF, [EVERYTHING]]]))
-  for (const width of GATE_WIDTHS)
-    expect(selected(budgetOf(card.size), width).run.tests, width).toContain(SELF)
-  expect(selected(overBudget, 'closure').run.tests).toContain(SELF)
-  for (const width of ['narrow', 'tier'] as const)
-    expect(selected(overBudget, width).skipped?.budget?.trimmed, width).toEqual([SELF])
+  for (const changed of JUDGED_IN_EACH_FOLDER) {
+    const graph: Graph = new Map([[changed, []], [SELF, []]])
+    const selected = (seconds: number, width: GateWidth): Selection =>
+      gateSelection([changed], graph, card, textOf, { files: {}, folders: {} }, { failing: [], slow: [SELF], weights: () => ({ [SELF]: seconds }) }, NO_BASE, width)
+
+    expect(repositoryTests(graph, textOf)).toEqual(new Map([[SELF, [EVERYTHING]]]))
+    for (const width of GATE_WIDTHS)
+      expect(selected(budgetOf(card.size), width).run.tests, `${changed} ${width}`).toContain(SELF)
+    expect(selected(overBudget, 'closure').run.tests, changed).toContain(SELF)
+    for (const width of ['narrow', 'tier'] as const)
+      expect(selected(overBudget, width).skipped?.budget?.trimmed, `${changed} ${width}`).toEqual([SELF])
+  }
 })

@@ -19,11 +19,8 @@ export function agentEnvStamp(names: readonly string[], env: NodeJS.ProcessEnv):
 
 export class LineStamper {
   private atLineStart = true
-  private readonly now: () => Date
 
-  constructor(now: () => Date = () => new Date()) {
-    this.now = now
-  }
+  constructor(private readonly clock: () => Date) {}
 
   stamp(chunk: string): string {
     if (chunk === '')
@@ -35,7 +32,7 @@ export class LineStamper {
   }
 
   private mark(): string {
-    return `${this.now().toISOString()} `
+    return `${this.clock().toISOString()} `
   }
 }
 
@@ -43,7 +40,7 @@ function isText(encoding: unknown): boolean {
   return typeof encoding !== 'string' || encoding === 'utf8' || encoding === 'utf-8'
 }
 
-export function stampStream(stream: NodeJS.WritableStream, stamper: LineStamper = new LineStamper()): void {
+export function stampStream(stream: NodeJS.WritableStream, stamper: LineStamper): void {
   const write = stream.write.bind(stream) as (...args: unknown[]) => boolean
   stream.write = ((chunk: unknown, ...rest: unknown[]) => {
     if (!isText(rest[0]))
@@ -56,10 +53,10 @@ export function stampStream(stream: NodeJS.WritableStream, stamper: LineStamper 
   }) as typeof stream.write
 }
 
-export function stampLogOutput(env: NodeJS.ProcessEnv): void {
+export function stampLogOutput(env: NodeJS.ProcessEnv, clock: () => Date): void {
   if (env[STAMP_ENV] !== '1')
     return
   delete env[STAMP_ENV]
-  stampStream(process.stdout)
-  stampStream(process.stderr)
+  stampStream(process.stdout, new LineStamper(clock))
+  stampStream(process.stderr, new LineStamper(clock))
 }

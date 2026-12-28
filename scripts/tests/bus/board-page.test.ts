@@ -1414,7 +1414,7 @@ describe('board.html', () => {
 
   it('the bus thread no longer listens for a beat from the board timer worker', async () => {
     const worker = new BoardTimerWorker()
-    const board = startBoardThreadOn(BOARD_THREAD_BUS, { recordBoardThreadDown: () => {} }, seededBus(), 1234, () => worker)
+    const board = startBoardThreadOn(BOARD_THREAD_BUS, { recordBoardThreadDown: () => {} }, seededBus(), 1234, () => worker, Date.now)
     expect(worker.listenerCount('message')).toBe(0)
     await board.stop()
   })

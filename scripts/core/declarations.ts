@@ -684,6 +684,7 @@ export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entrie
     'import type { GeneratedFile } from \'./generated-files.js\'',
     'import { createHash } from \'node:crypto\'',
     'import { realpathSync } from \'node:fs\'',
+    'import { homedir } from \'node:os\'',
     'import path from \'node:path\'',
     'import { GENERATED_FILES } from \'./generated-files.js\'',
     '',

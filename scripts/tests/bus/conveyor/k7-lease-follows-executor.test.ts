@@ -104,7 +104,7 @@ class World {
   readonly release = path.join(this.root, 'release')
   readonly db: DatabaseSync = openBus(path.join(this.root, 'bus.db'))
   readonly clock = new Clock()
-  readonly judge = new LivenessJudge(LEASE_HOLDER_BUS, this.db, () => this.clock.now(), () => () => false, async () => [], { startOf: psStartOf, cards: cardTransitions() })
+  readonly judge = new LivenessJudge(LEASE_HOLDER_BUS, this.db, () => this.clock.now(), () => () => false, async () => [], { startOf: pid => psStartOf(pid, table), cards: cardTransitions() })
 
   constructor() {
     roots.push(this.root)

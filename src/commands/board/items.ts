@@ -1,6 +1,6 @@
 import type { LedgerEntry, TokenCount } from '../cost/ledger.js'
 import type { PullRequest } from './prs.js'
-import { ciOfPullRequest } from '../ci/state.js'
+import { ciOfPullRequest } from '../../ci-state.js'
 
 export const NO_NEXT = '—'
 const TASK_WIDTH = 40

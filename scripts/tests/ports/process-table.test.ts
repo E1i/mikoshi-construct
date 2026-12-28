@@ -15,6 +15,7 @@ import { psIdentity, psPgid } from '../../nodes/launch/launch-starter.js'
 import { chainProcess, commandLineOf, launchStillRuns, NotListedYet, snapshotProcesses, stopChain } from '../../nodes/restart/chain-process.js'
 import { osDescendants } from '../../nodes/review/review-session.js'
 import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, spawnedIdentity, StoredProcessTable, storedRowsOf, userProcessCount } from '../../ports/process-table.js'
+import { storedMachineIdentities, tickTables } from '../../supervisor/machine-table.js'
 import { outsideOwnGroup } from '../../supervisor/process-groups.js'
 import { sampledEveryTick, sampledMachineTable, snapshotIdentities } from '../../supervisor/recorded-worker.js'
 import { snapshotSessionPorts } from '../../supervisor/stalled-sessions.js'
@@ -24,7 +25,7 @@ import { claudeClient } from '../client/claude-client.js'
 
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
-const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): ComposedNodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.snapshotIdentities\(\),\n/
+const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): ComposedNodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.storedMachineIdentities\(\),\n/
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -202,7 +203,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
     vi.stubEnv('PATH', listing.searchPath)
 
-    const sampled = sampledMachineTable()
+    const sampled = sampledMachineTable(new OsProcessTable())
     expect(sampled.snapshot().readable).toBe(true)
     expect(sampled.snapshot().readable).toBe(true)
     expect(listing.calls(LISTING_COMMAND)).toBe(1)
@@ -211,7 +212,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     const sampledBefore = listing.calls()
 
     expect(readFileSync(COMPOSITION, 'utf8')).toMatch(NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES)
-    const supply = snapshotIdentities()
+    const supply = storedMachineIdentities()
     expect(supply.ownIdentity!()).toEqual({ pid: process.pid, pgid: 4100, lstart: new Date('Sat Nov 8 04:21:20 2026').toISOString() })
     expect(supply.identityOf!(4200)?.pgid).toBe(4200)
     expect(supply.identityOf!(spawned)).toBeNull()
@@ -219,7 +220,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe(true)
     expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe('unknown')
     expect(realAnswererTools(ANSWER_BUS, claudeClient, bus, () => null, process.env, machineProcessTable(), () => new Date()).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
-    expect(snapshotSessionPorts().pulseOf('s-1')).toBe('4200')
+    expect(snapshotSessionPorts(tickTables(claudeClient).sampledTable).pulseOf('s-1')).toBe('4200')
     expect(psPgid(4200, machineProcessTable())).toBe(4200)
     expect(psIdentity(spawned, machineProcessTable()).pgid).toBe(spawned)
     expect(spawnedIdentity(machineProcessTable(), 'joins-the-spawner')(spawned)?.pgid).toBe(4100)
@@ -246,7 +247,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(() => snapshotProcesses(machineProcessTable(), Date.now).commandLine(4200)).toThrow(NotListedYet)
     expect(launchStillRuns({ pgid: 4200, session: 'another-session' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe(true)
     expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: 4200, leader: 4200, boundary: 0, state: 'running' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe('unknown')
-    expect(snapshotIdentities().identityOf!(4200)).toBeNull()
+    expect(snapshotIdentities(machineProcessTable()).identityOf!(4200)).toBeNull()
   })
 
   it('no snapshot and a malformed snapshot are unreadable, never an empty table', () => {

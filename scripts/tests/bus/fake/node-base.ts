@@ -36,19 +36,19 @@ export interface FakeOwnProcess {
 }
 
 export interface WorkerRecordsOnFakeStore {
-  workerIdentity: (worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own?: () => BusProcessIdentity | null) => WorkerStart
+  workerIdentity: (worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => BusProcessIdentity | null) => WorkerStart
   recordOwnStart: (db: DatabaseSync, kind: string, env: NodeJS.ProcessEnv) => boolean
 }
 
 export function workerRecordsOnFakeStore(rejection: RejectionClass, { ownStart, ownIdentity, uuid }: FakeOwnProcess): WorkerRecordsOnFakeStore {
-  const workerIdentity: WorkerRecordsOnFakeStore['workerIdentity'] = (worker, start, env, own = ownIdentity) => workerStartOf(worker, start, env, own())
+  const workerIdentity: WorkerRecordsOnFakeStore['workerIdentity'] = (worker, start, env, own) => workerStartOf(worker, start, env, own())
   return {
     workerIdentity,
     recordOwnStart: (db, kind, env) => {
       try {
         const { instance } = handedInstance(env)
         const tasks = new TaskQueueFake(new BusFakeStore(db, rejection), {})
-        return tasks.recordWorkerIdentity(new Date().toISOString(), workerIdentity(`worker:${kind}:${instance === FAKE_UNHANDED ? uuid() : instance}`, ownStart(), env))
+        return tasks.recordWorkerIdentity(new Date().toISOString(), workerIdentity(`worker:${kind}:${instance === FAKE_UNHANDED ? uuid() : instance}`, ownStart(), env, ownIdentity))
       }
       catch {
         return false

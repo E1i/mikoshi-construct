@@ -8,7 +8,7 @@ import { BOARD_TIMER_PROCESS as BOARD_THREAD, FAKE_BOARD_PERIOD_MS } from '../bu
 
 const BOARD_BUS = { boardTimer: startBoardTimer, boardThread: BOARD_THREAD, boardPeriodMs: FAKE_BOARD_PERIOD_MS }
 
-function keepBoardThread(busPath: string, periodMs: number, spawn: BoardTimerSpawn, down: (down: BoardThreadDown) => void, now?: () => number): ReturnType<typeof keepBoardThreadOn> {
+function keepBoardThread(busPath: string, periodMs: number, spawn: BoardTimerSpawn, down: (down: BoardThreadDown) => void, now: () => number = Date.now): ReturnType<typeof keepBoardThreadOn> {
   return keepBoardThreadOn(BOARD_BUS, busPath, periodMs, spawn, down, now)
 }
 

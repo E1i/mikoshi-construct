@@ -13,7 +13,7 @@ import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { InMemoryProcessTable, OsProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -249,15 +249,15 @@ describe('a lease whose holder process is dead is freed at once', () => {
   })
 
   it.skipIf(PS_REFUSED_HERE)('ps reads this running process with a start time within SAME_START_MS of its own', () => {
-    const read = psStartOf(process.pid)
+    const read = psStartOf(process.pid, new OsProcessTable())
     expect(read.state).toBe('running')
     const started = read.state === 'running' ? Date.parse(read.started) : Number.NaN
-    expect(Math.abs(started - Date.parse(ownStart().started))).toBeLessThan(SAME_START_MS)
+    expect(Math.abs(started - Date.parse(ownStart(Date.now).started))).toBeLessThan(SAME_START_MS)
   })
 
   it.skipIf(PS_REFUSED_HERE)('a pid whose process has exited reads as gone', () => {
     const exited = spawnSync(process.execPath, ['-e', '']).pid
-    expect(psStartOf(exited)).toEqual({ state: 'gone' })
+    expect(psStartOf(exited, new OsProcessTable())).toEqual({ state: 'gone' })
   })
 
   it('a pid absent from a readable snapshot reads as gone, and an unreadable snapshot as unreadable', () => {
@@ -267,7 +267,7 @@ describe('a lease whose holder process is dead is freed at once', () => {
 
   it('a live pid that ps cannot read is unreadable, never gone', () => {
     vi.stubEnv('PATH', '')
-    expect(psStartOf(process.pid)).toEqual({ state: 'unreadable' })
+    expect(psStartOf(process.pid, new OsProcessTable())).toEqual({ state: 'unreadable' })
   })
 })
 

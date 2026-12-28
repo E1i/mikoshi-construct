@@ -258,7 +258,7 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
 
     const busDir = path.join(root, 'bus')
     mkdirSync(busDir)
-    const start = startDetached(BUS_RUN_LAUNCH, busDir, {}, processes)
+    const start = startDetached(BUS_RUN_LAUNCH, busDir, {}, processes, { now: Date.now })
     expect(start.alreadyRunning?.pid).toBe(sleeper.pid)
     expect(start.exitCode).toBe(1)
 
@@ -274,14 +274,14 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
     const command = `${BUS_RUN_COMMAND} --bus ${busPath}`
     const table = spawnedTable([detachedRow(sleeper.pid!, new Date(), command)])
     expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)()).toEqual([])
-    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers] })
+    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers], clock: () => new Date() })
     expect(processes().map(each => each.pid)).toEqual([sleeper.pid])
     expect(recordedWorkers(LEASE_HOLDER_BUS, db)).toEqual([expect.objectContaining({ worker: expect.stringMatching(/^worker:adopted:/), pid: sleeper.pid, pgid: sleeper.pid })])
     expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)().map(each => each.pid)).toEqual([sleeper.pid])
 
     const busDir = path.join(root, 'bus')
     mkdirSync(busDir)
-    const start = startDetached(BUS_RUN_LAUNCH, busDir, { [BUS_DB_VARIABLE]: busPath }, processes)
+    const start = startDetached(BUS_RUN_LAUNCH, busDir, { [BUS_DB_VARIABLE]: busPath }, processes, { now: Date.now })
     expect(start.alreadyRunning?.pid).toBe(sleeper.pid)
     const exit = once(sleeper, 'exit')
     await stopInstance(start.alreadyRunning!, processes, async () => {})
@@ -297,14 +297,14 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
       detachedRow(run.pid!, at, BUS_RUN_COMMAND),
       detachedRow(supervisor.pid!, at, `node --import tsx ${SUPERVISOR_LAUNCH.markers[0]} --supervise`),
     ])
-    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers, SUPERVISOR_LAUNCH.markers] })
+    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers, SUPERVISOR_LAUNCH.markers], clock: () => new Date() })
     expect(processes().map(each => each.pid).sort()).toEqual([run.pid, supervisor.pid].sort())
     expect(recordedWorkers(LEASE_HOLDER_BUS, db).map(each => each.pid).sort()).toEqual([run.pid, supervisor.pid].sort())
 
     const busDir = path.join(root, 'bus')
     mkdirSync(busDir)
     for (const [launch, sleeper] of [[BUS_RUN_LAUNCH, run], [SUPERVISOR_LAUNCH, supervisor]] as const) {
-      const start = startDetached(launch, busDir, { [BUS_DB_VARIABLE]: busPath }, processes)
+      const start = startDetached(launch, busDir, { [BUS_DB_VARIABLE]: busPath }, processes, { now: Date.now })
       expect(start.alreadyRunning?.pid).toBe(sleeper.pid)
       const exit = once(sleeper, 'exit')
       await stopInstance(start.alreadyRunning!, processes, async () => {})
@@ -324,7 +324,7 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
     ])
     const lstart = identityOf(table.snapshot(), child.pid!)!.lstart
     recordChildStarted(db, new Date().toISOString(), 'worker:launch:k1b', { mode: 'child', instance: 'k1b', generation: OLD_MAIN, pid: child.pid!, pgid: child.pid!, lstart, kind: 'launch', taskKey: 'launch:1', tree: null })
-    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers] })()).toEqual([])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers], clock: () => new Date() })()).toEqual([])
     expect(recordedWorkers(LEASE_HOLDER_BUS, db)).toEqual([])
     db.close()
   })

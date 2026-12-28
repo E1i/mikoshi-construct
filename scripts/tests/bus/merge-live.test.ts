@@ -80,7 +80,7 @@ async function once(node: MergeNodeOnFakeStore): Promise<void> {
 }
 
 async function modeOfTheMergeLaunch(root: string): Promise<DetectionMode> {
-  const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:merge')!
+  const { args } = wantedLaunches(root, NO_PREFLIGHT, [], new Date()).find(launch => launch.script === 'bus:merge')!
   const modes: DetectionMode[] = []
   const build = (_db: DatabaseSync, mode: DetectionMode): never => {
     modes.push(mode)

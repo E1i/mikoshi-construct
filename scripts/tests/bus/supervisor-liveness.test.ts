@@ -160,7 +160,7 @@ function scratchBusPath(): string {
 function startedForReal(processes: ProcessList): (launch: DetachedLaunch) => BgResult {
   const busDir = mkdtempSync(path.join(tmpdir(), 'supervisor-liveness-'))
   roots.push(busDir)
-  return launch => startDetached(launch, busDir, process.env, processes)
+  return launch => startDetached(launch, busDir, process.env, processes, { now: Date.now })
 }
 
 describe('the supervisor keeps every switched-on worker alive', () => {
@@ -548,7 +548,7 @@ describe('the supervisor starts the launch node in the mode an owner decision al
     const busDir = mkdtempSync(path.join(tmpdir(), 'supervisor-live-'))
     roots.push(busDir)
     switchWorker(busDir, 'launch', true)
-    const argsOf = (decisions: ScopedDecision[]): string[] => wantedLaunches(busDir, reviewLaunch(() => []), decisions).find(launch => launch.script === 'bus:launch')!.args
+    const argsOf = (decisions: ScopedDecision[]): string[] => wantedLaunches(busDir, reviewLaunch(() => []), decisions, new Date()).find(launch => launch.script === 'bus:launch')!.args
 
     expect(argsOf([])).not.toContain('--live')
     expect(argsOf([{ decisionId: 5, text: 'allow-live review', cards: [] }])).not.toContain('--live')
@@ -1506,7 +1506,7 @@ describe('the switch is a flag, and the supervisor moves each worker to it', () 
       return ok(launch)
     }
     const processes = (): RunningProcess[] => alive
-    const wanted = (): DetachedLaunch[] => wantedLaunches(busDir, reviewLaunch(() => []))
+    const wanted = (): DetachedLaunch[] => wantedLaunches(busDir, reviewLaunch(() => []), [], new Date())
     const code: BusCode = { head: () => 'a'.repeat(40), holds: () => true, pull: () => {}, changedSince: () => [], runs: () => SHARED_CODE }
     const supervisor = new BusSupervisor({
       known: busLaunches(reviewLaunch(() => [])),

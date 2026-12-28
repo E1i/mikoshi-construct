@@ -459,7 +459,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'ci-reading',
     title: 'the state of CI on a commit or a pull request',
-    owner: 'src/commands/ci/state.ts',
+    owner: 'src/ci-state.ts',
     ownerExists: true,
     ownerExport: 'ciOf',
     axis: 'architecture',
