@@ -330,6 +330,7 @@ export const NETWATCH_BUS: PullRequestObservationPort & NetWatchBus = {
   inTransaction,
   pathsOfTheLastObservation,
   prClosed,
+  recordProcessBeat: recordProcessHeartbeatOn,
   reopeningOf,
   knownOpenPrs: db => openPrsAmong(db, pullRequests(db).map(row => row.pr)),
   lastMainSha,
