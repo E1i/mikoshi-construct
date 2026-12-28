@@ -5,8 +5,8 @@ import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } 
 import type { Ledger, OverheadSplit } from './ledger-reading.js'
 import type { CardStage } from './live-view.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_ASSIGNED, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events/events.js'
-import { cardsOf, laneAfterFacts, laneHeadFacts, LEASED, numbers, OPEN_TASK_STATES, openLineCards, SESSION_STARTS, slotsOf, stampsOf } from './bus-lanes.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_START_HELD, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_ASSIGNED, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events/events.js'
+import { cardsOf, laneAfterFacts, laneHeadFacts, LEASED, numbers, OPEN_TASK_STATES, openLineCards, SESSION_STARTS, slotsOf, stampsOf, startHoldFacts } from './bus-lanes.js'
 import { busPanelFacts, panelSince, payloadOf, RECENT_EVENTS, text } from './bus-panel.js'
 import { activeWindowShard, lastWindowBeat, sessionServices, windowTiles } from './bus-sessions.js'
 import { gateRunFacts } from './gate-runs.js'
@@ -146,6 +146,7 @@ export interface BusFacts {
   queued?: QueuedStanding[]
   laneHeads?: LaneHead[]
   laneAfter?: LaneAfter[]
+  startHolds?: StartHold[]
   window?: BusWindow
   panel?: BusPanelFacts
   restart?: BusRestart
@@ -157,9 +158,9 @@ export interface BusRestart {
   at: string
 }
 
-export interface FallenCard {
+export interface StartHold {
   card: number
-  falls: number
+  reason: string
 }
 
 export interface LaneHead {
@@ -227,7 +228,7 @@ function taskServices(bus: BoardBus, db: BusDb): BusService[] {
   return bus.tasksInStates(db, [LEASED]).map(row => ({ role: row.queue, task: `#${row.card_id}`, tree: null, step: stepOf(bus, db, row) }))
 }
 
-const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_ASSIGNED, LANE_HELD]
+const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_ASSIGNED, LANE_HELD, CARD_START_HELD]
 
 function boardRowOf(row: QueriedEvent): EventRow {
   return { id: row.id, ts: row.ts, type: row.type, card_id: row.card_id, pr: row.pr, dedupe_key: row.dedupe_key, legacy: row.legacy ? 1 : 0, payload: row.payload }
@@ -407,6 +408,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...queuedFacts(bus, db),
     ...laneHeadFacts(events, cards),
     ...laneAfterFacts(events, cards),
+    ...startHoldFacts(events, cards),
     ...lastRestart(bus, db),
     ...bus.overhead === undefined ? {} : { overhead: bus.overhead(db, now) },
     panel,

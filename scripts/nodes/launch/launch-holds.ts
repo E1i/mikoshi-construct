@@ -218,12 +218,14 @@ export type StartableHold
     | { kind: 'depends', depends: number }
     | { kind: 'dropped-depends', dropped: number }
     | { kind: 'outside-touches', stop: number, paths: string[] }
+    | { kind: 'fell-twice' }
 
 export type MachineReader = Pick<MachineSessions, 'free' | 'held' | 'waiting'>
 export const machineHere = (): MachineReader => machineSessions(pidAlive)
 export const freeMachineSlots = (): number => machineHere().free()
 
 export const UNEXPLAINED_HOLD = 'no holder found: it can start and has not, and the scheduler names no reason'
+export const FELL_TWICE = `fell twice: cut the task into sub-cards (architecture/window.md § Two falls cut the task); no launch starts it again, the owner's launch included`
 
 export function holdReason(hold: StartableHold): string {
   switch (hold.kind) {
@@ -255,6 +257,8 @@ export function holdReason(hold: StartableHold): string {
       return `its dependency #${hold.dropped} is dropped, so it never launches until its depends are amended or it is dropped`
     case 'outside-touches':
       return `${outsideTouchesReason(hold.stop, hold.paths)}; it starts once intake widens its touches, or a decision bound to the card or the owner's word closing its wait says no widening is needed`
+    case 'fell-twice':
+      return FELL_TWICE
   }
 }
 
@@ -357,9 +361,16 @@ export function queuedView(launches: LaunchRepository, treeLive: TreeReader, now
   return { queued, unsatisfied: launches.unsatisfiedDependencies(), holds: holdsOf(launches, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(launches) }
 }
 
-export interface LaneHeadHold { lane: string, cardId: number, hold: StartableHold, note?: string }
+export interface NotedHold { hold: StartableHold, note?: string }
 
-function dependencyHold(life: CardLife, dropped: ReadonlySet<number>, unsatisfied: QueuedView['unsatisfied']): StartableHold | null {
+export interface LaneHeadHold extends NotedHold { lane: string, cardId: number }
+
+export function noted(launches: LaunchRepository, life: CardLife, hold: StartableHold, holds: Holds, shared: readonly string[]): NotedHold {
+  const note = hold.kind === 'none' ? '' : ownerWaitingNote(overlapsWithReleased(life, holds.releasedPrs, shared, derivedLeftOutBy(launches)))
+  return { hold, ...(note === '' ? {} : { note }) }
+}
+
+export function dependencyHold(life: CardLife, dropped: ReadonlySet<number>, unsatisfied: QueuedView['unsatisfied']): StartableHold | null {
   const droppedParent = life.depends.find(parent => dropped.has(parent))
   if (droppedParent !== undefined)
     return { kind: 'dropped-depends', dropped: droppedParent }
@@ -375,8 +386,7 @@ export function laneHeadHolds(launches: LaunchRepository, treeLive: TreeReader =
   return [...new Set(queue.map(each => each.life.lane!))].map((lane) => {
     const earliest = queue.filter(each => each.life.lane === lane && release(each.life.cardId) === release(queue.find(first => first.life.lane === lane)!.life.cardId))
     const head = earliest.find(each => each.hold.kind === 'none') ?? earliest[0]!
-    const note = head.hold.kind === 'none' ? '' : ownerWaitingNote(overlapsWithReleased(head.life, view.holds.releasedPrs, shared, derivedLeftOutBy(launches)))
-    return { lane, cardId: head.life.cardId, hold: head.hold, ...(note === '' ? {} : { note }) }
+    return { lane, cardId: head.life.cardId, ...noted(launches, head.life, head.hold, view.holds, shared) }
   })
 }
 
@@ -396,12 +406,16 @@ function recordedLaneHolds(launches: LaunchRepository): Map<string, RecordedLane
   return latest
 }
 
-const laneHeldReason = (head: LaneHeadHold): string => `${holdReason(head.hold)}${head.note ?? ''}`
+export const notedReason = ({ hold, note }: NotedHold): string => `${holdReason(hold)}${note ?? ''}`
+
+export function sameNotedHold(recorded: { hold: unknown, reason: unknown }, held: NotedHold): boolean {
+  return recorded.hold === held.hold.kind && (held.hold.kind === 'machine' ? noteIn(recorded.reason) === (held.note ?? '') : recorded.reason === notedReason(held))
+}
 
 function sameLaneHold(recorded: RecordedLaneHold | undefined, head: LaneHeadHold | undefined): boolean {
   if (recorded === undefined || head === undefined)
     return head === undefined && (recorded === undefined || recorded.card === null)
-  return recorded.card === head.cardId && recorded.hold === head.hold.kind && (head.hold.kind === 'machine' ? noteIn(recorded.reason) === (head.note ?? '') : recorded.reason === laneHeldReason(head))
+  return recorded.card === head.cardId && sameNotedHold(recorded, head)
 }
 
 export function recordLaneHolds(launches: LaunchRepository, heads: readonly LaneHeadHold[], stamp: LaunchCatch['stamp']): void {
@@ -411,7 +425,7 @@ export function recordLaneHolds(launches: LaunchRepository, heads: readonly Lane
     const [before, head] = [recorded.get(lane), current.get(lane)]
     if (sameLaneHold(before, head))
       continue
-    const payload = head === undefined ? { lane, card: null, hold: null, reason: null } : { lane, card: head.cardId, hold: head.hold.kind, reason: laneHeldReason(head) }
+    const payload = head === undefined ? { lane, card: null, hold: null, reason: null } : { lane, card: head.cardId, hold: head.hold.kind, reason: notedReason(head) }
     launches.append({ ts: stamp.ts, type: LANE_HELD, actor: stamp.actor, cardId: head?.cardId ?? null, pr: null, head: null, dedupeKey: `${LANE_HELD}:${lane}:${before?.id ?? 0}`, payload, legacy: false })
   }
 }

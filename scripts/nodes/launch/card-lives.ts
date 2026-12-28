@@ -198,9 +198,17 @@ export function reviewDue(life: CardLife, settled: Settled): boolean {
   return life.contour === 'ladder' && life.started && !life.closed && life.freeRow !== null && !settled.merged.has(life.cardId)
 }
 
+export function atFallLimit(launches: LaunchRepository, cardId: number): boolean {
+  return (fallCounts(launches).get(cardId) ?? 0) >= FALLS_BEFORE_CUT
+}
+
+export function heldAtFallLimit(launches: LaunchRepository, cardId: number): boolean {
+  return atFallLimit(launches, cardId) && !cardSet(launches, NO_LONGER_CANDIDATES).has(cardId)
+}
+
 export function launchableCard(launches: LaunchRepository, cardId: number): LaunchableCard | null {
   const life = cardLives(launches).get(cardId)
-  if (life === undefined || life.windowsToWork || (fallCounts(launches).get(cardId) ?? 0) >= FALLS_BEFORE_CUT || cardSet(launches, NO_LONGER_CANDIDATES).has(cardId))
+  if (life === undefined || life.windowsToWork || atFallLimit(launches, cardId) || cardSet(launches, NO_LONGER_CANDIDATES).has(cardId))
     return null
   const settled = settledCards(launches, cardSet(launches, MERGED_CARDS))
   return isQueued(life, settled) || reviewDue(life, settled) ? { lane: life.lane, contour: life.contour } : null
