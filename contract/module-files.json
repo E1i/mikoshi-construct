@@ -1553,6 +1553,7 @@
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/mutations/card-3406.test.ts",
     "scripts/tests/mutations/card-3407.test.ts",
+    "scripts/tests/mutations/card-3408.test.ts",
     "scripts/tests/mutations/command-registry-3391.test.ts",
     "scripts/tests/mutations/command-registry-3393.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",
