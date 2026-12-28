@@ -9,7 +9,7 @@ const SKILL = readFileSync(path.join(REPO_ROOT, 'templates/ai/claude/_claude/ski
 
 const FLAG_SOURCES: Partial<Record<SignalField, { flag: string, value: string, sources: string[] }>> = {
   ACTION: { flag: '--action', value: 'action', sources: ['the Workflow run identifier from step 3', '`attempts`', '`effort`', '`outcome`'] },
-  RESULT: { flag: '--result', value: 'status', sources: ['the `status` step 4 wrote to `.construct/runs.jsonl`', 'verbatim'] },
+  RESULT: { flag: '--result', value: 'status', sources: ['the `status` of the record step 4 gave to the command', 'verbatim'] },
 }
 const CARD_FIELDS: SignalField[] = ['CONTRACT', 'EXPECT']
 
