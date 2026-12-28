@@ -120,7 +120,7 @@ describe('a path AGENTS.md names always high or a publish reads R1, never R3 or 
   })
 })
 
-it.each(['scripts/core/queue.ts', 'scripts/intake/admissions.ts', 'scripts/nodes/close/close-executor.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts'])('the bus core files read as core, not R4 through the scripts root: %s', (touch) => {
+it.each(['scripts/core/queue.ts', 'scripts/nodes/close/close-executor.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts'])('the bus core files read as core, not R4 through the scripts root: %s', (touch) => {
   expect(riskOf(touch)).toMatchObject({ level: 'R1', why: expect.stringContaining('the factory mechanism') })
 })
 

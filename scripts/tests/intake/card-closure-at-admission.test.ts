@@ -24,7 +24,7 @@ const TREE = repositoryOf({
   'templates/ai/claude/scripts/construct/eddies-measure.mjs': 'export {}\n',
   '.claude/hooks/eddies-measure.mjs': 'export {}\n',
   'scripts/construct/eddies-measure.mjs': 'export {}\n',
-  'scripts/intake/admissions.ts': 'export const PREFIX = \'\'\n',
+  'scripts/nodes/merge/merge-executor.ts': 'export const PREFIX = \'\'\n',
   'scripts/contract/ratchet.ts': 'export {}\n',
   [RATCHET_FILE.path]: '{}\n',
 })
@@ -83,7 +83,7 @@ describe('the closure of a card\'s touches, computed at admission', () => {
   })
 
   it('marks a path the owner boundary already holds as an owner merge, with no risk line needed', () => {
-    expect(cardClosure({ touches: ['scripts/intake/admissions.ts'], creates: [], risk: null }, TREE).ownerPlan).toEqual([{ path: 'scripts/intake/admissions.ts', plan: 'owner-merge' }])
+    expect(cardClosure({ touches: ['scripts/nodes/merge/merge-executor.ts'], creates: [], risk: null }, TREE).ownerPlan).toEqual([{ path: 'scripts/nodes/merge/merge-executor.ts', plan: 'owner-merge' }])
   })
 
   it('keeps every contract/ratchet.json row out of the closure, even where a twin would name the file', () => {
