@@ -71,13 +71,22 @@ function repository(objects: string[]): string {
   return root
 }
 
-async function runDaemon(root: string, objects: number, limit?: number, mechanicReturns: unknown = 'observed'): Promise<{ result: DaemonResult, mechanics: string[], prompts: string[], widest: number, labCopies: string[] }> {
+function nameModels(root: string, models: Record<string, string>): void {
+  const adapterFile = path.join(root, ADAPTER, 'adapter.json')
+  writeFileSync(adapterFile, JSON.stringify({ ...JSON.parse(readFileSync(adapterFile, 'utf8')) as Record<string, unknown>, models }))
+}
+
+const SESSION_MODEL = 'no model option'
+
+async function runDaemon(root: string, objects: number, limit?: number, mechanicReturns: unknown = 'observed', models?: Record<string, string>): Promise<{ result: DaemonResult, mechanics: string[], prompts: string[], widest: number, labCopies: string[], modelOf: Record<string, string | undefined> }> {
+  const modelOf: Record<string, string | undefined> = {}
   const mechanics: string[] = []
   const prompts: string[] = []
   const labCopies: string[] = []
   let active = 0
   let widest = 0
   async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
+    modelOf[options.label ?? ''] = 'model' in options ? options.model : SESSION_MODEL
     if (options.schema != null) {
       const command = commandOf(prompt)
       const commandResult = run(root, command)
@@ -99,10 +108,10 @@ async function runDaemon(root: string, objects: number, limit?: number, mechanic
     active -= 1
     return 'observed'
   }
-  const args = { adapter: ADAPTER, run: RUN, ...(limit == null ? {} : { limit }) }
+  const args = { adapter: ADAPTER, run: RUN, ...(limit == null ? {} : { limit }), ...(models == null ? {} : { models }) }
   const result = await runWorkflow(args, agent)
   expect(result.objects).toHaveLength(objects)
-  return { result, mechanics, prompts, widest, labCopies }
+  return { result, mechanics, prompts, widest, labCopies, modelOf }
 }
 
 function evidenceOf(root: string, object: string): Evidence {
@@ -137,6 +146,54 @@ describe('daemon.workflow and daemon-run.mjs', () => {
     const directory = `.construct/daemon/${RUN}/alpha`
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain(`hands runs with its working directory in ${directory}, so a path you pass to hands, a screenshot or a file to upload, resolves against the evidence directory`)
+  })
+
+  it('each role runs on the model the adapter names, then on the one the args name, else on that of the session', async () => {
+    const observed = `daemon:${RUN}:alpha`
+    const root = repository(['alpha'])
+
+    expect((await runDaemon(root, 1)).modelOf).toEqual({ 'objects': SESSION_MODEL, 'prepare:alpha': SESSION_MODEL, [observed]: SESSION_MODEL, 'verdict:alpha': SESSION_MODEL })
+
+    const args = { command: 'args-command', object: 'args-object' }
+    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ 'objects': 'args-command', 'prepare:alpha': 'args-command', [observed]: 'args-object', 'verdict:alpha': 'args-command' })
+
+    nameModels(root, { command: 'adapter-command' })
+    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ 'objects': 'args-command', 'prepare:alpha': 'adapter-command', [observed]: 'args-object', 'verdict:alpha': 'adapter-command' })
+
+    nameModels(root, { command: 'adapter-command', object: 'adapter-object' })
+    expect((await runDaemon(root, 1, undefined, null)).modelOf).toEqual({ 'objects': SESSION_MODEL, 'prepare:alpha': 'adapter-command', [observed]: 'adapter-object', 'unobserved:alpha': 'adapter-command' })
+  })
+
+  it('objects prints the models of an adapter that has them and no key for one that has none', () => {
+    const root = repository(['alpha'])
+    const listed = (): Record<string, unknown> => JSON.parse(run(root, `node scripts/construct/daemon-run.mjs objects ${ADAPTER}`).stdout) as Record<string, unknown>
+
+    expect(listed()).not.toHaveProperty('models')
+    nameModels(root, { object: 'adapter-object' })
+    expect(listed().models).toEqual({ object: 'adapter-object' })
+  })
+
+  it('the agent of an object is told to read the digest and not the raw output', async () => {
+    const root = repository(['alpha'])
+
+    const { prompts: [prompt] } = await runDaemon(root, 1)
+
+    expect(prompt).toMatch(/ hands --extension .* --digest '<css selector>' -- -s 'alpha' /)
+    expect(prompt).toContain('Open a raw file only when the digest does not answer')
+    expect(prompt).toContain('console.json and network.json')
+    expect(prompt).not.toContain('the JSON stdout of each lab command')
+  })
+
+  it('names network.json in the evidence only when the lab wrote it', () => {
+    const root = repository(['alpha'])
+    const directory = `.construct/daemon/${RUN}/alpha`
+    const verdict = (): number => run(root, `node scripts/construct/daemon-run.mjs verdict ${ADAPTER} ${RUN} alpha --agent a`).exitCode
+
+    expect(verdict()).toBe(0)
+    expect(evidenceOf(root, 'alpha')).not.toHaveProperty('network')
+    write(root, `${directory}/network.json`, '{"session":"alpha","requests":[]}\n')
+    expect(verdict()).toBe(0)
+    expect(evidenceOf(root, 'alpha').network).toBe(`${directory}/network.json`)
   })
 
   it('records an object whose prepare fails as unobserved and starts no agent for it', async () => {
