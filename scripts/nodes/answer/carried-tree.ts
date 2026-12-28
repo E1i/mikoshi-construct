@@ -13,7 +13,7 @@ import { messageOf } from '../../core/layout/errors.js'
 import { isRegisteredDerived, pathsIn, refusedTwinAnswer } from '../../policy/touch-scope.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
-import { answerCommitMessage } from './answer-publication.js'
+import { answerCommitMessage, pushedWithThePathLine } from './answer-publication.js'
 import { admittedScopeOf, carriedTreeOf } from './answer-source.js'
 import { followedEvent } from './answer-tree-scope.js'
 import { PREFIX } from './answerer-contract.js'
@@ -86,7 +86,7 @@ export function gitTwins(answers: AnswerCardReads & Pick<AnswerRounds, 'bodyOf'>
           console.log(`${PREFIX}${weightsTableLine(`card #${lease.cardId}`)}`)
         treeGit(card.worktree, ['add', '-A'])
         treeGit(card.worktree, ['commit', '-q', '-m', answerCommitMessage(lease)])
-        treeGit(card.worktree, ['push', '-q', '-u', 'origin', `HEAD:refs/heads/${card.branch}`])
+        pushedWithThePathLine(card, lease, cardId => answers.bodyOf(cardId), () => treeGit(card.worktree, ['push', '-q', '-u', 'origin', `HEAD:refs/heads/${card.branch}`]))
         return localHead(card)
       }
       catch (error) {
@@ -135,9 +135,11 @@ export class CardTreeCarrier {
     const card = this.tree(lease)
     if (card === null || 'kind' in card || this.parts.liveSession(card) !== null)
       return null
+    const prHead = lease.head
+    const body = this.parts.answers.bodyOf(lease.cardId)
     let owned: TreeOwned
     try {
-      owned = (this.parts.ownTree ?? ownCarriedTree)(card, lease.head, this.parts.pushPolicy?.(card) ?? KEPT_WITHOUT_A_KNOWN_POLICY, this.parts.answers.bodyOf(lease.cardId))
+      owned = pushedWithThePathLine(card, lease, () => body, () => (this.parts.ownTree ?? ownCarriedTree)(card, prHead, this.parts.pushPolicy?.(card) ?? KEPT_WITHOUT_A_KNOWN_POLICY, body))
     }
     catch (error) {
       console.error(`${PREFIX}card #${lease.cardId}: the returned tree is not owned: ${messageOf(error)}`)

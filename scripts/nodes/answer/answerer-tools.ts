@@ -20,7 +20,7 @@ import { pidAlive } from '../../quality/pid-alive.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, sessionGauges } from '../../window/eddies-measure.js'
 import { listWidenedOnPr, worktreeCoverage } from '../launch/tree-pr-widening.js'
-import { publishTree, pushPolicyOfTree } from './answer-publication.js'
+import { publishTree, pushedWithThePathLine, pushPolicyOfTree } from './answer-publication.js'
 import { contextWarnOfEddies, spendWarnOfEddies } from './answer-thresholds.js'
 import { followedEvent } from './answer-tree-scope.js'
 import { diffAgainstBase, git, localHead, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
@@ -74,7 +74,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     spawn: spawnClient,
     newSession: randomUUID,
     now: () => clock().getTime(),
-    publish: publishTree,
+    publish: (card, commitMessage, lease) => pushedWithThePathLine(card, lease, cardText, () => publishTree(card, commitMessage)),
     unselected: (card, cardBody) => unselectedInTree(card.worktree, cardBody),
     pushPolicy: pushPolicyOfTree,
     pending: pendingPathsOf,
