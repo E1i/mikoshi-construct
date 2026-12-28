@@ -8,6 +8,7 @@ import type { RunBusOnFakeStore } from './bus-fake.js'
 import process from 'node:process'
 import { setStepStatuses } from '../../core/pr/pr-status.js'
 import { eventsWakerOf, reducerRecordsOf } from '../../core/repositories/bus-run-repository.js'
+import { ownerChannelOfBus, unreadWordsOf } from '../../owner/channel.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { tickTables } from '../../supervisor/machine-table.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
@@ -39,5 +40,6 @@ export function composeBusTickOver(bus: RunBusOnFakeStore, db: DatabaseSync, bus
     stalledRounds: bus.stalledRounds(db),
     deadEnds: bus.deadEndParts(db),
     spools: () => [],
+    unreadWords: now => unreadWordsOf(ownerChannelOfBus(home, busPath), now),
   }, busPath, clock)
 }
