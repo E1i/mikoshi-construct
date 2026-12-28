@@ -41,7 +41,6 @@ const INTAKE_SIDE = new Set([
   'src/commands/intake/admit-text.ts',
   'src/commands/intake/move.ts',
   'scripts/intake/intake.ts',
-  'scripts/intake/admissions.ts',
   'scripts/intake/card-archive.ts',
   'scripts/nodes/close/close-worker.ts',
   'scripts/intake/import.ts',

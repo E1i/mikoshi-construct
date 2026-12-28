@@ -10,6 +10,7 @@ export function answerToResumeAfterAmend(repository: Pick<WindowRequestRepositor
 
 export const draftHoldOf = (repository: AnswerPullReads, cardId: number): string | null => draftHoldOn(repository, cardId)
 export const openPrOfCard = (repository: AnswerPullReads, cardId: number): number | null => openPrOn(repository, cardId)
+export { INTAKE_ACTOR_PREFIX } from '../../../src/card/grammar.js'
 export type { AdmitResult } from '../../../src/commands/intake/admit.js'
 export { ADD, type AmendFlags, listEditsOf, listFlagOf, REMOVE, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'
@@ -28,7 +29,6 @@ export { isOwnerMoveRequest, OWNER_MOVE_REQUESTS, ownerMoveCommand, ownerMoveOf,
 export { ANSWER_CONTRACT, chosenOption, parseAnswer } from '../../core/question.js'
 export type { LaunchBinding, LaunchReads } from '../../core/repositories/launch-repository.js'
 export { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, type OwnerWaitNeed, QUEUE_ACTOR, QUEUED, type StoredEvent, type WaitLift, WITHDRAWN } from '../../core/stored-event.js'
-export { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 export type { AmendedStop } from '../../nodes/answer/amended-stop.js'
 export { launchWaitsOf, layLanes, repositoryLanes } from '../../nodes/launch/lane-assign.js'
 export type { DryRunRecord } from '../../nodes/review/dry-run-record.js'
