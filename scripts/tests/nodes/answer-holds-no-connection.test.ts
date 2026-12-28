@@ -2,7 +2,7 @@ import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
 import type { AnswerRounds, AnswerSlices } from '../../core/repositories/answer-repository.js'
 import type { Lease } from '../../nodes/answer/answer-source.js'
 import type { Answerer } from '../../nodes/answer/answerer-contract.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,7 +11,7 @@ import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, QUESTION_AGENT, QU
 import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/answer')
-const CARD_TREE = path.join(import.meta.dirname, '../../ports/card-tree.ts')
+const CARD_TREE = path.join(import.meta.dirname, '../../nodes/answer/card-tree.ts')
 const NOW = new Date('2026-12-24T10:00:00.000Z')
 const TS = NOW.toISOString()
 const CARD = 7

@@ -107,6 +107,7 @@ import { intakeRepositoryOf } from '../intake/intake-repository.js'
 import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
+import { cardTreeReading, realCardTrees, recordedTreeOf } from '../nodes/answer/card-tree.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../nodes/launch/card-lives.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
@@ -115,7 +116,6 @@ import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
 import { activeWindowShards, cardDecisionCommand, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
 import { cardAllowancesIn } from '../policy/touch-scope.js'
-import { cardTreeReading, realCardTrees, recordedTreeOf } from '../ports/card-tree.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { execGh } from '../ports/gh.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
@@ -384,7 +384,7 @@ export function cardAllowances(db: BusConnection): (cardId: number) => string[] 
   return cardId => cardAllowancesIn(new BusDecisions(decisionsOfTheBus(db)), cardId)
 }
 
-export function derivedHolds(db: BusConnection, readTree: (db: BusConnection, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree))): DerivedHolds {
+export function derivedHolds(db: BusConnection, env: NodeJS.ProcessEnv, now: () => number, readTree: (db: BusConnection, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree, env, now))): DerivedHolds {
   return derivedHoldsUnder(cardAllowances(db), cardId => readTree(db, cardId))
 }
 

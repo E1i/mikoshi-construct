@@ -15,11 +15,11 @@ import { ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, writtenBefo
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { Rejection } from '../../core/stored-event.js'
+import { gitCardTrees } from '../../nodes/answer/card-tree.js'
 import { CloseExecutor, gitTreeRemover, treeMayBeReused } from '../../nodes/close/close-executor.js'
 import { EndedCardTrees, gitWorktrees, recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { ShiftCardStarter, staleTreeLine } from '../../nodes/launch/launch-starter.js'
 import { GIT_TREE_TOOLS, ReviewTrees } from '../../nodes/review/review-trees.js'
-import { gitCardTrees } from '../../ports/card-tree.js'
 import { cutTree, FREE_TREE_CAPACITY, FREE_TREES, LEAVING_TREES, parkTree, pnpmInstall, takeFreeTree } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -425,7 +425,7 @@ describe('the close that frees and the start that takes are one lifecycle', () =
     const tree = path.join(home, String(SECOND))
     const installs: string[] = []
 
-    gitCardTrees(repo, home, cwd => installs.push(cwd), () => ({ status: 200, body: {} }) as never).recreate(tree, 'feat/answered')
+    gitCardTrees(repo, home, cwd => installs.push(cwd), Date.now, () => ({ status: 200, body: {} }) as never).recreate(tree, 'feat/answered')
 
     expect(freeNames()).toEqual([])
     expect(git(tree, ['branch', '--show-current']).trim()).toBe('feat/answered')
