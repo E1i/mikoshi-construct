@@ -744,6 +744,66 @@ describe('the modes of the factory', () => {
     expect(existsSync(said)).toBe(true)
   })
 
+  it('issues a merge-only shard with --scope merge', () => {
+    const bench = modeBench()
+    const said = sayToOwnerChannel(bench.channel, `${ghostProtocolWord(8)} merge`, NOW)
+
+    const result = runMode(modeCommand('--mode', 'ghost-protocol', '--hours', '8', '--scope', 'merge'), bench.parts)
+
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    expect(bench.events.map(event => [event.type, event.payload])).toEqual([[SHARD_ISSUED, { id: SHARD_ID, by: said, run: null, window: true, scope: 'merge', until: TERM_END }]])
+    expect(result.stdout.join('\n')).toContain(`shard ${SHARD_ID} issued by the owner word ${said}, scope merge, until`)
+    expect(switchedOn(bench.parts.busDir)).toEqual([...WORKERS])
+    expect(existsSync(`${said}${USED_WORD}`)).toBe(true)
+  })
+
+  it('a plain ghost-protocol word is refused for --scope merge with the ready command and stays unused', () => {
+    const bench = modeBench()
+    const said = sayToOwnerChannel(bench.channel, ghostProtocolWord(8), NOW)
+
+    const result = runMode(modeCommand('--mode', 'ghost-protocol', '--scope', 'merge', '--hours', '8'), bench.parts)
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.join('\n')).toContain(`${sayCommand('ghost-protocol 8h merge')} && ${START_BIN} --mode ghost-protocol --hours 8 --scope merge`)
+    expect(bench.events).toEqual([])
+    expect(existsSync(said)).toBe(true)
+  })
+
+  it('a merge-only word opens no merge+decisions shard and stays unused', () => {
+    const bench = modeBench()
+    const said = sayToOwnerChannel(bench.channel, 'ghost-protocol 8h merge', NOW)
+
+    for (const scope of [[], ['--scope', 'merge+decisions']]) {
+      const result = runMode(modeCommand('--mode', 'ghost-protocol', '--hours', '8', ...scope), bench.parts)
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr[0]!.endsWith(`${sayCommand('ghost-protocol 8h')} && ${START_BIN} --mode ghost-protocol --hours 8`)).toBe(true)
+    }
+    expect(bench.events).toEqual([])
+    expect(existsSync(said)).toBe(true)
+  })
+
+  it('reads --hours and --scope in either order, and --scope merge+decisions as no scope', () => {
+    const command = modeCommand('--mode', 'ghost-protocol', '--hours', '8', '--scope', 'merge')
+    expect(command).toEqual({ kind: 'mode', mode: 'ghost-protocol', hours: 8, scope: 'merge' })
+    expect(modeCommand('--mode', 'ghost-protocol', '--scope', 'merge', '--hours', '8')).toEqual(command)
+    expect(modeCommand('--mode', 'ghost-protocol', '--scope', 'merge+decisions')).toEqual(modeCommand('--mode', 'ghost-protocol'))
+  })
+
+  it('refuses an unknown, missing or repeated scope, a repeated term and a scope on WINDOW', () => {
+    const ghost = ['--mode', 'ghost-protocol']
+    for (const argv of [
+      [...ghost, '--scope', 'decisions'],
+      [...ghost, '--scope'],
+      [...ghost, '--hours'],
+      [...ghost, '--scope', 'merge', '--scope', 'merge'],
+      [...ghost, '--hours', '8', '--hours', '8'],
+      [...ghost, '--scope', 'merge', '--hours', '8', 'extra'],
+      ['--mode', 'window', '--scope', 'merge'],
+    ])
+      expect(startCommandOf(argv), argv.join(' ')).toBeNull()
+  })
+
   it('wINDOW needs no owner word, switches merge off and revokes the window shard', () => {
     const bench = modeBench([{ id: SHARD_ID, by: 'owner', scope: 'merge', until: '2026-10-25T20:00:00.000Z' }])
     switchWorker(bench.parts.busDir, 'merge', true)

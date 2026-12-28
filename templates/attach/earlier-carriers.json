@@ -853,5 +853,20 @@
     "target": ".claude/skills/intake/SKILL.md",
     "sha256": "718bcea1600404f07ae4c1174cb8a36b3256626855e4663e91788a3fec7bec58",
     "date": "2026-12-23"
+  },
+  {
+    "target": "scripts/construct/browser-lab.mjs",
+    "sha256": "01a0b4069f53a222fd7b903e536748b961af57b48a5574e6e6667291e339584a",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/browser-lab.mjs",
+    "sha256": "dfb66d9329998ea4b9b10b085514033a01637fbbc8fda7094aa597c2365fcda1",
+    "date": "2026-12-28"
+  },
+  {
+    "target": ".claude/skills/implement/SKILL.md",
+    "sha256": "5a99fe5732401f764d2d850432fb98b4c775c8f0020b36886e77f1df6c6a21c0",
+    "date": "2026-12-28"
   }
 ]

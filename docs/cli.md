@@ -1875,8 +1875,10 @@ when `agent` is `null` or no transcript under the projects directory carries tha
 
 ### The run ledger
 
-`.construct/runs.jsonl` is the ladder's own journal: one JSON line per `/implement` run, appended by
-step 4 of the `implement` skill. That step is an instruction in a prompt — nothing makes it happen
+`.construct/runs.jsonl` is the ladder's own journal: one JSON line per `/implement` run. Step 4 of
+the `implement` skill gives the record to [`construct-intake run-record`](#construct-run-record), and
+that command writes the line where no bus is wired; where one is, it appends a ladder run event to the
+bus and no line here. That step is an instruction in a prompt — nothing makes it happen
 and nothing notices when it does not — so the ledger is **L0** on the scale `doctor` reports: a
 record nobody is obliged to keep. Read it as a claim to be checked, never as a complete history of
 what ran. Decision 0003 records why it stops there.
@@ -2806,7 +2808,7 @@ next tick.
 
 ```bash
 construct-factory --mode window
-construct-factory --mode ghost-protocol [--hours <n>]
+construct-factory --mode ghost-protocol [--hours <n>] [--scope merge|merge+decisions]
 construct-factory --live <worker>
 construct-factory --shadow <worker>
 ```
@@ -2817,11 +2819,16 @@ construct-factory --shadow <worker>
 - **GHOST PROTOCOL**. Every worker is switched on, and the merge worker merges under the owner's
   window shard. The switch needs an unused owner word carrying the shard's term,
   `ghost-protocol <n>h` (`6h` without `--hours`), written with [`construct say`](#construct-say). It
-  uses that word, records a window shard of scope `merge` until the term ends, and switches; when
+  uses that word, records a window shard of scope `merge+decisions` until the term ends, and switches; when
   `bus/workers.json` cannot be written it revokes that shard and leaves the word unused. Without
   the word it switches nothing, exits `1` and prints the ready command,
   `construct say "ghost-protocol 6h" && construct-factory --mode ghost-protocol`. At the end of
   the term the supervisor switches the factory back to WINDOW on its next tick, with no command.
+
+  With `--scope merge` the shard covers merges only, and the owner word names that scope:
+  `construct say "ghost-protocol 6h merge" && construct-factory --mode ghost-protocol --scope merge`.
+  Neither word opens the other's shard: the one said for the other scope is refused and stays unused.
+  `--scope merge+decisions` is the same as no `--scope`.
 
 The mode is read from the workers switched on, not stored beside them: a set that matches neither
 mode, after switching one worker on or off by hand, is no mode. In both modes the launch worker
