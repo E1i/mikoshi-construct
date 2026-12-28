@@ -1,17 +1,21 @@
 import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
 import type { CardChainReads, PullRequestWatch } from '../../core/repositories/pull-request-observation-repository.js'
+import type { RecordedBeat } from '../../core/repositories/session-beat-repository.js'
 import type { OpenTaskStarts, TaskStartRepository } from '../../core/repositories/task-start-repository.js'
 import type { TaskStartDeps } from '../../ladder/brief-finish.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardChain } from '../../cli/card-chain.js'
 import { runSlot } from '../../cli/slot.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_STARTED, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ladder/task-start.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { netWatchBusOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -126,6 +130,18 @@ describe('the watch of GitHub and the start of a task are given a repository', (
     expect(netWatch.poll()).toMatchObject({ kind: 'ticked', reason: 'interval', written: 0 })
     expect(watch.events.map(event => event.type)).toEqual([PR_OBSERVED, MAIN_ADVANCED, BUS_PULSE, BUS_PULSE])
     expect(beats).toEqual([NETWATCH_SCRIPT, NETWATCH_SCRIPT])
+  })
+
+  it('the bus fake records the beat of a process as the real bus does', () => {
+    const beatOf = (record: typeof recordProcessHeartbeatOn | ReturnType<typeof netWatchBusOnFakeStore>['recordProcessBeat']): RecordedBeat[] => {
+      const beats: RecordedBeat[] = []
+      record({ append: () => true, recordBeat: beat => beats.push(beat) > 0 }, NOW.toISOString(), NETWATCH_SCRIPT)
+      return beats
+    }
+    const real = beatOf(recordProcessHeartbeatOn)
+
+    expect(real).toHaveLength(1)
+    expect(beatOf(netWatchBusOnFakeStore(DatabaseSync, Rejection).recordProcessBeat)).toEqual(real)
   })
 
   it('a poll GitHub fails is recorded as skipped and appends no snapshot', () => {

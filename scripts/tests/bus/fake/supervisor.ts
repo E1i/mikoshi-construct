@@ -33,7 +33,6 @@ import type { StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FakeCloseParts } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, FakeStoreProjections, RejectionClass } from './store.js'
 import { shardTermQuestion, unprovenHolderQuestion } from '../../../core/bus-questions.js'
-import { recordProcessHeartbeatOn } from '../../../supervisor/heartbeat.js'
 import { heartbeatBusOnFakeStore } from './cards.js'
 import { slicesOnFakeStore } from './contract.js'
 import { openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, shardReadsOnFakeStore } from './decisions.js'
@@ -159,7 +158,7 @@ export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: Rejec
     inTransaction: (db, work) => storeOf(db).within(work),
     heartbeats: { appendEvent, recordBeat: (db, beat) => storeOf(db).recordBeat(beat) },
     prClosed: (ts, closed, reopening = null) => prClosedAfter(reopening, ts, closed),
-    recordProcessBeat: recordProcessHeartbeatOn,
+    recordProcessBeat: (beats, ts, process) => void beats.recordBeat({ process, type: PROCESS_HEARTBEAT, ts, payload: { process } }),
     reopeningOf: db => pr => reopeningIn(storeOf(db), pr),
     pathsOfTheLastObservation: (previous, head) => {
       const seen = previous?.event
