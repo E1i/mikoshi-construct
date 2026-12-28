@@ -5,18 +5,30 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildCatalog, MAIN_TIP, rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { NEEDS_UPDATE } from '../../core/queue.js'
-import { CATALOG_REBUILD_FAILED, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { updateParts } from '../../supervisor/composition.js'
+import { buildCatalog, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
+import { Meter } from '../../ports/meter.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { catalogIn } from '../ci/catalog-in.js'
+import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+import { MERGE_NODE_WIRING } from './merge-detection.js'
+import { UPDATE_NODE_WIRING, updateCandidatesOf } from './update-detection.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { needsUpdate: NEEDS_UPDATE } = BUS_CONTRACT
+const CARDS = cardTransitionsOnTheFake()
+const NODE = { rejection: Rejection, supply: nodeSupplyOnFakeStore(CARDS, pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine } }
+const CATALOG_WATCH = { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: (db: DatabaseSync) => catalogIn(db).isEmpty(), changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) }
+const MERGE_WIRING = { ...NODE, catalog: CATALOG_WATCH, ...MERGE_NODE_WIRING, cards: CARDS, overlaps: benchOverlaps }
+const UPDATE_WIRING = { ...NODE, ...UPDATE_NODE_WIRING }
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const WORKER = 'scripts/nodes/merge/merge-worker.ts'
@@ -52,7 +64,7 @@ function bench(): MergeBench {
 function rebuildFromTheTree(made: MergeBench, refs: string[]): (ref: string) => void {
   return (ref) => {
     refs.push(ref)
-    writeCatalog(made.db, buildCatalog({ graph: TREE_OF_MAIN, testText: () => '', cards: [], briefs: [], journal: '' }))
+    catalogIn(made.db).write(buildCatalog({ graph: TREE_OF_MAIN, testText: () => '', cards: [], briefs: [], journal: '' }))
   }
 }
 
@@ -63,11 +75,11 @@ interface Wiring {
   env?: NodeJS.ProcessEnv
 }
 
-function nodeOf(made: MergeBench, wiring: Wiring = {}): MergeNode {
-  return new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: wiring.gitHub ?? made.gitHub.client, put: wiring.put ?? made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: wiring.env ?? {}, rebuildCatalog: wiring.rebuildCatalog })
+function nodeOf(made: MergeBench, wiring: Wiring = {}): MergeNodeOnFakeStore {
+  return new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: wiring.gitHub ?? made.gitHub.client, put: wiring.put ?? made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: wiring.env ?? {}, rebuildCatalog: wiring.rebuildCatalog })
 }
 
-async function once(node: MergeNode | UpdateNode): Promise<void> {
+async function once(node: MergeNodeOnFakeStore | UpdateNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -77,7 +89,7 @@ function catalogRows(made: MergeBench): Record<string, unknown>[] {
 }
 
 function aFullCatalog(made: MergeBench): void {
-  writeCatalog(made.db, { tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
+  catalogIn(made.db).write({ tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
 }
 
 function aPullRequestOf(made: MergeBench, files: string[]): void {
@@ -116,7 +128,7 @@ describe('the merge node keeps the check catalog', () => {
   it('a merge of the layer map rebuilds it', async () => {
     const made = bench()
     aFullCatalog(made)
-    aPullRequestOf(made, ['scripts/core/layer-map.json'])
+    aPullRequestOf(made, ['scripts/core/quality/layer-map.json'])
     const refs: string[] = []
 
     await once(nodeOf(made, { rebuildCatalog: rebuildFromTheTree(made, refs) }))
@@ -298,11 +310,11 @@ describe('a merge refused with a 405', () => {
     aFullCatalog(made)
     aPullRequestOf(made, [WORKER])
     const merge = nodeOf(made, { put: refusingTheFirstMerge(made, NOT_UP_TO_DATE) })
-    const update = new UpdateNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env: {} })
+    const update = new UpdateNodeOnFakeStore(UPDATE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env: {} })
 
     await once(merge)
 
-    expect(updateCandidates(made.db, made.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([970])
+    expect(updateCandidatesOf(made.db, made.clock.now().toISOString()).map(task => task.pr)).toEqual([970])
 
     await once(update)
     made.tick()
@@ -317,7 +329,7 @@ describe('a merge refused with a 405', () => {
     aFullCatalog(made)
     aPullRequestOf(made, [WORKER])
     const merge = nodeOf(made, { put: refusingTheFirstMerge(made, NOT_UP_TO_DATE), env: {} })
-    const update = new UpdateNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env: {} })
+    const update = new UpdateNodeOnFakeStore(UPDATE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env: {} })
 
     for (let round = 0; round < 2; round += 1) {
       await once(merge)

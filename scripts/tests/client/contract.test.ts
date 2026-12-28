@@ -6,20 +6,27 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { capabilitySandbox } from '../../../src/client-record.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
-import { cardCommand, launchArgv, shellWord } from '../../nodes/launch/launch-starter.js'
+import { launchArgv, shellWord } from '../../nodes/launch/launch-starter.js'
 import { parseSessionJournal } from '../../nodes/launch/session-journal.js'
-import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { WINDOW_MCP_CONFIG, WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
+import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { sessionEnv, witnessEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeArgv } from '../../window/loop.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from './claude-client.js'
 import { DEFAULT_CLAUDE } from './claude-window.js'
 
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const SESSION = 'sess-1573'
 const PROMPT = 'do the card'
 const ADD_DIR = '/reviews'
@@ -32,10 +39,8 @@ const WINDOW_FLAGS = ['--setting-sources', 'project,local', '--strict-mcp-config
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config']
 const CARD_TOOLS = ['--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands']
 const USER_INSTRUCTIONS_OFF = { autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')] }
-const REVIEW_SETTINGS = ['--settings', JSON.stringify(USER_INSTRUCTIONS_OFF)]
-
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
-const HEADLESS: SessionPolicy = { ...CLIENT_DEFAULT, mcpOff: true }
+const CLIENT_DEFAULT_CARD_SETTINGS = { ...USER_INSTRUCTIONS_OFF, sandbox: capabilitySandbox() }
+const REVIEW_SETTINGS = ['--settings', JSON.stringify(CLIENT_DEFAULT_CARD_SETTINGS)]
 
 const roots: string[] = []
 
@@ -87,9 +92,13 @@ function cardSettings(spot: Spot, writable: string[] = []): string[] {
   return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE], handoffWrite: null, codeMatrix: null }, writable), ...USER_INSTRUCTIONS_OFF })
 }
 
+function launchSettings(spot: Spot): string[] {
+  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf({ secondClientProbe: true }, spot.root)], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
+}
+
 function launchStartToday(spot: Spot): Captured {
-  const command = [cardCommand('claude'), ...cardSettings(spot).map(shellWord), ...CARD_TOOLS].join(' ')
-  const args = launchArgv({ command, treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(spot.root, 'report'), exit: path.join(spot.root, 'exit'), id: SESSION })
+  const command = ['claude', ...CARD_FLAGS, ...launchSettings(spot).map(shellWord), ...CARD_TOOLS].join(' ')
+  const args = launchArgv({ command, treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(spot.root, 'report'), exit: path.join(spot.root, 'exit') }, ['--strict-mcp-config', '-p', '--session-id', SESSION])
   return throughShell(spot, args, PROMPT)
 }
 
@@ -105,6 +114,7 @@ function ladderStartToday(spot: Spot): Captured {
       return 1
     },
     pgidOf: () => 1,
+    identityOf: (pid: number) => ({ pid, pgid: pid, lstart: 'now' }),
     uuid: () => SESSION,
     envOf: () => ({}),
     prompt: () => PROMPT,
@@ -125,7 +135,7 @@ function cardResumeToday(spot: Spot): Captured {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(claudeClient, busPath, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
   return spot.seen()
 }
 
@@ -133,25 +143,27 @@ function windowStartToday(spot: Spot, prompt: string | undefined): Captured {
   return throughShell(spot, claudeArgv(DEFAULT_CLAUDE, prompt), '')
 }
 
+type GoldenSpec = Partial<Omit<SessionSpec, 'policy'>> & { policy?: Partial<SessionPolicy> }
+
 interface Golden {
   label: string
   role: Role
   kind: SessionSpec['kind']
-  spec?: (spot: Spot) => Partial<SessionSpec>
+  spec?: (spot: Spot) => GoldenSpec
   today: (spot: Spot) => Captured
   literal: (spot: Spot) => string[]
   stdin: string | null
 }
 
-const GATED = (spot: Spot): Partial<SessionSpec> => ({ policy: { profile: 'sandboxed', gateCommands: [GATE], writePaths: [], mcpOff: true }, cwd: spot.root })
-const ANSWERING = (spot: Spot): Partial<SessionSpec> => ({ policy: { profile: 'sandboxed', gateCommands: [GATE], writePaths: [QUESTION], mcpOff: true }, cwd: spot.root, addDirs: [ADD_DIR] })
+const GATED = (spot: Spot): GoldenSpec => ({ policy: { profile: 'sandboxed', gateCommands: [GATE], writePaths: [], mcpOff: true }, cwd: spot.root })
+const ANSWERING = (spot: Spot): GoldenSpec => ({ policy: { profile: 'sandboxed', gateCommands: [GATE], writePaths: [QUESTION], mcpOff: true }, cwd: spot.root, addDirs: [ADD_DIR] })
 
 const GOLDENS: Golden[] = [
   {
     label: 'review start with no model',
     role: 'review',
     kind: 'start',
-    spec: () => ({ addDirs: [ADD_DIR], policy: HEADLESS }),
+    spec: () => ({ addDirs: [ADD_DIR] }),
     today: () => ({ args: [...REVIEW_SETTINGS, '--add-dir', ADD_DIR, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT], stdin: '' }),
     literal: () => [...REVIEW_SETTINGS, '--add-dir', ADD_DIR, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT],
     stdin: null,
@@ -160,7 +172,7 @@ const GOLDENS: Golden[] = [
     label: 'review start with its model',
     role: 'review',
     kind: 'start',
-    spec: () => ({ addDirs: [ADD_DIR], pick: { model: MODEL }, policy: HEADLESS }),
+    spec: () => ({ addDirs: [ADD_DIR], pick: { model: MODEL } }),
     today: () => ({ args: [...REVIEW_SETTINGS, '--add-dir', ADD_DIR, '--model', MODEL, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT], stdin: '' }),
     literal: () => [...REVIEW_SETTINGS, '--add-dir', ADD_DIR, '--model', MODEL, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT],
     stdin: null,
@@ -169,7 +181,7 @@ const GOLDENS: Golden[] = [
     label: 'review resume',
     role: 'review',
     kind: 'resume',
-    spec: () => ({ addDirs: [ADD_DIR], policy: HEADLESS }),
+    spec: () => ({ addDirs: [ADD_DIR] }),
     today: () => ({ args: [...REVIEW_SETTINGS, '--add-dir', ADD_DIR, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--resume', SESSION, PROMPT], stdin: '' }),
     literal: () => [...REVIEW_SETTINGS, '--add-dir', ADD_DIR, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--resume', SESSION, PROMPT],
     stdin: null,
@@ -198,7 +210,7 @@ const GOLDENS: Golden[] = [
     kind: 'start',
     spec: GATED,
     today: launchStartToday,
-    literal: spot => [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION],
+    literal: spot => [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION],
     stdin: PROMPT,
   },
   {
@@ -207,14 +219,13 @@ const GOLDENS: Golden[] = [
     kind: 'resume',
     spec: GATED,
     today: cardResumeToday,
-    literal: spot => [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT],
+    literal: spot => [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT],
     stdin: null,
   },
   {
     label: 'ladder start',
     role: 'ladder',
     kind: 'start',
-    spec: spot => ({ policy: CLIENT_DEFAULT, cwd: spot.root }),
     today: ladderStartToday,
     literal: () => [...CARD_FLAGS, '-p', '--session-id', SESSION],
     stdin: PROMPT,
@@ -232,7 +243,6 @@ const GOLDENS: Golden[] = [
     label: 'window start with a prompt',
     role: 'window',
     kind: 'start',
-    spec: () => ({ policy: CLIENT_DEFAULT }),
     today: spot => windowStartToday(spot, PROMPT),
     literal: () => [...WINDOW_FLAGS, PROMPT],
     stdin: null,
@@ -241,7 +251,7 @@ const GOLDENS: Golden[] = [
     label: 'window start with no prompt',
     role: 'window',
     kind: 'start',
-    spec: () => ({ policy: CLIENT_DEFAULT, prompt: '' }),
+    spec: () => ({ prompt: '' }),
     today: spot => windowStartToday(spot, undefined),
     literal: () => WINDOW_FLAGS,
     stdin: null,
@@ -249,7 +259,8 @@ const GOLDENS: Golden[] = [
 ]
 
 function specOf(golden: Golden, spot: Spot): SessionSpec {
-  return { kind: golden.kind, role: golden.role, session: SESSION, cwd: spot.root, prompt: PROMPT, addDirs: [], pick: { model: null }, policy: CLIENT_DEFAULT, ...golden.spec?.(spot) }
+  const { policy, ...spec } = golden.spec?.(spot) ?? {}
+  return { kind: golden.kind, role: golden.role, session: SESSION, cwd: spot.root, prompt: PROMPT, addDirs: [], pick: { model: null }, ...spec, policy: { ...policyOf(golden.role), ...policy } }
 }
 
 function invoked(spec: SessionSpec): Invocation {

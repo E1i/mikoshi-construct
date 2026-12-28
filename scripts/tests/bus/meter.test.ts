@@ -1,13 +1,22 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { mustWait, retryAfterSecondsIn } from '../../core/task-must-wait.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { BUDGET_SPENT_STATUS, ghApi } from '../../ports/github.js'
 import { DEFAULT_RETRY_AFTER_S, GitHubFailed, Meter, RateLimited } from '../../ports/meter.js'
-import { benchNetWatch } from './net-watch-bench.js'
+import { NetWatch } from '../../ports/netwatch.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { watchedOn } from './bound-netwatch.js'
+import { busOnFakeStore, mustWait, netWatchBusOnFakeStore, retryAfterSecondsIn } from './bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -62,7 +71,7 @@ describe('the meter over the gh port', () => {
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
     const start = new Date('2026-10-21T00:00:00.000Z')
-    const poll = benchNetWatch(db, ghApi('.', oneCallBudgetPort()), () => start).poll()
+    const poll = new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), ghApi('.', oneCallBudgetPort()), () => start, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord)).poll()
     expect(poll).toMatchObject({ kind: 'skipped', cause: 'rate-limited', until: new Date(start.getTime() + BUDGET_WINDOW_S * 1000).toISOString(), detail: `GitHub answered ${BUDGET_SPENT_STATUS}; retry after ${BUDGET_WINDOW_S} s` })
     db.close()
   })

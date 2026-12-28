@@ -4,11 +4,15 @@
   "path": "templates/attach/earlier-carriers.json",
   "rebuild": [
     "exec",
+    "node",
+    "--import",
     "tsx",
     "scripts/attach/earlier-carriers.ts"
   ],
   "check": [
     "exec",
+    "node",
+    "--import",
     "tsx",
     "scripts/attach/earlier-carriers.ts",
     "--check"

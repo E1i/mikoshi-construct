@@ -1,8 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events.js'
+import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events/events.js'
 import type { ParkedTask } from './parking.js'
-import { GENERATED_FILES } from '../../scripts/core/factory-paths.js'
-import { isLayerEntry, isTestScope, layerNamedBy, pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
+import { GENERATED_FILES } from '../../scripts/core/layout/factory-paths.js'
+import { createdPaths, isLayerEntry, isTestScope, layerNamedBy, pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
 import { runsFieldOf } from './witness-fields.js'
 
 export interface CardEvent {
@@ -24,6 +23,8 @@ export interface SliceParent {
   of: number
 }
 
+export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
+export const INTAKE_ACTOR_PREFIX = 'worker:intake:'
 export const UNCLEAR_PREFIX = 'unclear: '
 export const WITNESSES_HEADING = 'Witnesses:'
 export const COVERING_REASON = 'a test that imports a touched file, directly or through other modules, follows the touches: the rule in src/card/covering-tests.ts'
@@ -126,8 +127,16 @@ export function isLaneFolder(name: string): boolean {
   return LANE_FOLDER.test(name)
 }
 
-export function pathsNamedOutside(parked: ParkedTask, text: string): string[] {
-  return pathsOutside(parked.task.touches, parked.creates, pathsIn(text)).filter(named => named !== GENERATED_FILES.factory.path)
+const DIRECTORY_SUFFIX = '/'
+
+function directoryHeldByTouches(named: string, reach: readonly string[]): boolean {
+  return named.endsWith(DIRECTORY_SUFFIX) && reach.some(entry => entry.startsWith(named) && entry.length > named.length)
+}
+
+export function pathsNamedOutside(parked: ParkedTask, named: string | readonly string[]): string[] {
+  const reach = [...parked.task.touches, ...createdPaths(parked.creates)]
+  return pathsOutside(parked.task.touches, parked.creates, typeof named === 'string' ? pathsIn(named) : named.filter(file => file !== ''))
+    .filter(file => file !== GENERATED_FILES.factory.path && !directoryHeldByTouches(file, reach))
 }
 
 const DECISIONS_OF_KIND: Record<Kind, readonly Decision[]> = { implement: ['owner', 'auto'], probe: ['none'] }
@@ -257,16 +266,11 @@ export function parseCard(text: string, milestones?: readonly string[]): ParsedC
   return { kind: 'card', card: { id: Number(id), name, kind, milestone, size, contour, decision, depends, blocks, line } }
 }
 
-function blocksOfCardLine(line: unknown): string | null {
+export function blocksJsonOfLine(line: unknown): string | null {
   if (typeof line !== 'string')
     return null
   const parsed = parseCard(line)
   return parsed.kind === 'card' ? JSON.stringify(parsed.card.blocks) : null
-}
-
-export function registerCardFunctions(db: DatabaseSync, blocks: string): DatabaseSync {
-  db.function(blocks, { deterministic: true }, blocksOfCardLine)
-  return db
 }
 
 export function readBodyCard(body: string): ParsedCard {

@@ -44,7 +44,7 @@ function repositoryCopy(): string {
 }
 
 function generatedSurface(root: string): string {
-  execFileSync(process.execPath, [path.join(root, 'node_modules/tsx/dist/cli.mjs'), path.join(root, 'scripts/contract/update.ts')], { cwd: root, stdio: 'ignore' })
+  execFileSync(process.execPath, ['--import', import.meta.resolve('tsx'), path.join(root, 'scripts/contract/update.ts')], { cwd: root, stdio: 'ignore' })
   return readFileSync(path.join(root, 'contract/surface.json'), 'utf8')
 }
 

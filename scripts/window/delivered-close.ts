@@ -1,4 +1,4 @@
-import { CARD_CLOSED, CARD_VERIFIED } from '../core/events.js'
+import { CARD_CLOSED, CARD_VERIFIED } from '../core/events/events.js'
 
 export const DELIVERED_KIND = 'close-delivered'
 export const MERGED_PR_STATE = 'merged'

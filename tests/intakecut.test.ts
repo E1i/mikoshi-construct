@@ -2,15 +2,18 @@ import type { IntakeOptions, IntakeResult } from '../src/commands/intake/index.j
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busCardEvents } from '../scripts/intake/bus-intake.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { Rejection } from '../scripts/core/events/stored-event.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busCardEvents } from '../scripts/tests/bus/intake-on-fake.js'
+import { projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { parseCard } from '../src/card/grammar.js'
-import { witnessDowngrades } from '../src/commands/intake/admit.js'
+import { witnessDowngrades } from '../src/commands/intake/admit-witnesses.js'
 import { parseDraft } from '../src/commands/intake/draft.js'
 import { runIntake } from '../src/commands/intake/index.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
@@ -36,7 +39,7 @@ function intake(root: string, draft: unknown, files: Record<string, string>, opt
     writeFileSync(path.join(repo, file), text)
   }
   const draftFile = path.join(root, 'draft.json')
-  writeFileSync(draftFile, JSON.stringify(draft))
+  writeFileSync(draftFile, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', ...(draft as object) }))
   return runIntake({ draft: draftFile, taken: '-', parking: path.join(root, 'parking'), parkingRoot: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: true, readStdin: () => '1', ...options })
 }
 
@@ -82,11 +85,11 @@ describe('intake cuts cards that run without window edits', () => {
   })
 
   it('the witness kind is a field, not the phrase red on main', () => {
-    const parsed = parseDraft(JSON.stringify({ cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`pnpm exec vitest run tests/a.test.ts` exits 0', kind: 'acceptance' }, '`pnpm exec vitest run tests/b.test.ts` exits 0'] })] }))
+    const parsed = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`pnpm exec vitest run tests/a.test.ts` exits 0', kind: 'acceptance' }, '`pnpm exec vitest run tests/b.test.ts` exits 0'] })] }))
     if (parsed.kind !== 'draft')
       throw new Error(parsed.reasons.join('; '))
     expect(parsed.cards[0]!.witnesses).toEqual(['`pnpm exec vitest run tests/a.test.ts` exits 0 · acceptance', '`pnpm exec vitest run tests/b.test.ts` exits 0'])
-    expect(parseDraft(JSON.stringify({ cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`x`', kind: 'red' }] })] })).kind).toBe('refused')
+    expect(parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`x`', kind: 'red' }] })] })).kind).toBe('refused')
 
     const acceptance = '`pnpm exec vitest run tests/a.test.ts` exits 0 · acceptance'
     const invariant = '`pnpm exec vitest run tests/a.test.ts` exits 0 · invariant'
@@ -104,7 +107,7 @@ describe('intake cuts cards that run without window edits', () => {
     const result = intake(root, draft, files, { events: busCardEvents(db, 's1') })
     if (result.status !== 'written')
       throw new Error(detail(result))
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     const ids = result.cards.map(each => each.id)
     expect(db.prepare('SELECT plan_id, state, plan_file FROM plans').all()).toEqual([{ plan_id: 'p1', state: 'open', plan_file: path.join(root, 'repo', 'docs/plan.md') }])
     expect(db.prepare('SELECT card_id, release FROM card_releases ORDER BY card_id').all()).toEqual(ids.map(card_id => ({ card_id, release: 'p1' })))

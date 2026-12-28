@@ -3,16 +3,19 @@ import type { DecisionRow } from '../../policy/decisions/decisions.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ownerAllowed } from '../../../src/commands/intake/admit.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { parseDecisions, projectDecisions } from '../../policy/decisions/decisions.js'
-import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
-import { decisionsSettler } from '../../policy/decisions/projection.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { BusDecisions, decisionsSettler, recordDecision } from '../bus/decisions-on.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CONCEPT = CONCEPTS.find(concept => concept.id === 'owner-decisions')!
@@ -22,10 +25,7 @@ interface Carrier {
   reason: string
 }
 
-const CARRIERS: readonly Carrier[] = [
-  { path: 'scripts/core/bus-path.ts', reason: 'names the file of the projection beside the bus; the folder imports the name from here' },
-  { path: 'scripts/core/inbox.ts', reason: 'the inbox closes a wait a later decision answers; moves to decisionAnswersTheStop in a later slice of P2' },
-]
+const CARRIERS: readonly Carrier[] = []
 
 const roots: string[] = []
 
@@ -82,12 +82,12 @@ describe('the decisions seal', () => {
     writeFileSync(file, `# Owner decisions\n\n- D-7 · 2026-11-11 — [owner] ${ALLOWANCE} · card #80 · decisions:add\n`)
     const db = openBus(bus)
     try {
-      decisionsSettler(db, file, () => AT, busProjections(), DECISION_EVENT_READS)()
+      decisionsSettler(db, file, () => AT, projectionsOnTheFake(), DECISION_EVENT_READS)()
       const decisions = new BusDecisions(db)
       expect(decisions.inForce()).toEqual([])
       expect(ownerAllowed(decisions, 80, [WITNESS], [WITNESS])).toBe(false)
-      recordDecision(db, { ts: AT.toISOString(), decisionId: 8, text: `[owner] ${ALLOWANCE}`, cards: [80] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: AT.toISOString(), decisionId: 8, text: `[owner] ${ALLOWANCE}`, cards: [80] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(ownerAllowed(decisions, 80, [WITNESS], [WITNESS])).toBe(true)
     }
     finally {
@@ -95,17 +95,15 @@ describe('the decisions seal', () => {
     }
   })
 
-  it('a rebuild does not duplicate a line between the file and the archive', () => {
+  it('a rebuild writes the line of a row once, and a line whose words the table does not hold is replaced', () => {
     const line = '- D-342 · 2026-11-01 — [owner] keep the duplicate out · decisions:add'
-    const row: DecisionRow = { number: 342, text: '[owner] keep the duplicate out', cards: [], until: null, inForce: true, written: true, recordedAt: '2026-11-01T00:00:00.000Z', supersededBy: null }
-    const archiveHeader = '# Owner decisions — archive\n\n'
-    const spent = Array.from({ length: 341 }, (_, index) => `- D-${index + 1} · 2026-10-01 — [owner] spent word ${index + 1} · decisions:add\n`).join('')
-    const projected = projectDecisions([row], `# Owner decisions\n\n${line}\n`, `${archiveHeader}${spent}${line}\n`, archiveHeader)
-    const held = [projected.file, projected.archive].flatMap(text => parseDecisions(text).decisions).filter(decision => decision.number === 342)
-    expect(held).toHaveLength(1)
-    expect(parseDecisions(projected.file).decisions.map(decision => decision.number)).toEqual([342])
+    const row: DecisionRow = { number: 342, text: '[owner] keep the duplicate out', cards: [], release: null, standing: false, until: null, written: true, recordedAt: '2026-11-01T00:00:00.000Z' }
     const older = '- D-342 · 2026-09-01 — [owner] an older word under a reused number · decisions:add'
-    const reused = projectDecisions([row], `# Owner decisions\n\n${line}\n`, `${archiveHeader}${spent}${older}\n${line}\n`, archiveHeader)
-    expect(reused.archive.split('\n')).toContain(older)
+    const spent = '- D-7 · 2026-10-01 — [owner] a spent word · decisions:add'
+    for (const held of [[line], [spent, line], [spent, older]]) {
+      const projected = projectDecisions([row], `# Owner decisions\n\n${held.join('\n')}\n`)
+      expect(projected.refusals).toEqual([])
+      expect(parseDecisions(projected.file).decisions.map(decision => [decision.number, decision.body])).toEqual([[342, '[owner] keep the duplicate out']])
+    }
   })
 })

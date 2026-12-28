@@ -1,10 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { HoldBus, StoredEvent } from './requests/reach.js'
 import { answersWithdrawnByAClosedHoldOn, CARD_HELD, CARD_RELEASED, holdLayersOn, PR_OBSERVED, QUEUE_ACTOR, queueAgainOn } from './requests/reach.js'
 
 export const TAKEOVER_PUSH = 'takeover-push'
 
-export type PushFold = (db: DatabaseSync, event: StoredEvent) => void
+export type PushFold<Connection> = (connection: Connection, event: StoredEvent) => void
 
 export interface HeldSlice {
   id: number
@@ -20,9 +19,9 @@ export interface HoldReader {
   where: (filter: { card: number, from?: number }) => CardSlices
 }
 
-export type HoldReaderOf = (db: DatabaseSync) => HoldReader
+export type HoldReaderOf<Connection> = (connection: Connection) => HoldReader
 
-export type HoldBusOf = (db: DatabaseSync) => HoldBus
+export type HoldBusOf<Connection> = (connection: Connection) => HoldBus
 
 function headBefore(read: HoldReader, cardId: number, before: number): string | null {
   return read.where({ card: cardId }).slice(PR_OBSERVED, []).filter(seen => seen.id < before && seen.head !== null).at(-1)?.head ?? null
@@ -60,13 +59,13 @@ export function releaseTakeoverOnPush(holds: HoldBus, read: HoldReader, event: S
   return withdrawn.map(task => task.task_key)
 }
 
-function releasingAfter(fold: PushFold | undefined, readerOf: HoldReaderOf, holdsOf: HoldBusOf): PushFold {
-  return (db, event) => {
-    fold?.(db, event)
-    releaseTakeoverOnPush(holdsOf(db), readerOf(db), event)
+function releasingAfter<Connection>(fold: PushFold<Connection> | undefined, readerOf: HoldReaderOf<Connection>, holdsOf: HoldBusOf<Connection>): PushFold<Connection> {
+  return (connection, event) => {
+    fold?.(connection, event)
+    releaseTakeoverOnPush(holdsOf(connection), readerOf(connection), event)
   }
 }
 
-export function releasingTakeoverOnPush<F extends PushFold>(folds: Readonly<Record<string, F>>, pushes: readonly string[], readerOf: HoldReaderOf, holdsOf: HoldBusOf): Record<string, PushFold> {
+export function releasingTakeoverOnPush<Connection>(folds: Readonly<Record<string, PushFold<Connection>>>, pushes: readonly string[], readerOf: HoldReaderOf<Connection>, holdsOf: HoldBusOf<Connection>): Record<string, PushFold<Connection>> {
   return { ...folds, ...Object.fromEntries(pushes.map(type => [type, releasingAfter(folds[type], readerOf, holdsOf)])) }
 }

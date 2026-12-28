@@ -7,9 +7,9 @@ import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const PLAYWRIGHT_CORE = 'playwright-core@1.62.1'
-const EXIT_HOLDS = 0
-const EXIT_FALSE = 1
-const EXIT_UNOBSERVED = 127
+export const EXIT_HOLDS = 0
+export const EXIT_FALSE = 1
+export const EXIT_UNOBSERVED = 127
 const DEFAULT_WIDTHS = [375, 768, 1280]
 const VIEWPORT_HEIGHT = 800
 const SUBPIXEL_TOLERANCE = 0.01
@@ -211,7 +211,7 @@ export function parseArguments(argv) {
   return { ...options, widths: options.widths.length === 0 ? DEFAULT_WIDTHS : options.widths }
 }
 
-function freePort() {
+export function freePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer()
     probe.once('error', reject)
@@ -240,7 +240,7 @@ function answers(port) {
   })
 }
 
-function startServer(command, port) {
+export function startServer(command, port) {
   const child = spawn(command.replaceAll('{port}', String(port)), { shell: true, detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PORT: String(port) } })
   const server = { child, exit: undefined, stderr: '' }
   child.stderr.on('data', (chunk) => {
@@ -255,7 +255,7 @@ function startServer(command, port) {
   return server
 }
 
-async function waitUntilReady(server, port, timeoutSeconds) {
+export async function waitUntilReady(server, port, timeoutSeconds) {
   const deadline = Date.now() + timeoutSeconds * 1000
   while (Date.now() < deadline) {
     if (server.exit !== undefined)
@@ -274,7 +274,7 @@ function signalGroup(server, signal) {
   catch {}
 }
 
-async function stopServer(server) {
+export async function stopServer(server) {
   if (server.exit === undefined) {
     signalGroup(server, 'SIGTERM')
     const deadline = Date.now() + STOP_GRACE_MS
@@ -294,7 +294,7 @@ async function loadChromium() {
   return library.chromium
 }
 
-async function launchChrome() {
+export async function launchChrome() {
   const chromium = await loadChromium()
   try {
     return await chromium.launch({ channel: 'chrome' })

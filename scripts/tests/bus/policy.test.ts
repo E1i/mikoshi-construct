@@ -2,13 +2,18 @@ import type { CloseFacts, MergeFacts } from '../../policy/policy.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
-import { GENERATED_PATHS } from '../../core/generated-files.js'
-import { recordDecision } from '../../policy/decisions/index.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { GENERATED_PATHS } from '../../core/layout/generated-files.js'
 import { closePolicy, mergePolicy, MERGES_UNDER_A_SHARD, OWNER_MERGES_RULES } from '../../policy/policy.js'
+import { decisionEventReadsOnFakeStore } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { cardBody } from './github-fake.js'
 import { liveBench, ownerInbox } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const D77 = [
@@ -19,7 +24,7 @@ const D77 = [
 function underDecisions(decisions: readonly { decisionId: number, text: string }[]): MergeBench {
   const bench = liveBench()
   for (const decision of decisions)
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), ...decision, cards: [] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), ...decision, cards: [] }, DECISION_EVENT_READS)
   return bench
 }
 
@@ -309,6 +314,21 @@ describe('the merge policy', () => {
     expect(GENERATED_PATHS).toContain('contract/factory.json')
     expect(mergePolicy(facts({ files: ['contract/factory.json'], patched: [{ filename: 'contract/factory.json', patch }] }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
     expect(mergePolicy(facts({ files: ['contract/factory.json'], patched: [{ filename: 'contract/factory.json', patch: '@@ -1 +1,2 @@\n x\n+execFileSync(\'pnpm\')' }] }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
+  })
+
+  it('a generated factory part whose CardGrant text names excludedCommands is judged by its source, and a source that adds a command stays the owner\'s', () => {
+    const part = 'contract/factory/ports.modules~c.jsonl'
+    const cardGrant = '+{"key":"scripts/ports/card-grants.ts","value":{"types":{"CardGrant":"interface CardGrant { card: number; allow: readonly string[]; excludedCommands: readonly string[]; }"}}}'
+    const patched = [
+      { filename: part, patch: `@@ -0,0 +1 @@\n${cardGrant}`, additions: 1 },
+      { filename: 'contract/factory/files.entries~+7e.jsonl', additions: 50 },
+      { filename: 'scripts/contract/factory/by-concept.ts', patch: '@@ -0,0 +1 @@\n+export const CONCEPT_FILE_SUFFIX = \'.json\'', additions: 1 },
+    ]
+    expect(mergePolicy(facts({ files: patched.map(file => file.filename), patched }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
+    const sourceAddsACommand = [...patched, { filename: 'scripts/contract/factory/spawner.ts', patch: '@@ -0,0 +1,2 @@\n+import { execFileSync } from \'node:child_process\'\n+execFileSync(\'gh\')', additions: 2 }]
+    expect(mergePolicy(facts({ files: sourceAddsACommand.map(file => file.filename), patched: sourceAddsACommand }))).toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
+    const composition = [{ filename: 'architecture/composition/init.yaml', patch: '@@ -1 +1,2 @@\n x\n+excludedCommands: [gh]', additions: 1 }]
+    expect(mergePolicy(facts({ files: ['scripts/a.ts', 'architecture/composition/init.yaml'], patched: composition }))).toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
   })
 
   it('the word excludedCommands in a context line with an added line outside its array stays auto', () => {

@@ -1,32 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusEvent, WaitLiftKind } from '../../core/db.js'
-import type { EventRow } from '../../core/events-query.js'
-import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
+import type { WaitLift, WaitLiftKind } from '../../core/events/stored-event.js'
+import type { BusAfterFailure, BusDelay, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusOwnerAsk } from '../../core/ports/bus-contract.js'
+import type { UpdateRepository } from '../../core/repositories/update-repository.js'
 import type { CardFields } from '../../intake/card-contract.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { CommandResult, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeMain } from '../../ports/main-merge.js'
 import type { VerdictOnHead } from '../../ports/snapshot.js'
 import type { TechnicalReason } from '../review/record-verdict.js'
-import type { UpdateSourceParts } from './update-candidates.js'
+import type { Lease } from './update-candidates.js'
 import { Buffer } from 'node:buffer'
-import { busCardReads } from '../../core/bus-readings.js'
-import { NOT_MINE, notMine } from '../../core/card-automaton.js'
-import { pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, openBusWait } from '../../core/db.js'
-import { messageOf } from '../../core/errors.js'
-import { ofPr as eventsOfPr } from '../../core/events-query.js'
-import { CI_RERUN_REQUESTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, QUESTION_OWNER, REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
-import { assertHeld, completeTask, failTask, releaseTask, StaleLease } from '../../core/lease.js'
-import { rerunDueOn } from '../../core/observations.js'
-import { ofPr } from '../../core/pr-readings.js'
-import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
-import { COMPLETED, keyOf, MERGE_REFUSED } from '../../core/queue.js'
-import { cardContract } from '../../intake/card-contract.js'
+import { NOT_MINE, notMine } from '../../core/card/card-automaton.js'
+import { CI_RERUN_REQUESTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, QUESTION_OWNER, REVIEW_RECORDED, UPDATE_DONE } from '../../core/events/events.js'
+import { messageOf } from '../../core/layout/errors.js'
+import { growthQuestion } from '../../core/ports/bus-questions.js'
+import { KEPT_BY_PUSH_POLICY } from '../../core/rules/push-policy.js'
 import { growthAskedBefore } from '../../policy/derived-files.js'
-import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
+import { COMPLETED_RUN, rerunFailedJobsEndpoint, RUN_NOT_ENDED, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { conflictingCardOf } from '../../ports/main-merge.js'
 import { Meter } from '../../ports/meter.js'
@@ -38,6 +28,7 @@ export const UPDATED_STATUS = 202
 export const STALE_HEAD_ON_UPDATE = 422
 export const HEAD_READS = 5
 export const RERUN_ACCEPTED = 201
+export const RUN_RECHECK_MS = 2 * 60_000
 const RERUN_CONCLUSIONS: ReadonlySet<unknown> = new Set([CANCELLED, 'failure', 'timed_out'])
 const FILES_PAGE = 100
 const REPO = 'repos/{owner}/{repo}'
@@ -83,7 +74,7 @@ export interface DerivedHold {
 
 export type DerivedHolds = (cardId: number, scope: { touches: readonly string[], creates: readonly string[] }, files: readonly string[]) => DerivedHold | null
 
-export type UpdateTechnicalReason = TechnicalReason | 'not_mergeable' | 'not_behind' | 'wrong_base' | typeof MERGE_REFUSED | typeof NOT_MINE | typeof KEPT_BY_PUSH_POLICY | typeof DERIVED_REFUSED
+export type UpdateTechnicalReason = TechnicalReason | 'not_mergeable' | 'not_behind' | 'wrong_base' | UpdateRepository['mergeRefused'] | typeof NOT_MINE | typeof KEPT_BY_PUSH_POLICY | typeof DERIVED_REFUSED
 
 export interface UpdateDenial {
   kind: 'technical'
@@ -95,10 +86,11 @@ export type Carry = ({ carried: VerdictOnHead, rules_version: number | null } | 
 
 export type UpdateOutcome
   = | { kind: 'updated', taskKey: string, from: string, to: string | null, carry: Carry }
-    | { kind: 'denied', taskKey: string, denial: UpdateDenial, next: AfterFailure | typeof COMPLETED }
+    | { kind: 'denied', taskKey: string, denial: UpdateDenial, next: BusAfterFailure | UpdateRepository['completed'] }
     | { kind: 'stopped', taskKey: string, reason: typeof QUESTION_OWNER, detail: string }
     | { kind: 'fenced', taskKey: string }
     | { kind: 'rerun', taskKey: string, requested: boolean, detail: string }
+    | { kind: 'waiting', taskKey: string, reason: typeof RUN_NOT_ENDED, until: string, detail: string }
 
 export interface RerunRequest {
   requested: boolean
@@ -106,21 +98,45 @@ export interface RerunRequest {
   runs: number[]
 }
 
-export interface UpdateParts {
-  db: DatabaseSync
-  cards: CardTransitions
+interface RunsNotEnded {
+  notEnded: string
+}
+
+export interface UpdateCards {
+  contractOf: (cardId: number) => CardFields | null
+  closedWaitIds: () => string[]
+  closedWaitTextsOf: (cardId: number) => string[]
+  pathsOutsideTheBody: (cardId: number, named: string) => string[]
+}
+
+export interface UpdateTasks {
+  assertHeld: (lease: Lease) => void
+  complete: (ts: string, lease: Lease, outcome: BusEventDraft[]) => void
+  fail: (ts: string, lease: Lease, failure: BusFailure, context: BusEventDraft[]) => BusAfterFailure
+  release: (ts: string, lease: Lease, reason: string, context: BusEventDraft[]) => void
+  wait: (ts: string, lease: Lease, wait: BusDelay) => void
+  append: (event: BusEventDraft) => boolean
+  openOwnerWait: (closedWaits: readonly string[], ts: string, actor: string, ask: Omit<BusOwnerAsk, 'need'> & { need: 'decision', lift: WaitLift }) => string
+  isStaleLease: (error: unknown) => boolean
+}
+
+export interface UpdateRepositories {
+  repository: UpdateRepository
+  cards: UpdateCards
+  tasks: UpdateTasks
+}
+
+export interface UpdateParts extends UpdateRepositories {
   gitHub: GitHub
   put: GitHubPut
   publish: StatusPublisher
   clock: () => Date
   settle: () => void
-  silentMs: number
   pushPolicy?: () => PushPolicy
   mergeMain?: MergeMain
   post?: GitHubPut
   thresholds?: (cardId: number) => readonly ThresholdSet[]
   derived?: DerivedHolds
-  source: UpdateSourceParts
 }
 
 export interface ManualUpdate {
@@ -137,22 +153,22 @@ export interface RecordedVerdict {
   rulesVersion: number | null
 }
 
-function recordsAVerdictOn(head: string): (row: EventRow) => boolean {
+function recordsAVerdictOn(head: string): (row: BusEventRow) => boolean {
   return row => row.type === REVIEW_RECORDED ? row.head === head : row.data?.to === head && row.data.carried !== undefined && row.data.carried !== null
 }
 
-export function recordedVerdictOn(db: DatabaseSync, pr: number, head: string): RecordedVerdict | null {
-  const row = eventsOfPr(db, pr, { types: [REVIEW_RECORDED, UPDATE_DONE], newestFirst: true }).find(recordsAVerdictOn(head))
+export function recordedVerdictOn(eventsOf: (query: BusEventsQuery) => BusEventRow[], pr: number, head: string): RecordedVerdict | null {
+  const row = eventsOf({ types: [REVIEW_RECORDED, UPDATE_DONE], pr, newestFirst: true }).find(recordsAVerdictOn(head))
   if (row === undefined)
     return null
-  const payload = JSON.parse(row.payload) as { verdict?: unknown, carried?: unknown, rules_version?: unknown }
+  const payload = row.data ?? {}
   const verdict = row.type === REVIEW_RECORDED ? payload.verdict : payload.carried
   return typeof verdict === 'string' ? { verdict, rulesVersion: typeof payload.rules_version === 'number' ? payload.rules_version : null } : null
 }
 
 export const MANUAL_UPDATE_WHY = 'a manual update-branch the window checked clean'
 
-export function manualUpdateDone(update: ManualUpdate): BusEvent {
+export function manualUpdateDone(update: ManualUpdate): BusEventDraft {
   const { from, to } = update
   return { ts: update.ts, type: UPDATE_DONE, actor: `worker:update:${update.session}`, cardId: update.cardId, pr: update.pr, head: from, dedupeKey: `${UPDATE_DONE}:manual:${update.pr}:${from}:${to}`, payload: { from, to, carried: null, why: MANUAL_UPDATE_WHY, clean: true }, legacy: false }
 }
@@ -186,7 +202,7 @@ interface Before {
 type Checked = { kind: 'ready', before: Before } | { kind: 'conflicting' } | { kind: 'denied', denial: UpdateDenial }
 
 const WAIT_REASONS: ReadonlySet<UpdateTechnicalReason> = new Set(['not_mergeable'])
-const WITHDRAWN_REASONS: ReadonlySet<UpdateTechnicalReason> = new Set([NOT_MINE, KEPT_BY_PUSH_POLICY, MERGE_REFUSED, DERIVED_REFUSED])
+const WITHDRAWN_REASONS: ReadonlySet<UpdateTechnicalReason> = new Set([NOT_MINE, KEPT_BY_PUSH_POLICY, DERIVED_REFUSED])
 
 function insideTheTouchesLine(lease: Lease, files: readonly string[]): string {
   return `pull request #${lease.pr} conflicts with ${MAIN_BRANCH} at ${lease.head} inside the card's own touches: ${files.join(', ')}; the conflict is the card's own (D-441, Q267), so it goes to the answer session to merge ${MAIN_BRANCH} keeping both sides, not to the owner`
@@ -245,10 +261,10 @@ export class UpdateExecutor {
 
   update(lease: Lease): UpdateOutcome {
     try {
-      assertHeld(this.parts.db, lease)
+      this.parts.tasks.assertHeld(lease)
       if (this.parts.pushPolicy?.() === 'none')
         return this.denied(lease, this.rerunRefused(lease, technical(KEPT_BY_PUSH_POLICY, `push policy none: the bus does not update #${lease.pr}`)))
-      const card = cardContract(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)), lease.cardId)
+      const card = this.parts.cards.contractOf(lease.cardId)
       const foreign = notMine(card, 'update')
       if (foreign !== null)
         return this.denied(lease, this.rerunRefused(lease, technical(NOT_MINE, foreign)))
@@ -276,7 +292,7 @@ export class UpdateExecutor {
       return this.updated(lease, checked.before)
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (this.parts.tasks.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       throw error
     }
@@ -293,21 +309,20 @@ export class UpdateExecutor {
       return this.denied(lease, technical('github_error', messageOf(error)))
     }
     const hold = this.parts.derived(lease.cardId, card, files)
-    if (hold === null || (hold.kind === 'grown' && growthAskedBefore(hold.detail, cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitTextsOf(lease.cardId))))
+    if (hold === null || (hold.kind === 'grown' && growthAskedBefore(hold.detail, this.parts.cards.closedWaitTextsOf(lease.cardId))))
       return null
     const detail = `pull request #${lease.pr} at ${lease.head}: ${hold.detail}`
     return hold.kind === 'refused' ? this.denied(lease, technical(DERIVED_REFUSED, detail)) : this.grownForTheOwner(lease, detail)
   }
 
   private grownForTheOwner(lease: Lease, detail: string): UpdateOutcome {
-    const ts = this.ts()
-    openBusWait(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitIds(), ts, lease.actor, { need: 'decision', text: `card #${lease.cardId}, ${detail}`, card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: { on: GROWTH_LIFTS, ...(lease.head === null ? {} : { head: lease.head }) } })
-    completeTask(this.parts.db, this.parts.cards, ts, lease, [])
+    this.parts.tasks.openOwnerWait(this.parts.cards.closedWaitIds(), this.ts(), lease.actor, { need: 'decision', question: growthQuestion(lease.cardId, `card #${lease.cardId}, ${detail}`), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: { on: GROWTH_LIFTS, ...(lease.head === null ? {} : { head: lease.head }) } })
+    this.parts.tasks.complete(this.ts(), lease, [])
     return { kind: 'stopped', taskKey: lease.taskKey, reason: QUESTION_OWNER, detail }
   }
 
   private noLongerDue(lease: Lease): UpdateDenial | null {
-    if (updateCandidates(this.parts.db, this.ts(), this.parts.source).some(task => keyOf(task) === lease.taskKey))
+    if (updateCandidates(this.parts.repository, this.ts()).some(task => this.parts.repository.keyOf(task) === lease.taskKey))
       return null
     return technical('not_behind', `${lease.taskKey} is no longer an update candidate: #${lease.pr} is not the turn of its group, or nothing it needs an update for holds any more`)
   }
@@ -348,22 +363,22 @@ export class UpdateExecutor {
   }
 
   private done(lease: Lease, to: string | null, carry: Carry): UpdateOutcome {
-    const event: BusEvent = { ts: this.ts(), type: UPDATE_DONE, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${UPDATE_DONE}:${lease.taskKey}`, payload: { from: lease.head, to, ...carry, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [event])
+    const event: BusEventDraft = { ts: this.ts(), type: UPDATE_DONE, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${UPDATE_DONE}:${lease.taskKey}`, payload: { from: lease.head, to, ...carry, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false }
+    this.parts.tasks.complete(this.ts(), lease, [event])
     return { kind: 'updated', taskKey: lease.taskKey, from: lease.head!, to, carry }
   }
 
   private rerunDue(lease: Lease): boolean {
-    return lease.pr !== null && lease.head !== null && rerunDueOn(this.parts.db, ofPr(this.parts.db, lease.pr), lease.head)
+    return lease.pr !== null && lease.head !== null && this.parts.repository.rerunDueOn(this.parts.repository.prByNumber(lease.pr), lease.head)
   }
 
-  private rerunEvent(lease: Lease, request: RerunRequest): BusEvent {
+  private rerunEvent(lease: Lease, request: RerunRequest): BusEventDraft {
     return { ts: this.ts(), type: CI_RERUN_REQUESTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CI_RERUN_REQUESTED}:${lease.pr}:${lease.head}`, payload: { ...request, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false }
   }
 
   private rerunRefused(lease: Lease, denial: UpdateDenial): UpdateDenial {
     if (this.rerunDue(lease))
-      appendEvent(this.parts.db, this.rerunEvent(lease, { requested: false, detail: `no re-run of the cancelled jobs: ${denial.detail}`, runs: [] }))
+      this.parts.tasks.append(this.rerunEvent(lease, { requested: false, detail: `no re-run of the cancelled jobs: ${denial.detail}`, runs: [] }))
     return denial
   }
 
@@ -371,32 +386,44 @@ export class UpdateExecutor {
     if (!this.rerunDue(lease))
       return null
     const request = this.rerunRequest(lease)
+    if ('notEnded' in request)
+      return this.waitsForTheRun(lease, request.notEnded)
     const event = this.rerunEvent(lease, request)
     if (this.conflictingAt(lease)) {
-      appendEvent(this.parts.db, event)
+      this.parts.tasks.append(event)
       return null
     }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [event])
+    this.parts.tasks.complete(this.ts(), lease, [event])
     return { kind: 'rerun', taskKey: lease.taskKey, requested: request.requested, detail: request.detail }
   }
 
+  private waitsForTheRun(lease: Lease, detail: string): UpdateOutcome {
+    const until = new Date(this.parts.clock().getTime() + RUN_RECHECK_MS).toISOString()
+    this.parts.tasks.wait(this.ts(), lease, { reason: RUN_NOT_ENDED, until })
+    return { kind: 'waiting', taskKey: lease.taskKey, reason: RUN_NOT_ENDED, until, detail }
+  }
+
   private conflictingAt(lease: Lease): boolean {
-    const pr = lease.pr === null ? null : ofPr(this.parts.db, lease.pr)
+    const pr = lease.pr === null ? null : this.parts.repository.prByNumber(lease.pr)
     return lease.head !== null && pr?.head === lease.head && pr.mergeable === 'dirty'
   }
 
-  private rerunRequest(lease: Lease): RerunRequest {
+  private rerunRequest(lease: Lease): RerunRequest | RunsNotEnded {
     const post = this.parts.post
     if (post === undefined)
       return { requested: false, detail: `the update node holds no POST port, so the cancelled jobs on ${lease.head} are not re-run`, runs: [] }
     let runs: number[]
+    let going: boolean
     try {
-      const listed = (this.meter().get(runsOnHeadEndpoint(lease.head!)) as { workflow_runs?: { id?: unknown, conclusion?: unknown }[] }).workflow_runs ?? []
+      const listed = (this.meter().get(runsOnHeadEndpoint(lease.head!)) as { workflow_runs?: { id?: unknown, conclusion?: unknown, status?: unknown }[] }).workflow_runs ?? []
+      going = listed.some(run => run.status !== COMPLETED_RUN)
       runs = listed.filter(run => RERUN_CONCLUSIONS.has(run.conclusion) && typeof run.id === 'number').map(run => run.id as number)
     }
     catch (error) {
       return { requested: false, detail: `the runs on ${lease.head} could not be read: ${messageOf(error)}`, runs: [] }
     }
+    if (runs.length === 0 && going)
+      return { notEnded: `a run on ${lease.head} of #${lease.pr} has not ended, so its cancelled jobs cannot be re-run yet` }
     if (runs.length === 0)
       return { requested: false, detail: `no run on ${lease.head} of #${lease.pr} ended cancelled or failed, so nothing is re-run`, runs }
     for (const run of runs) {
@@ -477,7 +504,7 @@ export class UpdateExecutor {
       return { carried: null, why: unclean, clean: false }
     if (before.verdict === null)
       return { carried: null, why: `${lease.head} had no verdict to carry`, clean: true }
-    assertHeld(this.parts.db, lease)
+    this.parts.tasks.assertHeld(lease)
     try {
       this.parts.publish({ commit: to, state: STATE_OF_VERDICT[before.verdict], context: REVIEW_STATUS_CONTEXT, description: `carried from ${lease.head} by a clean update-branch` })
     }
@@ -490,7 +517,7 @@ export class UpdateExecutor {
   }
 
   private carriedRulesVersion(lease: Lease, verdict: VerdictOnHead): number | null {
-    const recorded = recordedVerdictOn(this.parts.db, lease.pr!, lease.head!)
+    const recorded = recordedVerdictOn(this.parts.repository.events, lease.pr!, lease.head!)
     return recorded?.verdict === verdict ? recorded.rulesVersion : null
   }
 
@@ -501,41 +528,41 @@ export class UpdateExecutor {
 
   private conflicting(lease: Lease, card: CardFields | null): UpdateOutcome {
     if (card === null)
-      return this.denied(lease, technical(MERGE_REFUSED, `card #${lease.cardId} has no admitted body, so its branch and touches are unknown`))
+      return this.denied(lease, technical(this.parts.repository.mergeRefused, `card #${lease.cardId} has no admitted body, so its branch and touches are unknown`))
     this.allowed(lease, MERGE_MAIN_COMMAND)
-    const merge = this.parts.mergeMain!(conflictingCardOf((cardId, files) => pathsOutsideTheBody(this.parts.db, cardId, files.join('\n')), lease.cardId, card.branch, lease.head!))
+    const merge = this.parts.mergeMain!(conflictingCardOf((cardId, files) => this.parts.cards.pathsOutsideTheBody(cardId, files.join('\n')), lease.cardId, card.branch, lease.head!))
     this.executed(lease, MERGE_MAIN_COMMAND, merge.kind === 'merged' ? { ok: true } : { ok: false, error: merge.kind === 'refused' ? merge.why : `conflicts inside the card's touches: ${merge.files.join(', ')}` })
     if (merge.kind === 'refused')
-      return this.denied(lease, technical(MERGE_REFUSED, merge.why))
+      return this.denied(lease, technical(this.parts.repository.mergeRefused, merge.why))
     if (merge.kind === 'inside')
-      return this.denied(lease, technical(MERGE_REFUSED, insideTheTouchesLine(lease, merge.files)))
+      return this.denied(lease, technical(this.parts.repository.mergeRefused, insideTheTouchesLine(lease, merge.files)))
     const why = merge.tookMain.length === 0 ? `a merge of ${MAIN_BRANCH} into the card tree` : `a merge of ${MAIN_BRANCH} into the card tree that took ${MAIN_BRANCH} on ${merge.tookMain.join(', ')}`
     const carry: Carry = { carried: null, why, clean: false }
-    const event: BusEvent = { ts: this.ts(), type: UPDATE_DONE, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${UPDATE_DONE}:${lease.taskKey}`, payload: { from: lease.head, to: merge.to, ...carry, tookMain: merge.tookMain, rebuilt: merge.rebuilt, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [event])
+    const event: BusEventDraft = { ts: this.ts(), type: UPDATE_DONE, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${UPDATE_DONE}:${lease.taskKey}`, payload: { from: lease.head, to: merge.to, ...carry, tookMain: merge.tookMain, rebuilt: merge.rebuilt, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false }
+    this.parts.tasks.complete(this.ts(), lease, [event])
     return { kind: 'updated', taskKey: lease.taskKey, from: lease.head!, to: merge.to, carry }
   }
 
   private allowed(lease: Lease, command: UpdateCommand = UPDATE_COMMAND): void {
-    appendEvent(this.parts.db, { ts: this.ts(), type: POLICY_ALLOWED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_ALLOWED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false })
+    this.parts.tasks.append({ ts: this.ts(), type: POLICY_ALLOWED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_ALLOWED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false })
   }
 
   private executed(lease: Lease, command: UpdateCommand, result: CommandResult): void {
-    appendEvent(this.parts.db, { ts: this.ts(), type: COMMAND_EXECUTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${COMMAND_EXECUTED}:${lease.taskKey}:${lease.leaseGen}:${command}`, payload: { command, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...result }, legacy: false })
+    this.parts.tasks.append({ ts: this.ts(), type: COMMAND_EXECUTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${COMMAND_EXECUTED}:${lease.taskKey}:${lease.leaseGen}:${command}`, payload: { command, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...result }, legacy: false })
   }
 
   private denied(lease: Lease, denial: UpdateDenial): UpdateOutcome {
     const ts = this.ts()
-    const event: BusEvent = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: UPDATE_COMMAND, ...denial }, legacy: false }
+    const event: BusEventDraft = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: UPDATE_COMMAND, ...denial }, legacy: false }
     if (denial.reason === 'not_behind') {
-      completeTask(this.parts.db, this.parts.cards, ts, lease, [event])
-      return { kind: 'denied', taskKey: lease.taskKey, denial, next: COMPLETED }
+      this.parts.tasks.complete(ts, lease, [event])
+      return { kind: 'denied', taskKey: lease.taskKey, denial, next: this.parts.repository.completed }
     }
     if (WAIT_REASONS.has(denial.reason)) {
-      releaseTask(this.parts.db, this.parts.cards, ts, lease, denial.reason, [event])
+      this.parts.tasks.release(ts, lease, denial.reason, [event])
       return { kind: 'denied', taskKey: lease.taskKey, denial, next: 'queued' }
     }
-    const next = failTask(this.parts.db, this.parts.cards, ts, lease, { reason: denial.reason, withdraw: WITHDRAWN_REASONS.has(denial.reason) }, this.parts.silentMs, [event])
+    const next = this.parts.tasks.fail(ts, lease, { reason: denial.reason, withdraw: denial.reason === this.parts.repository.mergeRefused || WITHDRAWN_REASONS.has(denial.reason) }, [event])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 }

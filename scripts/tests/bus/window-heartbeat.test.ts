@@ -1,19 +1,39 @@
+import type { RoleStamp } from '../../ports/client/contract.js'
 import type { WindowLook, WindowSession } from '../../window/window-heartbeat.js'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { WINDOW_HEARTBEAT } from '../../core/events.js'
-import { WINDOW_ACTOR } from '../../core/node.js'
-import { openDatabase } from '../../core/sqlite.js'
+import * as holds from '../../core/card/card-hold.js'
+import { WINDOW_HEARTBEAT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { machineDir, machineQuiet } from '../../core/quality/machine-sessions.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
+import { roleStampOf } from '../../policy/role-contract.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { LOADED_CORE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
-import { productionDeps } from '../../window/watch.js'
-import { lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
+import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
+import { runSession } from '../../window/loop.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
+import { lookAtWindow, WINDOW_BEAT_MS, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
+import * as prs from '../../window/window-prs.js'
+import { requestActor } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { lastProcessBeatsOn } from './bound-supervisor.js'
+import * as heartbeat from './bound-window.js'
+import { busActivitySince, recordWindowHeartbeat, windowBeat } from './bound-window.js'
+import { busOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from './bus-fake.js'
+
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { windowActor: WINDOW_ACTOR } = WINDOW_SESSION_BUS
 
 const START = Date.parse('2026-10-20T10:00:00.000Z')
 const roots: string[] = []
@@ -52,7 +72,7 @@ function sqliteErrorOf(run: () => void): unknown {
 
 function lockedBusError(file: string): unknown {
   const holder = openBus(file)
-  const waiter = openDatabase(file, { timeout: 0 })
+  const waiter = new DatabaseSync(file, { timeout: 0 })
   try {
     holder.exec('BEGIN IMMEDIATE')
     return sqliteErrorOf(() => waiter.exec('BEGIN IMMEDIATE'))
@@ -63,6 +83,22 @@ function lockedBusError(file: string): unknown {
     holder.close()
   }
 }
+
+describe('the bus activity of a session', () => {
+  it('counts the bus events and their distinct cards from the start of the session on, and reads an absent bus as none', () => {
+    const file = busFile()
+    expect(busActivitySince(WINDOW_SESSION_BUS, file, '2026-10-15T00:00:00.000Z')).toBeNull()
+    const db = openBus(file)
+    try {
+      for (const [n, ts, card] of [[1, '2026-10-14T23:59:59.000Z', 7], [2, '2026-10-15T00:00:00.000Z', 970], [3, '2026-10-15T00:05:00.000Z', 972], [4, '2026-10-15T00:06:00.000Z', 972], [5, '2026-10-15T00:07:00.000Z', null]] as const)
+        appendEvent(db, { ts, type: 'note', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `note:${n}`, payload: {}, legacy: false })
+    }
+    finally {
+      db.close()
+    }
+    expect(busActivitySince(WINDOW_SESSION_BUS, file, '2026-10-15T00:00:00.000Z')).toEqual({ busEvents: 4, cards: 2 })
+  })
+})
 
 describe('the window heartbeat', () => {
   it('a session the tab launcher marked records a window.heartbeat carrying mode tab', () => {
@@ -101,8 +137,8 @@ describe('the window heartbeat', () => {
   it('a beat is a window sign: written once per ts under the window actor of its session', () => {
     const db = openBus(':memory:')
     const ts = new Date(START).toISOString()
-    expect(recordWindowHeartbeat(db, ts, 'abc-1')).toBe(true)
-    expect(recordWindowHeartbeat(db, ts, 'abc-1')).toBe(false)
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, ts, 'abc-1')).toBe(true)
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, ts, 'abc-1')).toBe(false)
     expect(db.prepare('SELECT actor, card_id FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ actor: `${WINDOW_ACTOR}abc-1`, card_id: null }])
   })
 
@@ -110,7 +146,7 @@ describe('the window heartbeat', () => {
     const file = busFile()
     let now = START
     let measures = 0
-    const beat = windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => now, () => {
       measures += 1
       return {}
     })
@@ -125,7 +161,7 @@ describe('the window heartbeat', () => {
 
   it('a session that is not a window beats nothing', () => {
     const silent = busFile()
-    windowBeat(silent, null, () => START, () => ({}))()
+    windowBeat(WINDOW_SESSION_BUS, silent, null, {}, () => START, () => ({}))()
     expect(beats(silent)).toEqual([])
   })
 
@@ -133,7 +169,7 @@ describe('the window heartbeat', () => {
     const file = busFile()
     const locked = lockedBusError(file)
     expect(locked).toMatchObject({ errcode: 5 })
-    const beat = windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, () => {
       throw locked
     })
     expect(() => beat()).not.toThrow()
@@ -145,7 +181,7 @@ describe('the window heartbeat', () => {
     const locked = lockedBusError(file)
     let now = START
     let measures = 0
-    const beat = windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => now, () => {
       measures += 1
       if (measures === 1)
         throw locked
@@ -163,13 +199,13 @@ describe('the window heartbeat', () => {
 
   it('an error other than a locked bus still throws from the window beat', () => {
     const file = busFile()
-    const malformed = sqliteErrorOf(() => openDatabase(':memory:').exec('SELEKT 1'))
+    const malformed = sqliteErrorOf(() => new DatabaseSync(':memory:').exec('SELEKT 1'))
     expect(malformed).toMatchObject({ errcode: 1 })
-    expect(() => windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, () => {
       throw malformed
     })()).toThrow(malformed as Error)
     const broken = new Error('the transcript cannot be read')
-    expect(() => windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, () => {
       throw broken
     })()).toThrow(broken)
   })
@@ -183,14 +219,14 @@ describe('the window heartbeat', () => {
     writeFileSync(transcript, `${JSON.stringify({ requestId: 'r1', message: { role: 'assistant', usage: { input_tokens: 2_000, cache_creation_input_tokens: 30_000, cache_read_input_tokens: 10_000 } } })}\n`)
     const file = busFile()
     const look = (window: WindowSession): WindowLook => lookAtWindow({ ...window, root }, {}, home)
-    windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, session => sessionGauges(home, root, session), () => {}, look)()
     const db = openBus(file)
     const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toEqual({ session: 'abc-1', mode: 'loop', context: 42_000, spent: 2_000 + 30_000 * 1.25 + 10_000 * 0.1, crawlers: [], skills: [] })
 
     const unread = busFile()
-    windowBeat(unread, { session: 'abc-2', mode: 'tab' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, {}, () => START, session => sessionGauges(home, root, session), () => {}, look)()
     const quiet = openBus(unread)
     expect(quiet.prepare('SELECT payload FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ payload: JSON.stringify({ session: 'abc-2', mode: 'tab', reason: NO_TRANSCRIPT, crawlers: [], skills: [] }) }])
     quiet.close()
@@ -258,7 +294,7 @@ describe('a crawler reaches the bus at once', () => {
   it('a SubagentStart beats a window.heartbeat carrying the crawler within seconds, a SubagentStop one without it, and the five-minute schedule stays', () => {
     const { home, root, bus } = crawlerTree()
     let now = START
-    const beat = windowBeat(bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
     beat()
     hook(root, 'SubagentStart', 'a1')
     now += 2 * SECOND
@@ -285,7 +321,7 @@ describe('a crawler reaches the bus at once', () => {
     const locked = lockedBusError(bus)
     let now = START
     let lock = false
-    const beat = windowBeat(bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, (seen) => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, (seen) => {
       if (lock)
         throw locked
       return lookAtWindow(seen, {}, home)
@@ -359,5 +395,68 @@ describe('what the window beat sees of the window session', () => {
   it('a window with no transcript sees no crawler and no skill, and an unset core is left out', () => {
     const { home, root } = windowTree()
     expect(lookAtWindow({ session: 'w-2', mode: 'loop', root }, {}, home)).toEqual({ crawlers: [], skills: [] })
+  })
+})
+
+describe('the role stamp of a window beat', () => {
+  function scratch(): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'role-stamp-'))
+    roots.push(dir)
+    return dir
+  }
+
+  async function envTheLoopGives(dir: string, stampOf?: () => RoleStamp): Promise<NodeJS.ProcessEnv> {
+    const seen = path.join(dir, 'seen')
+    const command = `sh -c 'printf "%s" "$${LOADED_ROLE_VARIABLE}" > ${seen}'`
+    expect(await runSession(command, undefined, path.join(dir, 'request'), process.env, () => null, 20, stampOf)).toEqual({ code: 0, signal: null })
+    return { [LOADED_ROLE_VARIABLE]: readFileSync(seen, 'utf8') }
+  }
+
+  function beatOf(dir: string, env: NodeJS.ProcessEnv): Record<string, unknown> {
+    const file = busFile()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'w-1', mode: 'loop', root: dir }, env, () => START, () => ({}), () => {}, seen => lookAtWindow(seen, env, dir))()
+    const db = openBus(file)
+    try {
+      return JSON.parse((db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }).payload) as Record<string, unknown>
+    }
+    finally {
+      db.close()
+    }
+  }
+
+  const unstamped = (dir: string): Record<string, unknown> => ({ session: 'w-1', mode: 'loop', root: dir, crawlers: [], skills: [] })
+
+  it('a window beat carries the role stamp the loop started the window with', async () => {
+    const dir = scratch()
+    expect(beatOf(dir, await envTheLoopGives(dir))).toEqual({ ...unstamped(dir), ...roleStampOf('window', factoryText) })
+  })
+
+  it('an instruction changed under a live window does not change the stamp of its beats', async () => {
+    const dir = scratch()
+    const instruction = path.join(dir, 'instruction.md')
+    const stampNow = (): RoleStamp => roleStampOf('window', () => readFileSync(instruction, 'utf8'))
+    writeFileSync(instruction, 'the loaded text')
+    const loaded = stampNow()
+    const live = await envTheLoopGives(dir, stampNow)
+    expect(beatOf(dir, live)).toMatchObject(loaded)
+
+    writeFileSync(instruction, 'the changed text')
+    expect(stampNow()).not.toEqual(loaded)
+    expect(beatOf(dir, live)).toMatchObject(loaded)
+    expect(beatOf(dir, await envTheLoopGives(dir, stampNow))).toMatchObject(stampNow())
+  })
+
+  it('a beat names the reason when the loop could not read the instruction', async () => {
+    const dir = scratch()
+    const unread = roleStampOf('window', () => null)
+    expect(unread).toHaveProperty('instruction_unread')
+    expect(beatOf(dir, await envTheLoopGives(dir, () => unread))).toEqual({ ...unstamped(dir), ...unread })
+  })
+
+  it('a window started without the loop, or with a variable that holds no stamp of the window, beats without a stamp', () => {
+    const dir = scratch()
+    expect(beatOf(dir, {})).toEqual(unstamped(dir))
+    for (const text of ['', 'junk', 'null', '7', '{"role":"window","role_version":1}', '{"role":"window","role_version":"1","instruction_sha":"a"}', '{"role":"launch","role_version":1,"instruction_sha":"a"}'])
+      expect(beatOf(dir, { [LOADED_ROLE_VARIABLE]: text }), text).toEqual(unstamped(dir))
   })
 })

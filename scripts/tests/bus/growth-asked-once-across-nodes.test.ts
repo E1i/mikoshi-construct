@@ -1,31 +1,39 @@
-import type { Lease } from '../../core/lease.js'
 import type { TreeCard } from '../../nodes/launch/tree-pr.js'
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
 import type { DerivedReading, GrownDerived } from '../../policy/derived-files.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
-import { RATCHET_FILE } from '../../core/generated-files.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { busClosedWaitTexts } from '../../nodes/launch/launch-root.js'
-import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { recordDecision } from '../../policy/decisions/index.js'
+import { EMPTY_CATALOG } from '../../ci/card-runs.js'
+import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { RATCHET_FILE } from '../../core/layout/generated-files.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
+import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-process.js'
+import { answerFollowed, derivedSplit, ownerHeardOn } from '../../nodes/launch/tree-pr-widening.js'
+import { treePr } from '../../nodes/launch/tree-pr.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
-import { cardAllowances, cardReadsOfTheBus, cardTransitions, derivedHolds, updateParts } from '../../supervisor/composition.js'
+import { cardAllowancesIn, derivedHoldOf } from '../../policy/touch-scope.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, treePrBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions, recordDecision } from './decisions-on.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
+import { detectUpdate, updateExecutorOf } from './update-detection.js'
+
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const cardAllowances = (db: DatabaseSync) => (cardId: number): string[] => cardAllowancesIn(new BusDecisions(db), cardId)
 
 const RATCHET = RATCHET_FILE.path
 const ROW = 'boundary:core->ports'
@@ -37,11 +45,11 @@ const SCRIPTS = 'scripts'
 const GROWTH_JUDGEMENT = /\b(?:derivedGrowthLine|derivedHoldOf|derivedSplit|answerFollowed|grownForTheOwner|growthToAsk|unallowedGrowth|derivedHolds)\b/
 
 const NODES_THAT_ASK_ABOUT_GROWTH: Record<string, { files: readonly string[], readsTheCard: RegExp }> = {
-  launch: { files: ['scripts/nodes/launch/tree-pr.ts'], readsTheCard: /growthToAsk\(verdict\.grown, allowances, closedWaitTexts\)/ },
-  update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-worker.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
-  answer: { files: ['scripts/nodes/answer/answerer.ts'], readsTheCard: /request\.allowances/ },
+  launch: { files: ['scripts/nodes/launch/tree-pr.ts', 'scripts/nodes/launch/tree-pr-widening.ts'], readsTheCard: /growthToAsk\(verdict\.grown, allowances, closedWaitTexts\)/ },
+  update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-root.ts', 'scripts/supervisor/composition-update.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
+  answer: { files: ['scripts/nodes/answer/answer-tree-scope.ts'], readsTheCard: /request\.allowances/ },
 }
-const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(REAL_BUS\.busPath\),\s+closedWaitTexts: busClosedWaitTexts\(REAL_BUS\.busPath\)/ }
+const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(TREES, REAL_BUS\.busPath\),\s+closedWaitTexts: busClosedWaitTexts\(TREES, REAL_BUS\.busPath\)/ }
 const JUDGES = ['scripts/policy/derived-files.ts', 'scripts/policy/touch-scope.ts']
 
 function json(value: unknown): string {
@@ -105,7 +113,7 @@ function cardText(cardId: number): string {
 }
 
 function allows(text: string): (made: MergeBench) => void {
-  return made => recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 2145, text, cards: [CARD] })
+  return made => recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 2145, text, cards: [CARD] }, DECISION_READS)
 }
 
 function askedAndClosed(text: string, card = CARD): (made: MergeBench) => void {
@@ -127,7 +135,7 @@ function update(from: number, to: number, decide: (made: MergeBench) => void = (
   detectUpdate(made)
   queueTask(made.db, made.clock.now().toISOString(), { queue: 'update', cardId: CARD, pr: PR, head: sha('c') })
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1') as Lease
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: derivedHolds(made.db, () => readingOf(from, to)) })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (cardId, scope, files) => derivedHoldOf(scope, files, () => readingOf(from, to), () => cardAllowances(made.db)(cardId)) })
   return { made, outcome: executor.update(lease) }
 }
 
@@ -140,7 +148,7 @@ function launchGrown(from: number, to: number, allowances: readonly string[], cl
 }
 
 function answerOutside(from: number, to: number, allowances: readonly string[]): string[] {
-  return answerFollowed(baseGit(from), treeGrownTo(to), [RATCHET], CARD, cardText(CARD), new TestCoverage(() => [], () => null), undefined, reproduces, allowances).outside
+  return answerFollowed(baseGit(from), treeGrownTo(to), [RATCHET], CARD, cardText(CARD), new TestCoverage(() => [], () => null), EMPTY_CATALOG, reproduces, allowances).outside
 }
 
 function gitIn(cwd: string, args: string[]): string {
@@ -181,7 +189,7 @@ function launchedWaits(from: number, to: number, decide: (made: MergeBench) => v
   const tree = launchedTree(from, to)
   const card: TreeCard = { branch: `feat/card-${CARD}`, title: `growth-asked-once (#${CARD})`, commitMessage: `growth-asked-once (#${CARD})`, cardLine: cardText(CARD).split('\n')[0]!, contour: 'cheap', touches: [TOUCHED], runs: [], namedPathReason: null, cardId: CARD }
   const opened: string[] = []
-  const launched = treePr({ git: gitIn, rebuild: reproduces, gh: args => args[1] === 'list' ? '[]' : `https://github.com/o/r/pull/${PR}\n`, ownerWait: (_card, text) => String(opened.push(text)), allowances: () => [], closedWaitTexts: busClosedWaitTexts(made.busPath) }, card, tree, null)
+  const launched = treePr({ git: gitIn, rebuild: reproduces, gh: args => args[1] === 'list' ? '[]' : `https://github.com/o/r/pull/${PR}\n`, ownerWait: (_card, text) => String(opened.push(text)), allowances: () => [], closedWaitTexts: busClosedWaitTexts(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), made.busPath) }, card, tree, null)
   expect(launched).toMatchObject({ kind: 'pr', number: String(PR) })
   return opened
 }
@@ -214,12 +222,12 @@ describe('the owner is asked about a derived growth once per card, row and value
     expect(launchedWaits(1, 3, askedAndClosed(asked, CARD + 1))).toEqual([expect.stringContaining(`${ROW} (1 → 3)`)])
 
     const updated = update(1, 3, askedAndClosed(asked))
-    expect(cardReadsOfTheBus(updated.made.db).closedWaitTextsOf(CARD)).toEqual([asked])
+    expect(cardBusOnTheFake(updated.made.db).closedWaitTextsOf(CARD)).toEqual([asked])
     expect(updated.outcome).toMatchObject({ kind: 'updated', to: sha('m') })
     expect(waitTexts(updated.made)).toEqual([asked])
 
     const stillOpen = update(1, 3, made => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text: asked, card: CARD, pr: PR }))
-    expect(cardReadsOfTheBus(stillOpen.made.db).closedWaitTextsOf(CARD)).toEqual([])
+    expect(cardBusOnTheFake(stillOpen.made.db).closedWaitTextsOf(CARD)).toEqual([])
     expect(stillOpen.outcome).toMatchObject({ kind: 'denied', denial: { reason: 'not_behind' } })
     expect(waitTexts(stillOpen.made)).toEqual([asked])
   })
@@ -241,8 +249,8 @@ describe('the owner is asked about a derived growth once per card, row and value
 
     const anotherCard = `card #${CARD + 1}: ${derivedGrowthLine(growth(2, 3))}`
     const otherCardAsked = update(2, 3, askedAndClosed(anotherCard, CARD + 1))
-    expect(cardReadsOfTheBus(otherCardAsked.made.db).closedWaitTextsOf(CARD + 1)).toEqual([anotherCard])
-    expect(cardReadsOfTheBus(otherCardAsked.made.db).closedWaitTextsOf(CARD)).toEqual([])
+    expect(cardBusOnTheFake(otherCardAsked.made.db).closedWaitTextsOf(CARD + 1)).toEqual([anotherCard])
+    expect(cardBusOnTheFake(otherCardAsked.made.db).closedWaitTextsOf(CARD)).toEqual([])
     expect(otherCardAsked.outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
   })
 })

@@ -182,6 +182,7 @@ export interface OwnerAllowance {
   owner: boolean
 }
 
+export const CHOICE_BESIDE = ' — as asked and commented: '
 const MEASURED_ROW = /^(.+) \((?:(-?\d+) → (-?\d+)|new: (-?\d+))\)$/
 const ROW_CHARACTER = /[\w:/.\->]/
 const ALLOWED_VALUE = /^(?=[\s(])\s*(?:\(\s*)?(?:new:\s*)?(?:-?\d+\s*(?:->|→)\s*)?(-?\d+)/
@@ -195,9 +196,7 @@ export function cardAllowancesIn(decisions: AllowanceSource, cardId: number | nu
 }
 
 export function allowancesOf(decisions: readonly OwnerAllowance[], cardId: number | null | undefined): string[] {
-  if (cardId === null || cardId === undefined)
-    return []
-  return decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text)
+  return cardId === null || cardId === undefined ? [] : decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text.split(CHOICE_BESIDE)[0]!)
 }
 
 function valuesAllowedFor(row: string, text: string): number[] {
@@ -232,11 +231,12 @@ export function derivedGrowthLine(grown: readonly GrownDerived[]): string {
   return `the derived ${grown.map(each => `${each.file} grows by ${each.entries.join(', ')}`).join('; ')}; the rerun reproduces it, and growth is the owner's decision (${DECISION}), so it waits for the owner`
 }
 
+const GROWTH_ASKED = /the derived (.+ grows by .+); the rerun reproduces it/s
+export const growthAskedIn: (text: string) => string | null = text => GROWTH_ASKED.exec(text)?.[1] ?? null
+
 const MEASURED_FROM = /\((?:-?\d+ → |new: )(-?\d+)\)/g
 
-function rowsAndValuesOf(text: string): string {
-  return text.replace(MEASURED_FROM, '(→ $1)')
-}
+const rowsAndValuesOf: (text: string) => string = text => text.replace(MEASURED_FROM, '(→ $1)')
 
 export function growthAskedBefore(line: string, closedWaitTexts: readonly string[]): boolean {
   const asked = rowsAndValuesOf(line)
@@ -248,6 +248,4 @@ export function growthToAsk(grown: readonly GrownDerived[], allowances: readonly
   return unallowed.length > 0 && growthAskedBefore(derivedGrowthLine(unallowed), closedWaitTexts) ? [] : unallowed
 }
 
-export function derivedRefusalLine(refused: readonly RefusedDerived[]): string {
-  return refused.map(each => each.why).join('; ')
-}
+export const derivedRefusalLine: (refused: readonly RefusedDerived[]) => string = refused => refused.map(each => each.why).join('; ')

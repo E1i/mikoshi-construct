@@ -1,27 +1,37 @@
 import type { GitHub } from '../../ports/github.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { cardRiskOf } from '../../../src/commands/intake/check.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendCardEvent } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
-import { cardIdsInEvents } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, REVIEW_RECORDED } from '../../core/events.js'
+import { appendCardEvent } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import * as intake from '../../intake/bus-intake.js'
 import { busHeldCards } from '../../intake/bus-intake.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { BusTailIntake } from '../../nodes/review/bus-tail-intake.js'
-import { busUnstartedTails } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { nextTailNumber, SUPERSEDED_TARGET, TAIL_ACTOR, TAIL_PRIORITY, TAIL_SOURCE, tailBodySha, tailCardText, tailParentOf, tailTextSha, tailTouches } from '../../nodes/review/tail-card.js'
-import { cardReadsOfTheBus, cardStatesOfTheBus } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, intakeOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
+import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
+
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { cardIdsInEvents } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 977
 const CARD = 1077
@@ -50,7 +60,7 @@ function withIssues(client: GitHub): GitHub {
 }
 
 function busTail(bench: MergeBench): BusTailIntake {
-  return new BusTailIntake({ db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(bench.db) })
+  return new BusTailIntake({ reviews: reviewReadingsOnTheFake(bench.db), gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db) })
 }
 
 interface Reviewed {
@@ -70,7 +80,7 @@ async function reviewed(touches: readonly string[], findings: string[], survivin
     throw new Error(parsed.reason)
   appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now()))
   bench.tick()
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: returned, findings, survivingMutations, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail: busTail(bench) })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: returned, findings, survivingMutations, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail: busTail(bench) })
   bench.gitHub.open({ number: PR, head: sha('b'), ref: `feat/card-${CARD}`, body: cardBody(PR) })
   bench.tick()
   await worker.step()
@@ -87,7 +97,7 @@ describe('a review whose every finding is a surviving mutation', () => {
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0]!.card_id)
     bench.tick()
-    const tail = cardContract(bench.db, cardReadsOfTheBus(bench.db), tails[0]!.card_id)
+    const tail = cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), tails[0]!.card_id)
     expect(tail).toMatchObject({ id: LATEST_ON_GITHUB + 1, kind: 'implement', priority: TAIL_PRIORITY, depends: [CARD], blocks: [], decision: 'auto', contour: 'cheap', touches: tailTouches({ touches: [...TOUCHES_OF_RISK[risk]] }) })
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
@@ -113,7 +123,7 @@ describe('a pass the reviewer itself returned', () => {
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0]!.card_id)
     bench.tick()
-    const tail = cardContract(bench.db, cardReadsOfTheBus(bench.db), tails[0]!.card_id)
+    const tail = cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), tails[0]!.card_id)
     expect(tail).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, touches: tailTouches({ touches: [...TOUCHES_OF_RISK.R4] }) })
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
@@ -132,7 +142,7 @@ describe('a pass the reviewer itself returned', () => {
   it('a reviewer pass whose tail cannot be filed records changes', async () => {
     const bench = liveBench()
     benches.push(bench)
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'pass', findings: [MUTATION], survivingMutations: [MUTATION], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail: busTail(bench) })
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'pass', findings: [MUTATION], survivingMutations: [MUTATION], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail: busTail(bench) })
     bench.gitHub.open({ number: PR, head: sha('b'), ref: `feat/card-${CARD}`, body: cardBody(PR) })
     bench.tick()
     await worker.step()
@@ -170,7 +180,7 @@ async function rounds(answers: { findings: string[], survivingMutations: string[
   benches.push(bench)
   admitParent(bench)
   const queue = [...answers]
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'pass', ...queue.shift()!, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail: busTail(bench) })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'pass', ...queue.shift()!, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail: busTail(bench) })
   for (const [at, head] of answers.map((_, at) => [at, sha(String.fromCharCode(98 + at))] as const)) {
     if (at > 0)
       between(bench)
@@ -193,7 +203,7 @@ describe('a later pass on the same parent card', () => {
     expect(dropped.map(row => row.card_id)).toEqual([earlier])
     expect(JSON.parse(dropped[0]!.payload)).toMatchObject({ to: SUPERSEDED_TARGET, reason: expect.stringContaining(`#${later}`) })
     bench.tick()
-    expect(cardContract(bench.db, cardReadsOfTheBus(bench.db), later)!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
+    expect(cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), later)!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
   })
 
   it('a later pass with no findings drops the earlier tail of that parent', async () => {
@@ -293,7 +303,7 @@ describe('the tail card', () => {
     const HELD = LATEST_ON_GITHUB + 1
     appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: HELD, ts: bench.clock.now().toISOString(), dedupeKey: `${CARD_ADMITTED}:held`, payload: { depends: [] } })
     bench.tick()
-    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards(bench.db, { cards: cardReadsOfTheBus(bench.db), cardIdsInEvents: () => cardIdsInEvents(bench.db) }))
+    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards({ cardsWithTheirLines: () => cardBusOnTheFake(bench.db).cardsWithTheirLines(), cardIdsInEvents: () => cardIdsInEvents(bench.db), foreignNumbers: () => new Set() }))
     expect(cardStatesOfTheBus(bench.db).has(String(HELD))).toBe(true)
     expect(busTail(bench).file(tail)).toBe(HELD + 1)
   })

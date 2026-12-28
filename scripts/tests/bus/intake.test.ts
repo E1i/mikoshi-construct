@@ -6,22 +6,35 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { createMain } from '../../../src/program.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
-import { appendCardEvent, laid } from '../../core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { appendCardEvent, laid } from '../../core/card/card-bodies.js'
+import { OWNER_ANSWER_START } from '../../core/command-registry/consumer-commands.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/layout/bus-path.js'
+import * as intake from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
-import { busIntakePorts } from '../../intake/intake.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { intakeWritesOf } from '../../intake/intake-repository.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BOARD_BUS } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardEvents } = INTAKE_BUS
+const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const NOW = new Date('2026-10-12T16:00:00.000Z')
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
@@ -110,8 +123,8 @@ function setMode(w: World, mode: string): void {
     throw new Error('a mode request uses no tool')
   }
   try {
-    requestFromWindow(db, NOW.toISOString(), 's1', { kind: 'mode', mode })
-    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }).run()
+    requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 's1', { kind: 'mode', mode })
+    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()
   }
   finally {
     db.close()
@@ -323,7 +336,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     mkdirSync(path.dirname(w.journal), { recursive: true })
     writeFileSync(w.journal, `${JSON.stringify({ event: 'intake', task: '90', card: CARD, confirmation: 'none', corrections: [], bodySha: bodySha(readFileSync(file, 'utf8')), source: 'admit', ts: NOW.toISOString() })}\n`)
     const db = openBus(w.bus)
-    expect(importJournalFile(db, w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
+    expect(importJournalFile(intakeWritesOf(db, IMPORT_BUS), w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
     db.close()
     expect(cardEvents(w).filter(event => event.type === CARD_ADMITTED)).toHaveLength(1)
   })
@@ -334,7 +347,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const file = park(w, '')
     const db = openBus(w.bus)
     try {
-      await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+      await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -351,7 +364,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const db = openBus(w.bus)
     try {
       for (let run = 0; run < 2; run++)
-        await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+        await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -378,7 +391,7 @@ describe('pnpm intake writes card events to bus.db', () => {
       writeFileSync(w.journal, `${JSON.stringify({ event: 'merge', task: '81', pr: 181, by: 'E1i', commit: 'c0ffee', ts: '2026-10-12T18:00:00.000Z' })}\n`)
       const ended = parkAs(91, '#80')
       const late = parkAs(92, '#81')
-      const main = createMain(busIntakePorts(db))
+      const main = createMain(() => BOARD_BUS, busIntakePorts(db))
       await runMain(main, { rawArgs: ['intake', '--admit', ended, '--dir', w.repo, '--plain', '--auto-confirm'] })
       await runMain(main, { rawArgs: ['intake', '--admit', late, '--dir', w.repo, '--plain'] })
     }
@@ -387,6 +400,25 @@ describe('pnpm intake writes card events to bus.db', () => {
     }
     expect(cardEvents(w).filter(event => event.type === CARD_ADMITTED).map(event => (event.payload as { card: string }).card)).toEqual([card(91, '—'), card(92, '#81')])
     expect(cardEvents(w).filter(event => event.type === CARD_WAITING).map(event => [event.cardId, event.payload])).toEqual([[92, { depends: [81], code: 'depends', detail: expect.stringContaining('the bus lifts it by') }]])
+  })
+})
+
+describe('the owner wait of a draft with open choices', () => {
+  const asked = (db: DatabaseSync): Record<string, unknown>[] => (db.prepare(`SELECT actor, card_id, payload FROM events WHERE type = '${OWNER_WAIT_OPENED}' ORDER BY id`).all() as { actor: string, card_id: number | null, payload: string }[])
+    .map(({ actor, card_id, payload }) => ({ actor, card: card_id, ...JSON.parse(payload) as Record<string, unknown> }))
+
+  it('is one wait for a decision, lifted by the owner\'s answer, and the same draft run again opens no second', () => {
+    const db = openBus(world().bus)
+    try {
+      const first = intake.openChoicesWait(INTAKE_BUS.repositoryOf(db), 'the draft of a, b', NOW, 's1')
+      expect(intake.openChoicesWait(INTAKE_BUS.repositoryOf(db), 'the draft of a, b', AFTER_THE_CUTOFF, 's2')).toBe(first)
+      expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', question: expect.objectContaining({ kind: 'intake-choice', text: 'the draft of a, b' }) as unknown, command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
+      expect(intake.openChoicesWait(INTAKE_BUS.repositoryOf(db), 'the draft of c', NOW)).not.toBe(first)
+      expect(asked(db)).toHaveLength(2)
+    }
+    finally {
+      db.close()
+    }
   })
 })
 
@@ -445,7 +477,7 @@ describe('a card event written to the bus', () => {
 })
 
 describe('the bus the built intake opens', () => {
-  const INTAKE = fileURLToPath(new URL('../../intake/intake.ts', import.meta.url))
+  const INTAKE = fileURLToPath(new URL('../../cli/intake-root.ts', import.meta.url))
 
   function repositoryWorld(): World {
     const w = world()
@@ -472,7 +504,7 @@ describe('the bus the built intake opens', () => {
     const worktree = path.join(w.root, 'worktree')
     git('worktree', 'add', '-q', '-b', 'feat/tree', worktree)
     const draft = path.join(w.root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'a-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Do the thing.', witnesses: ['`true` exits 0'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'a-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Do the thing.', witnesses: ['`test -f src/a.ts` exits 0'] }] }))
     writeFileSync(path.join(w.root, 'taken.txt'), '')
     return { ...w, worktree: realpathSync(worktree), home: path.join(w.root, 'home'), draft }
   }
@@ -527,6 +559,23 @@ describe('the bus the built intake opens', () => {
     const run = intakeFrom(w, w.bus)
     expect(run.status, run.stderr).toBe(0)
     expect(admittedIn(w.bus)).toBe(1)
+  })
+
+  it('a draft with an open choice opens its owner wait on the bus the command opened, once for two runs', () => {
+    const w = worktreeWorld()
+    const { cards } = JSON.parse(readFileSync(w.draft, 'utf8')) as { cards: unknown[] }
+    writeFileSync(w.draft, JSON.stringify({ choices: [{ question: 'which port', options: ['the bus', 'the window'] }], cards }))
+    for (const run of [intakeFrom(w, w.bus), intakeFrom(w, w.bus)])
+      expect(run.status, run.stderr).toBe(3)
+    const db = openBus(w.bus)
+    try {
+      const waits = db.prepare(`SELECT payload FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).all() as { payload: string }[]
+      expect(waits.map(wait => (JSON.parse(wait.payload) as { text: string }).text)).toEqual([expect.stringContaining('which port — options: the bus | the window')])
+    }
+    finally {
+      db.close()
+    }
+    expect(admittedIn(w.bus)).toBe(0)
   })
 
   it('takes a named bus outside the construct home, the machine bus and the repository\'s own bus', () => {

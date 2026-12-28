@@ -1,10 +1,12 @@
 import type { Refusal } from './sandbox-refusals.js'
+import type { TestOutcome } from './vitest-report.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { OsProcessTable, TECHNOLOGY_WORDS } from '../ports/process-table.js'
-import { REFUSALS } from './sandbox-refusals.js'
+import { lineCiJudges, REFUSALS } from './sandbox-refusals.js'
+import { testKey } from './vitest-report.js'
 
 export interface SandboxFailing { file: string, test: string, refused: Refusal }
 
@@ -86,4 +88,50 @@ export function sandboxNorm(failed: readonly string[], available: ReadonlySet<Ca
 
 export function normLine({ key, missing }: NormFailure): string {
   return `sandbox norm: no ${missing.join(', ')} — ${key}`
+}
+
+export interface ChangeReach {
+  reaches: (file: string) => boolean
+  witnesses: readonly string[]
+  overloaded: boolean
+}
+
+export interface OutsideFailure { key: string, line: string }
+
+export interface OutsideReading { outside: OutsideFailure[], real: string[] }
+
+const FAILED_ASSERTION = /^AssertionError\b/
+const TEST_TIMEOUT = /^(?:Error: )?(Test timed out in \d+ ?ms)/
+
+function lineOutsideTheChange(message: string, overloaded: boolean): string | null {
+  if (FAILED_ASSERTION.test(message))
+    return null
+  const timeout = overloaded ? TEST_TIMEOUT.exec(message)?.[1] : undefined
+  return timeout ?? lineCiJudges(message)
+}
+
+function isGreen(file: string, outcomes: readonly TestOutcome[]): boolean {
+  const own = outcomes.filter(outcome => outcome.file === file)
+  return own.length > 0 && own.every(outcome => outcome.state === 'passed')
+}
+
+export function outsideTheChange(failed: readonly string[], outcomes: readonly TestOutcome[], change: ChangeReach): OutsideReading {
+  if (change.witnesses.length === 0 || !change.witnesses.every(witness => isGreen(witness, outcomes)))
+    return { outside: [], real: [...failed] }
+  const outside: OutsideFailure[] = []
+  const real: string[] = []
+  for (const key of failed) {
+    const reds = outcomes.filter(outcome => outcome.state === 'failed' && testKey(outcome.file, outcome.name) === key)
+    const lines = reds.flatMap(red => red.messages.map(message => lineOutsideTheChange(message, change.overloaded)))
+    const [line] = lines
+    if (line === undefined || line === null || lines.includes(null) || reds.some(red => change.reaches(red.file)))
+      real.push(key)
+    else
+      outside.push({ key, line })
+  }
+  return { outside, real }
+}
+
+export function outsideLine({ key, line }: OutsideFailure): string {
+  return `outside the change: ${key} — ${line}; CI judges`
 }

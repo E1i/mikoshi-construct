@@ -1,9 +1,15 @@
-import type { SessionPolicy, SessionTool } from './contract.js'
+import type { SessionRights } from './contract.js'
 
-export function launchPolicy(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy {
-  return { profile: 'sandboxed', gateCommands, writePaths: [], mcpOff: true, tools }
+export const SECOND_CLIENT_PROBE_PROMPT = 'Reply with the single word ok.'
+
+const SECOND_CLIENT_READ_ONLY_IN = ['codex', 'exec', '--json', '-s', 'read-only', '-C'] as const
+
+const BARE_WORD = /^[\w./=:@-]+$/
+
+export function commandLineWord(word: string): string {
+  return BARE_WORD.test(word) ? word : `'${word.replaceAll('\'', `'\\''`)}'`
 }
 
-export function answerPolicy(gateCommands: string[], writePaths: string[], tools?: readonly SessionTool[]): SessionPolicy {
-  return { profile: 'sandboxed', gateCommands, writePaths, mcpOff: true, tools }
+export function roleCommandsOf({ secondClientProbe }: Pick<SessionRights, 'secondClientProbe'>, tree: string): readonly string[] {
+  return secondClientProbe ? [[...SECOND_CLIENT_READ_ONLY_IN, tree, SECOND_CLIENT_PROBE_PROMPT].map(commandLineWord).join(' ')] : []
 }

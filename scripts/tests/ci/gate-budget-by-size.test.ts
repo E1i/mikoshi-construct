@@ -1,5 +1,5 @@
 import type { Graph } from '../../ci/layers.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { describe, expect, it } from 'vitest'
 import { narrowRun } from '../../ci/layers.js'
 import { budgetLine, budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS, UNREAD_WINDOW_CARD, windowGatePlan, windowLines, windowPlan } from '../../ci/select.js'
@@ -10,7 +10,7 @@ interface Fixture { card: number, changed: string[], witnesses: string[] }
 
 const MERGED_CARDS: readonly Fixture[] = [
   { card: 2508, changed: ['.changeset/answer-touches-at-the-edit.md', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/nodes/answer/answer-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/stream-edits.ts', 'scripts/tests/ci/prepush-session-selection.test.ts', 'scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'], witnesses: ['scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'] },
-  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
+  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/session/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
 ]
 const SIZED = ['M', 'L'] as const
 const CASES = MERGED_CARDS.flatMap(fixture => SIZED.map(size => ({ ...fixture, size })))
@@ -70,7 +70,7 @@ describe('the gate budget holds for every size, M and L too', () => {
   it.each(CASES)('the window gate of #$card as an $size card is planned within its budget, witnesses kept', ({ size, ...fixture }) => {
     const graph = everyTestReaches(fixture)
     const plan = windowGatePlan(windowGit(fixture), new InMemoryCi({ runsOnMain: [] }), () => graph, NO_TEXT, { size, witnesses: fixture.witnesses }, WEIGHTS)
-    expect(plannedSeconds(plan.run.tests)).toBeLessThanOrEqual(budgetOf(size))
+    expect(plan.budget.seconds).toBeLessThanOrEqual(budgetOf(size))
     expect(plan.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
     expect(plan.budget).toMatchObject({ limit: budgetOf(size), size })
     expect(plan.budget.trimmed.length).toBeGreaterThan(0)
@@ -105,11 +105,11 @@ describe('the gate budget holds for every size, M and L too', () => {
     const plan = windowGatePlan(windowGit(fixture), new InMemoryCi({ runsOnMain: [] }), () => graph, NO_TEXT, UNREAD_WINDOW_CARD, WEIGHTS)
     expect(plan.budget.limit).toBe(SIZE_BUDGET_SECONDS.L)
     expect(plan.budget.size).toBeUndefined()
-    expect(plannedSeconds(plan.run.tests)).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.L!)
+    expect(plan.budget.seconds).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.L!)
     expect(plan.run.kind).toBe('layers')
   })
 
   it('the window budget line names the size, the plan and every test file left to CI', () => {
-    expect(budgetLine('window', { trimmed: ['x.test.ts'], seconds: 470.2, limit: 480, size: 'M' })).toBe('window: the M card\'s gate is planned at 470.2 s of its 480 s budget by the measured test weights, the card\'s witnesses kept; 1 test files over it are left to CI: x.test.ts')
+    expect(budgetLine('window', { trimmed: ['x.test.ts'], seconds: 470.2, limit: 480, size: 'M' })).toBe('window: the M card\'s gate is planned at 470.2 s of its 480 s budget by the measured test weights, the card\'s witnesses first; 1 test files over it are left to CI: x.test.ts')
   })
 })

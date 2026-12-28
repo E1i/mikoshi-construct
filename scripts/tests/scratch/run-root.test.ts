@@ -6,11 +6,11 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { reapOrphanRoots, reapVitestLeftovers, RUN_ROOT_PREFIX, RUN_ROOT_VARIABLE, RunRoot, RunRootTooLong, scratchDir, SOCKET_NAME_RESERVE_BYTES, UNIX_SOCKET_PATH_BYTES, VITEST_LEFTOVER_AGE_MS, VITEST_TMP_DIR_NAME } from '../../scratch/run-root.js'
+import { currentRunRoot, reapOrphanRoots, reapVitestLeftovers, RUN_ROOT_PREFIX, RUN_ROOT_VARIABLE, RunRoot, RunRootMissing, RunRootTooLong, scratchDir, SOCKET_NAME_RESERVE_BYTES, UNIX_SOCKET_PATH_BYTES, VITEST_LEFTOVER_AGE_MS, VITEST_TMP_DIR_NAME } from '../../scratch/run-root.js'
 import { inOwnOrInheritedRoot, inRunRoot, survivedTheRun } from '../../scratch/run.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const TSX = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const RUN = path.join(REPO_ROOT, 'scripts/scratch/run.ts')
 const RUN_ROOT_MODULE = path.join(REPO_ROOT, 'scripts/scratch/run-root.ts')
 const VITEST = path.join(REPO_ROOT, 'node_modules/vitest/vitest.mjs')
@@ -46,7 +46,8 @@ function outsideEveryRunRoot(): NodeJS.ProcessEnv {
 }
 
 const LAZY_OWNER = `
-import { scratchDir } from ${JSON.stringify(RUN_ROOT_MODULE)}
+import { openOwnRunRoot, scratchDir } from ${JSON.stringify(RUN_ROOT_MODULE)}
+openOwnRunRoot()
 scratchDir('lazy-owner-')
 process.stdout.write(String(process.pid) + '\\n')
 if (process.argv.includes('wait')) setInterval(() => {}, 1000)
@@ -122,6 +123,25 @@ describe('a run root', () => {
   })
 })
 
+describe('the root a process reads', () => {
+  it('a process with no run root is refused in words', () => {
+    const before = rootsOf(process.pid)
+    const env: NodeJS.ProcessEnv = { TMPDIR: systemTmpdir() }
+    expect(() => currentRunRoot(env)).toThrow(RunRootMissing)
+    expect(() => currentRunRoot(env)).toThrow(/Call openOwnRunRoot\(\) first/)
+    expect(env).toEqual({ TMPDIR: systemTmpdir() })
+    expect(rootsOf(process.pid)).toEqual(before)
+  })
+
+  it('refuses an inherited root that is no longer on disk', () => {
+    expect(() => currentRunRoot({ [RUN_ROOT_VARIABLE]: path.join(vitestRoot(), 'gone') })).toThrow(RunRootMissing)
+  })
+
+  it('is the inherited one while it exists', () => {
+    expect(currentRunRoot({ [RUN_ROOT_VARIABLE]: vitestRoot() })).toBe(vitestRoot())
+  })
+})
+
 describe('a process that opened its own root', () => {
   it('removes it on a normal exit', async () => {
     const child = startLazyOwner('exit')
@@ -154,7 +174,7 @@ describe('a process that opened its own root', () => {
 
 describe('run.ts, the root quality runs in', () => {
   const run = (...argv: string[]): ReturnType<typeof spawnSync> =>
-    spawnSync(process.execPath, [TSX, RUN, 'sh', '-c', ...argv], { env: outsideEveryRunRoot(), encoding: 'utf8' })
+    spawnSync(process.execPath, ['--import', TSX_LOADER, RUN, 'sh', '-c', ...argv], { env: outsideEveryRunRoot(), encoding: 'utf8' })
   const rootIn = (stdout: unknown): string => String(stdout).trim().split('\n').at(-1)!
 
   it('passes and leaves nothing when the command creates temp directories inside the root', () => {
@@ -229,7 +249,7 @@ describe('pnpm test', () => {
     writeFileSync(path.join(project, 'vitest.config.mjs'), `export default ${JSON.stringify({ test: { globals: true, include: ['ok.test.mjs'] } })}\n`)
 
     inOwnTmpdir((outer) => {
-      const result = spawnSync(process.execPath, [TSX, RUN, process.execPath, VITEST, 'run', '--root', project, '--config', path.join(project, 'vitest.config.mjs')], { env: outsideEveryRunRootIn(outer), encoding: 'utf8' })
+      const result = spawnSync(process.execPath, ['--import', TSX_LOADER, RUN, process.execPath, VITEST, 'run', '--root', project, '--config', path.join(project, 'vitest.config.mjs')], { env: outsideEveryRunRootIn(outer), encoding: 'utf8' })
 
       expect(result.status, `${result.stdout}${result.stderr}`).toBe(0)
       expect(vitestDirsIn(outer)).toEqual([])

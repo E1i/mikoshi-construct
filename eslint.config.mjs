@@ -90,7 +90,7 @@ const attachDecidesWithoutTheStack = {
 
 const ANTFU_RESTRICTED_SYNTAX = ['TSEnumDeclaration[const=true]', 'TSExportAssignment']
 
-const SPAWNS_ONLY_FIXED_READS = 'The CLI spawns nothing but `pnpm --version` in src/detect/package-manager.ts and the read-only `git rev-parse HEAD` and `git ls-files -z` in src/detect/git.ts, and `bash -n -c <witness>` in src/commands/intake/bash-syntax.ts, and the interactive shell of the owner in src/commands/board/pty.ts behind the board terminal server'
+const SPAWNS_ONLY_FIXED_READS = 'The CLI spawns nothing but `pnpm --version` in src/detect/package-manager.ts and the read-only `git rev-parse HEAD` and `git ls-files -z` in src/detect/git.ts, and `bash -n -c <witness>` in src/commands/intake/bash-syntax.ts, and the interactive shell of the owner in src/commands/board/pty.ts behind the board terminal server, and the system browser opener in src/commands/board/opener.ts on the 127.0.0.1 tokened address (D-1084)'
 const RUNS_ONLY_SHIPPED_CODE = 'The CLI runs only the code it ships: doctor audits a repository it does not trust, so src/ reads file text and never loads or runs code from it'
 
 const NO_CHILD_PROCESS = [
@@ -139,8 +139,22 @@ const theIntakeBashSyntaxCheckMaySpawnAndNothingElse = {
   },
 }
 
+const LOADS_ONLY_THE_OPTIONAL_PTY = 'src/commands/board/pty.ts loads one module at runtime, the optional node-pty, by the literal import(\'node-pty\') when the owner opens a terminal (D-1055); every other import() stays forbidden here as everywhere under src/'
+
+const NO_RUNTIME_CODE_LOADING_BUT_THE_PTY = [
+  { selector: 'ImportExpression:not([source.type="Literal"][source.value="node-pty"])', message: LOADS_ONLY_THE_OPTIONAL_PTY },
+  ...NO_RUNTIME_CODE_LOADING.filter(entry => entry.selector !== 'ImportExpression'),
+]
+
 const theOwnerShellOfTheBoardTerminalMaySpawnAndNothingElse = {
   files: ['src/commands/board/pty.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...ANTFU_RESTRICTED_SYNTAX, ...NO_RUNTIME_CODE_LOADING_BUT_THE_PTY, ...NO_BARE_INIT_RECORD],
+  },
+}
+
+const theBrowserOpenerOfTheLiveBoardMaySpawnAndNothingElse = {
+  files: ['src/commands/board/opener.ts'],
   rules: {
     'no-restricted-syntax': ['error', ...ANTFU_RESTRICTED_SYNTAX, ...NO_RUNTIME_CODE_LOADING, ...NO_BARE_INIT_RECORD],
   },
@@ -169,7 +183,7 @@ const aHookReadsStdinToItsEnd = {
   },
 }
 
-const AN_EVENT_IS_READ_THROUGH_THE_CONTRACT = 'An event payload crosses the bus boundary through one reader: payloadOf in scripts/core/stored.ts, then declaredPart or catalogued, which scripts/core/events.ts generates from contract/factory.json — never a hand-written JSON.parse of a payload'
+const AN_EVENT_IS_READ_THROUGH_THE_CONTRACT = 'An event payload crosses the bus boundary through one reader: payloadOf in scripts/core/stored.ts, then declaredPart or catalogued, which scripts/core/events/events.ts generates from contract/factory.json — never a hand-written JSON.parse of a payload'
 
 const NO_HAND_EVENT_READERS = [
   { selector: 'CallExpression[callee.object.name="JSON"][callee.property.name="parse"]:matches([arguments.0.name="payload"], [arguments.0.property.name="payload"])', message: AN_EVENT_IS_READ_THROUGH_THE_CONTRACT },
@@ -177,18 +191,11 @@ const NO_HAND_EVENT_READERS = [
 
 export const HAND_EVENT_READERS_EXCEPTED = [
   'scripts/core/bus-version.ts',
-  'scripts/core/card-bodies.ts',
-  'scripts/core/inbox.ts',
+  'scripts/core/card/card-bodies.ts',
+  'scripts/core/decisions/inbox.ts',
   'scripts/core/lease.ts',
   'scripts/core/legacy-history.ts',
-  'scripts/core/report.ts',
-  'scripts/intake/witness-fields-backfill.ts',
-  'scripts/nodes/answer/answer-executor.ts',
-  'scripts/nodes/close/close-executor.ts',
-  'scripts/nodes/launch/lane-assign.ts',
-  'scripts/nodes/launch/launch-worker.ts',
-  'scripts/nodes/update/update-executor.ts',
-  'scripts/window/requests/owner-wait-close.ts',
+  'scripts/core/session/report.ts',
   'scripts/window/window-requests.ts',
 ]
 
@@ -214,6 +221,7 @@ function jsonParseAt(at) {
 
 export const HAND_SURFACE_BOUNDARIES_EXCEPTED = [
   'scripts/cli/board-page.ts',
+  'scripts/core/layout/factory-paths.ts',
 ]
 
 function literalName(node) {
@@ -498,48 +506,106 @@ export const TABLE_NAME_CONSTANTS = {
 }
 const TABLE_REFERENCE = /\b(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM)\s+(?:main\.)?([a-z_]\w*)\b/gi
 const AN_UNRESOLVED_SPAN = '$…'
+const A_TABLE_NAME_GOES_NEXT = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:["'`[]?(?:\w+|\$…)["'`\]]?\.)?["'`[]?$/
+const THE_SPAN_NAMES_A_SCHEMA = /^["'`\]]?\./
 const NO_MODULE = 'no module'
 const MODULE_OF_FILE = new Map(Object.entries(MODULE_FILES).flatMap(([module, files]) => files.map(file => [file, module])))
 
 const A_TABLE_IS_READ_THROUGH_ITS_OWNER = 'SQL names {{table}}, a table {{owner}} owns, from a file of {{module}}: reach it through an operation of {{owner}}. Only a replay of the journal history into a store of its own is excepted, by name and with its reason, in JOURNAL_HISTORY_REPLAYS'
 
 export const JOURNAL_HISTORY_REPLAYS = {
-  'scripts/core/report.ts': 'replays the journal history into events of openBus(\':memory:\'), a throwaway replay copy and never the bus file (write-scan separate store report-replay)',
+  'scripts/core/session/report.ts': 'replays the journal history into events of openBus(\':memory:\'), a throwaway replay copy and never the bus file (write-scan separate store report-replay)',
 }
 
-function sqlTextOf(node) {
-  if (node.type === 'Literal')
-    return typeof node.value === 'string' ? node.value : null
-  return node.quasis.map((quasi, at) => {
-    const span = node.expressions[at]
-    const named = span?.type === 'Identifier' ? TABLE_NAME_CONSTANTS[span.name] : undefined
-    return `${quasi.value.cooked ?? quasi.value.raw}${span === undefined ? '' : named ?? AN_UNRESOLVED_SPAN}`
-  }).join('')
+export const TABLE_NAME_PARAMETERS = {
+  'scripts/core/archive.ts': 'moves the rows of closed cards out of every projection, whoever owns it, so the table name is a parameter',
+  'scripts/core/reducer.ts': 'snapshots and rebuilds every projection, whoever owns it, so the table name is a parameter',
+}
+
+const A_TABLE_NAME_IS_RESOLVED = 'SQL names its table by {{name}}, which the rule cannot resolve: write the name in the literal, or take it from a string constant of this file or from an imported constant listed in TABLE_NAME_CONSTANTS. Only a file that copies every projection takes the name as a parameter, by name and with its reason, in TABLE_NAME_PARAMETERS'
+
+function declarationOf(identifier, sourceCode) {
+  for (let scope = sourceCode.getScope(identifier); scope !== null; scope = scope.upper) {
+    const variable = scope.set.get(identifier.name)
+    if (variable !== undefined)
+      return variable.defs.length === 1 ? variable.defs[0] : undefined
+  }
+  return undefined
+}
+
+function importedTable(specifier) {
+  if (specifier.type !== 'ImportSpecifier')
+    return undefined
+  const imported = specifier.imported.name ?? specifier.imported.value
+  return Object.hasOwn(TABLE_NAME_CONSTANTS, imported) ? TABLE_NAME_CONSTANTS[imported] : undefined
+}
+
+function constantString({ node: declarator, parent: declaration }) {
+  if (declaration.kind !== 'const' || declarator.id.type !== 'Identifier')
+    return undefined
+  const value = declarator.init?.type === 'TSAsExpression' ? declarator.init.expression : declarator.init
+  return value?.type === 'Literal' && typeof value.value === 'string' ? value.value : undefined
+}
+
+function resolvedSpan(span, sourceCode) {
+  const declaration = span.type === 'Identifier' ? declarationOf(span, sourceCode) : undefined
+  if (declaration?.type === 'ImportBinding')
+    return importedTable(declaration.node)
+  return declaration?.type === 'Variable' ? constantString(declaration) : undefined
+}
+
+function sqlOfTemplate(template, sourceCode) {
+  const parts = template.quasis.map(quasi => quasi.value.cooked ?? quasi.value.raw)
+  const unresolvedTables = []
+  let text = parts[0]
+  for (const [at, span] of template.expressions.entries()) {
+    const resolved = resolvedSpan(span, sourceCode)
+    const after = parts[at + 1]
+    if (resolved === undefined && A_TABLE_NAME_GOES_NEXT.test(text) && !THE_SPAN_NAMES_A_SCHEMA.test(after))
+      unresolvedTables.push(span)
+    text += `${resolved ?? AN_UNRESOLVED_SPAN}${after}`
+  }
+  return { text, unresolvedTables }
+}
+
+function repositoryPathOf(filename) {
+  return path.relative(ROOT, filename).split(path.sep).join('/')
 }
 
 function moduleOfFile(filename) {
-  return MODULE_OF_FILE.get(path.relative(ROOT, filename).split(path.sep).join('/')) ?? NO_MODULE
+  return MODULE_OF_FILE.get(repositoryPathOf(filename)) ?? NO_MODULE
 }
 
 const noForeignTableSql = {
   meta: {
     type: 'problem',
     schema: [],
-    messages: { foreign: A_TABLE_IS_READ_THROUGH_ITS_OWNER },
+    messages: { foreign: A_TABLE_IS_READ_THROUGH_ITS_OWNER, unresolved: A_TABLE_NAME_IS_RESOLVED },
   },
   create(context) {
     const fileModule = moduleOfFile(context.filename)
-    const check = (node) => {
-      const text = sqlTextOf(node)
-      if (text === null)
-        return
+    const takesTableNames = Object.hasOwn(TABLE_NAME_PARAMETERS, repositoryPathOf(context.filename))
+    const judge = (node, text) => {
       for (const [, table] of text.matchAll(TABLE_REFERENCE)) {
         const owner = Object.hasOwn(TABLE_OWNERS, table) ? TABLE_OWNERS[table] : undefined
         if (owner !== undefined && owner !== fileModule)
           context.report({ node, messageId: 'foreign', data: { table, owner, module: fileModule } })
       }
     }
-    return { Literal: check, TemplateLiteral: check }
+    return {
+      Literal(node) {
+        if (typeof node.value === 'string')
+          judge(node, node.value)
+      },
+      TemplateLiteral(node) {
+        const { text, unresolvedTables } = sqlOfTemplate(node, context.sourceCode)
+        judge(node, text)
+        if (takesTableNames)
+          return
+        for (const span of unresolvedTables)
+          context.report({ node: span, messageId: 'unresolved', data: { name: context.sourceCode.getText(span) } })
+      },
+    }
   },
 }
 
@@ -570,6 +636,7 @@ export default antfu(
   theGitReadingsMaySpawnAndNothingElse,
   theIntakeBashSyntaxCheckMaySpawnAndNothingElse,
   theOwnerShellOfTheBoardTerminalMaySpawnAndNothingElse,
+  theBrowserOpenerOfTheLiveBoardMaySpawnAndNothingElse,
   theRecordItselfMayReadBothHalves,
   theSurfaceTestNeverWrites,
   aHookReadsStdinToItsEnd,

@@ -24,8 +24,8 @@ left out of this record: the owner moved it after 0.42 (2026-10-05). A sketch sh
 
 1. **A registry of generated paths, each with its check.** `REGENERATED` in `scripts/ghosts/regenerated.ts`
    names each generated path and the `pnpm` command that proves it is what its generator writes; today
-   one entry, `templates/attach/earlier-carriers.json` → `pnpm exec tsx scripts/attach/earlier-carriers.ts
-   --check`. A path enters only with a `--check` that compares the file with a fresh generation.
+   one entry, `templates/attach/earlier-carriers.json` → `pnpm exec node --import tsx
+   scripts/attach/earlier-carriers.ts --check`. A path enters only with a `--check` that compares the file with a fresh generation.
 2. **A second range-diff, only when a registered path is touched.** When 0048's comparison is not all `=`
    and a registered path changed in the approved range or the launched one, `rangeDiffVerdict` compares the
    two ranges again with those paths excluded (`-- . :!<path>`). All `=` there carries the approval and

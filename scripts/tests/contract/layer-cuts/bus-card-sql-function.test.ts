@@ -7,17 +7,19 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait } from '../../../core/db.js'
-import { CARD_STOPPED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../../core/events.js'
-import { CARD_BLOCKS } from '../../../core/inbox.js'
+import { appendEvent, BUS_DB_VARIABLE, openBus, openWordedWait as openBusWait } from '../../../core/db.js'
+import { CARD_BLOCKS } from '../../../core/decisions/inbox.js'
+import { CARD_STOPPED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../../core/events/events.js'
 import { reduce } from '../../../core/reducer.js'
-import { answerNodeOf } from '../../../nodes/answer/answer-worker.js'
+import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
+import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, openComposedBus } from '../../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, openComposedBus, windowRequestBus } from '../../../supervisor/composition.js'
 import { runReducerLoop } from '../../../supervisor/reducer-thread.js'
-import { OWNER_WORD_NEEDED, runRequest } from '../../../window/window-requests.js'
+import { OWNER_WORD_NEEDED } from '../../../window/window-requests.js'
+import { runRequest } from '../../bus/window-requests-on.js'
 
-const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox.ts')
+const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox-root.ts')
 
 const DB = 'scripts/core/db.ts'
 const GRAMMAR = 'src/card/grammar.ts'
@@ -64,7 +66,7 @@ describe('the bus opens the database and the card owner registers its own SQL fu
     const db = openBus(busFile())
     opened.push(db)
     const run: AnswerRun = { liveSession: () => null, busPath: ':memory:', answerer: async () => Promise.reject(new Error('no answer runs here')), ownerMerges: () => '', cardText: () => null, session: 'worker-1', pause: async () => {}, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }) }
-    answerNodeOf(run, db, 'shadow')
+    answerNodeOf(run, db, 'shadow', nodeRepositoryOf(db))
     expect(JSON.parse(String(blocksOf(db, CARD_LINE)))).toEqual([2114, 2115])
   })
 
@@ -89,10 +91,10 @@ describe('the bus opens the database and the card owner registers its own SQL fu
     const wait = openBusWait(setup, cardReadsOfTheBus(setup).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${STOPPED_CARD} asks: which path?`, command: cardDecisionCommand(STOPPED_CARD), card: STOPPED_CARD })
     appendEvent(setup, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: STOPPED_CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${STOPPED_CARD}`, payload: { reason: QUESTION_OWNER, detail: 'which path?' }, legacy: false })
     reduce(setup, 'pending', busProjections())
-    expect(runRequest(['owner.wait.close', '--id', wait, '--answer', 'go'], setup, NOW, 'test', () => {})).toBe(0)
+    expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--answer', 'go'], setup, NOW, 'test', () => {})).toBe(0)
 
     let passes = 0
-    await runReducerLoop(file, path.join(path.dirname(file), 'home'), 0, () => passes++ === 0, () => {}, () => {})
+    await runReducerLoop(file, path.join(path.dirname(file), 'home'), 0, process.env, () => passes++ === 0, () => {}, () => {})
 
     const outcomes = setup.prepare('SELECT type, payload FROM events WHERE type IN (?, ?)').all(REQUEST_DONE, REQUEST_REFUSED) as { type: string, payload: string }[]
     expect(outcomes).toHaveLength(1)

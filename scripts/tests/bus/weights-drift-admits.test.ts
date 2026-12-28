@@ -5,24 +5,43 @@ import type { GhResponse, GitHub } from '../../ports/github.js'
 import type { MergeBench } from './merge-bench.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FILE_WEIGHTS_NAME } from '../../ci/file-weights-reporter.js'
-import { MAX_DRIFTED_SHARE, RECOMPUTE_COMMAND, RECOMPUTE_DRIFTED_SHARE, recomputedTable, WEIGHTS_PATH } from '../../ci/test-weights.js'
+import { MAX_DRIFTED_SHARE, MAX_UNWEIGHTED_SHARE, RECOMPUTE_COMMAND, RECOMPUTE_DRIFTED_SHARE, RECOMPUTE_UNWEIGHTED_SHARE, recomputedTable, WEIGHTS_PATH } from '../../ci/test-weights.js'
 import { driftOfRun } from '../../ci/weights-law.js'
-import { cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, OWNER_WAIT_OPENED, REVIEW_RECORDED } from '../../core/events.js'
+import { cardBodyText } from '../../core/card/card-bodies.js'
+import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, OWNER_WAIT_OPENED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import * as intake from '../../intake/bus-intake.js'
 import { BusWeightsRecompute, WEIGHTS_DRIFT_SOURCE, WEIGHTS_DRIFT_UNREAD } from '../../intake/intake.js'
 import { handFile, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { RUNS_LOOKED_BACK, WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
-import { weightsDriftWatch } from '../../supervisor/composition.js'
+import { driftLine, RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
+import { GhCiRuns } from '../../ports/ci-reading.js'
+import { launchDirOf } from '../../ports/tree-publish.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, intakeOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { benchOverlaps, BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+import { MERGE_NODE_WIRING } from './merge-detection.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { repositoryOf } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  ...MERGE_NODE_WIRING,
+  cards: cardTransitionsOnTheFake(),
+  overlaps: benchOverlaps,
+  driftLine,
+}
 
 type JobsOfRun = 'ran' | 'skipped' | 'unlisted'
 
@@ -106,6 +125,7 @@ function gitHubAt(table: TestWeights, history: TableHistory = TABLE_CHANGED_AT_H
 
 interface World {
   runs: number[]
+  table?: TestWeights
   measured: Record<number, TestWeights | null>
   history?: TableHistory
 }
@@ -125,14 +145,51 @@ function fixture(world: World): { bench: MergeBench, launchDir: string, watch: (
   benches.push(bench)
   const launchDir = mkdtempSync(path.join(tmpdir(), 'weights-launch-'))
   roots.push(launchDir)
-  const gitHub = gitHubAt(TABLE, world.history)
+  const gitHub = gitHubAt(world.table ?? TABLE, world.history)
   const watch = (): WeightsDriftWatch => new WeightsDriftWatch({
     latestRuns: () => ({ kind: 'read', value: world.runs.map(databaseId => ({ databaseId, headSha: HEAD })) }),
     shards: () => ({ kind: 'ran' }),
     measure: run => driftOfRun(downloadOf(world), gitHub, run),
-    ledger: new BusWeightsRecompute({ db: bench.db, gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
+    ledger: new BusWeightsRecompute({ intake: repositoryOf(bench.db), gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
   })
   return { bench, launchDir, watch }
+}
+
+const WATCH_OF_THE_COMPOSITION = [
+  'const ci = new GhCiRuns()',
+  'latestRuns: () => ci.successfulRunsOnMain(RUNS_LOOKED_BACK)',
+  'const jobs = ci.jobsOfRun(run.databaseId)',
+  `return jobs.kind === 'failed' ? { kind: 'unread', reason: jobs.reason } : vitestShardsOf(jobs.value.jobs)`,
+  'measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run)',
+  'intake: intakeRepositoryOf(db, INTAKE_BUS), gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text)',
+]
+
+function functionOf(file: string, name: string): string {
+  return new RegExp(`export function ${name}\\(.*?\\n\\}`, 's').exec(readFileSync(path.join(ROOT, file), 'utf8'))?.[0] ?? ''
+}
+
+function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: DatabaseSync) => WeightsDriftWatch {
+  const ci = new GhCiRuns()
+  return db => new WeightsDriftWatch({
+    latestRuns: () => ci.successfulRunsOnMain(RUNS_LOOKED_BACK),
+    shards: (run) => {
+      const jobs = ci.jobsOfRun(run.databaseId)
+      return jobs.kind === 'failed' ? { kind: 'unread', reason: jobs.reason } : vitestShardsOf(jobs.value.jobs)
+    },
+    measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run),
+    ledger: new BusWeightsRecompute({ intake: repositoryOf(db), gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
+  })
+}
+
+const LIGHT_SECONDS = 0.1
+
+function withUnweighted(run: number, count: number, heavySeconds = 1): World {
+  const unweighted = FILES.slice(-count)
+  return {
+    runs: [run],
+    table: Object.fromEntries(FILES.filter(file => !unweighted.includes(file)).map(file => [file, 1])),
+    measured: { [run]: { ...measuredWith(heavySeconds), ...Object.fromEntries(unweighted.map(file => [file, LIGHT_SECONDS])) } },
+  }
 }
 
 function admitted(bench: MergeBench): Record<string, unknown>[] {
@@ -169,6 +226,42 @@ describe('the drift of a green main run admits one recompute card (D-600)', () =
     expect(outcome.kind).toBe('fresh')
     expect(outcome.kind === 'fresh' && outcome.share > MAX_DRIFTED_SHARE && outcome.share <= RECOMPUTE_DRIFTED_SHARE).toBe(true)
     expect(admitted(bench)).toEqual([])
+  })
+
+  it('a run with more than 5% of its test files unweighted admits a recompute card though they carry little time', () => {
+    const { bench, watch } = fixture(withUnweighted(7012, 5))
+    const outcome = watch().watch()
+    expect(outcome).toMatchObject({ kind: 'admitted', run: 7012, crossed: { measured: 80, unweighted: 5 } })
+    expect(outcome.kind === 'admitted' && outcome.crossed.share).toBeLessThan(RECOMPUTE_DRIFTED_SHARE)
+    bench.tick()
+    for (const text of [cardBodyText(bench.db, LATEST_ON_GITHUB + 1)!, driftLine(outcome)]) {
+      expect(text).toContain('crossed the count line: 5 of 80 measured test files, 6.3%, have no weight, above 5%')
+      expect(text).not.toContain('the time line')
+    }
+  })
+
+  it('a run with exactly 5% of its test files unweighted admits nothing', () => {
+    const { bench, watch } = fixture(withUnweighted(7013, 4))
+    expect(watch().watch()).toMatchObject({ kind: 'fresh', run: 7013 })
+    expect(admitted(bench)).toEqual([])
+  })
+
+  it('the card and the log line name the time line alone, or both lines, as the run crossed them', () => {
+    const byTime = fixture({ runs: [7014], measured: { 7014: measuredWith(5) } })
+    const timeLine = driftLine(byTime.watch().watch())
+    expect(timeLine).toContain('crossed the time line: drifted files carry 5.0 s, 35.7% of the longest shard\'s 14.0 s, above 30%; recompute card')
+    expect(timeLine).not.toContain('the count line')
+
+    const both = fixture(withUnweighted(7015, 5, 8))
+    const bothLines = driftLine(both.watch().watch())
+    both.bench.tick()
+    for (const text of [cardBodyText(both.bench.db, LATEST_ON_GITHUB + 1)!, bothLines])
+      expect(text).toMatch(/crossed the time line: .+ above 30%; and the count line: 5 of 80 /)
+  })
+
+  it('the count line of the bus stands below the share that turns the freshness test red', () => {
+    expect(RECOMPUTE_UNWEIGHTED_SHARE).toBe(0.05)
+    expect(RECOMPUTE_UNWEIGHTED_SHARE).toBeLessThan(MAX_UNWEIGHTED_SHARE)
   })
 
   it('a run with no artifact admits nothing and records why', () => {
@@ -231,6 +324,7 @@ function starterOf(bench: MergeBench, launchDir: string, worktree: string, chang
       return 4242
     },
     pgidOf: pid => pid,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => 'sess-weights',
     envOf: () => ({}),
@@ -243,7 +337,7 @@ function starterOf(bench: MergeBench, launchDir: string, worktree: string, chang
     cardSessions: () => [],
     readTranscript: () => null,
     treeFile: () => null,
-  })
+  }, {})
 }
 
 function admittedCard(world: World): { bench: MergeBench, launchDir: string, cardId: number, worktree: string } {
@@ -287,7 +381,7 @@ describe('the merge node watches the weights after main advances (D-600)', () =>
     bench.gitHub.upToDateRequired = false
     bench.gitHub.open({ number: 970, review: 'success', files: ['scripts/nodes/merge/merge-worker.ts'], body: `${cardBody(970)}\n\n■ 4 □ 1 · 1` })
     bench.tick()
-    const node = new MergeNode({ silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, weights: watch() })
+    const node = new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, weights: watch() })
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })
     expect(eventsOf(bench.db, MERGE_DONE)).toHaveLength(1)
@@ -318,8 +412,17 @@ describe('the merge node watches the weights after main advances (D-600)', () =>
 
   it('the live merge worker is wired with the weights watch', () => {
     const { bench } = fixture({ runs: [], measured: {} })
-    const weights = liveMergeRun(bench.busPath, bench.busPath).weights
-    expect(weights).toBeTypeOf('function')
-    expect(weights!(bench.db)).toBeInstanceOf(WeightsDriftWatch)
+    const composed = functionOf('scripts/supervisor/composition-merge.ts', 'weightsDriftWatch')
+    for (const part of WATCH_OF_THE_COMPOSITION)
+      expect(composed).toContain(part)
+    expect(weightsDriftWatch(gitHubAt(TABLE), bench.busPath)(bench.db)).toBeInstanceOf(WeightsDriftWatch)
+
+    const mergeRoot = 'scripts/nodes/merge/merge-root.ts'
+    expect(functionOf(mergeRoot, 'liveMergeRun')).toContain('weights: weightsDriftWatch(gitHub, busPath)')
+    expect(functionOf(mergeRoot, 'weightsDriftWatch')).toBe('')
+    const node = readFileSync(path.join(ROOT, mergeRoot), 'utf8')
+    expect(node).toContain('weights: run.weights?.(db)')
+    expect(node).toMatch(/if \(step\.kind === 'merged'\) \{[^}]*this\.watchWeights\(\)/)
+    expect(node).toContain('this.log(driftLine(this.weights.watch()))')
   })
 })

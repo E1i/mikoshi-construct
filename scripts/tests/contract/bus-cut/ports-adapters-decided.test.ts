@@ -6,6 +6,7 @@ const REPO_RUN_TIMEOUT = 180_000
 
 const ADAPTERS = [
   'scripts/ports/git.ts',
+  'scripts/ports/gh-account.ts',
   'scripts/ports/disk.ts',
   'scripts/ports/prompt-store.ts',
   'scripts/ports/client/contract.ts',
@@ -19,11 +20,8 @@ const ADAPTERS = [
 const CONTOUR_READER = 'scripts/contract/contours.ts'
 
 const DECLARED_IN_BUS = [
-  'scripts/ports/bus-read.ts',
   'scripts/ports/worktree-home.ts',
 ]
-
-const DECLARED_IN_NODE_ANSWER = ['scripts/ports/card-tree.ts']
 
 const DECLARED_IN_QUALITY = ['scripts/ports/witnesses.ts']
 
@@ -31,10 +29,10 @@ const DECLARED_IN_PROJECT = ['scripts/ports/serve-record.ts', 'scripts/ports/shi
 
 const DECLARED_IN_SESSION = ['scripts/ports/result.ts']
 
-const COMPOSITION_ROOTS_IN_PORTS = ['scripts/ports/netwatch.ts', 'scripts/ports/task-start.ts']
+const COMPOSITION_ROOTS_IN_PORTS = ['scripts/ports/netwatch.ts']
 
 const NODE_TO_ADAPTER = [
-  ['scripts/nodes/review/reviewer.ts', 'scripts/ports/git.ts'],
+  ['scripts/nodes/review/review-trees.ts', 'scripts/ports/git.ts'],
   ['scripts/nodes/answer/answerer.ts', 'scripts/ports/client/contract.ts'],
   ['scripts/ladder/verdict.ts', CONTOUR_READER],
 ] as const
@@ -60,13 +58,12 @@ describe('ports holds the adapters it merged in', () => {
 
     expect(MODULE_GRAPH.modules['ports-adapters']).toBeUndefined()
     expect(ports?.status).toBe('decided')
-    expect(ports?.may_use).toEqual(['layout', 'command-registry', 'ui'])
+    expect(ports?.may_use).toEqual(['layout', 'command-registry'])
     expect(ports?.owns).toContain(CONTOUR_READER)
     expect([...ADAPTERS, CONTOUR_READER].filter(file => !ports?.contract.includes(file))).toEqual([])
-    expect(ports?.owns.filter(glob => glob.startsWith('!scripts/ports/')).map(glob => glob.slice(1)).sort()).toEqual([...DECLARED_IN_BUS, ...DECLARED_IN_NODE_ANSWER, ...DECLARED_IN_QUALITY, ...DECLARED_IN_PROJECT, ...DECLARED_IN_SESSION, ...COMPOSITION_ROOTS_IN_PORTS].sort())
+    expect(ports?.owns.filter(glob => glob.startsWith('!scripts/ports/')).map(glob => glob.slice(1)).sort()).toEqual([...DECLARED_IN_BUS, ...DECLARED_IN_QUALITY, ...DECLARED_IN_PROJECT, ...DECLARED_IN_SESSION, ...COMPOSITION_ROOTS_IN_PORTS].sort())
     expect(COMPOSITION_ROOTS_IN_PORTS.filter(file => MODULE_GRAPH.composition_roots.includes(file))).toEqual(COMPOSITION_ROOTS_IN_PORTS)
     expect(DECLARED_IN_BUS.filter(file => MODULE_GRAPH.modules.bus?.owns.includes(file))).toEqual(DECLARED_IN_BUS)
-    expect(DECLARED_IN_NODE_ANSWER.filter(file => MODULE_GRAPH.modules['node-answer']?.owns.includes(file))).toEqual(DECLARED_IN_NODE_ANSWER)
     expect(DECLARED_IN_QUALITY.filter(file => MODULE_GRAPH.modules.quality?.owns.includes(file))).toEqual(DECLARED_IN_QUALITY)
     expect(DECLARED_IN_PROJECT.filter(file => MODULE_GRAPH.modules.project?.owns.includes(file))).toEqual(DECLARED_IN_PROJECT)
     expect(DECLARED_IN_SESSION.filter(file => MODULE_GRAPH.modules.session?.owns.includes(file))).toEqual(DECLARED_IN_SESSION)

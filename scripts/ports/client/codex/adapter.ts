@@ -58,10 +58,10 @@ export const WINDOW_CENSUS_GAPS: readonly { row: number, lacks: string }[] = [
 const NO_WINDOW = `this client opens no window: the census of the window on this client (#2108) finds no witnessed mechanism for ${WINDOW_CENSUS_GAPS.map(gap => `row ${gap.row} (${gap.lacks})`).join(', ')}`
 
 function invocationOf(spec: SessionSpec): Invocation | Refusal {
-  if (spec.role === 'window')
+  if (spec.policy.form === 'window')
     return refused(NO_WINDOW)
-  if (spec.role !== 'review')
-    return refused(`${ONLY_READ_ONLY_REVIEW}: the role ${spec.role} is not one`)
+  if (spec.policy.writesTree)
+    return refused(`${ONLY_READ_ONLY_REVIEW}: the session of the role ${spec.role} writes its tree`)
   return spec.kind === 'start' ? reviewInvocation(spec) : refused(NO_RESUME_OF_REVIEW)
 }
 

@@ -1,7 +1,7 @@
 {
   "entry": "layerMap",
   "group": "runtime",
-  "path": "scripts/core/layer-map.json",
+  "path": "scripts/core/quality/layer-map.json",
   "layer": null,
   "lists": []
 }

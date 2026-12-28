@@ -1,19 +1,36 @@
 import type { BusEvent, CardActivity, StuckPr, Wake, WatchDeps } from '../../window/watch.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, openBus, recordBoardBeat } from '../../core/db.js'
-import { EITHER_JOURNAL, events } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
-import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as holds from '../../core/card/card-hold.js'
+import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, EVENT_PAYLOADS, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet } from '../../core/quality/machine-sessions.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
-import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
-import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, productionDeps, selectOnce, tick, watchState } from '../../window/watch.js'
+import { ONCE_STORE, OnceStore } from '../../window/watch-cursor-repository.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as watchStore from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
+import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, selectOnce, tick, watchState } from '../../window/watch.js'
 import { LOOP_PROCESS } from '../../window/window-heartbeat.js'
+import * as windowPrs from '../../window/window-prs.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
+import { requestActor } from '../../window/window-requests.js'
+import { lastProcessBeatsOn, recordProcessHeartbeatOn } from '../bus/bound-supervisor.js'
+import * as windowHeartbeat from '../bus/bound-window.js'
+import { busOnFakeStore, sessionBusOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const SESSION_BUS = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store: watchStore, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs: windowPrs, heartbeat: windowHeartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const { appendEvent, openBus, recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
+const { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, EITHER_JOURNAL, events } = WINDOW_SESSION_BUS
 
 const OUTSIDE_TOUCHES = 'outside-touches'
 const CARD = 1903
@@ -24,6 +41,10 @@ const LOOP_WORDING = `released ${RELEASES_IN_A_ROW} times in a row with reason $
 const FROM_START = { offset: 0, busId: 0 }
 
 const dirs: string[] = []
+
+beforeEach(() => {
+  vi.stubEnv(MACHINE_DIR_VARIABLE, aDir())
+})
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -79,7 +100,7 @@ const WORKER = 'worker:launch:4242'
 function beat(bus: Bus, process: string, at: number): void {
   const db = openBus(bus.file)
   try {
-    recordProcessHeartbeat(db, new Date(at).toISOString(), process)
+    recordProcessHeartbeatOn(SESSION_BUS, db, new Date(at).toISOString(), process)
   }
   finally {
     db.close()
@@ -88,9 +109,9 @@ function beat(bus: Bus, process: string, at: number): void {
 
 async function onceLines(bus: Bus): Promise<string[]> {
   const emitted: string[] = []
-  const store = OnceStore.open(path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
   try {
-    await deliverOnce(store, depsOf(bus, emitted), undefined, () => NOW)
+    await deliverOnce(store, depsOf(bus, emitted), () => NOW)
   }
   finally {
     store.close()
@@ -181,10 +202,10 @@ describe('miko:watch wakes the window on a factory that stopped', () => {
   })
 })
 
-function boardBeat(bus: Bus, at: number): void {
+function boardBeat(bus: Bus, at: number, building = false): void {
   const db = openBus(bus.file)
   try {
-    recordBoardBeat(db, new Date(at).toISOString())
+    recordBoardBeat(db, new Date(at).toISOString(), building)
   }
   finally {
     db.close()
@@ -223,6 +244,38 @@ describe('miko:watch wakes the window on a board timer that stopped beating', ()
     const never = aBus()
     const neverDeps = depsOf(never)
     expect(downLines(tick(watchState(neverDeps), neverDeps, NOW), BOARD_STALE)).toEqual([])
+  })
+
+  function boardLinesAt(bus: Bus, now: number): string[] {
+    const deps = depsOf(bus)
+    return downLines(tick(watchState(deps), deps, now), BOARD_STALE)
+  }
+
+  it('a board build that has run for 2 minutes at most does not wake the window, and a longer one does', () => {
+    const bus = aBus()
+    boardBeat(bus, NOW, true)
+    for (const runMs of [BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS + 1, 2 * MINUTE_MS])
+      expect(boardLinesAt(bus, NOW + runMs)).toEqual([])
+    expect(boardLinesAt(bus, NOW + 2 * MINUTE_MS + 1)).toEqual([expect.stringContaining(`the board build which began at ${new Date(NOW).toISOString()} has not ended for 120 s`)])
+  })
+
+  it('a last beat that ended a projection more than 3 ticks ago wakes the window with the line of a silent timer', () => {
+    const bus = aBus()
+    const ended = NOW + MINUTE_MS
+    const staleMs = BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS
+    boardBeat(bus, NOW, true)
+    boardBeat(bus, ended)
+    expect(boardLinesAt(bus, ended + staleMs)).toEqual([])
+    expect(boardLinesAt(bus, ended + staleMs + 1)).toEqual([expect.stringContaining(`the board timer wrote no beat for 3 board ticks of 10 s, the last at ${new Date(ended).toISOString()}; the board page is not being rewritten, and what it shows is as old as that beat`)])
+  })
+
+  it('an end beat after a start beat clears the mark, so the next build is timed from its own start', () => {
+    const bus = aBus()
+    boardBeat(bus, NOW, true)
+    boardBeat(bus, NOW + MINUTE_MS)
+    boardBeat(bus, NOW + 2 * MINUTE_MS, true)
+    expect(boardLinesAt(bus, NOW + 4 * MINUTE_MS)).toEqual([])
+    expect(boardLinesAt(bus, NOW + 4 * MINUTE_MS + 1)).toHaveLength(1)
   })
 })
 
@@ -266,9 +319,9 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const bus = aBus()
     write(bus, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
     const emitted: string[] = []
-    const store = OnceStore.open(path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }), Date.now)
     try {
-      await deliverOnce(store, depsOf(bus, emitted))
+      await deliverOnce(store, depsOf(bus, emitted), Date.now)
     }
     finally {
       store.close()
@@ -280,9 +333,9 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
   it('each --once wake of the window is written to the bus as window.woken, and that event wakes nothing', async () => {
     const bus = aBus()
     write(bus, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
-    const store = OnceStore.open(path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
     try {
-      await deliverOnce(store, depsOf(bus))
+      await deliverOnce(store, depsOf(bus), Date.now)
     }
     finally {
       store.close()
@@ -304,9 +357,9 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const card = aBus()
     vi.stubEnv(MACHINE_DIR_VARIABLE, card.dir)
     write(card, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
-    const store = OnceStore.open(path.join(card.dir, ONCE_STORE), { file: path.join(card.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(card.dir, ONCE_STORE), { file: path.join(card.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
     try {
-      await deliverOnce(store, depsOf(card), CARD)
+      await deliverOnce(store, depsOf(card), Date.now, CARD)
     }
     finally {
       store.close()
@@ -327,14 +380,14 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const state = watchState(deps)
     release(bus, OUTSIDE_TOUCHES, TASK, FIRST_TS)
     release(bus, OUTSIDE_TOUCHES, TASK, '2026-11-15T17:06:00.000Z')
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
     release(bus, OUTSIDE_TOUCHES, TASK, '2026-11-15T17:07:00.000Z')
-    const woken = loopLines(tick(state, deps))
+    const woken = loopLines(tick(state, deps, Date.now()))
     expect(woken).toHaveLength(1)
     expect(woken[0]).toContain(`card ${CARD} queue ${QUEUE} released ${RELEASES_IN_A_ROW} times in a row with reason ${OUTSIDE_TOUCHES}, first at ${FIRST_TS}`)
     expect(woken[0]).toMatch(new RegExp(`^bus ${TASK_RELEASED.replace('.', '\\.')} card ${CARD} pr - `))
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
   })
 
   it('a different reason between releases resets the count', () => {
@@ -345,11 +398,11 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     release(bus)
     release(bus, 'busy')
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
     release(bus)
-    expect(loopLines(tick(state, deps))).toHaveLength(1)
+    expect(loopLines(tick(state, deps, Date.now()))).toHaveLength(1)
   })
 
   it('a completed lease between releases resets the count', () => {
@@ -361,7 +414,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     complete(bus)
     release(bus)
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
   })
 
   it('releases of another task do not count toward a task\'s run', () => {
@@ -371,7 +424,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     release(bus)
     release(bus, OUTSIDE_TOUCHES, 'launch:1958')
     release(bus)
-    expect(loopLines(tick(state, deps))).toEqual([])
+    expect(loopLines(tick(state, deps, Date.now()))).toEqual([])
   })
 
   it('two releases before the watch started and a third after it wake the watch, and a completed lease before it starts clears them', () => {
@@ -381,7 +434,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const deps = depsOf(bus)
     const state = watchState(deps)
     release(bus)
-    expect(loopLines(tick(state, deps))).toHaveLength(1)
+    expect(loopLines(tick(state, deps, Date.now()))).toHaveLength(1)
     const other = aBus()
     release(other)
     release(other)
@@ -389,7 +442,7 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     const otherDeps = depsOf(other)
     const otherState = watchState(otherDeps)
     release(other)
-    expect(loopLines(tick(otherState, otherDeps))).toEqual([])
+    expect(loopLines(tick(otherState, otherDeps, Date.now()))).toEqual([])
   })
 
   it('a --once watch wakes on a release loop with the loop line', async () => {
@@ -398,9 +451,9 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
     release(bus)
     release(bus)
     const emitted: string[] = []
-    const store = OnceStore.open(path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(bus.dir, ONCE_STORE), { file: path.join(bus.dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
     try {
-      await deliverOnce(store, depsOf(bus, emitted))
+      await deliverOnce(store, depsOf(bus, emitted), Date.now)
     }
     finally {
       store.close()
@@ -459,6 +512,8 @@ function fakeDeps(bus: BusEvent[], quiet: boolean, extra: { stuck?: StuckPr[], s
   const emitted: string[] = []
   const deps: WatchDeps = {
     bus: 'fake',
+    heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES,
+    openStore: WINDOW_SESSION_BUS.openStore,
     lastBusId: () => Math.max(0, ...bus.map(each => each.id)),
     busEventsAfter: id => bus.filter(each => each.id > id),
     observedUpTo: () => [],
@@ -488,9 +543,9 @@ function fakeDeps(bus: BusEvent[], quiet: boolean, extra: { stuck?: StuckPr[], s
 
 async function quietOnce(fake: Fake, card?: number): Promise<void> {
   const dir = aDir()
-  const store = OnceStore.open(path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => FROM_START)
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => FROM_START, Date.now)
   try {
-    await deliverOnce(store, fake.deps, card, () => QUIET_NOW)
+    await deliverOnce(store, fake.deps, () => QUIET_NOW, card)
   }
   finally {
     store.close()

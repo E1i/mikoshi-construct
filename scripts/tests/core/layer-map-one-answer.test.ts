@@ -1,24 +1,44 @@
 import type { CheckCatalog } from '../../ci/card-runs.js'
 import type { Graph } from '../../ci/layers.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
+import type { GitHub } from '../../ports/github.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { cardRunsOf } from '../../ci/card-runs.js'
 import { selectRun } from '../../ci/layers.js'
-import { rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
+import { changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, MERGE_DONE, REVIEW_RECORDED } from '../../core/events.js'
-import { DOCS_LAYER, isCheckPipeline, isTestInfrastructure, layersInOf } from '../../core/layer-map.js'
-import { CATALOG_REBUILD_FAILED, MergeNode } from '../../nodes/merge/merge-worker.js'
+import { BOARD_ALARM, MERGE_DONE, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { DOCS_LAYER, isCheckPipeline, isTestInfrastructure, layersInOf } from '../../core/quality/layer-map.js'
+import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
+import { Meter } from '../../ports/meter.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, MAIN_2, sha } from '../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { benchOverlaps, cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { MERGE_NODE_WIRING } from '../bus/merge-detection.js'
+import { catalogIn } from '../ci/catalog-in.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const CARDS = cardTransitionsOnTheFake()
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  ...MERGE_NODE_WIRING,
+  cards: CARDS,
+  overlaps: benchOverlaps,
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  catalog: { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: (db: DatabaseSync) => catalogIn(db).isEmpty(), changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) },
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
@@ -133,7 +153,7 @@ function aMergeOfANewTest(): MergeBench {
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1070, pr: 970, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-  writeCatalog(made.db, { tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
+  catalogIn(made.db).write({ tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
   made.gitHub.upToDateRequired = false
   made.gitHub.open({ number: 970, review: 'success', files: [NEW_TEST], body: `${cardBody(970)}\n\n■ 4 □ 1 · 1` })
   made.tick()
@@ -171,7 +191,7 @@ it('a layer resolver outside the layer map is red', () => {
 it('a failed catalog rebuild writes an event with its reason', async () => {
   const { clone, bus, commit } = aBrokenTree('depcruise is not installed in this tree')
   const made = aMergeOfANewTest()
-  const node = new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, rebuildCatalog: () => rebuildCatalogAt(commit, bus, clone) })
+  const node = new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, rebuildCatalog: () => rebuildCatalogAt(commit, bus, clone) })
   const controller = new AbortController()
 
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })

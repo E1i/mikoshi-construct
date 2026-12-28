@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { busDirOf } from '../../core/bus-path.js'
 import { openBus } from '../../core/db.js'
-import { OWNER_WAIT_OPENED } from '../../core/events.js'
+import { OWNER_WAIT_OPENED } from '../../core/events/events.js'
+import { busDirOf } from '../../core/layout/bus-path.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { holdRunLock, RUN_LOCK } from '../../supervisor/run.js'
+import { recordProcessHeartbeatOn } from './bound-supervisor.js'
 
 const HOLDER = 4401
 const NOW_MS = Date.parse('2026-11-08T12:00:00.000Z')
@@ -45,7 +46,7 @@ describe('bus:run facing an unreadable process table', () => {
     const busPath = busPathIn('bus-run-silent-')
     const lock = path.join(busDirOf(busPath), RUN_LOCK)
     const db = openBus(busPath)
-    recordProcessHeartbeat(db, new Date(NOW_MS - SILENT_MS - 1000).toISOString(), RUN_SCRIPT)
+    recordProcessHeartbeatOn(SESSION_BUS, db, new Date(NOW_MS - SILENT_MS - 1000).toISOString(), RUN_SCRIPT)
     db.close()
     expect(holdRunLock(busPath, () => [], HOLDER).exitCode).toBe(0)
 

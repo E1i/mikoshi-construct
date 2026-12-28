@@ -1,6 +1,6 @@
 import type { CommonOptions } from '@clack/prompts'
-import type { AiTarget, Preset, PresetId } from '../presets/index.js'
-import type { Lore } from './lore.js'
+import type { AiTarget, MutationsRun, Preset, PresetId } from '../presets/index.js'
+import type { Lore } from './lore/index.js'
 import { cancel, confirm, isCancel, multiselect, select, text } from '@clack/prompts'
 import { AI_TARGET_LABELS } from '../presets/index.js'
 
@@ -10,6 +10,7 @@ export interface Prompter {
   projectName: (initial: string) => Promise<string | undefined>
   review: (initial: boolean) => Promise<boolean | undefined>
   lanes: (initial: number) => Promise<number | undefined>
+  mutations: (initial: MutationsRun) => Promise<MutationsRun | undefined>
   confirm: (message: string) => Promise<boolean | undefined>
   harnessCommand: (candidates: string[]) => Promise<string | null | undefined>
 }
@@ -123,6 +124,18 @@ export function createClackPrompter(lore: Lore, streams: PromptStreams = {}): Pr
         validate: value => (laneCountOf(value ?? '') === undefined ? lore.lanesInvalid : undefined),
       }))
       return answer == null ? undefined : laneCountOf(answer)
+    },
+    async mutations(initial) {
+      const answer = await select<MutationsRun>({
+        ...streams,
+        message: lore.askMutations,
+        options: [
+          { value: 'off', label: 'off', hint: lore.askMutationsOff },
+          { value: 'ci', label: 'ci', hint: lore.askMutationsCi },
+        ],
+        initialValue: initial,
+      })
+      return settle(answer)
     },
     async confirm(message) {
       return settle(await confirm({ ...streams, message, initialValue: true }))

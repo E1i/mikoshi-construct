@@ -1,18 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { latestAssignment } from '../../core/bus-readings.js'
-import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, PR_OBSERVED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
-import { assignMovedLane, currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
+import { CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, PR_OBSERVED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore, openOwnerWaitOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 
 const TS = '2026-11-06T10:00:00.000Z'
 const LAUNCH_ACTOR = 'worker:launch:s1'
@@ -45,23 +46,23 @@ class Bench {
     const text = cardText(id, touches, depends)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, this.lanes, TS, LAUNCH_ACTOR, id)
-    reduce(this.db, 'pending', busProjections())
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, LAUNCH_ACTOR, id)
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   move(id: number, lane: string): this {
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
-    assignMovedLane(this.db, id, lane, this.lanes, TS, LAUNCH_ACTOR)
-    layLanes(this.db, this.lanes, TS, LAUNCH_ACTOR, id)
-    reduce(this.db, 'pending', busProjections())
+    assignMovedLane(LAUNCH_BUS.launches(this.db), id, lane, this.lanes, TS, LAUNCH_ACTOR)
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, LAUNCH_ACTOR, id)
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   moveByIntake(id: number, lane: string): this {
     this.intakeMoves += 1
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}:intake:${this.intakeMoves}`, payload: { lane } })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -87,7 +88,7 @@ class Bench {
     this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, HEAD)
     this.stop(id)
     openOwnerWait(this.db, TS, 'policy', { need: 'merge', text: `PR #${pr} is an owner-merged kind`, card: id, pr })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -97,29 +98,29 @@ class Bench {
   }
 
   tick(): this {
-    layLanes(this.db, this.lanes, TS, 'policy')
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, 'policy')
     return this
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   reason(id: number): unknown {
-    return latestAssignment(this.db, id)?.reason
+    return LAUNCH_BUS.latestAssignment(this.db, id)?.reason
   }
 
   assignments(id: number): number {
-    return events(this.db, { card: id, types: [LANE_ASSIGNED] }).length
+    return LAUNCH_BUS.events(this.db, { card: id, types: [LANE_ASSIGNED] }).length
   }
 
   launchable(): number[] {
-    return launchCandidates(this.db, () => false).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, Date.now).map(candidate => candidate.cardId)
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): this {
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId, pr, head, dedupeKey, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -318,14 +319,14 @@ class OwnerMoves {
 
   start(id: number): this {
     appendEvent(this.db, { ts: TS, type: CARD_STARTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   move(id: number, lane: string): this {
     this.moves += 1
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}:${this.moves}`, payload: { lane } })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -335,21 +336,21 @@ class OwnerMoves {
   }
 
   tick(): this {
-    layLanes(this.db, MOVED_LANES, TS, 'worker:launch:s1')
-    reduce(this.db, 'pending', busProjections())
+    layLanes(LAUNCH_BUS.launches(this.db), MOVED_LANES, TS, 'worker:launch:s1')
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   reason(id: number): unknown {
-    return latestAssignment(this.db, id)?.reason
+    return LAUNCH_BUS.latestAssignment(this.db, id)?.reason
   }
 
   launchable(): number[] {
-    return launchCandidates(this.db, () => false, undefined, undefined, undefined, () => MOVED_LANES).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, Date.now, undefined, undefined, () => MOVED_LANES).map(candidate => candidate.cardId)
   }
 }
 

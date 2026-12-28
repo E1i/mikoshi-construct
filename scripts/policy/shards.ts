@@ -1,14 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { SHARD_REVOKED } from '../core/events.js'
-import type { InForceDecision } from './decisions/index.js'
-import { shardUsedByRun, unendedWindowShardRows, unspentShardRows } from '../core/events-query.js'
-import { SHARD_EXPIRED } from '../core/events.js'
+import type { ScopedDecision } from '../core/decisions/decision-tables.js'
+import type { DecisionsInForce, ShardRules, WindowShardRules } from '../core/decisions/rule-reads.js'
+import type { SHARD_REVOKED } from '../core/events/events.js'
+import { SHARD_EXPIRED } from '../core/events/events.js'
+import { Slot } from '../core/layout/slot.js'
 import { decisionCommand, lapsed, termOf, visibleToCard } from './decisions/decisions.js'
 import { inForceDecisions } from './decisions/index.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 
 export const WINDOW_SHARD_HOURS = 6
 export const SHARD_NOTICE_HOURS = 2
+const MINUTE_MS = 60_000
+const MINUTES_PER_HOUR = 60
 export const DECISIONS_SCOPE = 'merge+decisions'
 export const WINDOW_SCOPES = ['merge', DECISIONS_SCOPE] as const
 export const VERSION_PR_RESERVATION = 'version-pr'
@@ -24,67 +26,25 @@ export type StopDecider = typeof OWNER_DECIDES | typeof WINDOW_DECIDES
 export interface StopKind {
   risk: string
   underAnyShard: boolean
-  asks: (question: string) => boolean
-}
-
-const SENTENCE_END = /(?<=[.?!;])\s+/
-const DROPS_A_WITNESS = /\b(?:drop|dropp(?:ed|ing)|remov(?:e|ed|ing))\s[^.?!]*witness|witness(?:es)?\s[^.?!]*\b(?:dropped|removed)\b/i
-const WITNESS_REF = String.raw`(?:(?:the\s+)?witness(?:es)?(?:\s+W\d+)?|W\d+)`
-const TO_ANOTHER_CARD = String.raw`(?:to|into)\s+(?:another\s+card|(?:card\s+)?#\d+|(?:the\s+)?node-contract-suite)\b`
-const BEING = String.raw`(?:(?:is|was|are|were|gets|got|has\s+been|have\s+been)\s+)?`
-const MOVES_THE_WITNESS = new RegExp(String.raw`\b(?:mov(?:e|es|ing)|transfer(?:s|ring)?|carr(?:y|ies|ying))\s+${WITNESS_REF}\s+${TO_ANOTHER_CARD}`, 'i')
-const THE_WITNESS_IS_MOVED = new RegExp(String.raw`\b${WITNESS_REF}\s+${BEING}(?:moved|transferred|carried)\s+${TO_ANOTHER_CARD}`, 'i')
-const NEGATES = /\b(?:not|never|no|nor|cannot)\b|n't\b/i
-const WITNESS_ID = /\bW\d+\b/g
-const WITNESS_WORD = /\bwitness(?:es)?\b/gi
-const ASKS_ON_RATCHET_GROWTH = /contract\/ratchet\.json|\bratchet[- ]growth\b|\bgr[eo]w(?:s|n|ing)?\s+(?:the\s+|a\s+)?(?:ratchet|boundary)\b|\b(?:ratchet|boundary)\s+(?:row\s+)?(?:\S+\s+)?gr[eo]w(?:s|n|ing)?\b/i
-
-function namesOneWitness(sentence: string): boolean {
-  const ids = new Set(sentence.match(WITNESS_ID) ?? [])
-  return ids.size === 1 || (ids.size === 0 && (sentence.match(WITNESS_WORD) ?? []).length === 1)
-}
-
-function sentencesOf(question: string): string[] {
-  return question.split(SENTENCE_END)
-}
-
-function movesAWitness(sentence: string): boolean {
-  return !DROPS_A_WITNESS.test(sentence) && (MOVES_THE_WITNESS.test(sentence) || THE_WITNESS_IS_MOVED.test(sentence)) && !NEGATES.test(sentence) && namesOneWitness(sentence)
-}
-
-export function witnessDropped(question: string): boolean {
-  return sentencesOf(question).some(sentence => DROPS_A_WITNESS.test(sentence))
-}
-
-export function witnessMoved(question: string): boolean {
-  return sentencesOf(question).some(movesAWitness)
-}
-
-function says(words: RegExp): (question: string) => boolean {
-  return question => words.test(question)
 }
 
 export const STOP_KINDS: Readonly<Record<string, StopKind>> = {
-  [VERSION_PR_RESERVATION]: { risk: 'R1', underAnyShard: true, asks: says(/version pull request|changeset-release|chore: version packages/i) },
-  'npm-stage': { risk: 'R1', underAnyShard: true, asks: says(/\bnpm\b/i) },
-  'security-invariants': { risk: 'R1', underAnyShard: true, asks: says(/security-invariants/i) },
-  [RATCHET_GROWTH]: { risk: 'R1', underAnyShard: true, asks: says(ASKS_ON_RATCHET_GROWTH) },
-  'claude-config': { risk: 'R1', underAnyShard: false, asks: says(/(?:^|[^\w.])\.claude\//) },
-  'owner-merges': { risk: 'R1', underAnyShard: false, asks: says(/owner-merges/i) },
-  'workflows': { risk: 'R1', underAnyShard: false, asks: says(/\.github\/workflows/i) },
-  [DROPPED_WITNESS]: { risk: 'R1', underAnyShard: false, asks: witnessDropped },
-  [WITNESS_MOVED]: { risk: 'R4', underAnyShard: false, asks: witnessMoved },
-  'outside-touches': { risk: 'R3', underAnyShard: false, asks: says(/\b(?:outside|not in) the touches\b/i) },
-  [AGENT_QUESTION]: { risk: 'R3', underAnyShard: false, asks: () => true },
+  [VERSION_PR_RESERVATION]: { risk: 'R1', underAnyShard: true },
+  'npm-stage': { risk: 'R1', underAnyShard: true },
+  'security-invariants': { risk: 'R1', underAnyShard: true },
+  [RATCHET_GROWTH]: { risk: 'R1', underAnyShard: true },
+  'claude-config': { risk: 'R1', underAnyShard: false },
+  'owner-merges': { risk: 'R1', underAnyShard: false },
+  'workflows': { risk: 'R1', underAnyShard: false },
+  [DROPPED_WITNESS]: { risk: 'R1', underAnyShard: false },
+  [WITNESS_MOVED]: { risk: 'R4', underAnyShard: false },
+  'outside-touches': { risk: 'R3', underAnyShard: false },
+  [AGENT_QUESTION]: { risk: 'R3', underAnyShard: false },
 }
 
 export function deciderOf(kind: StopKind): StopDecider {
   return kind.risk === OWNER_EVEN_UNDER_THE_DECISION ? OWNER_DECIDES : WINDOW_DECIDES
 }
-
-export const STOP_DECIDERS_UNDER_A_SHARD: Readonly<Record<string, StopDecider>> = Object.fromEntries(
-  Object.entries(STOP_KINDS).map(([name, kind]) => [name, deciderOf(kind)]),
-)
 
 function kindsWhere(keep: (kind: StopKind) => boolean): Readonly<Record<string, StopKind>> {
   return Object.fromEntries(Object.entries(STOP_KINDS).filter(([, kind]) => keep(kind)))
@@ -111,39 +71,35 @@ export function isWindowScope(value: unknown): value is WindowScope {
   return WINDOW_SCOPES.includes(value as WindowScope)
 }
 
-function unendedWindowShards(db: DatabaseSync): WindowShard[] {
-  return unendedWindowShardRows(db).flatMap(row =>
+function unendedWindowShards(reads: WindowShardRules): WindowShard[] {
+  return reads.unendedWindowShardRows().flatMap(row =>
     typeof row.id === 'string' && typeof row.by === 'string' && isWindowScope(row.scope) && typeof row.until === 'string'
       ? [{ id: row.id, by: row.by, scope: row.scope, until: row.until }]
       : [])
 }
 
-export function activeWindowShards(db: DatabaseSync, now: Date): WindowShard[] {
-  return unendedWindowShards(db).filter(shard => Date.parse(shard.until) > now.getTime())
+export function activeWindowShards(reads: WindowShardRules, now: Date): WindowShard[] {
+  return unendedWindowShards(reads)
+    .filter(shard => Date.parse(shard.until) > now.getTime())
+    .sort((one, other) => Date.parse(other.until) - Date.parse(one.until))
 }
 
-export function activeDecisionsShard(db: DatabaseSync, now: Date): WindowShard | null {
-  return activeWindowShards(db, now).find(shard => shard.scope === DECISIONS_SCOPE) ?? null
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0')
 }
 
-function reservedBy(kinds: Readonly<Record<string, StopKind>>, question: string): string | null {
-  return Object.entries(kinds).find(([, kind]) => kind.asks(question))?.[0] ?? null
+export function printedTerm(stamp: string): string {
+  const at = new Date(stamp)
+  if (Number.isNaN(at.getTime()))
+    return stamp
+  const minutesEast = -at.getTimezoneOffset()
+  const local = new Date(at.getTime() + minutesEast * MINUTE_MS).toISOString().replace('Z', '')
+  const distance = Math.abs(minutesEast)
+  return `${local}${minutesEast < 0 ? '-' : '+'}${twoDigits(Math.floor(distance / MINUTES_PER_HOUR))}:${twoDigits(distance % MINUTES_PER_HOUR)}`
 }
 
-export function ownersUnderAnyShard(question: string): string | null {
-  return reservedBy(OWNERS_UNDER_ANY_SHARD, question)
-}
-
-export function ownersOfAStop(question: string): string | null {
-  return reservedBy(OWNERS_OF_A_STOP, question)
-}
-
-export function stopKindOf(question: string): string {
-  return ownersOfAStop(question) ?? reservedBy(STOP_KINDS, question) ?? AGENT_QUESTION
-}
-
-export function deciderUnderAShard(question: string): StopDecider {
-  return STOP_DECIDERS_UNDER_A_SHARD[stopKindOf(question)] ?? WINDOW_DECIDES
+export function activeDecisionsShard(reads: WindowShardRules, now: Date): WindowShard | null {
+  return activeWindowShards(reads, now).find(shard => shard.scope === DECISIONS_SCOPE) ?? null
 }
 
 export function cardDecisionCommand(cardId: number): string {
@@ -166,56 +122,56 @@ export function windowShardEnded(type: typeof SHARD_REVOKED | typeof SHARD_EXPIR
   return { ts: now.toISOString(), type, actor, cardId: null, pr: null, head: null, dedupeKey: `${type}:${id}`, payload: { id }, legacy: false }
 }
 
-export function expiredWindowShards(db: DatabaseSync, now: Date, actor: string): WindowShardEnded[] {
-  return unendedWindowShards(db).filter(shard => Date.parse(shard.until) <= now.getTime()).map(shard => windowShardEnded(SHARD_EXPIRED, actor, shard.id, now))
+export function expiredWindowShards(reads: WindowShardRules, now: Date, actor: string): WindowShardEnded[] {
+  return unendedWindowShards(reads).filter(shard => Date.parse(shard.until) <= now.getTime()).map(shard => windowShardEnded(SHARD_EXPIRED, actor, shard.id, now))
 }
 
 interface HeldDecisions {
   at: number
-  decisions: InForceDecision[]
+  decisions: ScopedDecision[]
 }
 
-const heldDecisions = new WeakMap<DatabaseSync, HeldDecisions>()
+const heldDecisions = new Slot<HeldDecisions>(Symbol('held decisions'))
 
-export function decisionsInForceAt(db: DatabaseSync, now: Date): InForceDecision[] {
-  const held = heldDecisions.get(db)
+export function decisionsInForceAt(decisions: DecisionsInForce, now: Date): ScopedDecision[] {
+  const held = heldDecisions.get(decisions)
   if (held !== undefined && held.at === now.getTime())
     return held.decisions
-  return inForceDecisions(db).filter(decision => !lapsed(termOf(decision.text), now))
+  return inForceDecisions(decisions).filter(decision => !lapsed(termOf(decision.text), now))
 }
 
-export function withDecisionsHeldAt<T>(db: DatabaseSync, now: Date, work: () => T): T {
-  const outer = heldDecisions.get(db)
-  heldDecisions.set(db, { at: now.getTime(), decisions: decisionsInForceAt(db, now) })
+export function withDecisionsHeldAt<T>(decisions: DecisionsInForce, now: Date, work: () => T): T {
+  const outer = heldDecisions.get(decisions)
+  heldDecisions.set(decisions, { at: now.getTime(), decisions: decisionsInForceAt(decisions, now) })
   try {
     return work()
   }
   finally {
     if (outer === undefined)
-      heldDecisions.delete(db)
+      heldDecisions.delete(decisions)
     else
-      heldDecisions.set(db, outer)
+      heldDecisions.set(decisions, outer)
   }
 }
 
-export function cardDecisionLines(db: DatabaseSync, cardId: number, now: Date): string[] {
-  return decisionsInForceAt(db, now)
+export function cardDecisionLines(decisions: DecisionsInForce, cardId: number, now: Date): string[] {
+  return decisionsInForceAt(decisions, now)
     .filter(decision => visibleToCard(decision, cardId))
     .map(decision => `D-${decision.decisionId}: ${decision.text}`)
 }
 
-export function shardActive(db: DatabaseSync, run: string | null): boolean {
+export function shardActive(reads: Pick<ShardRules, 'shardUsedByRun'>, run: string | null): boolean {
   if (run === null)
     return false
-  return shardUsedByRun(db, run)
+  return reads.shardUsedByRun(run)
 }
 
-function covers(under: unknown, decisions: readonly InForceDecision[]): under is number | null {
+function covers(under: unknown, decisions: readonly ScopedDecision[]): under is number | null {
   return under === null || (typeof under === 'number' && decisions.some(decision => decision.decisionId === under))
 }
 
-export function unspentShard(db: DatabaseSync, cardId: number, pr: number | null, decisions: readonly InForceDecision[] = []): UnspentShard | null {
-  for (const row of unspentShardRows(db, cardId, pr)) {
+export function unspentShard(reads: Pick<ShardRules, 'unspentShardRows'>, cardId: number, pr: number | null, decisions: readonly ScopedDecision[] = []): UnspentShard | null {
+  for (const row of reads.unspentShardRows(cardId, pr)) {
     if (typeof row.id === 'string' && covers(row.under, decisions))
       return { id: row.id, under: row.under }
   }

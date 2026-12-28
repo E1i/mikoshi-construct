@@ -1,14 +1,19 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../../src/commands/board/index.js'
-import { openBus } from '../../core/db.js'
-import { WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
-import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
-import { WindowSubagentTick } from '../../supervisor/window-subagent-tick.js'
+import { WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { AGENTS_FILE } from '../../window/window-agents.js'
+import { BOARD_BUS } from './board-on-fake.js'
+import { superviseUntilReplacedOn, WindowSubagentTick } from './bound-supervisor.js'
+import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch('', ''), () => '')
 
 const NOW = new Date('2026-11-12T07:20:00.000Z')
 const SESSION = '4ae53080'
@@ -52,7 +57,7 @@ describe('the supervisor tick that publishes the window subagents', () => {
   it('a subagent started with no window pulse shows on the board after the next tick and leaves it once stopped', () => {
     const { root, busPath } = project()
     const db = openBus(busPath)
-    const tick = new WindowSubagentTick(db, root, () => NOW.getTime(), PREFIX)
+    const tick = new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX)
     expect(tick.step()).toEqual([])
 
     hookLine(root, 'start', 'agent-a', 'scan')
@@ -75,16 +80,16 @@ describe('the supervisor tick that publishes the window subagents', () => {
     hookLine(root, 'start', 'agent-a', 'scan')
     hookLine(root, 'start', 'agent-b', 'scan')
     hookLine(root, 'start', 'no-session', 'scan', NOW, null)
-    const first = new WindowSubagentTick(db, root, () => NOW.getTime(), PREFIX)
+    const first = new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX)
     first.step()
     first.step()
     expect(windowAgentsOnBoard(busPath)).toEqual(['scan', 'scan'])
 
     hookLine(root, 'stop', 'agent-a', 'scan')
-    const restarted = new WindowSubagentTick(db, root, () => NOW.getTime(), PREFIX)
+    const restarted = new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX)
     expect(restarted.step()).toEqual([`${PREFIX}published 1 window subagent start/stop line(s) from the window agents file to the bus`])
     restarted.step()
-    new WindowSubagentTick(db, root, () => NOW.getTime(), PREFIX).step()
+    new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX).step()
 
     expect(subagentKeys(busPath)).toEqual([
       `${WINDOW_SUBAGENT_EVENT}:${SESSION}:agent-a:started`,
@@ -98,21 +103,34 @@ describe('the supervisor tick that publishes the window subagents', () => {
   it('a start line carries its own time onto the bus and a missing file publishes nothing', () => {
     const { root, busPath } = project()
     const db = openBus(busPath)
-    const tick = new WindowSubagentTick(db, path.join(root, 'absent'), () => NOW.getTime(), PREFIX)
+    const tick = new WindowSubagentTick(appendEvent, db, path.join(root, 'absent'), () => NOW.getTime(), PREFIX)
     expect(tick.step()).toEqual([])
     const started = new Date(NOW.getTime() - 60_000)
     hookLine(root, 'start', 'agent-a', null, started)
-    new WindowSubagentTick(db, root, () => NOW.getTime(), PREFIX).step()
+    new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX).step()
     const row = db.prepare('SELECT ts, payload FROM events WHERE type = ?').get(WINDOW_SUBAGENT_EVENT) as { ts: string, payload: string }
     expect(row.ts).toBe(started.toISOString())
     expect(JSON.parse(row.payload)).toMatchObject({ session: SESSION, role: 'agent', phase: 'started' })
     db.close()
   })
 
+  it('a start is stamped with the hash of the agent file in the root the tick reads', () => {
+    const { root, busPath } = project()
+    const db = openBus(busPath)
+    const scanAgent = path.join(root, SUBAGENT_CONTRACTS.scan.instruction[0]!)
+    mkdirSync(path.dirname(scanAgent), { recursive: true })
+    writeFileSync(scanAgent, 'the scan agent of this root')
+    hookLine(root, 'start', 'agent-a', 'scan')
+    new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX).step()
+    const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_SUBAGENT_EVENT) as { payload: string }
+    expect(JSON.parse(row.payload)).toMatchObject({ role: 'scan', instruction_sha: subagentInstructionShaOf('scan', () => 'the scan agent of this root') })
+    db.close()
+  })
+
   it('the supervisor loop runs the window subagent tick on each tick, beside the window session ends', async () => {
     const printed: string[] = []
     let ticks = 0
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], get ownCodeBehind() {
         return ticks >= 1 ? 'sha' : null
       } } as never,
@@ -121,7 +139,7 @@ describe('the supervisor tick that publishes the window subagents', () => {
         ticks += 1
         return ['published']
       } },
-      relaunch: { busDir: '', start: () => ({ stdout: [], stderr: [], exitCode: 0 }) },
+      relaunch: { busDir: '', env: {}, start: () => ({ stdout: [], stderr: [], exitCode: 0 }) },
       print: line => printed.push(line),
       pause: async () => {},
     })

@@ -5,17 +5,17 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { archiveClosedCards, archivedEventsOf, archivedInState } from '../../core/archive.js'
-import { archivePathOf } from '../../core/bus-path.js'
-import { appendEvent, openBus, openBusWait } from '../../core/db.js'
+import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, OWNER_WAIT_CLOSED, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, OWNER_WAIT_CLOSED, TASK_ENQUEUED } from '../../core/events/events.js'
+import { archivePathOf } from '../../core/layout/bus-path.js'
 import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
-import { replayDifferences, shadowReading } from '../../core/report.js'
-import { recordDecision } from '../../policy/decisions/index.js'
+import { replayDifferences, shadowReading } from '../../core/session/report.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
+import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { sha } from './github-fake.js'
 
 const ENDED_AT = '2026-11-04T10:00:00.000Z'
@@ -34,6 +34,10 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
+
+function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
+  recordDecisionWith(db, decision, DECISION_EVENT_READS)
+}
 
 function hexSha(seed: number): string {
   return seed.toString(16).padStart(40, '0')
@@ -170,9 +174,9 @@ describe('the replay check after the archive moved closed cards', () => {
     const db = archivedBus()
     recordDecision(db, { ts: ENDED_AT, decisionId: 9005, text: `after PR #${CLOSED_CARDS[1]} and #${CLOSED_CARDS[0]}`, cards: [OPEN_CARD] })
     reduce(db, 'pending', busProjections())
-    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9005`)
+    db.exec(`UPDATE decisions SET source = 'by hand' WHERE decision_id = 9005`)
 
-    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9005: state live "archived", replay "in-force"'])
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9005: source live "by hand", replay "owner"'])
   })
 
   it('the events of archived cards still in the live log are not replayed', () => {
@@ -201,9 +205,9 @@ describe('the replay check after the archive moved closed cards', () => {
     const db = archivedBus()
     recordDecision(db, { ts: ENDED_AT, decisionId: 9003, text: `about #${OPEN_CARD}`, cards: [OPEN_CARD] })
     reduce(db, 'pending', busProjections())
-    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9003`)
+    db.exec(`UPDATE decisions SET source = 'by hand' WHERE decision_id = 9003`)
 
-    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9003: state live "archived", replay "in-force"'])
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9003: source live "by hand", replay "owner"'])
   })
 
   it('a task id the archive renumbered is not a difference, a task state still is', () => {

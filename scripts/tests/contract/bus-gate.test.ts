@@ -110,9 +110,10 @@ describe('the bus gate', () => {
     expect(listings.filter(listing => !(typeof listing.options?.timeoutMs === 'number' && listing.options.timeoutMs > 0))).toEqual([])
   })
 
-  it('the bus gate is a ratchet row that matches this tree', { timeout: MEASURE_TIMEOUT }, () => {
+  it('the bus gate is a ratchet row at zero that matches this tree', { timeout: MEASURE_TIMEOUT }, () => {
     const recorded = readRatchet(ROOT)
-    expect(recorded[GATE_KEY]).toBeGreaterThan(0)
+    expect(recorded[GATE_KEY]).toBe(0)
+    expect(gateNumbers(ROOT)).toEqual({ [GATE_KEY]: 0 })
     expect(checkRatchet(ROOT, { [GATE_KEY]: recorded[GATE_KEY]! }, gateNumbers(ROOT))).toEqual([])
   })
 })

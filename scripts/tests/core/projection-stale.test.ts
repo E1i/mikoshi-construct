@@ -1,19 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { busFacts } from '../../../src/commands/board/index.js'
 import { screenLines, waitsLines } from '../../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
+import { busFacts } from '../../cli/board-root.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, readCurrent, staleProjection } from '../../core/bus-readings.js'
-import { appendedOnCard, CARDS_PROJECTION } from '../../core/card-automaton.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
-import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../core/events.js'
-import { runInboxOn } from '../../core/inbox.js'
+import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, readCurrent, REBUILD_RULES_MARK, staleProjection } from '../../core/bus-readings.js'
+import { appendedOnCard, CARDS_PROJECTION } from '../../core/card/card-automaton.js'
+import { appendEvent } from '../../core/db.js'
+import { runInboxOn } from '../../core/decisions/inbox.js'
+import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../core/events/events.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
 import { watermarkOf } from '../../core/watermark.js'
-import { currentDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
-import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { inForceDecisions, recordDecision } from '../bus/decisions-on.js'
 import { runInbox } from '../bus/merge-bench.js'
+import { openOwnerWaitInWords as openOwnerWait } from '../bus/worded-wait.js'
 
 const TS = '2026-11-09T08:02:45.000Z'
 const CARD = 7
@@ -63,9 +64,9 @@ describe('a reader of a projection behind its events', () => {
     cardStarted(db)
     reduce(db, 'pending', busProjections())
     const reduced = watermarkOf(db, SNAPSHOT)
-    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] })
+    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] }, DECISION_EVENT_READS)
     expect(inForceDecisions(db)).toEqual([])
-    expect(currentDecisions(db)).toEqual({ stale: { projection: DECISIONS, type: DECISION_RECORDED, latest: lastId(db), through: reduced } })
+    expect(readCurrent(db, [DECISIONS], () => inForceDecisions(db))).toEqual({ stale: { projection: DECISIONS, type: DECISION_RECORDED, latest: lastId(db), through: reduced } })
     expect(staleProjection(db, CARDS)).toEqual({ projection: CARDS, type: DECISION_RECORDED, latest: lastId(db), through: reduced })
     const staleOut: string[] = []
     expect(runInbox(db, line => staleOut.push(line))).toBe(1)
@@ -75,7 +76,7 @@ describe('a reader of a projection behind its events', () => {
     expect(staleOnThePort).toEqual(staleOut)
     const decided = lastId(db)
     reduce(db, 'pending', busProjections())
-    expect(currentDecisions(db)).toEqual({ stale: null, rows: [{ decisionId: 1, text: 'go on', cards: [] }], at: decided })
+    expect(readCurrent(db, [DECISIONS], () => inForceDecisions(db))).toEqual({ stale: null, rows: [{ decisionId: 1, text: 'go on', cards: [] }], at: decided })
     const second = watermarkOf(db, SNAPSHOT)
     appendEvent(db, { ts: TS, type: CARD_STARTED, actor: 'policy', cardId: CARD + 1, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD + 1}`, payload: {}, legacy: false })
     expect(staleProjection(db, CARDS)).toEqual({ projection: CARDS, type: CARD_STARTED, latest: lastId(db), through: second })
@@ -118,7 +119,7 @@ describe('a reader of a projection behind its events', () => {
     const db = bus()
     const wait = waitForTheOwner(db)
     cardStarted(db)
-    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] })
+    recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] }, DECISION_EVENT_READS)
     const decided = lastId(db)
     reduce(db, 'pending', busProjections())
     expect([watermarkOf(db, OWNER_WAITS), watermarkOf(db, DECISIONS)]).toEqual([watermarkOf(db, SNAPSHOT), watermarkOf(db, SNAPSHOT)])
@@ -134,7 +135,7 @@ describe('a reader of a projection behind its events', () => {
     cardStarted(db)
     reduce(db, 'pending', busProjections())
     const names = (db.prepare('SELECT projection FROM projection_watermarks ORDER BY projection').all() as { projection: string }[]).map(row => row.projection)
-    expect(names).toEqual([CARDS, 'chains', DECISIONS, OWNER_WAITS, 'roles', SNAPSHOT, 'tasks'])
+    expect(names).toEqual([CARDS, 'chains', DECISIONS, OWNER_WAITS, REBUILD_RULES_MARK, 'roles', SNAPSHOT, 'tasks'])
   })
 
   it('every type a fold of the projection reads is a type its reader checks, and every checked type is reduced', () => {

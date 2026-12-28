@@ -1,32 +1,32 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { ProcessIdentity } from '../../core/node.js'
-import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
+import type { Programs } from '../../ports/child-process.js'
+import type { ClientAdapter, RoleStamp, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
-import type { FreshTree } from '../../ports/worktree.js'
-import type { CardStart, CardStarter, ChildExit, HeldTree, QueuedCard, StartedCard } from './launch-executor.js'
+import type { FreshTree, UnfinishedMerge } from '../../ports/worktree.js'
+import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
-import { spawn } from 'node:child_process'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { messageOf } from '../../core/errors.js'
-import { machineProcesses } from '../../core/machine-sessions.js'
-import { exitCodePath, treeReportPath } from '../../core/places.js'
+import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
+import { messageOf } from '../../core/layout/errors.js'
+import { exitCodePath, treeReportPath } from '../../core/session/places.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
+import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
-import { launchPolicy } from '../../ports/client/role-policy.js'
-import { accountToken, recordedAccount } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
-import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
-import { clientInvocation } from '../../ports/session.js'
-import { restoreReport, shellWord } from '../../ports/tree-publish.js'
-import { freshenCardTree, gitIn } from '../../ports/worktree.js'
+import { spawnedIdentity } from '../../ports/process-table.js'
+import { factoryText } from '../../ports/repository-text.js'
+import { clientInvocation, withAccountToken } from '../../ports/session.js'
+import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
+import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
+import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
 import { journalDoubt, parseSessionJournal } from './session-journal.js'
 
 export interface DetachedSpawn {
@@ -46,9 +46,10 @@ export interface StarterPorts {
   base: (worktree: string) => string
   spawnDetached: (spawn: DetachedSpawn) => number
   pgidOf: (pid: number) => number
+  identityOf: (pid: number) => ProcessIdentity | null
   kill: (target: number) => void
   uuid: () => string
-  envOf: (cardId: number) => NodeJS.ProcessEnv
+  envOf: (cardId: number, stamp?: RoleStamp) => NodeJS.ProcessEnv
   prompt: (task: ShiftTask, places: PromptPlaces) => string
   changedPaths: (worktree: string) => string[]
   readReport: (file: string) => string | null
@@ -56,7 +57,9 @@ export interface StarterPorts {
   readTranscript: (worktree: string, session: string) => string | null
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
+  unfinishedMerge?: (worktree: string) => UnfinishedMerge | null
   carry?: (session: string, from: string, to: string) => boolean
+  admissionOf?: (cardId: number) => Record<string, unknown> | null
 }
 
 export interface StarterPlaces {
@@ -65,15 +68,8 @@ export interface StarterPlaces {
   treePr: string
 }
 
-export const CARD_PERMISSION_MODE = 'dontAsk'
-
-const CARD_MCP_FLAGS = ['--strict-mcp-config'] as const
-
+export { pathsClosedToSessions } from './sandbox-contract.js'
 export { shellWord }
-
-export function cardCommand(claude: string): string {
-  return `${claude} --permission-mode ${CARD_PERMISSION_MODE}`
-}
 
 export interface ChainedClient {
   command: string
@@ -94,24 +90,26 @@ export function chainedClient(client: ClientAdapter, spec: SessionSpec, position
   return { command: [binary ?? invocation.command, ...unquoted, ...quoted].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
 }
 
-export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string, id: string }, positional: readonly string[] = [...CARD_MCP_FLAGS, '-p', '--session-id', session.id]): string[] {
-  return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`, 'shift', ...positional]
+export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string }, positional: readonly string[]): string[] {
+  const treePr = `${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`
+  return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
 
-export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const bus = launching[BUS_DB_VARIABLE]
   const onBus = bus === undefined || bus === '' ? session : { ...session, [BUS_DB_VARIABLE]: bus }
-  const account = recordedAccount(launching)
-  if (account === null)
-    return onBus
-  const token = accountToken(account)
-  if (token.kind === 'failed')
-    throw new Error(token.reason)
-  return { ...onBus, GH_TOKEN: token.token }
+  return withAccountToken(onBus, launching)
 }
 
 export function staleTreeLine(why: string): string {
   return `The bus did not bring this card tree to a fresh origin/main before the session: ${why}. Merge origin/main into the branch before the checks if the change needs what main holds.`
+}
+
+export function unfinishedMergeLine(worktree: string, conflicted: readonly string[]): string {
+  const resolve = conflicted.length === 0
+    ? 'no file is left in conflict, so check what it holds'
+    : `resolve every conflict in ${conflicted.join(', ')} keeping what the card asks for`
+  return `The bus started merging origin/main into the branch and that merge stands in progress in ${worktree}: ${resolve}, stage each file of it with git -C ${worktree} add, and conclude the merge with git -C ${worktree} commit --no-edit; start no new merge and abort nothing.`
 }
 
 export function unreadableCard(cardId: number): string {
@@ -148,8 +146,13 @@ interface SessionTree {
   resume?: string
 }
 
+interface HeldJournal {
+  session: string
+  journal: SessionJournal
+}
+
 export class ShiftCardStarter implements CardStarter, SessionContinuer {
-  constructor(private readonly places: StarterPlaces, private readonly ports: StarterPorts) {}
+  constructor(private readonly places: StarterPlaces, private readonly ports: StarterPorts, private readonly launching: NodeJS.ProcessEnv) {}
 
   start(card: QueuedCard, ended?: ChildExit): CardStart {
     if (card.continueIn !== undefined)
@@ -188,7 +191,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
   }
 
   identify(pid: number): ProcessIdentity | null {
-    return psIdentity(pid)
+    return this.ports.identityOf(pid)
   }
 
   continueFrom(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
@@ -206,7 +209,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       case 'fresh':
         return this.sessionIn(card, { worktree: held.worktree, base: fresh.base }, continuationBody, ended)
       case 'kept':
-        return this.sessionIn(card, held, (task, places) => `${staleTreeLine(fresh.why)}\n\n${continuationBody(task, places)}`, ended)
+        return this.sessionIn(card, held, this.continuationOn(card.cardId, held.worktree, undefined, staleTreeLine(fresh.why)), ended)
     }
   }
 
@@ -214,7 +217,27 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const refusal = this.unnamedChanges(card.cardId, held.worktree, session)
     if (refusal !== null)
       return refusal
-    return this.sessionIn(card, held, continuationBody, ended)
+    return this.sessionIn(card, held, this.continuationOn(card.cardId, held.worktree, session, null, card.returned), ended)
+  }
+
+  private continuationOn(cardId: number, worktree: string, ended: string | undefined, withNoMerge: string | null, returned?: string): SessionTree['body'] {
+    return (task, places) => {
+      const merge = this.mergeOfARound(worktree, () => this.journalsOf(worktree, this.sessionsOf(cardId, ended)))
+      const line = merge === null ? withNoMerge : unfinishedMergeLine(worktree, merge.conflicted)
+      return [...(returned === undefined ? [] : [returned]), ...(line === null ? [] : [line]), continuationBody(task, places)].join('\n\n')
+    }
+  }
+
+  private mergeOfARound(worktree: string, journalsOfTheCard: () => HeldJournal[] | string): UnfinishedMerge | null {
+    const merge = (this.ports.unfinishedMerge ?? unfinishedMergeOfMain)(worktree)
+    if (merge === null)
+      return null
+    const journals = journalsOfTheCard()
+    return typeof journals !== 'string' && journals.some(({ journal }) => journal.start <= merge.startedAt && merge.startedAt <= journal.end) ? merge : null
+  }
+
+  private sessionsOf(cardId: number, ended: string | undefined): string[] {
+    return [...new Set([...this.ports.cardSessions(cardId), ...(ended === undefined ? [] : [ended])])]
   }
 
   private sessionIn(card: QueuedCard, held: HeldTree, body: SessionTree['body'], ended?: ChildExit): CardStart {
@@ -232,7 +255,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const unnamed = this.ports.changedPaths(worktree).filter(changed => !named.has(changed) && changed !== TREE_REPORT)
       if (unnamed.length === 0)
         return null
-      const sessions = [...new Set([...this.ports.cardSessions(cardId), ...(ended === undefined ? [] : [ended])])]
+      const sessions = this.sessionsOf(cardId, ended)
       const doubts = this.journalDoubts(worktree, sessions, unnamed)
       if (doubts.length === 0)
         return null
@@ -248,14 +271,11 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const all = (reason: string): { path: string, reason: string }[] => unnamed.map(each => ({ path: each, reason }))
     if (sessions.length === 0)
       return all('the bus records no session that held the tree')
-    const journals: { session: string, journal: SessionJournal }[] = []
-    for (const session of sessions) {
-      const read = this.journalOf(worktree, session)
-      if (typeof read === 'string')
-        return all(read)
-      journals.push({ session, journal: read })
-    }
-    return unnamed.flatMap((each) => {
+    const journals = this.journalsOf(worktree, sessions)
+    if (typeof journals === 'string')
+      return all(journals)
+    const ofTheMerge = new Set(this.mergeOfARound(worktree, () => journals)?.own)
+    return unnamed.filter(each => !ofTheMerge.has(each)).flatMap((each) => {
       const file = this.ports.treeFile(path.join(worktree, each))
       const reasons = journals.map(({ session, journal }) => ({ session, reason: journalDoubt(journal, each, file) }))
       if (reasons.some(({ reason }) => reason === null))
@@ -263,6 +283,17 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const reason = reasons.length === 1 ? reasons[0]!.reason! : reasons.map(({ session, reason }) => `session ${session}: ${reason}`).join('; ')
       return [{ path: each, reason }]
     })
+  }
+
+  private journalsOf(worktree: string, sessions: readonly string[]): HeldJournal[] | string {
+    const journals: HeldJournal[] = []
+    for (const session of sessions) {
+      const read = this.journalOf(worktree, session)
+      if (typeof read === 'string')
+        return read
+      journals.push({ session, journal: read })
+    }
+    return journals
   }
 
   private journalOf(worktree: string, session: string): SessionJournal | string {
@@ -288,26 +319,33 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const parsed = parseParkingFile(`${card.cardId}.md`, text)
     if (parsed.kind === 'refused')
       return { kind: 'refused', denial: technical('card_unreadable', parsed.reason) }
-    const { task, tools } = parsed.parked
+    const { task, tools, creates } = parsed.parked
     try {
+      const verdict = sessionSandbox(card.cardId, { touches: task.touches, creates, closure: recordedClosureIn(this.ports.admissionOf?.(card.cardId)) })
+      if (verdict.kind === 'refused')
+        return { kind: 'refused', denial: { ...technical(SANDBOX_UNMET, verdict.reason), paths: verdict.paths } }
+      const { sandbox } = verdict
       const { worktree, base, body, resume } = treeOf(task)
       const session = resume ?? this.ports.uuid()
       const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
-      const prompt = this.ports.prompt({ ...task, body: body(task, places) }, places)
+      const ownerPatch = ownerPatchLine(sandbox.ownerPatch)
+      const text = body(task, places)
+      const prompt = this.ports.prompt({ ...task, body: ownerPatch === null ? text : `${text}\n\n${ownerPatch}` }, places)
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const stamp = roleStampOf('launch', factoryText)
       const pid = this.ports.spawnDetached({
         command: 'sh',
-        args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),
+        args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
-        env: { ...launchEnv(this.ports.envOf(card.cardId)), ...client.env },
+        env: { ...launchEnv(this.ports.envOf(card.cardId, stamp), this.launching), ...client.env },
         input: client.input,
         log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
         ended,
       })
-      return { kind: 'started', card: { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), input: { prompt } } }
+      return { kind: 'started', card: { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), input: { prompt, stamp } } }
     }
     catch (error) {
       return { kind: 'refused', denial: technical('start_failed', messageOf(error)) }
@@ -359,7 +397,7 @@ interface FreedSession {
 export class SessionTaking implements CardStarter, SessionContinuer {
   private freed: FreedSession[] = []
 
-  constructor(private readonly starter: ShiftCardStarter, private readonly nextCard: NextCardOf, private readonly now: () => number = Date.now) {}
+  constructor(private readonly starter: ShiftCardStarter, private readonly nextCard: NextCardOf, private readonly now: () => number) {}
 
   start(card: QueuedCard, ended?: ChildExit): CardStart {
     const taker = card.continueIn === undefined ? this.takerOf(card.cardId) : null
@@ -410,20 +448,20 @@ export function killQuietly(target: number): void {
   catch {}
 }
 
-export function spawnDetached(run: DetachedSpawn): number {
+export function spawnDetached(run: DetachedSpawn, programs: Programs = processPrograms): number {
   mkdirSync(path.dirname(run.log), { recursive: true })
   const fd = openSync(run.log, 'a')
   try {
-    const child = spawn(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, stdio: ['pipe', fd, fd] })
-    child.on('error', () => {})
-    if (run.ended !== undefined)
-      child.on('exit', run.ended)
-    child.stdin?.on('error', () => {})
-    child.stdin?.end(run.input)
-    child.unref()
-    if (child.pid === undefined)
+    const { pid, input, exited } = unlessRefused(programs.start(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, input: 'piped', output: fd, errors: fd }))
+    if (pid === null)
       throw new Error(`${run.command} did not start`)
-    return child.pid
+    void (async () => {
+      const { exitCode, signal } = await exited
+      run.ended?.(exitCode, signal as NodeJS.Signals | null)
+    })()
+    input?.on('error', () => {})
+    input?.end(run.input)
+    return pid
   }
   finally {
     closeSync(fd)
@@ -444,10 +482,10 @@ export function gitChangedPaths(worktree: string): string[] {
   return paths.filter(each => each !== '')
 }
 
-function psIdentity(pid: number, table: ProcessTable = new StoredProcessTable(machineProcesses())): ProcessIdentity {
+export function psIdentity(pid: number, table: ProcessTable): ProcessIdentity {
   return spawnedIdentity(table, 'leads-its-group')(pid)!
 }
 
-export function psPgid(pid: number, table?: ProcessTable): number {
+export function psPgid(pid: number, table: ProcessTable): number {
   return psIdentity(pid, table).pgid
 }

@@ -1,46 +1,37 @@
+import type { RepositoryFiles } from '../detect/repository-files.js'
 import type { Fact } from './schema.js'
 import type { FactEvaluation } from './state.js'
 import type { ReportedFile } from './test-report.js'
-import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { matchesAnyGlob } from './glob.js'
-import { readTestReport, wasExecuted } from './test-report.js'
+import { parseTestReport, wasExecuted } from './test-report.js'
 
-const NEVER_SURFACE_DIRECTORIES = new Set(['.git', 'node_modules'])
-
-function repositoryFiles(root: string, directory = ''): string[] {
-  return readdirSync(path.join(root, directory), { withFileTypes: true }).flatMap((entry) => {
-    const relative = directory === '' ? entry.name : `${directory}/${entry.name}`
-    if (entry.isDirectory())
-      return NEVER_SURFACE_DIRECTORIES.has(entry.name) ? [] : repositoryFiles(root, relative)
-    return entry.isFile() ? [relative] : []
-  })
-}
-
-export function surfaceOf(fact: Fact, root: string, constructPaths: ReadonlySet<string>): string[] {
-  return repositoryFiles(root).filter(file => file !== fact.path && !constructPaths.has(file) && matchesAnyGlob(file, fact.surface ?? []))
+export function surfaceOf(fact: Fact, files: RepositoryFiles, constructPaths: ReadonlySet<string>): string[] {
+  return files.list().filter(file => file !== fact.path && !constructPaths.has(file) && matchesAnyGlob(file, fact.surface ?? []))
 }
 
 function isMapped(entry: ReportedFile): boolean {
   return !path.isAbsolute(entry.file) && !entry.file.startsWith('../')
 }
 
-function modifiedAt(root: string, file: string): number {
-  return statSync(path.join(root, file)).mtimeMs
+function reportIsNewerThan(surface: readonly string[], reportFile: string, files: RepositoryFiles): boolean {
+  const reportedAt = files.modifiedAt(reportFile)
+  if (reportedAt == null)
+    return false
+  return surface.every((file) => {
+    const modifiedAt = files.modifiedAt(file)
+    return modifiedAt != null && modifiedAt < reportedAt
+  })
 }
 
-export function evaluateCoverage(fact: Fact, root: string, constructPaths: readonly string[]): FactEvaluation {
-  const reportPath = path.join(root, fact.path)
-  if (!existsSync(reportPath))
-    return 'unevaluable'
-  const report = readTestReport(fact.format ?? 'vitest-json', root, reportPath)
+export function evaluateCoverage(fact: Fact, files: RepositoryFiles, constructPaths: readonly string[]): FactEvaluation {
+  const report = parseTestReport(fact.format ?? 'vitest-json', files.root, files.text(fact.path))
   if ('unreadable' in report)
     return 'unevaluable'
-  const surface = surfaceOf(fact, root, new Set(constructPaths))
+  const surface = surfaceOf(fact, files, new Set(constructPaths))
   if (surface.length === 0)
     return 'unevaluable'
-  const reportedAt = modifiedAt(root, fact.path)
-  if (surface.some(file => modifiedAt(root, file) >= reportedAt))
+  if (!reportIsNewerThan(surface, fact.path, files))
     return 'unevaluable'
   const inSurface = new Set(surface)
   if (report.files.some(entry => wasExecuted(entry) && inSurface.has(entry.file)))

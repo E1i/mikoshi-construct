@@ -1,32 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { RoleStop } from '../nodes/restart/role.js'
+import type { OpenWindowRoles } from '../core/repositories/window-presence-repository.js'
+import type { RoleStop } from '../core/session/roles.js'
 import process from 'node:process'
-import { CHECK_MS } from '../core/cadence.js'
-import { defaultBusPath, openBus } from '../core/db.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { observeRoleStop } from '../nodes/restart/role.js'
-import { lastEventId, operatorWorkSince } from './operator-work.js'
 
 export interface RoleBus {
+  open: OpenWindowRoles
   busPath: string
   pid: number
   now: () => Date
   err: (line: string) => void
 }
 
-export interface OperatorWork {
-  cursor: () => number
-  wait: (cursor: number) => Promise<void>
-}
-
 export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   return (stop) => {
     try {
-      const db = openBus(bus.busPath)
+      const roles = bus.open(bus.busPath)
       try {
-        observeRoleStop(db, bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
+        observeRoleStop(roles, bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
       }
       finally {
-        db.close()
+        roles.close()
       }
     }
     catch (error) {
@@ -35,25 +29,6 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   }
 }
 
-export function realRoleStopObserver(err: (line: string) => void): (stop: RoleStop) => void {
-  return roleStopObserver({ busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
-}
-
-export function operatorWork(busPath: string, pause: (ms: number) => Promise<unknown>): OperatorWork {
-  const read = <T>(query: (db: DatabaseSync) => T): T => {
-    const db = openBus(busPath)
-    try {
-      return query(db)
-    }
-    finally {
-      db.close()
-    }
-  }
-  return {
-    cursor: () => read(lastEventId),
-    wait: async (cursor) => {
-      while (read(db => operatorWorkSince(db, cursor)) === null)
-        await pause(CHECK_MS)
-    },
-  }
+export function realRoleStopObserver(open: OpenWindowRoles, now: () => Date, err: (line: string) => void): (stop: RoleStop) => void {
+  return roleStopObserver({ open, busPath: defaultBusPath(), pid: process.pid, now, err })
 }

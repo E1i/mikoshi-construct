@@ -21,7 +21,7 @@ flowchart LR
   end
   subgraph b_configure["Configure"]
     prompts["prompter (clack) or flags"]
-    preset["preset groups + vars"]
+    preset["preset groups, frontend rules for a web package, vars"]
   end
   subgraph b_materialize["Materialize"]
     plan["planMaterialize"]

@@ -7,30 +7,31 @@ const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const REACH = 'scripts/window/requests/reach.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
-  'scripts/window/watch.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/stored.ts'],
-  'scripts/window/handoff-check.ts': ['scripts/core/db.ts'],
-  'scripts/window/handoff-write.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts'],
+  'scripts/window/watch.ts': [],
+  'scripts/window/handoff-check.ts': [],
+  'scripts/window/handoff-write.ts': [],
   'scripts/window/takeover-push-release.ts': [],
-  [REACH]: ['scripts/core/db.ts', 'scripts/core/identifiers.ts', 'scripts/core/legacy-history.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
-  'scripts/window/requests/context.ts': ['scripts/core/bus-readings.ts', 'scripts/core/events-query.ts'],
+  [REACH]: [],
+  'scripts/window/requests/context.ts': [],
   'scripts/window/requests/hold.ts': [],
-  'scripts/window/requests/amend.ts': ['scripts/core/events-query.ts'],
-  'scripts/window/requests/requeue.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/window/requests/takeover.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
+  'scripts/window/requests/amend.ts': [],
+  'scripts/window/requests/requeue.ts': [],
+  'scripts/window/requests/takeover.ts': [],
   'scripts/owner/inbox.ts': [],
-  'scripts/cli/board-page.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts', 'scripts/ports/bus-read.ts'],
-  'scripts/cli/check-catalog.ts': ['scripts/core/bus-history.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts'],
-  'scripts/cli/board-warnings.ts': ['scripts/core/events-query.ts'],
+  'scripts/owner/inbox-root.ts': [],
+  'scripts/cli/board-page.ts': [],
+  'scripts/cli/check-catalog.ts': [],
+  'scripts/cli/board-warnings.ts': [],
 }
 const IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox', 'decidedOnTheCardAfter'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
+  'scripts/core/decisions/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
   'scripts/intake/parking-reads.ts': ['busCardBodies', 'cardBodies', 'parkedDepends', 'busParkedDepends'],
 }
 const PORT_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutsideOn', 'outsideTouchesStopsOn', 'holdLayersOn', 'withdrawQueuedTasksOfHeldCardOn', 'withdrawLaunchTasksOfHeldCardsOn', 'answersWithdrawnByAClosedHoldOn', 'releaseHoldAndQueueAgainOn', 'liftableHoldsOn', 'holdThatStaysOn', 'ownerHoldGroundOn', 'cardHoldOn', 'queueAgainOn'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncoveredOn', 'ownerQuestionAnsweredOn', 'ownerInboxOn', 'runInboxOn'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutsideOn', 'outsideTouchesStopsOn', 'holdLayersOn', 'withdrawQueuedTasksOfHeldCardOn', 'withdrawLaunchTasksOfHeldCardsOn', 'answersWithdrawnByAClosedHoldOn', 'releaseHoldAndQueueAgainOn', 'liftableHoldsOn', 'holdThatStaysOn', 'ownerHoldGroundOn', 'cardHoldOn', 'queueAgainOn'],
+  'scripts/core/decisions/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncoveredOn', 'ownerQuestionAnsweredOn', 'ownerInboxOn', 'runInboxOn'],
   'scripts/intake/parking-reads.ts': ['cardBodyReaderOf', 'cardBodiesOf', 'parkedDependsOf'],
 }
 const PARTNERS = [...Object.keys(DB_FORMS), REACH]
@@ -43,10 +44,13 @@ const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\
 const JS_SUFFIX = /\.js$/
 const TYPE_PREFIX = /^type\s+/
 const BARE_BUS = /^\s*(?:(?:this|context)\.)?(?:db|busPath|defaultBusPath\(\))\s*[,)]/
-const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n]*\{\n\s*return \{ \.\.\.BUS_CONTRACT, holdsOf: cardBusOfTheBus \}/
+const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n]*\{\n\s*return \{ \.\.\.BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, \.\.\.REQUEST_READS, \.\.\.REQUEST_WRITES \}/
 const PUSH_PORT_BOUND_AT_THE_ROOT = /releasingTakeoverOnPush\(busPrFolds\(\), \[PR_OBSERVED, PR_OPENED\], db => new BusRead\(db\), cardBusOfTheBus\)/
-const INBOX_PORT_BOUND_AT_THE_ROOT = /runInboxOn\(cardBusOfTheBus\(db\), cardId => INBOX_PR_READINGS\.mergedAt\(db, cardId\),/
-const HANDOFF_CHECK_PORT_READ_ONLY = /parked: \(\) => parkedDependsOf\(readOnlyBusPortAt\(defaultBusPath\(\)\)\)/
+const INBOX_TAKES_THE_PORT_OF_THE_ROOT = /runOwnerInbox\(ownerAnswersOfTheBus\(db\),/
+const INBOX_PORT_BOUND_AT_THE_ROOT = /ownerAnswerRepositoryOf\(db, \{ cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS \}\)/
+const INBOX_READS_THE_PORT_IT_IS_GIVEN = /runInboxOn\(answers\.inbox\(\), answers\.mergedAt,/
+const HANDOFF_CHECK_TAKES_THE_ROOT_PORT = /parked: \(\) => parkedDependsOf\(cardBodiesOn\(busPortAt\(defaultBusPath\(\)\)\)\)/
+const ROOT_PORT_READ_ONLY = /export function busPortAt\(busPath: string\): BoundReadOnlyBus \{\n\s*return readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)/
 const OPENS_THE_BUS_FOR_WRITING = /\bopenBus\b/
 
 interface PartnerCall {
@@ -95,9 +99,9 @@ function partnerCalls(file: string, source: string): PartnerCall[] {
 describe('the window, owner and cli importers bind the bus port at their roots', () => {
   it('the readers see a db form, a re-exported db form, a port call on a bare db or bus path and a port call on the port', () => {
     const sample = [
-      `import { cardHoldOf, holdLayersOn, type HoldBus } from '../core/card-hold.js'`,
+      `import { cardHoldOf, holdLayersOn, type HoldBus } from '../core/card/card-hold.js'`,
       `export { queueAgain, queueAgainOn } from './requests/reach.js'`,
-      `import type { BusPort } from '../intake/parking-reads.js'`,
+      `import type { CardBody } from '../intake/parking-reads.js'`,
       `import {\n  parkedDependsOf,\n} from '../intake/parking-reads.js'`,
       `holdLayersOn(context.db, card)`,
       `holdLayersOn(context.holds(), card)`,
@@ -117,13 +121,17 @@ describe('the window, owner and cli importers bind the bus port at their roots',
     const composition = textOf(COMPOSITION)
     expect(REQUEST_PORT_BOUND_AT_THE_ROOT.test(composition)).toBe(true)
     expect(PUSH_PORT_BOUND_AT_THE_ROOT.test(composition)).toBe(true)
-    expect(INBOX_PORT_BOUND_AT_THE_ROOT.test(textOf('scripts/owner/inbox.ts'))).toBe(true)
+    expect(INBOX_TAKES_THE_PORT_OF_THE_ROOT.test(textOf('scripts/owner/inbox-root.ts'))).toBe(true)
+    expect(INBOX_PORT_BOUND_AT_THE_ROOT.test(composition)).toBe(true)
+    expect(INBOX_READS_THE_PORT_IT_IS_GIVEN.test(textOf('scripts/owner/inbox.ts'))).toBe(true)
   })
 
   it('the handoff check entry binds the read-only bus port of the parking reads and never opens the bus for writing', () => {
-    const handoffCheck = textOf('scripts/window/handoff-check.ts')
-    expect(HANDOFF_CHECK_PORT_READ_ONLY.test(handoffCheck)).toBe(true)
+    const handoffCheck = textOf('scripts/window/handoff-check-root.ts')
+    expect(HANDOFF_CHECK_TAKES_THE_ROOT_PORT.test(handoffCheck)).toBe(true)
+    expect(ROOT_PORT_READ_ONLY.test(textOf(COMPOSITION))).toBe(true)
     expect(OPENS_THE_BUS_FOR_WRITING.test(handoffCheck)).toBe(false)
+    expect(OPENS_THE_BUS_FOR_WRITING.test(textOf('scripts/window/handoff-check.ts'))).toBe(false)
   })
 
   it('the window, owner and cli importers pass the bus port into the card partners', () => {

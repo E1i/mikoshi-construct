@@ -2,10 +2,11 @@ import type { Surface } from '../../scripts/contract/surface.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { generateSurface, renderSurface, scriptSurfaces } from '../../scripts/contract/surface.js'
-import { MODE_FLAG } from '../../scripts/core/owner-commands.js'
+import { scriptSurfaces } from '../../scripts/contract/surface-scripts.js'
+import { generateSurface, renderSurface } from '../../scripts/contract/surface.js'
+import { MODE_FLAG } from '../../scripts/core/command-registry/owner-commands.js'
 import { REPORT_FORMATS } from '../../src/commands/mutate/index.js'
-import { AI_TARGETS, PRESET_IDS, REVIEW_PROVIDERS } from '../../src/presets/index.js'
+import { AI_TARGETS, MUTATIONS_RUNS, PRESET_IDS, REVIEW_PROVIDERS } from '../../src/presets/index.js'
 
 const RECORDED = path.resolve(import.meta.dirname, '../../contract/surface.json')
 
@@ -13,7 +14,9 @@ const ENUMERABLE_FLAG_OPTIONS: Record<string, readonly string[]> = {
   'init preset': PRESET_IDS,
   'init ai': AI_TARGETS,
   'init review': REVIEW_PROVIDERS,
+  'init mutations': MUTATIONS_RUNS,
   'attach ai': AI_TARGETS,
+  'attach mutations': MUTATIONS_RUNS,
   'mutate judge format': REPORT_FORMATS,
 }
 
@@ -57,11 +60,20 @@ describe('contract/surface.json records the surface the generator observes', () 
 })
 
 describe('the flags of a script entry are read through the constants it imports', () => {
-  it('factory:start keeps --mode on its surface though start.ts takes MODE_FLAG from owner-commands', () => {
-    const start = readFileSync(path.resolve(import.meta.dirname, '../../scripts/supervisor/start.ts'), 'utf8')
+  it('factory:start keeps --mode on its surface though its entry takes MODE_FLAG from owner-commands', () => {
+    const start = readFileSync(path.resolve(import.meta.dirname, '../../scripts/supervisor/start-root.ts'), 'utf8')
 
     expect(start).not.toContain(`'${MODE_FLAG}'`)
-    expect(start).toMatch(/import \{[^}]*\bMODE_FLAG\b[^}]*\} from '\.\.\/core\/owner-commands\.js'/)
+    expect(start).toMatch(/import \{[^}]*\bMODE_FLAG\b[^}]*\} from '\.\.\/core\/command-registry\/owner-commands\.js'/)
     expect(scriptSurfaces()['factory:start']?.flags).toContain(MODE_FLAG.slice(2))
   })
+})
+
+describe('a flag constant core/node re-exports from a ports leaf stays on the surface', () => {
+  it('bus:restart and bus:review keep --on, which they read as SWITCH_FLAG re-exported by core/node', () => {
+    const surfaces = scriptSurfaces()
+
+    expect(surfaces['bus:restart']?.flags).toContain('on')
+    expect(surfaces['bus:review']?.flags).toContain('on')
+  }, 180_000)
 })

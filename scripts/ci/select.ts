@@ -1,16 +1,19 @@
-import type { LayerMap } from '../core/layer-map.js'
+import type { Readable } from 'node:stream'
+import type { LayerMap } from '../core/quality/layer-map.js'
+import type { Programs } from '../ports/child-process.js'
 import type { CiRuns } from '../ports/ci-reading.js'
-import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
+import type { BaseText, Graph, Judges, LayeredRun, Run } from './layers.js'
 import type { TestWeights } from './shard.js'
-import { spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { repositoryRoot } from '../core/built-entry.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { text } from 'node:stream/consumers'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
+import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
-import { narrowRun, selectRun, windowGate } from './layers.js'
+import { importingTests, narrowRun, NO_JUDGES, readsEverything, repositoryTests, sealsIn, selectRun, windowGate, withJudgesMet } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
 import { WEIGHTS_PATH } from './weights-law.js'
@@ -26,11 +29,15 @@ export function graphOf(modules: readonly CruiseModule[]): Graph {
   return new Map(modules.map(module => [module.source, module.dependencies.map(dependency => dependency.resolved)]))
 }
 
-export function cruise(): Graph {
-  const run = spawnSync(process.execPath, [DEPCRUISE, '--config', '.dependency-cruiser.mjs', '--output-type', 'json', ...CRUISED], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: CRUISE_BUFFER })
-  if (run.stdout === '')
-    throw new Error(`depcruise printed no result: ${run.stderr}`)
-  return graphOf((JSON.parse(run.stdout) as { modules: CruiseModule[] }).modules)
+export function cruise(programs: Programs = processPrograms): Graph {
+  const { startError, runError, output, errors } = programs.run(process.execPath, [DEPCRUISE, '--config', '.dependency-cruiser.mjs', '--output-type', 'json', ...CRUISED], { cwd: REPO_ROOT, outputLimit: CRUISE_BUFFER })
+  if (startError !== null)
+    throw new Error(`depcruise did not start: ${startError.message}`)
+  if (runError !== null)
+    throw new Error(`depcruise did not finish: ${runError.message}`)
+  if (output === '')
+    throw new Error(`depcruise printed no result: ${errors}`)
+  return graphOf((JSON.parse(output) as { modules: CruiseModule[] }).modules)
 }
 
 export function runSummary(run: Run): string {
@@ -48,10 +55,10 @@ export function reportedRun(run: Run): Run {
   return run
 }
 
-export function pathsOf(args: readonly string[], stdin: () => string): string[] {
+export async function pathsOf(args: readonly string[], stdin: () => Readable): Promise<string[]> {
   if (!args.includes('--stdin'))
     return [...args]
-  return [...args.filter(arg => arg !== '--stdin'), ...stdin().split('\0').filter(entry => entry !== '')]
+  return [...args.filter(arg => arg !== '--stdin'), ...(await text(stdin())).split('\0').filter(entry => entry !== '')]
 }
 
 export function outputLines(run: Run): string {
@@ -160,24 +167,24 @@ export interface SizedBudget {
 
 export function budgetLine(gate: string, budget: SizedBudget): string {
   const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
-  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept; ${over}`
-}
-
-function secondsOf(tests: readonly string[], weights: TestWeights): number {
-  return tests.reduce((sum, test) => sum + weightOf(test, weights), 0)
+  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses first; ${over}`
 }
 
 function tenths(seconds: number): number {
   return Math.round(seconds * 10) / 10
 }
 
-export function budgetPlan(tests: readonly string[], always: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS): BudgetPlan {
-  const kept = tests.filter(test => always.includes(test))
-  let seconds = secondsOf(kept, weights)
-  const rank = (test: string): number => preferred.includes(test) ? 0 : 1
-  const rest = tests.filter(test => !always.includes(test)).sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
+export function budgetPlan(tests: readonly string[], first: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS, next: readonly string[] = []): BudgetPlan {
+  const groups = [first, preferred, next].map(group => new Set(group))
+  const rank = (test: string): number => {
+    const at = groups.findIndex(group => group.has(test))
+    return at === -1 ? groups.length : at
+  }
+  const ordered = [...tests].sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
+  const kept: string[] = []
   const trimmed: string[] = []
-  for (const test of rest) {
+  let seconds = 0
+  for (const test of ordered) {
     const weight = weightOf(test, weights)
     if (seconds + weight > budget) {
       trimmed.push(test)
@@ -187,6 +194,17 @@ export function budgetPlan(tests: readonly string[], always: readonly string[], 
     seconds += weight
   }
   return { kept: kept.sort(), trimmed: trimmed.sort(), seconds: tenths(seconds) }
+}
+
+export interface SealedPlan { tests: string[], budget: SizedBudget }
+
+export function planWithSeals(tests: readonly string[], graph: Graph, card: WindowCard, direct: readonly string[], weights: TestWeights, judges: Judges = NO_JUDGES): SealedPlan {
+  const seals = sealsIn(graph)
+  const limit = budgetOf(card.size)
+  const judging = tests.filter(test => judges.has(test))
+  const readingAll = judging.filter(test => readsEverything(judges, test))
+  const plan = budgetPlan([...new Set([...tests, ...seals])], [...card.witnesses, ...seals], [...direct, ...judging.filter(test => !readingAll.includes(test))], weights, limit, readingAll)
+  return { tests: plan.kept, budget: { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) } }
 }
 
 export function readTestWeights(root: string = REPO_ROOT): TestWeights {
@@ -227,18 +245,17 @@ export function windowCardOf(args: readonly string[]): WindowCard {
 
 export interface WindowPlan { run: LayeredRun, budget: SizedBudget }
 
-export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap): WindowPlan {
+export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap, judges: Judges = NO_JUDGES): WindowPlan {
   const near = narrowRun(changed, graph, map)
-  const reached = run.kind === 'layers' ? run : near
   const witnesses = card.witnesses.filter(test => graph.has(test))
-  const limit = budgetOf(card.size)
-  const plan = budgetPlan([...new Set([...reached.tests, ...witnesses])], witnesses, near.tests, weights, limit)
-  return { run: { kind: 'layers', layers: reached.layers, tests: plan.kept }, budget: { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) } }
+  const reached = withJudgesMet(run.kind === 'layers' ? run : near, judges, changed, graph, [...importingTests(changed, graph), ...witnesses])
+  const { tests, budget } = planWithSeals([...new Set([...reached.tests, ...witnesses])], graph, { ...card, witnesses }, near.tests, weights, judges)
+  return { run: { kind: 'layers', layers: reached.layers, tests }, budget }
 }
 
 export function windowGatePlan(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string, card: WindowCard, weights: TestWeights): WindowPlan {
   const change = windowChange(read, ci, graph, testText)
-  return windowPlan(change.run, change.changed, change.graph, card, weights)
+  return windowPlan(change.run, change.changed, change.graph, card, weights, undefined, repositoryTests(change.graph, testText))
 }
 
 function windowMain(): void {
@@ -246,12 +263,12 @@ function windowMain(): void {
   console.log(`${windowLines(plan.run)}\n${budgetLine('window', plan.budget)}`)
 }
 
-function main(): void {
+async function main(): Promise<void> {
   if (process.argv.includes('--window'))
     return windowMain()
   const { rev, rest } = baseRevOf(process.argv.slice(2))
   requireBase(git, rev)
-  const changed = pathsOf(rest, () => readFileSync(0, 'utf8'))
+  const changed = await pathsOf(rest, () => process.stdin)
   const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
   console.log(runSummary(run))
   if (process.env.GITHUB_OUTPUT)
@@ -261,4 +278,4 @@ function main(): void {
 }
 
 if (process.argv[1] === import.meta.filename)
-  main()
+  await main()

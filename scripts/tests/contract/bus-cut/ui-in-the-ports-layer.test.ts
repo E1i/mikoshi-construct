@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../../contract/factory/by-concept.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const REPORT_SCRIPT = path.join(REPO_ROOT, 'scripts/contract/module-graph/report.ts')
-const FACTORY_CONTRACT = 'contract/factory.json'
 const RATCHET_RECORD = 'contract/ratchet.json'
 const REPORT_TIMEOUT = 180_000
 const REPORT_OUTPUT_LIMIT = 1 << 30
@@ -35,7 +35,7 @@ function declaredLayer(module: string): string {
 }
 
 function mayUseOf(module: string): string[] | undefined {
-  return readJson<{ modules: { modules: Record<string, { may_use: string[] }> } }>(FACTORY_CONTRACT).modules.modules[module]?.may_use
+  return (recordedFactory(REPO_ROOT) as { modules: { modules: Record<string, { may_use: string[] }> } }).modules.modules[module]?.may_use
 }
 
 function measuredBoundaryRows(): Record<string, number> {
@@ -54,11 +54,14 @@ describe('ui and command-registry sit in the ports layer', () => {
       expect(declaredLayer(module), module).toBe('ports')
   })
 
-  it('every module ranked above ports may use ui and command-registry, and they use nothing above layout', () => {
-    expect(mayUseOf('command-registry')).toEqual(['layout'])
-    expect(mayUseOf('ui')).toEqual(['layout', 'command-registry'])
-    for (const module of ['ports', 'events', 'bus', 'intake', 'node-close'])
+  it('a module above them may use the one it imports, and they use nothing above the ports layer', () => {
+    expect(mayUseOf('command-registry')).toEqual([])
+    expect(mayUseOf('ui')).toEqual(['command-registry'])
+    for (const module of ['intake', 'node-close'])
       expect(mayUseOf(module), module).toEqual(expect.arrayContaining(MOVED_MODULES))
+    for (const module of ['events', 'bus'])
+      expect(MOVED_MODULES.filter(moved => mayUseOf(module)?.includes(moved)), module).toEqual(['ui'])
+    expect(MOVED_MODULES.filter(moved => mayUseOf('ports')?.includes(moved))).toEqual(['command-registry'])
   })
 
   it('the imports into the ports layer count 0 and their rows are gone from the ratchet', { timeout: REPORT_TIMEOUT }, () => {

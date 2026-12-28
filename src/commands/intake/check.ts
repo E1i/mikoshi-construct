@@ -1,5 +1,6 @@
 import type { FollowingRow } from '../../../scripts/policy/touch-scope.js'
 import type { Kind } from '../../card/grammar.js'
+import type { OwnerPaths } from '../../card/owner-paths.js'
 import type { RiskLevel } from '../../card/risk.js'
 import type { AdmittedReach } from '../../card/witness-fields.js'
 import type { EntryPoint } from '../../detect/entry-points.js'
@@ -7,18 +8,20 @@ import type { DraftCard, DraftPlan, UnclearField } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { BUS_CORE, GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
-import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
-import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
-import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
+import { constructCommand, movingRefRefusal } from '../../../scripts/core/command-registry/owner-commands.js'
+import { BUS_CORE, GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/layout/factory-paths.js'
+import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FACTORY_CONCEPT_FOLDER, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOfConcepts, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
+import { commandArguments, commandTestPatterns, commandWord, HOME_REFERENCE, isTestName, namesATest, pathsNamedBy, patternError } from '../../card/command-word.js'
+import { CONTOURS, COVERING_REASON, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { RISK_LEVELS, riskOf, riskReading, touchedOrCreated } from '../../card/risk.js'
 import { touchError } from '../../card/task-file.js'
-import { admittedReachOf as admittedReachWith, FACTORY_TWIN, isChangeWitness } from '../../card/witness-fields.js'
+import { visualLineOf, withVisualLine } from '../../card/visual-only.js'
+import { admittedReachOf as admittedReachWith, FACTORY_TWIN, isChangeWitness, unjudgedCommand } from '../../card/witness-fields.js'
 import { detectEntryPoints, entryPointKindOf, importReach, isProductSource, packageDirOf } from '../../detect/entry-points.js'
+import { declaredVisual } from '../../manifest.js'
 import { globToRegExp } from '../../model/glob.js'
 import { bashSyntaxProblem } from './bash-syntax.js'
-import { commandArguments, commandWord, HOME_REFERENCE, namesATest, pathsNamedBy, TEST_NAME_ARGUMENT } from './command-word.js'
 import { isWithin } from './parking-tree.js'
 
 export const DEFAULT_CONTOUR = 'cheap'
@@ -40,8 +43,6 @@ const HARNESS_MEMBERSHIP_TEST = 'tests/harness-membership.test.ts'
 const TESTS_ROOT = 'tests'
 const SOURCE_MODULE = /^src\/(.+)\.ts$/
 
-const OWNER_KINDS_HEADER = '| kind |'
-const OWNER_BY_RISK_HEADER = '| by risk |'
 const OWNER_DECISION = 'owner'
 const AUTO_DECISION = 'auto'
 const OWNER_RISK = 'R1'
@@ -85,8 +86,6 @@ export function cardRiskOf(cardId: number, card: string | null): RiskLevel | nul
   return reached.length === 0 ? null : riskReading(reached, false).level
 }
 
-export { COVERING_REASON } from '../../card/grammar.js'
-
 export function admittedReachOf(cardId: number, cardBody: string | null): AdmittedReach {
   return admittedReachWith(cardId, cardBody, runsOf)
 }
@@ -129,26 +128,6 @@ export function publishedRootsOf(packageManifestText: string): string[] | undefi
   return files.filter((file): file is string => typeof file === 'string').map(file => file.replace(/^\.\//, '').replace(/\/+$/, ''))
 }
 
-export interface OwnerByRisk {
-  level: string
-  globs: string[]
-}
-
-export interface OwnerPaths {
-  globs: string[]
-  byRisk: OwnerByRisk[]
-}
-
-function tableCells(text: string, headerStart: string): string[][] {
-  const lines = text.split('\n').map(line => line.trim())
-  const header = lines.findIndex(line => line.startsWith(headerStart))
-  if (header === -1)
-    return []
-  const rows = lines.slice(header + 2)
-  const end = rows.findIndex(line => !line.startsWith('|'))
-  return (end === -1 ? rows : rows.slice(0, end)).map(row => row.split('|').slice(1, -1).map(cell => cell.trim()))
-}
-
 const TABLE_ROW = /^\s*\|/
 const TABLE_RULE = /^\s*\|[\s:|-]+\|\s*$/
 export const SLICE_TABLE_SHAPE = 'a markdown table whose first column names each item: a header row \'| item | what it changes |\', a rule row \'|---|---|\', then one row per item, \'| <item id> | <what the item changes> |\''
@@ -161,17 +140,6 @@ export function sliceTableItems(text: string): string[] {
     const first = line.split('|')[1]?.trim() ?? ''
     return first === '' ? [] : [first]
   })
-}
-
-function globsIn(cell: string | undefined): string[] {
-  return [...(cell ?? '').matchAll(BACKTICKED)].map(match => match[1]!)
-}
-
-export function ownerPathsOf(ownerMergesText: string): OwnerPaths {
-  return {
-    globs: tableCells(ownerMergesText, OWNER_KINDS_HEADER).flatMap(cells => globsIn(cells[1])),
-    byRisk: tableCells(ownerMergesText, OWNER_BY_RISK_HEADER).map(cells => ({ level: cells[0] ?? '', globs: globsIn(cells[1]) })),
-  }
 }
 
 function reachesLevel(touches: readonly string[], level: string): boolean {
@@ -312,7 +280,7 @@ export function nonPathTouchRefusals(cards: readonly DraftCard[], repository: Re
   })
 }
 
-export { FACTORY_TWIN }
+export { COVERING_REASON, FACTORY_TWIN, isChangeWitness, unjudgedCommand }
 export const FACTORY_TWIN_SOURCE = 'scripts/contract/factory/*.ts'
 export const FACTORY_TWIN_REASON = `${FACTORY_TWIN} is a generated twin: its source is ${FACTORY_TWIN_SOURCE}, the session neither reads nor edits it, and the bus rebuilds it with pnpm ${GENERATED_FILES.factory.rebuild.join(' ')} and commits it with the sources that changed it`
 
@@ -491,9 +459,6 @@ function headIndependentUnclear(commands: readonly string[], witness: string, re
   return commands.some(command => readsTheTree(command, reach)) ? [] : [{ field: 'witnesses', reason: `witness "${witness.trim()}" reads nothing the tree under test can change; its result does not depend on the head` }]
 }
 
-export { isChangeWitness }
-export { unjudgedCommand } from '../../card/witness-fields.js'
-
 function baseGreenUnclear(card: DraftCard, commands: readonly string[], witness: string, reach: WitnessReach): UnclearField[] {
   if (card.kind !== IMPLEMENT_KIND || !isChangeWitness(witness) || commands.some(command => namesATest(command) || namedPaths(command, reach).length > 0))
     return []
@@ -542,10 +507,6 @@ function witnessesUnclear(card: DraftCard, repository: RepositoryFacts): Unclear
   })
 }
 
-function commandTestPatterns(command: string): string[] {
-  return [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2]?.replace(/\\([\\"$`])/g, '$1') ?? match[3]!)
-}
-
 const TEST_CALL = /(?<![\w.$])(describe|suite|it|test)((?:\.\w+)*)\s*\(\s*/g
 const DYNAMIC_TEST_CALL = /\.(?:each|for)\b/
 const TEST_FILE_ARGUMENT = /\.(?:test|spec)\.[cm]?[jt]sx?$/
@@ -590,34 +551,24 @@ function declaredTestCalls(text: string): TestCall[] | null {
   return calls.every(call => call !== null && call.close !== -1) ? calls as TestCall[] : null
 }
 
-function patternError(pattern: string): string | null {
-  try {
-    return new RegExp(pattern, '') && null
-  }
-  catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
-
-const PATH_SHAPED_NAME = /(?:^|\/)[\w.-]+\.[cm]?[jt]sx?$/
-
-function isTestName(pattern: string): boolean {
-  const literal = pattern.replace(/\\(.)/g, '$1').trim()
-  return literal !== '' && !PATH_SHAPED_NAME.test(literal)
-}
-
 function newTestOfTheHead(pattern: string, redOnTheBase: boolean): boolean {
   return redOnTheBase && isTestName(pattern)
 }
 
-function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean): string | null {
+function absentFilterFile(file: string, onTheHead: boolean): string {
+  return onTheHead
+    ? `${file} is not on the card's head; bring the file onto the card's branch, or name a test file the head holds`
+    : `${file} is neither on the base nor in the card's creates; name a test file the base holds, or list it under creates`
+}
+
+function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean, onTheHead: boolean): string | null {
   const patterns = commandTestPatterns(command)
   const files = commandArguments(command).filter(token => TEST_FILE_ARGUMENT.test(token)).map(token => token.replace(/^\.\//, ''))
   if (!VITEST_WORD.test(command) || patterns.length !== 1 || files.length !== 1 || patternError(patterns[0]!) !== null)
     return null
   const [pattern, file] = [patterns[0]!, files[0]!]
   if (!reach.repository.exists(file))
-    return withinTouches(file, reach.created) ? null : `${file} is neither on the base nor in the card's creates; name a test file the base holds, or list it under creates`
+    return withinTouches(file, reach.created) ? null : absentFilterFile(file, onTheHead)
   const calls = declaredTestCalls(readerOf(reach.repository)?.(file) ?? '')
   if (calls === null || !calls.some(call => !call.suite))
     return null
@@ -626,13 +577,13 @@ function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase
   return fullNames.some(name => new RegExp(pattern).test(name)) || newTestOfTheHead(pattern, redOnTheBase) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
 }
 
-export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts): string[] {
+export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts, onTheHead = false): string[] {
   const reach: WitnessReach = { repository, created: createdPaths(card.creates) }
-  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
+  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, !onTheHead && isChangeWitness(witness), onTheHead) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
 }
 
-export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {
-  return cards.flatMap(card => card.witnesses.flatMap(witness => selectsNothingReasons(card, witness, repository)).map(reason => `${card.name}: ${reason}`))
+export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts, onTheHead = false): string[] {
+  return cards.flatMap(card => card.witnesses.flatMap(witness => selectsNothingReasons(card, witness, repository, onTheHead)).map(reason => `${card.name}: ${reason}`))
 }
 
 export function deadAtIntake(card: DraftCard, witness: string, repository: RepositoryFacts): boolean {
@@ -657,14 +608,14 @@ function readerOf(repository: RepositoryFacts): RecordReader | undefined {
 const WITNESS_FILE = /\.(?:test|spec)\.ts$/
 
 function placementRecords(card: DraftCard, repository: RepositoryFacts) {
-  const read = readerOf(repository)
-  const texts = card.imports === undefined || card.imports.length === 0 || read === undefined ? [null] : [read(GENERATED_FILES.factory.path), read(RATCHET_FILE.path)]
-  return texts.includes(null) ? null : { graph: placementGraphOf(texts[0]!), recorded: boundaryRowsOf(texts[1]!) }
+  const [read, listed] = [readerOf(repository), (repository as Partial<{ filesUnder: (directory: string) => string[] }>).filesUnder?.call(repository, FACTORY_CONCEPT_FOLDER) ?? []]
+  const texts = card.imports === undefined || card.imports.length === 0 || read === undefined || listed.length === 0 ? [null] : [read(RATCHET_FILE.path), ...listed.map(file => read(file))]
+  return texts.includes(null) ? null : { graph: placementGraphOfConcepts(Object.fromEntries(listed.map((file, at) => [path.posix.basename(file), texts[at + 1]!]))), recorded: boundaryRowsOf(texts[0]!) }
 }
 
 function placementUnclear(card: DraftCard, repository: RepositoryFacts): UnclearField[] {
   const records = placementRecords(card, repository)
-  return records === null || (records.graph !== null && records.recorded !== null) ? [] : [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${records.graph === null ? `${GENERATED_FILES.factory.path} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
+  return records === null || (records.graph !== null && records.recorded !== null) ? [] : [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${records.graph === null ? `${FACTORY_CONCEPT_FOLDER} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
 }
 
 function nearestHome(graph: Parameters<typeof placementGrowth>[1], row: string, to: string): string {
@@ -695,8 +646,10 @@ function checkCard(card: DraftCard, assigned: number, facts: CheckFacts): Checke
   const contour = contourCorrection(card)
   const decided = touchedOrCreated(touched.touches, createdPaths(card.creates))
   const decision = decisionCorrection(card, decided, facts.ownerMerges)
+  const visual = declaredVisual(file => readerOf(facts.repository)?.(file) ?? null)
   return {
     ...card,
+    task: withVisualLine(card.task, visualLineOf(visual, decided, card.witnesses)),
     contour: contour[0]?.now ?? card.contour,
     decision: decision[0]?.now ?? card.decision ?? unstatedDecision(card, decided, facts.ownerMerges),
     ...(runs.length === 0 ? {} : { runs: [...new Set([...(card.runs ?? []), ...runs])] }),

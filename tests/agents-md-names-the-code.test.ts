@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { main } from '../src/program.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { createMain } from '../src/command-tree.js'
+
+const main = createMain(() => BOARD_PAGE_BUS.board)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 

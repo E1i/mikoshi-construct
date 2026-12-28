@@ -1,0 +1,1 @@
+{"key":"model","value":[{"contract":["src/model/**"],"id":"product","owns":["src/model/**"]},{"contract":["scripts/model/**"],"id":"scripts","owns":["scripts/model/**"]}]}

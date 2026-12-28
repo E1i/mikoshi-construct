@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FACTORY_FOLDERS } from '../scripts/core/factory-paths.js'
+import { FACTORY_FOLDERS } from '../scripts/core/layout/factory-paths.js'
 import { FACTORY_MANIFEST } from '../scripts/policy/touch-scope.js'
 import { factoryTargetsFor } from '../src/commands/doctor/baseline.js'
 import { runInit } from '../src/commands/init.js'
@@ -38,6 +38,12 @@ const NAMED_NOT_CARRIED = {
   'architecture/decisions/0053-morse-approves-a-brief-the-risk-matrix-does-not-reserve-for-the-owner.md': 'matched against a changed path to classify its risk, never read',
   'architecture/decisions/0058-morse-approves-a-brief-of-every-risk.md': 'matched against a changed path to classify its risk, never read',
   'scripts/construct/browser-lab.mjs': 'carried by the Claude templates, not this manifest; the browser preinstall reads it only where a tree has it, and a repository without it has no lab to preinstall',
+  '.claude/skills/implement/SKILL.md': 'listed in the role contract as the instruction of the Ghost, read by no node yet',
+  'scripts/construct/implement.workflow': 'listed in the role contract as the instruction of the Ghost, read by no node yet',
+  '.claude/agents/architect.md': 'carried by the Claude templates, not this manifest; a started subagent is stamped with its hash, and where a tree has no such file the event names it as unread',
+  '.claude/agents/harness.md': 'carried by the Claude templates, not this manifest; a started subagent is stamped with its hash, and where a tree has no such file the event names it as unread',
+  '.claude/agents/implementer.md': 'carried by the Claude templates, not this manifest; a started subagent is stamped with its hash, and where a tree has no such file the event names it as unread',
+  'architecture/window-core.md': 'listed in the role contract as the instruction of the window, read by no node yet',
 } as const
 
 const REPOSITORY_PATH = /(?<![\w~/.-])(\.claude\/[\w./-]+\.(?:md|mjs|json)|scripts\/construct\/[\w.-]+\.(?:mjs|workflow|json)|architecture\/[\w./-]+\.(?:md|yaml|json))/g

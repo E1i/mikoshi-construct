@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { MachineClaimant, MachineRecord } from '../../core/machine-sessions.js'
+import type { MachineClaimant, MachineRecord } from '../../core/quality/machine-sessions.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import type { CardStart, CardStarter, LaunchDenial, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
@@ -9,21 +8,28 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_STOPPED } from '../../core/events.js'
-import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, MACHINE_POLL_MS, machineDir, machineGate, machineHoldLine, MachineSessions, sessionLiveness } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_STOPPED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, MACHINE_POLL_MS, machineDir, machineGate, machineHoldLine, MachineSessions } from '../../core/quality/machine-sessions.js'
 import { AnswerWithdrawn, claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { holdReason, launchCandidates, plannedStalls } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { launchCandidates, plannedStalls } from '../../nodes/launch/launch-candidates.js'
+import { holdReason } from '../../nodes/launch/launch-holds.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { sessionGroupLives } from '../../ports/session-liveness.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-06T10:00:00.000Z'
 const HEAD = 'a'.repeat(40)
@@ -81,12 +87,12 @@ class MachineBench {
 function admittedBus(cardId: number): DatabaseSync {
   const db = openBus(path.join(scratch(), 'bus.db'))
   appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return db
 }
 
 function candidatesIn(db: DatabaseSync, machine: MachineSessions): number[] {
-  return launchCandidates(db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, machine).map(candidate => candidate.cardId)
+  return launchCandidates(LAUNCH_BUS.launches(db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, machine).map(candidate => candidate.cardId)
 }
 
 class CountingStarter implements CardStarter {
@@ -104,10 +110,10 @@ async function runLaunchNode(machine: MachineSessions, cardId: number): Promise<
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   made.tick()
   const starter = new CountingStarter()
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => false, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => false, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine })
   const again = async (): Promise<void> => {
     const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   }
   await again()
   return {
@@ -139,14 +145,14 @@ class ContinuingStarter implements CardStarter, SessionContinuer {
   }
 }
 
-async function endedAtTheContextLine(machine: MachineSessions, cardId: number, starter: ContinuingStarter): Promise<{ node: LaunchNode, made: MergeBench }> {
+async function endedAtTheContextLine(machine: MachineSessions, cardId: number, starter: ContinuingStarter): Promise<{ node: LaunchNodeOnFakeStore, made: MergeBench }> {
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   made.tick()
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine })
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   return { node, made }
 }
@@ -176,6 +182,7 @@ function answererWith(root: string, runs: AnswerRun[], tools: Partial<Parameters
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: () => {},
     context: () => 1,
     contextWarn: () => 200_000,
@@ -186,16 +193,17 @@ function answererWith(root: string, runs: AnswerRun[], tools: Partial<Parameters
 
 function reviewerWith(dir: string, spawned: SpawnSessionParams[], pause: () => Promise<void>, machine: MachineSessions) {
   const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
-  return claudeReviewer(claudeClient, trees, async (params) => {
-    spawned.push(params)
-    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
-    return 0
-  }, () => {}, 50, () => null, {
+  return claudeReviewer(claudeClient, trees, {
     gate: machineGate(BUS_B, 'review', { machine, pause, say: () => {} }),
     keep: () => true,
     joinWorkers: () => 1,
     leaveWorkers: () => {},
-  })
+    env: process.env,
+  }, async (params) => {
+    spawned.push(params)
+    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+    return 0
+  }, () => {}, 50)
 }
 
 const reviewLease = { taskKey: `review:9:950:${HEAD}`, queue: 'review' as const, cardId: 9, pr: 950, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }
@@ -290,7 +298,7 @@ describe('the machine limit', () => {
     expect(bench.machine.claim({ bus: BUS_B, role: 'answer', cardId: 5 })).toEqual({ kind: 'refused', hold: { live: LIMIT, limit: LIMIT } })
     expect(machineHoldLine({ live: LIMIT, limit: LIMIT })).toBe(line)
     expect(holdReason({ kind: 'machine', live: LIMIT, limit: LIMIT })).toBe(line)
-    expect(plannedStalls(admittedBus(7), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => [card.cardId, holdReason(card.hold)])).toEqual([[7, line]])
+    expect(plannedStalls(LAUNCH_BUS.launches(admittedBus(7)), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => [card.cardId, holdReason(card.hold)])).toEqual([[7, line]])
   })
 
   it('the board names a held answer or review session of its own bus', () => {
@@ -298,7 +306,7 @@ describe('the machine limit', () => {
     const db = openBus(path.join(scratch(), 'bus.db'))
     bench.machine.waits({ bus: db.location()!, role: 'answer', cardId: 5 })
     bench.machine.waits({ bus: BUS_B, role: 'review', cardId: 6 })
-    expect(plannedStalls(db, Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => card.cardId)).toEqual([5])
+    expect(plannedStalls(LAUNCH_BUS.launches(db), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => card.cardId)).toEqual([5])
   })
 
   it('a running session is never ended by the limit, even when the value drops below the count', () => {
@@ -348,7 +356,7 @@ describe('the machine limit', () => {
   })
 
   it('a started session is live while its process group leader exists, and a claim while its own pid does', () => {
-    const live = sessionLiveness(pid => [20, 30].includes(pid))
+    const live = sessionGroupLives(pid => [20, 30].includes(pid))
     const started = { bus: BUS_A, role: 'launch' as const, cardId: 1, pid: 99, session: 's-1' }
     expect(live({ ...started, pgid: 20 })).toBe(true)
     expect(live({ ...started, pgid: 21 })).toBe(false)

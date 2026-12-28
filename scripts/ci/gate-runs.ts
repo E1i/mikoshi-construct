@@ -3,8 +3,8 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { GATE_RUN } from '../core/events.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
+import { GATE_RUN } from '../core/events/events.js'
+import { GENERATED_FILES } from '../core/layout/generated-files.js'
 import { processGit } from '../ports/git.js'
 
 export const GATE_SOURCES = ['gate', 'prepush'] as const

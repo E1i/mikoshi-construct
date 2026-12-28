@@ -4,10 +4,12 @@ import type { StarterPlaces, StarterPorts } from '../nodes/launch/launch-starter
 import path from 'node:path'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { readShiftGate } from '../../src/manifest.js'
-import { messageOf } from '../core/errors.js'
-import { FACTORY_RUNTIME } from '../core/factory-paths.js'
+import { messageOf } from '../core/layout/errors.js'
+import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { technical } from '../nodes/launch/launch-executor.js'
 import { chainedClient, shellWord, unreadableCard } from '../nodes/launch/launch-starter.js'
+import { policyOf, roleStampOf } from '../policy/role-contract.js'
+import { factoryText } from '../ports/repository-text.js'
 
 export type LadderStep
   = | { kind: 'brief' }
@@ -118,17 +120,19 @@ export class LadderCardStarter implements CardStarter {
     const session = this.ports.uuid()
     const report = path.join(this.places.launchDir, step === 'brief' ? `report-${card.cardId}-brief.md` : `report-${card.cardId}.md`)
     const prompt = step === 'launch' ? '' : this.ports.prompt({ ...task, body: `${this.steps.body(task, step)}\n\n${task.body}` }, { worktree, report, gate: readShiftGate(worktree) })
-    const client = chainedClient(this.ports.client, { kind: 'start', role: 'ladder', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false } }, LADDER_POSITIONAL_WORDS, this.places.claude)
+    const client = chainedClient(this.ports.client, { kind: 'start', role: 'ladder', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('ladder') }, LADDER_POSITIONAL_WORDS, this.places.claude)
     const chain = CHAINS[step]({ places: this.places, client: client.command, task, worktree, report, brief: this.steps.brief(task), tasksFile: step === 'review' ? '' : this.steps.tasksFile(task), input: client.input })
+    const stamp = prompt === '' ? undefined : roleStampOf('ladder', factoryText)
+    const input = stamp === undefined ? {} : { input: { prompt, stamp } }
     const pid = this.ports.spawnDetached({
       command: 'sh',
       args: ['-c', chain.script, 'shift', ...client.positional],
       cwd: worktree,
-      env: { ...this.ports.envOf(card.cardId), ...client.env },
+      env: { ...this.ports.envOf(card.cardId, stamp), ...client.env },
       input: chain.input,
       log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
     })
-    const started: LaunchedCard = { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), step, ...(prompt === '' ? {} : { input: { prompt } }) }
+    const started: LaunchedCard = { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), step, ...input }
     return { kind: 'started', card: started }
   }
 

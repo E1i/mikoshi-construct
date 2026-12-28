@@ -3,9 +3,9 @@ import type { Failure, ReportUnreadable, TestReport } from '../../model/test-rep
 import type { MutationJudgedPort } from './journal.js'
 import type { Prediction } from './lines.js'
 import type { MutationRecord } from './record.js'
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { failuresOf, readTestReport, testCount, testsNamed, wasExecuted } from '../../model/test-report.js'
+import { failuresOf, parseTestReport, testCount, testsNamed, wasExecuted } from '../../model/test-report.js'
 import { cardId, mutationJudgedLine } from './journal.js'
 import { copyPath, forgetMutation, isSafeId, readCopy, readMutationRecord, sha256, writeBaseline } from './record.js'
 
@@ -57,8 +57,26 @@ function refused(refusal: JudgeRefusal, detail = '', failures: Failure[] = []): 
 
 type TimedReport = TestReport & { startTime: number }
 
+function reportText(reportPath: string): string | null {
+  try {
+    return readFileSync(reportPath, 'utf8')
+  }
+  catch {
+    return null
+  }
+}
+
+function realRootOf(root: string): string {
+  try {
+    return realpathSync(root)
+  }
+  catch {
+    return root
+  }
+}
+
 function readReport(format: ReportFormat, root: string, reportPath: string): TimedReport | ReportUnreadable {
-  const report = readTestReport(format, root, reportPath)
+  const report = parseTestReport(format, { given: root, real: realRootOf(root) }, reportText(reportPath))
   if ('unreadable' in report)
     return report
   if (report.startTime == null)

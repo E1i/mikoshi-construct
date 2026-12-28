@@ -1,0 +1,1 @@
+{"key":"intake","value":[{"contract":["src/commands/intake/**"],"id":"command","owns":["src/commands/intake/**"]},{"contract":["scripts/intake/**"],"id":"bus","owns":["scripts/intake/**"]}]}

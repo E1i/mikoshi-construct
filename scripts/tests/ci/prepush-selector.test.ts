@@ -14,7 +14,7 @@ import { SANDBOX_FAILING } from '../../ci/sandbox-failing.js'
 import { missingInCi, staleInSandbox } from '../../ci/sandbox-liveness.js'
 import { reportedRun, runSummary } from '../../ci/select.js'
 import { PASS_WITH_NO_TESTS, RETRY, testScript } from '../../ci/test-command.js'
-import { FACTORY_NAMED } from '../../core/factory-paths.js'
+import { FACTORY_NAMED } from '../../core/layout/factory-paths.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
@@ -71,7 +71,7 @@ const SCANNER_TEXT = 'readdirSync(path.join(ROOT, \'scripts\'))'
 
 const NODES_DIR = 'scripts/nodes'
 const LADDER_DIR = 'scripts/ladder'
-const CORE_FILES_OUTSIDE_THE_FORMER_BUS = /^scripts\/core\/(?:bus-path|eddies|events|factory-paths|gh-callers|handoff-dir|layer-map|merge-event|verification)\.ts$/
+const CORE_FILES_OUTSIDE_THE_FORMER_BUS = /^scripts\/core\/(?:layout\/bus-path|session\/eddies|events\/events|layout\/factory-paths|ports\/gh-callers|layout\/handoff-dir|quality\/layer-map|pr\/merge-event|quality\/verification)\.ts$/
 const RELATIVE_IMPORT = /from '(\.{1,2}\/[\w./-]+)\.js'/g
 
 function nodeFiles(): string[] {
@@ -128,14 +128,14 @@ describe('the session pre-push runs the CI selector over the session diff', () =
   it('a diff on a shared bus file selects every test under scripts/tests/bus', () => {
     expect([...BUS_SHARED].sort()).toEqual([...importedByMostNodeKinds(), FACTORY_NAMED.busReducer].sort())
     const graph: Graph = new Map([
-      ['scripts/core/queue.ts', []],
+      ['scripts/core/layout/errors.ts', []],
       ['scripts/nodes/merge/merge-worker.ts', []],
       ['scripts/tests/bus/merge-worker.test.ts', ['scripts/nodes/merge/merge-worker.ts']],
       ['scripts/tests/bus/board.test.ts', []],
       ['scripts/tests/notes/print.test.ts', []],
     ])
-    const run = selectRun(['scripts/core/queue.ts'], graph, () => '')
-    expect(run).toEqual({ kind: 'layers', layers: ['bus'], tests: ['scripts/tests/bus/board.test.ts', 'scripts/tests/bus/merge-worker.test.ts'] })
+    const run = selectRun(['scripts/core/layout/errors.ts'], graph, () => '')
+    expect(run).toEqual({ kind: 'layers', layers: ['core'], tests: ['scripts/tests/bus/board.test.ts', 'scripts/tests/bus/merge-worker.test.ts'] })
     expect(selectRun(['scripts/nodes/merge/merge-worker.ts'], graph, () => '')).toEqual({ kind: 'layers', layers: ['bus:merge'], tests: ['scripts/tests/bus/merge-worker.test.ts'] })
   })
 
@@ -149,13 +149,14 @@ describe('the session pre-push runs the CI selector over the session diff', () =
     ])
   })
 
-  it('a broken test command is a block with a finding and a question', () => {
+  it('a broken test command is a block with a finding, and sends the session to a question record', () => {
     for (const broken of [{ status: null, report: null, error: 'spawn node ENOENT' }, { status: 1, report: null, error: null }, { status: 1, report: { testResults: [] }, error: null }, vitestRun(1, [{ file: 'scripts/tests/notes/print.test.ts', name: 'prints', status: 'skipped' }])] satisfies VitestRun[]) {
       const gate = prepushGate(['scripts/notes/print.ts'], () => testsVerdict(broken), () => [])
       expect(gate.code).toBe(2)
       expect(gate.lines[0]).toBe('prepush: broken — the push does not happen.')
       expect(gate.lines[1]).toMatch(/^finding: the pre-push test command is broken: /)
-      expect(gate.lines[2]).toMatch(/^question: .*the card does not repair product code to get past it\.$/)
+      expect(gate.lines[2]).toMatch(/question record of kind agent-question.*the card does not repair product code to get past it\.$/)
+      expect(gate.lines.filter(line => line.startsWith('question:'))).toEqual([])
     }
   })
 
@@ -195,7 +196,7 @@ describe('the session pre-push runs the CI selector over the session diff', () =
       { file: 'scripts/tests/notes/print.test.ts', name: 'print > prints', status: 'passed' },
       { file: 'scripts/tests/notes/print.test.ts', name: 'print > reads a pid', status: 'failed', messages: ['Error: spawnSync ps EPERM'] },
     ]))
-    expect(verdict).toEqual({ kind: 'red', failed: ['scripts/tests/notes/print.test.ts > print > reads a pid'] })
+    expect(verdict).toMatchObject({ kind: 'red', failed: ['scripts/tests/notes/print.test.ts > print > reads a pid'], outcomes: [{ state: 'passed' }, { state: 'failed', messages: ['Error: spawnSync ps EPERM'] }] })
     expect(prepushGate(['scripts/notes/print.ts'], () => verdict, () => []).code).toBe(1)
   })
 
@@ -224,7 +225,7 @@ describe('the session pre-push runs the CI selector over the session diff', () =
   })
 
   it('round lint: lint problems in the round files block the push, a clean lint lets the tests run, a lint that cannot start is broken', () => {
-    const ran = (status: number | null, stdout = '', error?: Error) => ({ pid: 1, output: [], stdout, stderr: '', status, signal: null, ...(error === undefined ? {} : { error }) })
+    const ran = (exitCode: number | null, output = '', error?: Error) => ({ exitCode, signal: null, startError: error === undefined ? null : { code: null, message: error.message }, runError: null, output, errors: '' })
     expect(lintGate([], () => ran(1))).toBeNull()
     expect(lintGate(['a.ts'], () => ran(0))).toBeNull()
     expect(lintGate(['a.ts'], () => ran(1, 'a.ts:1 problem\n'))).toEqual({ lines: [expect.stringMatching(/^prepush: red — lint over the files this round changed/), 'a.ts:1 problem'], code: 1 })

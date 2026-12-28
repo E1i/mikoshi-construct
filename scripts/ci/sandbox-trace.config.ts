@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { defineConfig, mergeConfig } from 'vitest/config'
 import base from '../../vitest.config.js'
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 

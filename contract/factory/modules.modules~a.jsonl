@@ -1,0 +1,1 @@
+{"key":"atlas","value":{"concepts":[],"contract":["src/atlas/index.ts"],"may_use":["command-registry","ui","ports","project","model"],"owns":["src/atlas/**","scripts/atlas/**"],"status":"decided"}}

@@ -5,9 +5,13 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { BOARD_DATA_FILE, printBoard } from '../../cli/board-page.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
-import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
+import { BOARD_DATA_FILE } from '../../cli/board-page.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
+import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events/events.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
+import { busVersionOfTheContract } from './bus-fake.js'
+
+const BUS_VERSION = busVersionOfTheContract(JSON.stringify(recordedFactory(path.resolve(import.meta.dirname, '../../..'))))
 
 const NOW = new Date('2026-11-17T08:00:00.000Z')
 const MINUTE_MS = 60_000
@@ -50,7 +54,7 @@ function pageOf(seed: BusSeed, snapshotWrittenMinutesAgo: number | null = null, 
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({}))
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFile)).toBe(0)
   return { html, root }

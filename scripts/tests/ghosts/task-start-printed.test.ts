@@ -3,11 +3,17 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { TASK_START_FLAGS } from '../../cli/task-start.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { cardStartedLines } from '../../core/tasks.js'
-import { runTaskStart } from '../../ports/task-start.js'
+import { writtenBeforeHistoryEnds } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
+import { ghostJournalAt } from '../../ladder/journal.js'
+import { runTaskStart } from '../../ladder/task-start.js'
+import { TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
+
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
+const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#41 entry-card [implement/ghosts/M/cheap/owner] · depends — · blocks —'
@@ -20,13 +26,13 @@ function parkingText(card: string, touches: string): string {
 
 function world(bodies?: Record<number, string>): { deps: TaskStartDeps, starts: () => Record<string, unknown>[], read: number[] } {
   const bus = path.join(mkdtempSync(path.join(tmpdir(), 'task-start-')), 'bus.db')
-  admitCards(bus, [CARD])
+  admitCards(bus, [CARD], BUS_CONTRACT)
   const read: number[] = []
   return {
-    starts: () => cardStartedLines(bus),
+    starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     read,
     deps: {
-      contract: BUS_CONTRACT,
+      starts: taskStartsAt(TASK_START_CONTRACT),
       flags: TASK_START_FLAGS,
       cwd: '/repo',
       git: (_cwd, args) => {

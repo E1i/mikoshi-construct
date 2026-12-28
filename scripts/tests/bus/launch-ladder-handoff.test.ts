@@ -1,27 +1,47 @@
 import type { Card } from '../../../src/card/grammar.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { constructHome, repoHome, repoIdOf } from '../../core/bus-path.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_APPROVAL } from '../../core/events.js'
-import { HANDOFF_DIR, HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_APPROVAL } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { constructHome, repoHome, repoIdOf } from '../../core/layout/bus-path.js'
+import { HANDOFF_DIR, HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/layout/handoff-dir.js'
 import { journalPath } from '../../intake/import.js'
 import { handoffJournalPath } from '../../ladder/hash.js'
-import { realStarterPorts, repoHandoffEnv, repoLadderSteps } from '../../nodes/launch/launch-root.js'
-import { LaunchNode, WITHDRAWN_TO_CHEAP } from '../../nodes/launch/launch-worker.js'
+import { briefPathOf, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { WITHDRAWN_TO_CHEAP } from '../../nodes/launch/running-sessions.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
+import { HTTPS_ORIGIN_ENV } from '../../ports/tree-publish.js'
+import { heartbeatEnv } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, ladderHandoffOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, starterPortsOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const { repoHandoffEnv, repoLadderSteps } = ladderHandoffOnFakeStore({
+  variable: HANDOFF_DIR_VARIABLE,
+  dirOf: handoffDirOf,
+  briefPathOf,
+  tasksFilePathOf,
+  tasksFileText,
+  read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
+  write: (file, text) => {
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  },
+})
 
 const CARD_ID = 1399
 const LADDER_TOOLS = ['scripts/ladder/approve.ts', 'scripts/ladder/verdict.ts', 'scripts/ladder/hash.ts', 'scripts/ladder/cleanup.ts', 'scripts/ladder/expect-sample.ts', 'scripts/intake/import.ts']
@@ -71,9 +91,9 @@ function admit(made: MergeBench, contour: string, admission: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: CARD_ID, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${admission}`, payload: { lane: LANE, decision: 'owner', contour, depends: [], admission }, legacy: false })
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake()) })
 }
 
 function queuedLaunches(made: MergeBench): unknown {
@@ -111,9 +131,9 @@ describe('launch writes the ladder brief through the per-repo handoff resolver',
     const env = repoHandoffEnv({}, repo, home)
     const steps = repoLadderSteps(repo, env, path.join(root, 'bus.db'), home)
     const task = { card: CARD, touches: [] } as unknown as Parameters<typeof steps.brief>[0]
-    const sessionEnv = realStarterPorts(claudeClient, repo, env, '', () => 'u', () => null, () => [], null, path.join(root, 'bus.db')).envOf(CARD_ID)
-    expect(sessionEnv[HANDOFF_DIR_VARIABLE]).toBe(path.join(repoHome(home, repoIdOf(repo)), HANDOFF_DIR))
-    expect(sessionEnv[HANDOFF_DIR_VARIABLE]).toBe(path.dirname(steps.brief(task)))
+    const envOfTheSession = starterPortsOnFakeStore({ client: claudeClient, session: { repo, env, originEnv: HTTPS_ORIGIN_ENV, sizeIn: cardSizeIn, overlay: cardSessionOverlay, sessionEnv, heartbeatEnv } }).envOf(CARD_ID)
+    expect(envOfTheSession[HANDOFF_DIR_VARIABLE]).toBe(path.join(repoHome(home, repoIdOf(repo)), HANDOFF_DIR))
+    expect(envOfTheSession[HANDOFF_DIR_VARIABLE]).toBe(path.dirname(steps.brief(task)))
   })
   it('with the variable unset, the ladder tools resolve the same per-repo handoff directory launch writes to', () => {
     const root = scratch()
@@ -141,9 +161,9 @@ describe('moving a ladder card to cheap releases it', () => {
   it('a ladder card that waits for ladder.approval and is moved to cheap is withdrawn and queues again', async () => {
     const made = mergeBench()
     benches.push(made)
-    const gone: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const gone: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const ladder = new LadderStarter()
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: gone, resulted: () => true, disk: roomy, isolation: sandboxed })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: gone, resulted: () => true, disk: roomy, isolation: sandboxed })
     admit(made, 'ladder', 'first')
     made.tick()
     await once(node)
@@ -166,11 +186,11 @@ describe('moving a ladder card to cheap releases it', () => {
     const made = mergeBench()
     benches.push(made)
     let live = true
-    const processes: ProcessTable = { commandLine: () => (live ? `sh -c claude -p --session-id s-${CARD_ID}` : null), signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => (live ? `sh -c claude -p --session-id s-${CARD_ID}` : null), signalGroup: () => {} }
     const ladder = new LadderStarter(() => {
       live = false
     })
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     admit(made, 'ladder', 'first')
     made.tick()
     await once(node)
@@ -189,9 +209,9 @@ describe('moving a ladder card to cheap releases it', () => {
   it('a ladder card whose latest admission still says ladder is left running', async () => {
     const made = mergeBench()
     benches.push(made)
-    const processes: ProcessTable = { commandLine: () => `sh -c claude -p --session-id s-${CARD_ID}`, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => `sh -c claude -p --session-id s-${CARD_ID}`, signalGroup: () => {} }
     const ladder = new LadderStarter()
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new LadderStarter(), ladder, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     admit(made, 'ladder', 'first')
     made.tick()
     await once(node)

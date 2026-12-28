@@ -1,29 +1,31 @@
-import type { Lease } from '../../core/lease.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, SCOPE_WIDENED, SHARD_ISSUED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, FreshBaseConflict } from '../../nodes/answer/answerer.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, SCOPE_WIDENED, SHARD_ISSUED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { FreshBaseConflict } from '../../nodes/answer/answer-publication.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { CONCEPT_WIDENING_REASON } from '../../nodes/answer/concept-scope.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD_ID = 905
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
@@ -37,6 +39,8 @@ const OWNER_IMPORTER = 'scripts/ports/isolation.ts'
 const UNRELATED = 'scripts/core/unrelated.ts'
 const CREATED = 'scripts/nodes/answer/concept-made.ts'
 const CREATED_IMPORTER = 'scripts/nodes/answer/made-reader.ts'
+const CREATED_ON_THE_BRANCH = 'scripts/nodes/answer/standalone.ts'
+const REGISTRY = ['declarations/modules/node-answer.json', 'scripts/contract/factory/modules.ts']
 const Q211_SHAPE = [IMPORTER, FIXTURE, TEST_KEYED_RECORD]
 
 const REPOSITORY: Record<string, string> = {
@@ -86,7 +90,7 @@ function cardTree(home: string): string {
   return worktree
 }
 
-const CARD_TEXT = parkingFileText({ card: `#${CARD_ID} answer-concept [implement/construct/M/cheap/owner] · depends — · blocks —`, branch: `feat/card-${CARD_ID}`, touches: [TOUCHED], creates: [CREATED], continue: 'auto', who: 'window', body: 'the answer card' })
+const CARD_TEXT = parkingFileText({ card: `#${CARD_ID} answer-concept [implement/construct/M/cheap/owner] · depends — · blocks —`, branch: `feat/card-${CARD_ID}`, touches: [TOUCHED], creates: [CREATED, CREATED_ON_THE_BRANCH], continue: 'auto', who: 'window', body: 'the answer card' })
 
 interface Answering {
   outcome: AnswerOutcome
@@ -136,6 +140,7 @@ async function answerLeaving(changed: readonly string[], shard: boolean, publish
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: (card) => {
       publish?.()
       published.push(card.branch)
@@ -143,7 +148,7 @@ async function answerLeaving(changed: readonly string[], shard: boolean, publish
     pending: () => [TOUCHED, ...changed],
   })
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: card => `feat/card-${card}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
   return { outcome: await executor.answer(lease), published, made, lease }
 }
 
@@ -176,6 +181,24 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: [CREATED_IMPORTER], admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
   })
 
+  it('the registry row of a file the card creates widens once the change adds that file, whatever it imports', async () => {
+    const standalone = { [CREATED_ON_THE_BRANCH]: 'export const standalone = 1\n' }
+    const { outcome, made } = await answerLeaving(REGISTRY, true, undefined, () => standalone)
+
+    expect(outcome).toMatchObject({ kind: 'answered' })
+    expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: REGISTRY, admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+  })
+
+  it('the registry row and a file that imports no touch widen too, with or without a window shard', async () => {
+    for (const shard of [true, false]) {
+      const { outcome, published, made } = await answerLeaving([...REGISTRY, UNRELATED], shard)
+
+      expect(outcome).toMatchObject({ kind: 'answered' })
+      expect(published).toEqual([`feat/card-${CARD_ID}`])
+      expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: [...REGISTRY, UNRELATED], admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+    }
+  })
+
   it('a push that hits a fresh-base conflict records no concept widening', async () => {
     const { published, made } = await answerLeaving(Q211_SHAPE, true, FRESH_BASE_CONFLICT)
 
@@ -183,8 +206,8 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([])
   })
 
-  it('under a window shard a .claude file, an owner path or a file that imports no touch still stops the answer', async () => {
-    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER, UNRELATED]) {
+  it('under a window shard a .claude file, an owner path or an R1 path still stops the answer', async () => {
+    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER]) {
       const { outcome, published, made } = await answerLeaving([...Q211_SHAPE, refused], true)
 
       expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
@@ -202,8 +225,8 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: Q211_SHAPE, admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
   })
 
-  it('without a window shard a .claude file, an owner path or a file that imports no touch still stops the answer', async () => {
-    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER, UNRELATED]) {
+  it('without a window shard a .claude file, an owner path or an R1 path still stops the answer', async () => {
+    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER]) {
       const { outcome, published } = await answerLeaving([IMPORTER, refused], false)
 
       expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })

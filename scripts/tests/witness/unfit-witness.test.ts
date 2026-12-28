@@ -1,22 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { TimedShellResult } from '../../nodes/witness/witness-executor.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { CARD_ADMITTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { mergedCards, all as pullRequests } from '../../core/pr/pr-readings.js'
 import { UNFIT, WITNESS_UNFIT } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-worker.js'
-import { GREEN, RED, witnessDenial } from '../../policy/policy.js'
+import { GREEN, RED, UNCHECKED } from '../../policy/witness-denial.js'
 import { cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { BusFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, WitnessNodeOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { witnessDenial } from '../bus/rules-on.js'
+import { WITNESS_NODE_WIRING } from '../bus/witness-detection.js'
+
+const RULE_READS = BUS_CONTRACT
+const WITNESS = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  ...WITNESS_NODE_WIRING,
+}
 
 const CARD = 1759
 const PR = 2759
@@ -66,9 +75,9 @@ interface World { db: DatabaseSync, repo: string, base: string, head: string }
 
 const OUTSIDE_THE_TOUCHES = 'tests/other/c.test.ts'
 
-interface Trees { headFiles?: Record<string, string>, baseFiles?: Record<string, string>, headRemoves?: readonly string[] }
+interface Trees { headFiles?: Record<string, string>, baseFiles?: Record<string, string>, headRemoves?: readonly string[], creates?: readonly string[] }
 
-function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, headRemoves = [] }: Trees = {}): World {
+function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, headRemoves = [], creates = [] }: Trees = {}): World {
   const root = mkdtempSync(path.join(tmpdir(), 'unfit-witness-'))
   roots.push(root)
   const repo = path.join(root, 'repo')
@@ -77,13 +86,15 @@ function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, h
   for (const file of headRemoves)
     git(repo, 'rm', '-q', file)
   const head = commit(repo, { [ADDED_TEST]: 'it passes\n', ...headFiles }, 'head')
-  const db = openBus(path.join(root, 'bus.db'))
+  const store = new BusFakeStore(new DatabaseSync(path.join(root, 'bus.db')), Rejection)
+  const { db } = store
   dbs.push(db)
   const body = `Add the tests.\n\nwitnesses: ${JSON.stringify(witnesses)}`
-  const text = parkingFileText({ card: `#${CARD} unfit [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unfit', touches: ['tests/newdir/**'], continue: 'stop', who: 'shift', body })
-  appendEvent(db, { ts: '2026-11-10T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
-  appendEvent(db, { ts: '2026-11-10T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  const text = parkingFileText({ card: `#${CARD} unfit [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unfit', touches: ['tests/newdir/**'], creates, continue: 'stop', who: 'shift', body })
+  store.append({ ts: '2026-11-10T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+  store.append({ ts: '2026-11-10T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
+  registerFakeQueueFunctions(Rejection, db, mergedCards)
+  store.reduce('pending', projectionsOnTheFake())
   return { db, repo, base, head }
 }
 
@@ -95,7 +106,7 @@ async function witnessRun(w: World, gitDiff: 'reads' | 'fails' = 'reads'): Promi
     return run(tree)
   }
   const trees = { baseOf: async () => w.base, withTree: <T>(base: string, run: (tree: string) => Promise<T>) => gitDiff === 'fails' ? withoutHeadObjects(run) : withWorktreeAsync(w.repo, base, run, turns) }
-  const node = new WitnessNode({ silentMs: SILENT_MS, db: w.db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: vitestLike, trees })
+  const node = new WitnessNodeOnFakeStore(WITNESS, { silentMs: SILENT_MS, db: w.db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: vitestLike, trees })
   for (let round = 0; round < 2; round += 1) {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })
@@ -120,7 +131,7 @@ describe('the witness node tells unfit from green and red on the base', () => {
     expect(stopped).toMatchObject({ reason: QUESTION_AGENT, code: WITNESS_UNFIT, paths: [ADDED_TEST] })
     expect(String(stopped!.detail)).toContain('ran no test on the base')
     expect(String(stopped!.detail)).toContain(`--witness W1=${JSON.stringify(REPLACEMENT).slice(0, -1)}`)
-    expect(witnessDenial(w.db, CARD, w.head, w.base)).not.toBeNull()
+    expect(witnessDenial(w.db, RULE_READS, CARD, w.head, w.base)).not.toBeNull()
   })
 
   it('a witness naming a file outside the touches that the head does not write is unfit, and nothing runs', async () => {
@@ -156,6 +167,15 @@ describe('the witness node tells unfit from green and red on the base', () => {
     await witnessRun(w)
     expect(payloadsOf(w, WITNESS_RECORDED).map(payload => payload.verdict)).toEqual([GREEN])
     expect(payloadsOf(w, CARD_STOPPED)).toEqual([])
+  })
+
+  it('a witness on a test the card creates and the head does not carry yet is unchecked, not green', async () => {
+    const created = 'tests/newdir/created.test.ts'
+    const w = world([{ ...STRICT_WITNESS, run: `pnpm exec vitest run ${created}` }], { creates: [created] })
+    await witnessRun(w)
+    const recorded = payloadsOf(w, WITNESS_RECORDED)
+    expect(recorded.map(payload => payload.verdict)).toEqual([UNCHECKED])
+    expect(String(recorded[0]!.detail)).toContain('the head does not carry the test the card creates yet')
   })
 
   it('a witness red for a reason stays red, not unfit', async () => {

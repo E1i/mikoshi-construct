@@ -1,7 +1,7 @@
 import type { DraftCard } from '../src/commands/intake/draft.js'
 import type { RepositoryFacts } from '../src/commands/intake/facts.js'
 import { describe, expect, it } from 'vitest'
-import { GENERATED_FILES } from '../scripts/core/factory-paths.js'
+import { GENERATED_FILES } from '../scripts/core/layout/factory-paths.js'
 import { checkDraft, correctionText, FACTORY_TWIN_REASON, FACTORY_TWIN_SOURCE } from '../src/commands/intake/check.js'
 
 const FACTORY_TWIN = GENERATED_FILES.factory.path

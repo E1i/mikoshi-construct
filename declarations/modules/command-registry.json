@@ -2,8 +2,13 @@
   "module": "command-registry",
   "layer": "ports",
   "paths": [
-    "scripts/core/owner-commands.ts"
+    "scripts/core/command-registry/consumer-commands.ts",
+    "scripts/core/command-registry/owner-commands.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/command-registry/consumer-commands.ts",
+    "scripts/core/command-registry/owner-commands.ts"
+  ]
 }

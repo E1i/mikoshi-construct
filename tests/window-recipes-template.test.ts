@@ -15,6 +15,7 @@ const COLUMNS = ['Situation', 'Sign in the bus', 'Command', 'Who']
 const COMMAND_COLUMN = COLUMNS.indexOf('Command')
 const WHO_COLUMN = COLUMNS.indexOf('Who')
 const WHO = new Set(['window', 'owner'])
+const ROWS_OF_A_QUESTION = ['A question that does not close', 'A conflict']
 const HELP_TIMEOUT_MS = 300_000
 const SEPARATOR_ROW = /^\|[-|]+\|$/
 const INLINE_CODE = /`([^`]+)`/g
@@ -122,6 +123,20 @@ describe('the window-recipes template', () => {
     expect(header).toEqual(COLUMNS)
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.filter(row => row.length !== COLUMNS.length || !WHO.has(row[WHO_COLUMN]!))).toEqual([])
+  })
+
+  it('the template rows of an open question and of a conflict name the option form of the package', () => {
+    const answered = rowsOf(read(TEMPLATE)).filter(row => ROWS_OF_A_QUESTION.some(situation => row[0]!.startsWith(situation)))
+    expect(answered).toHaveLength(ROWS_OF_A_QUESTION.length)
+    for (const row of answered) {
+      expect(row[COMMAND_COLUMN]).toContain('the owner runs `construct-answer Q<N> <option>`')
+      expect(row[COMMAND_COLUMN]).toContain('`miko request owner.wait.close --id Q<N>')
+    }
+  })
+
+  it('no template row closes a wait by words or by the owner channel', () => {
+    const closes = commandsOf(read(TEMPLATE)).filter(command => command.includes('owner.wait.close'))
+    expect(closes).toEqual(['miko request owner.wait.close --id Q<N> --answer <option>'])
   })
 
   it('carries the triggers of the skill this repository runs on', () => {

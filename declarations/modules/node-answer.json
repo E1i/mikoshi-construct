@@ -2,9 +2,20 @@
   "module": "node-answer",
   "layer": "nodes",
   "paths": [
-    "scripts/nodes/answer/",
-    "scripts/ports/card-tree.ts"
+    "scripts/nodes/answer/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/answer/answer-worker.ts",
+    "scripts/nodes/answer/card-tree.ts",
+    "scripts/nodes/answer/answer-executor.ts",
+    "scripts/nodes/answer/amended-stop.ts",
+    "scripts/nodes/answer/answer-candidates.ts",
+    "scripts/nodes/answer/answered-stop-route.ts",
+    "scripts/nodes/answer/answerer.ts",
+    "scripts/nodes/answer/answerer-contract.ts",
+    "scripts/nodes/answer/answerer-tools.ts",
+    "scripts/nodes/answer/duties/source.ts"
+  ]
 }

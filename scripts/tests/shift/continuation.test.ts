@@ -1,6 +1,6 @@
 import type { SessionEvidence } from '../../nodes/launch/continuation.js'
 import { describe, expect, it } from 'vitest'
-import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
 import { BOUNDARY_LINE, continuationRefusal, continues, eddiesEvidence, exitReason, MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { HANDOFF_LIMIT } from '../../window/handoff-check.js'
 

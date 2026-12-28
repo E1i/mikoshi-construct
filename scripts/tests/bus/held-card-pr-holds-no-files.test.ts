@@ -1,17 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
+import { holdReason } from '../../nodes/launch/launch-holds.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-27T22:57:00.000Z'
 const NOW_MS = Date.parse(TS)
@@ -43,7 +46,7 @@ class Bench {
   admit(id: number, touches: readonly string[], priority: string): this {
     const text = cardText(id, touches, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -69,11 +72,11 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
   }
 
   reasons(): string[] {
-    return startableCards(this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
+    return startableCards(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
   }
 
   private machine(): MachineSessions {
@@ -86,7 +89,7 @@ class Bench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

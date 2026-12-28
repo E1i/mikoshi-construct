@@ -7,11 +7,12 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { detect } from '../src/detect/index.js'
-import { buildManifest, MANIFEST_FILE, readManifest, sha256, writeManifest } from '../src/manifest.js'
+import { buildManifest, MANIFEST_FILE, mutationsOf, mutationsWorkflowVars, readManifest, sha256, writeManifest } from '../src/manifest.js'
 import { applyPlan } from '../src/materialize/apply.js'
 import { planMaterialize } from '../src/materialize/plan.js'
-import { buildModel, writeModel } from '../src/model/write.js'
-import { aiGroups, getPreset, PRESET_IDS, sampleGroups } from '../src/presets/index.js'
+import { buildModel } from '../src/model/write.js'
+import { aiGroups, getPreset, mutationsGroups, PRESET_IDS, sampleGroups } from '../src/presets/index.js'
+import { putModel } from './model-record.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const DRIFT_FILE = 'architecture/self-hosting-drift.yaml'
@@ -30,16 +31,17 @@ const PINNED_VARS: TemplateVars = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: '0.1.0',
+  webPackages: '',
 }
 
 function scratch(): string {
   return mkdtempSync(path.join(tmpdir(), 'construct-reproduce-'))
 }
 
-function materialize(dir: string, presetId: PresetId, ai: AiTarget, vars: TemplateVars): FileOp[] {
+function materialize(dir: string, presetId: PresetId, ai: AiTarget, vars: TemplateVars, recordedGroups: string[] = []): FileOp[] {
   const preset = getPreset(presetId)
   const report = detect(dir)
-  const plan = planMaterialize(dir, [...preset.groups, ...aiGroups(ai)], vars, { emptyTarget: report.layout === 'empty', ai })
+  const plan = planMaterialize(dir, [...preset.groups, ...aiGroups(ai), ...recordedGroups], vars, { emptyTarget: report.layout === 'empty', ai })
   return applyPlan(dir, plan.ops)
 }
 
@@ -57,7 +59,7 @@ function runPinnedInit(presetId: PresetId, ai: AiTarget): string {
   const vars = presetVars(dir, presetId)
   const written = materialize(dir, presetId, ai, vars)
   writeManifest(dir, buildManifest({ version: PINNED_VARS.constructVersion, preset: presetId, ai, review: 'none', vars, written, ownedShas: {}, contracts: getPreset(presetId).contracts, previous: null, policy: null }))
-  writeModel(dir, buildModel({ vars, contracts: getPreset(presetId).contracts, sample: sampleGroups(getPreset(presetId)).length > 0 }))
+  putModel(dir, buildModel({ vars, contracts: getPreset(presetId).contracts, sample: sampleGroups(getPreset(presetId)).length > 0 }))
   return dir
 }
 
@@ -131,7 +133,9 @@ function driftList(): DriftList {
 
 function replayAgainstRepository(manifest: Manifest): { path: string, kind: DriftKind }[] {
   const dir = scratch()
-  const written = materialize(dir, manifest.preset, manifest.ai, manifest.vars as TemplateVars)
+  const mutations = mutationsOf(manifest)
+  const vars = { ...manifest.vars as TemplateVars, ...mutationsWorkflowVars(mutations) }
+  const written = materialize(dir, manifest.preset, manifest.ai, vars, mutationsGroups(mutations.run))
   const differences: { path: string, kind: DriftKind }[] = []
   for (const op of written) {
     const at = path.join(REPO_ROOT, op.target)

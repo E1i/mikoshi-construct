@@ -40,6 +40,13 @@ export interface ServeRecord {
   readyTimeoutMs: number
 }
 
+export interface VisualRecord {
+  name: string
+  styles: string[]
+  markup: string[]
+  logic: string[]
+}
+
 export interface Preset {
   id: PresetId
   label: string
@@ -56,6 +63,7 @@ export interface Preset {
 const EXPRESS_APP = 'stacks/express-api/app'
 const EXPRESS_REPO = 'stacks/express-api/repo'
 const HTTP_CONTRACT = 'stacks/http-contract'
+const WEB_FRONTEND = 'stacks/web-frontend'
 const SERVE_READY_TIMEOUT_MS = 30_000
 const API_SERVE: ServeRecord = { command: 'pnpm dev', url: 'http://localhost:3000/', readyTimeoutMs: SERVE_READY_TIMEOUT_MS }
 const VITE_SERVE: ServeRecord = { command: 'pnpm dev', url: 'http://localhost:5173/', readyTimeoutMs: SERVE_READY_TIMEOUT_MS }
@@ -142,6 +150,7 @@ const PRESETS: Record<PresetId, Preset> = {
       'harness',
       { group: 'presets/node-frontend/sample', onlyWhenEmpty: true },
       'presets/node-frontend/baseline',
+      WEB_FRONTEND,
     ],
     contracts: false,
     available: true,
@@ -216,8 +225,9 @@ export function sampleGroups(preset: Preset): string[] {
   return sampleMounts(preset).map(group => (typeof group === 'string' ? group : group.group))
 }
 
-export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider): TemplateGroup[] {
-  return [...preset.groups, ...aiGroups(ai), ...reviewGroups(review)]
+export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider, hasWebPackage = false, mutations: MutationsRun = 'off'): TemplateGroup[] {
+  const detectedStacks = hasWebPackage && !preset.groups.includes(WEB_FRONTEND) ? [WEB_FRONTEND] : []
+  return [...preset.groups, ...detectedStacks, ...aiGroups(ai), ...reviewGroups(review), ...mutationsGroups(mutations)]
 }
 
 export function aiGroups(target: AiTarget): string[] {
@@ -236,6 +246,7 @@ export const ATTACH_CARRIERS = {
     'scripts/construct/implement.workflow',
     'scripts/construct/check-acceptance.mjs',
     'scripts/construct/browser-witness.mjs',
+    'scripts/construct/geometry-witness.mjs',
     'scripts/construct/check-baseline.mjs',
     '.claude/skills/browser-lab/SKILL.md',
     'scripts/construct/browser-lab.mjs',
@@ -261,9 +272,15 @@ export type ReviewProvider = 'claude' | 'none'
 
 export const REVIEW_PROVIDERS: ReviewProvider[] = ['claude', 'none']
 
+export type MutationsRun = 'ci' | 'off'
+
+export const MUTATIONS_RUNS: MutationsRun[] = ['ci', 'off']
+
 export const DEFAULT_REVIEW_MODEL = 'claude-sonnet-5'
 
-export const MIKOSHI_PNPM = '12.4.2'
+export const MIKOSHI_PNPM = '12.10.1'
+
+const FIRST_PATCHED_PNPM = '12.10.0'
 
 const RELEASE_PARTS = [0, 1, 2]
 
@@ -279,11 +296,15 @@ function isBelow(version: string, floor: string): boolean {
 }
 
 export function pinnedPnpm(onThePath: string | null): string {
-  return onThePath == null || isBelow(onThePath, MIKOSHI_PNPM) ? MIKOSHI_PNPM : onThePath
+  return onThePath == null || isBelow(onThePath, FIRST_PATCHED_PNPM) ? MIKOSHI_PNPM : onThePath
 }
 
 export function reviewGroups(provider: ReviewProvider): string[] {
   return provider === 'claude' ? ['ai/review'] : []
+}
+
+export function mutationsGroups(run: MutationsRun): string[] {
+  return run === 'ci' ? ['ci/mutations'] : []
 }
 
 export function defaultProjectName(dir: string): string {

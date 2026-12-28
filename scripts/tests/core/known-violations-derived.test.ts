@@ -9,18 +9,18 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { literal } from '../../contract/factory/detectors.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { GENERATED_FILES, GENERATED_PATHS, NAMED_BY_THEIR_READERS, REBUILT_ON_UPDATE } from '../../core/generated-files.js'
+import { GENERATED_FILES, GENERATED_PATHS, NAMED_BY_THEIR_READERS, REBUILT_ON_UPDATE } from '../../core/layout/generated-files.js'
 import { mergePolicy, OWNER_MERGES_RULES } from '../../policy/policy.js'
 import { followsTouches } from '../../policy/touch-scope.js'
 import { cardBody } from '../bus/github-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const DEPCRUISE = path.join(REPO_ROOT, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs')
+const DEPCRUISE = 'node_modules/dependency-cruiser/bin/dependency-cruiser.mjs'
 const ROW = GENERATED_FILES.knownViolations
 const KNOWN = ROW.path
 const CRUISE_TIMEOUT_MS = 240_000
 const OWNER_MERGES = readFileSync(path.join(REPO_ROOT, 'architecture', 'owner-merges.md'), 'utf8')
-const READERS_BY_LITERAL = ['scripts/nodes/answer/answerer.ts', 'scripts/policy/touch-scope.ts']
+const READERS_BY_LITERAL = ['scripts/nodes/answer/answer-tree-scope.ts', 'scripts/policy/touch-scope.ts']
 const RETIRED_PENDING_TABLE = path.join(REPO_ROOT, 'scripts', 'tests', 'core', 'owner-commands-pending.json')
 const TOUCHED = 'scripts/core/lease.ts'
 
@@ -39,7 +39,7 @@ function room(): string {
 
 function rebuiltInto(target: string): string {
   const args = ROW.rebuild.slice(2).map(arg => arg === KNOWN ? target : arg)
-  const run = spawnSync(process.execPath, [DEPCRUISE, ...args], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+  const run = spawnSync(process.execPath, args, { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
   if (!existsSync(target))
     throw new Error(`depcruise wrote no baseline: ${run.stderr}`)
   return readFileSync(target, 'utf8')
@@ -76,7 +76,7 @@ function facts(patch: string | undefined): MergeFacts {
 
 describe('the known-violations list is derived from the cruise (D-536 project row R-known)', () => {
   it('the generated-files row rebuilds the list with depcruise over the cruised roots and is not rebuilt on update', () => {
-    expect(ROW.rebuild).toEqual(['exec', 'depcruise', '--config', '.dependency-cruiser.mjs', '--output-type', 'baseline', '--output-to', KNOWN, 'scripts', 'src'])
+    expect(ROW.rebuild).toEqual(['exec', 'node', DEPCRUISE, '--config', '.dependency-cruiser.mjs', '--output-type', 'baseline', '--output-to', KNOWN, 'scripts', 'src'])
     expect(ROW.followSources).toEqual(['scripts', 'src'])
     expect(REBUILT_ON_UPDATE.map(row => row.path)).not.toContain(KNOWN)
   })

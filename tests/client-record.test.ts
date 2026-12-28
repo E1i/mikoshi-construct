@@ -9,7 +9,7 @@ import { runInit } from '../src/commands/init.js'
 import { applySync } from '../src/commands/sync/index.js'
 import { CLIENT_IDS, clientIdsNamed, MANIFEST_FILE, MANIFEST_VERSION, readManifest, upgradeManifest } from '../src/manifest.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 

@@ -1,35 +1,46 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../../core/db.js'
-import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
-import type { ChildRun, IdentityReader } from '../../core/node.js'
+import type { BusAfterFailure, BusCardTransitions, BusIdentityReader, BusLease } from '../../core/ports/bus-contract.js'
+import type { ChildRun, LaunchLease, LaunchRepository } from '../../core/repositories/launch-repository.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
-import type { CardEventReader } from '../../supervisor/readmission.js'
-import type { Contour, TreeReader } from './launch-candidates.js'
+import type { Contour } from './card-lives.js'
+import type { TreeReader } from './launch-holds.js'
 import { existsSync } from 'node:fs'
-import process from 'node:process'
-import { launchStartKey, launchStartLease } from '../../core/card-automaton.js'
-import { cardBodyText, cardOfBranch } from '../../core/card-bodies.js'
-import { inTransaction } from '../../core/db.js'
-import { messageOf } from '../../core/errors.js'
-import { events } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
-import { generationOfKey } from '../../core/identifiers.js'
-import { assertHeld, completeTask, failTask, releaseTask, StaleLease } from '../../core/lease.js'
-import { ChildLog, instanceOf, recordChildEnded, recordChildStarted } from '../../core/node.js'
-import { replacingAdmission, STALE_ADMISSION } from '../../core/queue.js'
+import { launchStartKey, launchStartLease } from '../../core/card/card-automaton.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events/events.js'
+import { messageOf } from '../../core/layout/errors.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
+import { launchableCard } from './card-lives.js'
 import { fencedSessionEnd } from './fenced-session.js'
-import { atFallLimit, FELL_TWICE, launchableCard } from './launch-candidates.js'
+import { SANDBOX_UNMET } from './sandbox-contract.js'
+
+export type { BusProcessIdentity as ProcessIdentity } from '../../core/ports/bus-contract.js'
+export type { LaunchBus, LaunchEventsQuery, LaunchReads, LaunchTask, LaunchWaitAsk } from '../../core/repositories/launch-repository.js'
 
 export const HELD_TREE_CHANGED = 'held_tree_changed'
 export const LAUNCH_KIND = 'launch'
 
-export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | typeof STALE_ADMISSION | typeof DISK_LOW | typeof NO_ISOLATION
+export type LaunchQueue = typeof LAUNCH_KIND
+
+export type Lease = LaunchLease
+
+export function launchLeaseOf(held: BusLease): Lease {
+  return { ...held, queue: LAUNCH_KIND }
+}
+
+export interface QueuedLaunch {
+  queue: LaunchQueue
+  cardId: number
+  generation: string
+}
+
+export type IdentityReader = BusIdentityReader
+
+export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | LaunchRepository['staleAdmission'] | typeof DISK_LOW | typeof NO_ISOLATION | typeof SANDBOX_UNMET
 
 export interface LaunchDenial {
   kind: 'technical'
@@ -65,6 +76,7 @@ export type ChildExit = (exit: number | null, signal: NodeJS.Signals | null) => 
 export interface QueuedCard {
   cardId: number
   lane: string | null
+  returned?: string
   continueIn?: HeldTree
 }
 
@@ -76,12 +88,13 @@ export interface CardStarter {
 
 export type LaunchOutcome
   = | { kind: 'started', taskKey: string, card: StartedCard }
-    | { kind: 'denied', taskKey: string, denial: LaunchDenial, next: AfterFailure }
+    | { kind: 'denied', taskKey: string, denial: LaunchDenial, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
 
 export interface LaunchParts {
-  db: DatabaseSync
-  cards: CardTransitions
+  launches: LaunchRepository
+  env: NodeJS.ProcessEnv
+  cards: BusCardTransitions
   starter: CardStarter
   ladder?: CardStarter
   clock: () => Date
@@ -95,27 +108,37 @@ export interface LaunchParts {
   log?: (line: string) => void
 }
 
-const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, STALE_ADMISSION])
+const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, SANDBOX_UNMET])
 
-function staleAdmissionDetail(db: DatabaseSync, lease: Lease): string | null {
-  const current = replacingAdmission(db, lease.cardId, generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }))
+export const LAUNCH_REFUSAL_LIFTS_ITSELF: Readonly<Record<LaunchTechnicalReason, boolean>> = {
+  held_tree_changed: false,
+  sandbox_unmet: false,
+  card_not_queued: true,
+  card_unreadable: true,
+  start_failed: true,
+  not_detached: true,
+  ladder_running: true,
+  ladder_fault: true,
+  stale_admission: true,
+  disk_low: true,
+  no_isolation: true,
+}
+
+function staleAdmissionDetail(launches: LaunchRepository, lease: Lease): string | null {
+  const current = launches.replacingAdmission(lease.cardId, launches.generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }))
   return current === null ? null : `task ${lease.taskKey} is of an admission that ${CARD_ADMITTED} ${current} of card #${lease.cardId} replaced`
 }
 
-function heldTreeStart(db: DatabaseSync, cardId: number): { worktree: string, base: unknown, branch: unknown } | undefined {
-  const start = events(db, { card: cardId, types: [CARD_STARTED], newestFirst: true }).map(row => row.data ?? {}).find(data => typeof data.worktree === 'string')
+function heldTreeStart(launches: LaunchRepository, cardId: number): { worktree: string, base: unknown, branch: unknown } | undefined {
+  const start = launches.events({ card: cardId, types: [CARD_STARTED], newestFirst: true }).map(row => row.data ?? {}).find(data => typeof data.worktree === 'string')
   return start === undefined ? undefined : { worktree: String(start.worktree), base: start.base, branch: start.branch }
 }
 
-function heldOnAnotherBranch(db: DatabaseSync, cardId: number, heldBranch: unknown): boolean {
-  return typeof heldBranch === 'string' && cardBodyText(db, cardId) !== null && cardOfBranch(db, heldBranch) !== cardId
+function heldOnAnotherBranch(launches: LaunchRepository, cardId: number, heldBranch: unknown): boolean {
+  return typeof heldBranch === 'string' && launches.bodyText(cardId) !== null && launches.cardOfBranch(heldBranch) !== cardId
 }
 
 const RELEASE_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set([DISK_LOW, NO_ISOLATION])
-
-export function cardEventReader(db: DatabaseSync): CardEventReader {
-  return { events: query => events(db, query) }
-}
 
 export function technical(reason: LaunchTechnicalReason, detail: string): LaunchDenial {
   return { kind: 'technical', reason, detail }
@@ -128,8 +151,8 @@ export interface RecordedContinuer {
   identify?: IdentityReader
 }
 
-export function continuedAndRecorded(db: DatabaseSync, actor: string, startKey: string, continuer: RecordedContinuer, queued: QueuedCard, from: StartedCard): CardStart {
-  const children = new ChildLog(write => write(db), pid => continuer.identify?.(pid) ?? null, () => new Date(), process.env)
+export function continuedAndRecorded(launches: LaunchRepository, env: NodeJS.ProcessEnv, actor: string, startKey: string, continuer: RecordedContinuer, queued: QueuedCard, from: StartedCard): CardStart {
+  const children = launches.childJournal(pid => continuer.identify?.(pid) ?? null, env)
   const run: ChildRun = { actor, taskKey: `${CONTINUED_CHILD}:${startKey}`, kind: LAUNCH_KIND, tree: from.worktree }
   const recorded: { pid: number | null } = { pid: null }
   const begun = continuer.continueFrom(queued, from, (exit, signal) => {
@@ -152,16 +175,18 @@ export class LaunchExecutor {
     return this.parts.clock().toISOString()
   }
 
-  launch(lease: Lease): LaunchOutcome {
+  launch(held: BusLease): LaunchOutcome {
+    const lease = launchLeaseOf(held)
+    const { launches } = this.parts
     const begun: { card: StartedCard | null } = { card: null }
     try {
-      assertHeld(this.parts.db, lease)
-      const launchable = launchableCard(this.parts.db, lease.cardId)
+      launches.assertHeld(lease)
+      const launchable = launchableCard(launches, lease.cardId)
       if (launchable === null)
-        return this.denied(lease, technical('card_not_queued', atFallLimit(this.parts.db, lease.cardId) ? `card #${lease.cardId} is not launched: ${FELL_TWICE}` : `card #${lease.cardId} is no longer queued`))
-      const stale = staleAdmissionDetail(this.parts.db, lease)
+        return this.denied(lease, technical('card_not_queued', `card #${lease.cardId} is no longer queued`))
+      const stale = staleAdmissionDetail(launches, lease)
       if (stale !== null)
-        return this.denied(lease, technical(STALE_ADMISSION, stale))
+        return this.denied(lease, technical(launches.staleAdmission, stale))
       const diskLow = diskLowDetail(this.disk)
       if (diskLow !== null)
         return this.denied(lease, technical(DISK_LOW, `card #${lease.cardId} is not started: ${diskLow}`))
@@ -188,7 +213,7 @@ export class LaunchExecutor {
       return outcome
     }
     catch (error) {
-      if (!(error instanceof StaleLease))
+      if (!launches.isStaleLease(error))
         throw error
       if (begun.card !== null)
         this.endRecordedSession(lease, begun.card)
@@ -197,18 +222,20 @@ export class LaunchExecutor {
   }
 
   private endRecordedSession(lease: Lease, stopped: StartedCard): void {
-    inTransaction(this.parts.db, () => {
+    const { launches, cards } = this.parts
+    launches.inTransaction(() => {
       const launch = { ts: this.ts(), actor: lease.actor, cardId: lease.cardId, taskKey: lease.taskKey }
-      for (const event of fencedSessionEnd(cardEventReader(this.parts.db), launch, stopped))
-        this.parts.cards.appendedOnCard(this.parts.db, event)
+      for (const event of fencedSessionEnd(launches, launch, stopped))
+        launches.appendOnCard(cards, event)
     })
   }
 
   private heldTreeOf(cardId: number, contour: Contour): { continueIn?: HeldTree } {
     if (contour !== 'cheap')
       return {}
-    const row = heldTreeStart(this.parts.db, cardId)
-    if (row === undefined || !(this.parts.treeLive ?? existsSync)(row.worktree) || heldOnAnotherBranch(this.parts.db, cardId, row.branch))
+    const { launches } = this.parts
+    const row = heldTreeStart(launches, cardId)
+    if (row === undefined || !(this.parts.treeLive ?? existsSync)(row.worktree) || heldOnAnotherBranch(launches, cardId, row.branch))
       return {}
     return { continueIn: { worktree: row.worktree, base: typeof row.base === 'string' ? row.base : null } }
   }
@@ -220,15 +247,13 @@ export class LaunchExecutor {
   }
 
   private started(lease: Lease, card: StartedCard, starter: CardStarter, isolation: Exclude<Isolation, { level: 'none' }>): LaunchOutcome {
+    const { launches } = this.parts
     const { input, ...started } = card
     const treeOrigin = this.parts.treeOrigin?.(card.worktree) ?? null
     const payload = { ...started, ...(treeOrigin === null ? {} : { tree_origin: treeOrigin }), isolation: isolation.level, isolationGaps: isolation.gaps, ...storedInput(this.parts.prompts, input), ...launchStartLease(lease.leaseGen) }
     const event: BusEvent = { ts: this.ts(), type: CARD_STARTED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: launchStartKey(lease.taskKey, lease.leaseGen), payload, legacy: false }
     try {
-      completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [event], (db) => {
-        if (launchableCard(db, lease.cardId) === null || staleAdmissionDetail(db, lease) !== null)
-          throw new StaleLease(`task ${lease.taskKey} is no longer due`)
-      })
+      launches.completeTask(this.parts.cards, this.ts(), lease, [event], () => launchableCard(launches, lease.cardId) === null || staleAdmissionDetail(launches, lease) !== null ? `task ${lease.taskKey} is no longer due` : null)
     }
     catch (error) {
       starter.stop(card)
@@ -245,7 +270,7 @@ export class LaunchExecutor {
         this.parts.log?.(`${lease.taskKey}: session ${card.session} (pid ${card.pid}) has no identity in the process table, so its start was not recorded`)
         return false
       }
-      return recordChildStarted(this.parts.db, this.ts(), lease.actor, { mode: 'child', ...instanceOf(process.env), ...identity, kind: LAUNCH_KIND, taskKey: lease.taskKey, tree: card.worktree })
+      return this.parts.launches.recordChildStarted(this.ts(), lease.actor, this.parts.env, { mode: 'child', ...identity, kind: LAUNCH_KIND, taskKey: lease.taskKey, tree: card.worktree })
     }
     catch (error) {
       this.parts.log?.(`${lease.taskKey}: the start of session ${card.session} (pid ${card.pid}) was not recorded: ${messageOf(error)}`)
@@ -255,7 +280,7 @@ export class LaunchExecutor {
 
   private childEnded(lease: Lease, pid: number, exit: number | null, signal: NodeJS.Signals | null): void {
     try {
-      recordChildEnded(this.parts.db, this.ts(), lease.actor, { instance: instanceOf(process.env).instance, pid, taskKey: lease.taskKey, exit, signal })
+      this.parts.launches.recordChildEnded(this.ts(), lease.actor, this.parts.env, { pid, taskKey: lease.taskKey, exit, signal })
     }
     catch (error) {
       this.parts.log?.(`${lease.taskKey}: the end of pid ${pid} was not recorded: ${messageOf(error)}`)
@@ -266,13 +291,18 @@ export class LaunchExecutor {
     const ts = this.ts()
     const event: BusEvent = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: null, head: null, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'launch', ...denial }, legacy: false }
     if (RELEASE_REASONS.has(denial.reason)) {
-      releaseTask(this.parts.db, this.parts.cards, ts, lease, denial.reason, [event])
+      this.parts.launches.releaseTask(this.parts.cards, ts, lease, denial.reason, [event])
       return { kind: 'denied', taskKey: lease.taskKey, denial, next: 'queued' }
     }
-    const stopped: BusEvent[] = denial.reason === HELD_TREE_CHANGED
-      ? [{ ts, type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${HELD_TREE_CHANGED}:${lease.taskKey}`, payload: { reason: 'fault', detail: `${HELD_TREE_CHANGED}: ${denial.detail}`, paths: denial.paths ?? [] }, legacy: false }]
-      : []
-    const next = failTask(this.parts.db, this.parts.cards, ts, lease, { reason: denial.reason, withdraw: WITHDRAW_REASONS.has(denial.reason) }, this.parts.silentMs, [event, ...stopped])
+    const paths = denial.paths ?? []
+    const stopped: BusEvent[] = LAUNCH_REFUSAL_LIFTS_ITSELF[denial.reason]
+      ? []
+      : [
+          { ts, type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${denial.reason}:${lease.taskKey}`, payload: { reason: 'fault', detail: `${denial.reason}: ${denial.detail}`, paths }, legacy: false },
+          { ts, type: BOARD_ALARM, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${denial.reason}:${lease.taskKey}`, payload: { task_key: lease.taskKey, reason: denial.reason, detail: denial.detail, paths }, legacy: false },
+        ]
+    const withdraw = WITHDRAW_REASONS.has(denial.reason) || denial.reason === this.parts.launches.staleAdmission
+    const next = this.parts.launches.failTask(this.parts.cards, ts, lease, { reason: denial.reason, withdraw }, this.parts.silentMs, [event, ...stopped])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 }

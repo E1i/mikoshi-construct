@@ -1,0 +1,101 @@
+# Mutation testing: `construct-mutations` changes the code one small mutation at a time and records each
+# mutation no test noticed. No merge waits for it, and it writes nothing but its own artifacts.
+#
+# mutations — on a pull request: the lines it changes, in {{mutationMinutes}} minutes.
+# night     — on the default branch: what the pull requests left unchecked. By hand it also takes a range
+#             of merged pull requests, such as 12-40, whose mutations are generated again.
+#
+# With a construct.json the minutes come from its `mutations`, and `construct sync --apply` brings this
+# file up to it. Where the construct is only attached, they come from .construct/attach.json, and
+# `construct attach --upgrade` renews this file as long as it is not edited.
+
+name: Mutations
+
+on:
+  pull_request:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+    inputs:
+      range:
+        description: 'Merged pull requests whose mutations are generated again, as first-last. Empty: a usual night'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  mutations:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: {{mutationsJobMinutes}}
+    concurrency:
+      group: mutations-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Mutations
+        run: npx --yes --package mikoshi-construct@{{constructVersion}} construct-mutations pr --out "$RUNNER_TEMP/mutations" --minutes {{mutationMinutes}}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mutation-survivors
+          path: ${{ runner.temp }}/mutations/mutation-survivors.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  night:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    concurrency:
+      group: mutations-night
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Mutations at night
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RANGE: ${{ inputs.range }}
+        run: npx --yes --package mikoshi-construct@{{constructVersion}} construct-mutations night --out "$RUNNER_TEMP/mutations" --range "$RANGE"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mutations-night
+          path: ${{ runner.temp }}/mutations/mutations-night.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90

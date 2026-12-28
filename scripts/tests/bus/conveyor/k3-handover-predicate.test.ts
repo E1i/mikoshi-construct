@@ -1,30 +1,32 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Queue } from '../../../core/identifiers.js'
+import type { Queue } from '../bus-fake.js'
 import type { Exit, ScenarioGroup } from './scenario-processes.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, PR_OBSERVED, SIGNAL_SENT, TASK_COMPLETED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../../core/events.js'
-import { aliveBy, heldByLiveExecutors, leaseHandedOver, prTree, releaseUnstarted, RETIRED_UNSTARTED } from '../../../core/handover.js'
-import { taskKey } from '../../../core/identifiers.js'
-import { expireLeases, leaseNext, retireHolders } from '../../../core/lease.js'
-import { eventsIn, GENERATION_VARIABLE, INSTANCE_VARIABLE, recordChildEnded, recordChildStarted, recordWorkerIdentity } from '../../../core/node.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { queueTask } from '../../../core/queue.js'
-import { reduce } from '../../../core/reducer.js'
-import { BusRead } from '../../../ports/bus-read.js'
+import { CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, PR_OBSERVED, SIGNAL_SENT, TASK_COMPLETED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { InMemoryProcessTable, OsProcessTable } from '../../../ports/process-table.js'
-import { busProjections, cardTransitions } from '../../../supervisor/composition.js'
-import { generationsEnded } from '../../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { livesIn } from '../../../supervisor/process-groups.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
-import { livesIn } from '../../../supervisor/supervisor.js'
 import { waitFor as waitWithin } from '../../wait-for.js'
+import { generationsEnded } from '../bound-supervisor.js'
+import { aliveBy, busOnFakeStore, heldByLiveExecutors, leaseHoldersOnFakeStore, prTree, RETIRED_UNSTARTED, slicesOnFakeStore, taskKey } from '../bus-fake.js'
+import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../merge-bench.js'
 import { scenarioProcesses, waiterScript } from './scenario-processes.js'
+
+const { appendEvent, eventsIn, expireLeases, leaseHandedOver, leaseNext, openBus, queueTask, recordChildEnded, recordChildStarted, recordWorkerIdentity, reduce, releaseUnstarted } = busOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const { retireHolders } = LEASE_HOLDER_BUS
+const slicesOf = slicesOnFakeStore(Rejection)
+
+type BusRead = ReturnType<typeof slicesOf>
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const OLD_GENERATION = 'a'.repeat(40)
@@ -40,11 +42,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { openBus } from '${ROOT}/scripts/core/db.ts'
 import { assertHeld, completeTask, StaleLease } from '${ROOT}/scripts/core/lease.ts'
 import { busWriteAt, ChildLog, Node } from '${ROOT}/scripts/core/node.ts'
+import { nodeRepositoryOf } from '${ROOT}/scripts/core/repositories/node-repository.ts'
+import { OsProcessTable } from '${ROOT}/scripts/ports/process-table.ts'
 import { cardTransitions } from '${ROOT}/scripts/supervisor/composition.ts'
 import { ownIdentity, tableIdentity } from '${ROOT}/scripts/supervisor/recorded-worker.ts'
-import { all as pullRequests } from '${ROOT}/scripts/core/pr-readings.ts'
+import { all as pullRequests } from '${ROOT}/scripts/core/pr/pr-readings.ts'
 
 const config = JSON.parse(process.env.K3_WORKER)
+const table = new OsProcessTable()
 
 function fencedOr(lease, write) {
   try {
@@ -56,6 +61,8 @@ function fencedOr(lease, write) {
     throw error
   }
 }
+
+const db = openBus(config.bus)
 
 class StandInNode extends Node {
   candidates() {
@@ -73,7 +80,7 @@ class StandInNode extends Node {
     const session = config.sessions[card]
     if (session === undefined)
       return this.completed(lease, 0)
-    const log = new ChildLog(busWriteAt(config.bus), tableIdentity(), () => new Date(), process.env)
+    const log = new ChildLog(busWriteAt(config.bus), tableIdentity(table),() => new Date(), process.env)
     const code = await log.around({ actor: this.actor, taskKey: lease.taskKey, kind: config.kind, tree: session.tree }, started => new Promise((resolve) => {
       const child = spawn(session.command[0], session.command.slice(1), { stdio: 'ignore' })
       const signalled = started(child.pid)
@@ -88,7 +95,7 @@ class StandInNode extends Node {
 
   async deferred(lease) {
     for (;;) {
-      const fenced = fencedOr(lease, () => assertHeld(this.db, lease))
+      const fenced = fencedOr(lease, () => assertHeld(db, lease))
       if (fenced !== undefined)
         return fenced
       await sleep(50)
@@ -99,24 +106,24 @@ class StandInNode extends Node {
     if (code !== 0)
       return { kind: 'failed', taskKey: lease.taskKey }
     return fencedOr(lease, () => {
-      completeTask(this.db, cardTransitions(), new Date().toISOString(), lease, [])
+      completeTask(db, cardTransitions(), new Date().toISOString(), lease, [])
       return { kind: 'completed', taskKey: lease.taskKey }
     })
   }
 }
 
-const own = ownIdentity()
+const own = ownIdentity(table)
 const supply = {
   cadence: { checkMs: 50, tickMs: 50 },
   recordProcessHeartbeat: () => {},
   slotsOf: () => 2,
   ownStart: () => ({ pid: process.pid, started: own === null ? new Date().toISOString() : new Date(Date.parse(own.lstart)).toISOString() }),
-  ownIdentity: () => ownIdentity(),
-  identityOf: tableIdentity(),
+  ownIdentity: () => ownIdentity(table),
+  identityOf: tableIdentity(table),
   refuses: () => null,
   pullRequests,
 }
-const node = new StandInNode(config.kind, { db: openBus(config.bus), clock: () => new Date(), session: config.session, mode: 'live', env: process.env, silentMs: 600000, supply })
+const node = new StandInNode(config.kind, { repository: nodeRepositoryOf(db), clock: () => new Date(), session: config.session, mode: 'live', env: process.env, silentMs: 600000, supply })
 await node.run({ pause: ms => sleep(ms), supply })
 process.exit(0)
 `
@@ -255,7 +262,7 @@ class World {
 
   observe(cardId: number, pr: number, head: string): void {
     appendEvent(this.db, { ts: new Date().toISOString(), type: PR_OBSERVED, actor: 'netwatch', cardId, pr, head, dedupeKey: `${PR_OBSERVED}:${pr}:${head}`, payload: { card_id: cardId, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
   }
 
   retire(node: string, worker: Worker): string[] {
@@ -263,7 +270,7 @@ class World {
   }
 
   read(): BusRead {
-    return new BusRead(this.db)
+    return slicesOf(this.db)
   }
 
   leasedBy(key: string): string[] {
@@ -295,7 +302,7 @@ class World {
   }
 
   endGenerations(): string[] {
-    return generationsEnded(this.db, new Date().toISOString(), livesIn(table)())
+    return generationsEnded(LEASE_HOLDER_BUS, this.db, new Date().toISOString(), livesIn(table)())
   }
 }
 
@@ -382,7 +389,7 @@ describe('k3: the handover predicate over the recorded executors', () => {
     const [head, other] = ['c'.repeat(40), 'd'.repeat(40)]
     for (const [card, pr, sha] of [[1, 17, head], [2, 18, other]] as const)
       appendEvent(db, { ts: ts(), type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head: sha, dedupeKey: `${PR_OBSERVED}:${pr}:${sha}`, payload: { card_id: card, base: 'main', head: sha, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     const update = { queue: 'update', cardId: 1, pr: 17, head } as const
     queueTask(db, ts(), update)
     leaseNext(db, pullRequests(db), ts(), 'update', 'worker:update:old')
@@ -404,7 +411,7 @@ describe('k3: the handover predicate over the recorded executors', () => {
     leaseNext(db, pullRequests(db), ts(), 'answer', NEW_ACTOR)
     register(db, { mode: 'child', kind: 'answer', taskKey: started.taskKey, pid: 11, tree: '/trees/1' })
     expect(releaseUnstarted(db, eventsIn(db), ts(), OLD_ACTOR)).toEqual([deferred.taskKey])
-    expect(new BusRead(db).slice(TASK_RELEASED, ['task_key', 'reason']).map(each => ({ actor: each.actor, ...each.fields }))).toEqual([{ actor: OLD_ACTOR, task_key: deferred.taskKey, reason: RETIRED_UNSTARTED }])
+    expect(slicesOf(db).slice(TASK_RELEASED, ['task_key', 'reason']).map(each => ({ actor: each.actor, ...each.fields }))).toEqual([{ actor: OLD_ACTOR, task_key: deferred.taskKey, reason: RETIRED_UNSTARTED }])
     expect(releaseUnstarted(db, eventsIn(db), ts(), OLD_ACTOR)).toEqual([])
     expect(leaseHandedOver(db, pullRequests(db), eventsIn(db), ts(), 'answer', NEW_ACTOR, undefined, living(11))?.taskKey).toBe(deferred.taskKey)
   })
@@ -429,12 +436,12 @@ describe('k3: the handover predicate over the recorded executors', () => {
     recordWorkerIdentity(db, ts(), { worker: OLD_ACTOR, pid: 21, started: STARTED, instance: 'old', generation: OLD_GENERATION, pgid: 21, lstart: STARTED })
     recordWorkerIdentity(db, ts(), { worker: NEW_ACTOR, pid: 22, started: STARTED, instance: 'new', generation: NEW_GENERATION, pgid: 22, lstart: STARTED })
     register(db, { mode: 'child', kind: 'launch', taskKey: 'launch:1:-:-', pid: 23, tree: '/trees/1' })
-    expect(generationsEnded(db, ts(), rows(22, 23))).toEqual([])
-    expect(generationsEnded(db, ts(), rows(21, 22))).toEqual([])
-    expect(generationsEnded(db, ts(), rows(22))).toEqual([OLD_GENERATION])
-    expect(generationsEnded(db, ts(), rows())).toEqual([])
-    expect(generationsEnded(db, ts(), livesIn(new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))())).toEqual([])
-    expect(new BusRead(db).slice(GENERATION_ENDED, ['generation']).map(each => each.fields)).toEqual([{ generation: OLD_GENERATION }])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows(22, 23))).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows(21, 22))).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows(22))).toEqual([OLD_GENERATION])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows())).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), livesIn(new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))())).toEqual([])
+    expect(slicesOf(db).slice(GENERATION_ENDED, ['generation']).map(each => each.fields)).toEqual([{ generation: OLD_GENERATION }])
   })
 })
 
@@ -453,7 +460,7 @@ describe('k3 [needs ps]: the handover predicate on real processes', () => {
     for (const kind of kinds)
       expect(world.retire(kind, old[kind])).toEqual([keys[kind]])
     await waitFor(() => kinds.every(kind => world.leftItsLoop(old[kind])), 'each old worker to leave its lease loop before a task of another card is queued')
-    expect(expireLeases(world.db, cardTransitions(), FAR_FUTURE, SILENT_MS), 'no timer frees a lease from a live executor').toEqual([])
+    expect(expireLeases(world.db, cardTransitionsOnTheFake(), FAR_FUTURE, SILENT_MS), 'no timer frees a lease from a live executor').toEqual([])
     const otherKeys = Object.fromEntries(kinds.map(kind => [kind, world.queue(kind, otherCard[kind])])) as Record<typeof kinds[number], string>
     const fresh = Object.fromEntries(await Promise.all(kinds.map(async kind => [kind, await world.start(NEW_GENERATION, { kind, session: `new-${kind}` })] as const))) as Record<typeof kinds[number], Worker>
     await waitFor(() => kinds.every(kind => world.completedBy(otherKeys[kind]) === fresh[kind].actor), 'the new generation to pass over the held task and take the later task of another card')

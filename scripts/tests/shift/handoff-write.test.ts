@@ -1,6 +1,6 @@
-import type { WaitKind } from '../../core/events.js'
+import type { ObstacleKind } from '../../core/events/events.js'
 import type { WindowShard } from '../../policy/shards.js'
-import type { CardWait, QueueCard } from '../../window/board.js'
+import type { CardObstacle, QueueCard } from '../../window/board.js'
 import type { ExitReadings } from '../../window/eddies-measure.js'
 import type { HandoffState, MergedReading, PrState, QuestionReading, StateReading } from '../../window/handoff-write.js'
 import { Buffer } from 'node:buffer'
@@ -9,24 +9,31 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, closeOwnerWait, OPEN_WAIT, openBus, OWNER_WAITS } from '../../core/db.js'
-import { CARD_WAITS, MERGE_DONE, NODE_DETECTED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
-import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { statusOf } from '../../core/handoff-status.js'
-import { keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { CARD_OBSTACLES, MERGE_DONE, NODE_DETECTED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events/events.js'
+import { OPEN_WAIT, Rejection } from '../../core/events/stored-event.js'
+import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
+import { HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
+import { statusOf } from '../../core/session/handoff-status.js'
 import { OWNERS_OF_A_STOP } from '../../policy/shards.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { waitText } from '../../window/board.js'
 import { archiveOfDay, DAY_FILE_LIMIT, QUESTIONS_HEADING } from '../../window/day-archive.js'
 import { UNREAD } from '../../window/eddies-measure.js'
 import { stopReasonOf } from '../../window/exit.js'
 import { HANDOFF_LIMIT, runHandoffCheck } from '../../window/handoff-check.js'
-import { busMerged, busOpenQuestion, nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
-import { pendingRequests } from '../../window/window-requests.js'
-import { COMPLETION_OF } from '../../window/window.js'
+import { errorLine, nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
+import { COMPLETION_OF, windowOf } from '../../window/window.js'
+import { busOnFakeStore, handoffReadingsOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { openWindowQuestion, pendingRequests } from '../bus/window-requests-on.js'
+
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { closeOwnerWait } = WINDOW_REQUEST_BUS.ownerWaits
+const bus = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+const { busMerged, busOpenQuestion } = handoffReadingsOnFakeStore({ exists: existsSync, bus, requests: WINDOW_REQUEST_BUS, countsOf: db => windowCountsOf(db, bus), countOf: windowOf, ask: openWindowQuestion, errorLine })
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 const BOUNDARIES_THE_BUS_DOES_NOT_KEEP = ['owner-merged-kind', 'missing-right', 'owner-question']
@@ -45,8 +52,8 @@ const NO_BUS: StateReading = { kind: 'unread', why: 'no bus at /nowhere/bus.db' 
 const STATE_FIELDS = ['current card', 'queue', 'in-flight', 'blocked']
 const WAITS_AT = 7
 const STOP_DEADLINE = '2026-10-17T11:00:00.000Z'
-function queued(card: number, lane: string, kind: WaitKind, detail: string): QueueCard {
-  const wait: CardWait = { card, lane, kind, lifter: CARD_WAITS[kind].lifter, detail, since: '2026-10-17T10:00:00.000Z', deadline: STOP_DEADLINE, event: card }
+function queued(card: number, lane: string, kind: ObstacleKind, detail: string): QueueCard {
+  const wait: CardObstacle = { card, lane, kind, lifter: CARD_OBSTACLES[kind].lifter, detail, since: '2026-10-17T10:00:00.000Z', deadline: STOP_DEADLINE, event: card }
   return { card: String(card), lane, reason: waitText(wait), wait }
 }
 const HELD_ON_A_QUESTION = queued(653, 'lane-2', 'stopped', 'question')
@@ -57,7 +64,7 @@ const BUS_STATE: HandoffState = {
   waitsAt: WAITS_AT,
   execution: [{ card: 648, pr: null, stage: 'writing', since: null, review: null, markers: [] }, { card: 640, pr: 701, stage: 'awaiting merge', since: null, review: null, markers: [] }],
 }
-const HANDOFF_WRITE = fileURLToPath(new URL('../../window/handoff-write.ts', import.meta.url))
+const HANDOFF_WRITE = fileURLToPath(new URL('../../window/handoff-write-root.ts', import.meta.url))
 const NOW = new Date('2026-10-17T10:00:00.000Z')
 const NO_MERGES: MergedReading = { kind: 'read', cards: [], merges: 0, updates: 0 }
 const BELOW_WARN: ExitReadings = { ...UNREAD, context: 10, contextWarn: 100, spent: 1, spendWarn: 100 }
@@ -219,16 +226,35 @@ describe('handoff:write', () => {
     expect(existsSync(task)).toBe(true)
   })
 
-  it('lets a card session that inherited the Operator CONSTRUCT_HANDOFF create its task handoff', () => {
+  it('a draft whose role is operator is refused as an unknown role', () => {
+    const { dir, handoff, draft: file } = world()
+    const written = '# Handoff\n\n## STOP — operator, 2026-10-16, session 1, boundary: none\nprev: none\n'
+    writeFileSync(handoff, written)
+    const refusalOf = (role: string): string[] => {
+      writeFileSync(file, draft().replace('role: window', `role: ${role}`))
+      const refused = write([handoff, file])
+      expect(refused.code).toBe(1)
+      return refused.err
+    }
+    const refused = refusalOf('operator')
+    expect(refused.join('\n')).toContain('role: "operator" is not one of window, card')
+    expect(refused).toEqual(refusalOf('stranger').map(line => line.replace('stranger', 'operator')))
+    expect(readFileSync(handoff, 'utf8')).toBe(written)
+    writeFileSync(file, draft())
+    expect(write([handoff, file]).code).toBe(0)
+    expect(readFileSync(path.join(dir, 'archive', '0001.md'), 'utf8')).toBe(written)
+  })
+
+  it('lets a card session that inherited another CONSTRUCT_HANDOFF create its task handoff', () => {
     const { dir, draft: file } = world()
-    const operator = path.join(dir, 'operator.md')
+    const inherited = path.join(dir, 'inherited.md')
     const task = path.join(dir, '866-handoff.md')
     writeFileSync(file, draft())
-    const session = sessionHandoffOf({ CONSTRUCT_CARD: '866', CONSTRUCT_HANDOFF: operator, CONSTRUCT_HANDOFF_DIR: dir }, '/home')
+    const session = sessionHandoffOf({ CONSTRUCT_CARD: '866', CONSTRUCT_HANDOFF: inherited, CONSTRUCT_HANDOFF_DIR: dir }, '/home')
     expect(session).toBeNull()
     expect(write([task, file], undefined, session).code).toBe(0)
     expect(existsSync(task)).toBe(true)
-    expect(existsSync(operator)).toBe(false)
+    expect(existsSync(inherited)).toBe(false)
   })
 
   it.each([
@@ -389,7 +415,7 @@ describe('handoff:write', () => {
       expect(readFileSync(handoff, 'utf8')).toContain('owner waits: Q1 open\n')
       expect(result.out.at(-1)).toContain('owner wait Q1 is open')
       const db = openBus(bus.path)
-      expect(pendingRequests(db)).toEqual([])
+      expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toEqual([])
       expect(db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(WINDOW_REQUEST)).toEqual({ n: 1 })
       db.close()
       bus.close()

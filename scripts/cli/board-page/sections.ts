@@ -1,9 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import path from 'node:path'
-import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
-import { SERVICE_EVENTS } from '../../core/every.js'
 
 export const BOARD_STAMP_FILE = 'board-stamp.js'
 export const SECTION_FILE_PREFIX = 'board-section-'
@@ -13,6 +10,8 @@ const SECTION_HASH_DIGITS = 16
 const SECTION_FILE = /^board-section-(.+)\.js$/
 export const DIALOG_FILE_PREFIX = 'board-dialog-'
 const DIALOG_FILE = /^board-dialog-(.+)\.js$/
+export const GAPS_FILE_PREFIX = 'board-gaps-'
+const GAPS_FILE = /^board-gaps-(.+)\.js$/
 
 export type DialogPart = readonly [string, string]
 
@@ -55,8 +54,17 @@ export function dialogScript(name: string, html: string): string {
   return `(window.BOARD_DIALOGS = window.BOARD_DIALOGS || {})[${JSON.stringify(name)}] = ${JSON.stringify(html)}\n`
 }
 
+export function gapsFileOf(dir: string, name: string): string {
+  return path.join(dir, `${GAPS_FILE_PREFIX}${name}.js`)
+}
+
+export function gapsScript(name: string, html: string): string {
+  return `(window.BOARD_GAPS = window.BOARD_GAPS || {})[${JSON.stringify(name)}] = ${JSON.stringify(html)}\n`
+}
+
 export const SECTION_SCRIPTS: ScriptKind = { fileOf: sectionFileOf, pattern: SECTION_FILE, script: sectionScript }
 export const DIALOG_SCRIPTS: ScriptKind = { fileOf: dialogFileOf, pattern: DIALOG_FILE, script: (name, _mark, html) => dialogScript(name, html) }
+export const GAPS_SCRIPTS: ScriptKind = { fileOf: gapsFileOf, pattern: GAPS_FILE, script: (name, _mark, html) => gapsScript(name, html) }
 
 export const SERVICE_SCAN_LIMIT = 20 * CARD_BUILD_EVENT_LIMIT
 export const BOARD_VIEWER_FILE = 'board-viewer'
@@ -67,6 +75,18 @@ type Arrived = { kind: 'none' } | { kind: 'many' } | { kind: 'shown', touched: R
 export type Viewing = (nowMs: number) => boolean
 
 export const ALWAYS_VIEWED: Viewing = () => true
+
+export interface ArrivedEvent {
+  type: string
+  card_id: number | null
+  pr: number | null
+}
+
+export interface CursorReads {
+  lastEventId: () => number
+  eventsSince: (since: number, limit: number) => readonly ArrivedEvent[]
+  serviceEvents: ReadonlySet<string>
+}
 
 export function viewedOnDisk(dir: string, stampFile: string, stat: (file: string) => { atimeMs: number, mtimeMs: number } | undefined = file => statSync(file, { throwIfNoEntry: false })): Viewing {
   return (nowMs) => {
@@ -91,10 +111,10 @@ export class BuildCursor {
   private fullAt = Number.NEGATIVE_INFINITY
   private dirty = false
 
-  constructor(private readonly db: DatabaseSync, private readonly viewing: Viewing = ALWAYS_VIEWED) {}
+  constructor(private readonly reads: CursorReads, private readonly viewing: Viewing = ALWAYS_VIEWED) {}
 
   plan(nowMs: number): BuildPlan {
-    const cursor = lastEventId(this.db)
+    const cursor = this.reads.lastEventId()
     const arrived = this.seen === null || cursor === this.seen ? { kind: 'none' as const } : this.arrivedSince(this.seen)
     const minuteDue = nowMs - this.fullAt >= FULL_BUILD_MS
     const changed = this.dirty || arrived.kind !== 'none'
@@ -113,8 +133,8 @@ export class BuildCursor {
   }
 
   private arrivedSince(seen: number): Arrived {
-    const scanned = events(this.db, { since: seen, legacy: EITHER_JOURNAL, limit: SERVICE_SCAN_LIMIT + 1 })
-    const shown = scanned.filter(event => !SERVICE_EVENTS.has(event.type))
+    const scanned = this.reads.eventsSince(seen, SERVICE_SCAN_LIMIT + 1)
+    const shown = scanned.filter(event => !this.reads.serviceEvents.has(event.type))
     if (scanned.length > SERVICE_SCAN_LIMIT || shown.length > CARD_BUILD_EVENT_LIMIT)
       return { kind: 'many' }
     if (shown.length === 0)
@@ -123,9 +143,12 @@ export class BuildCursor {
   }
 }
 
+export type DependentsOfCards = ReadonlyMap<number, readonly string[]>
+
 export class CardCache<D> {
   private details = new Map<number, D>()
   private dialogs = new Map<number, string>()
+  private dependents: DependentsOfCards = new Map()
   private cards = ''
   private stalls: string[] | null = null
 
@@ -133,9 +156,10 @@ export class CardCache<D> {
     return card => plan.kind === 'cards' && !plan.touched.has(card) ? this.details.get(card) : undefined
   }
 
-  dialogOf(plan: BuildPlan, cards: readonly number[]): (card: number) => string | undefined {
+  dialogOf(plan: BuildPlan, cards: readonly number[], dependents: DependentsOfCards = new Map()): (card: number) => string | undefined {
     const same = cards.join(',') === this.cards
-    return card => same && plan.kind === 'cards' && !plan.touched.has(card) ? this.dialogs.get(card) : undefined
+    const sameDependents = (card: number): boolean => dependents.get(card)?.join(',') === this.dependents.get(card)?.join(',')
+    return card => same && plan.kind === 'cards' && !plan.touched.has(card) && sameDependents(card) ? this.dialogs.get(card) : undefined
   }
 
   stallsOf(plan: BuildPlan): (compute: () => string[]) => string[] {
@@ -146,7 +170,8 @@ export class CardCache<D> {
     }
   }
 
-  keep(details: ReadonlyMap<number, D>, dialogs: ReadonlyMap<number, string>): void {
+  keep(details: ReadonlyMap<number, D>, dialogs: ReadonlyMap<number, string>, dependents: DependentsOfCards = new Map()): void {
+    this.dependents = dependents
     this.details = new Map(details)
     this.dialogs = new Map(dialogs)
     this.cards = [...details.keys()].join(',')

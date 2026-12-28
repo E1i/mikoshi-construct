@@ -1,4 +1,6 @@
-import { messageOf } from '../../core/errors.js'
+import type { CrossedFigures } from '../../ci/weights-law.js'
+import { crossedLines } from '../../ci/weights-law.js'
+import { messageOf } from '../../core/layout/errors.js'
 
 export interface MainRun {
   databaseId: number
@@ -12,14 +14,11 @@ export type LatestMainRuns
 export type MeasuredDrift
   = | { kind: 'unread', why: string }
     | { kind: 'fresh', share: number, line: number }
-    | { kind: 'stale', share: number, driftedSeconds: number, longestShardSeconds: number, drifted: number, table: string }
+    | ({ kind: 'stale', drifted: number, table: string } & CrossedFigures)
 
-export interface RecomputeFigures {
+export interface RecomputeFigures extends CrossedFigures {
   run: number
   head: string
-  share: number
-  driftedSeconds: number
-  longestShardSeconds: number
   drifted: number
 }
 
@@ -63,7 +62,7 @@ export interface WeightsDriftParts {
 }
 
 export type DriftOutcome
-  = | { kind: 'admitted', run: number, card: number, share: number }
+  = | { kind: 'admitted', run: number, card: number, crossed: CrossedFigures }
     | { kind: 'fresh', run: number, share: number, line: number }
     | { kind: 'held', run: number, card: number }
     | { kind: 'seen', run: number }
@@ -81,7 +80,7 @@ const percent = (share: number, digits: number): string => (share * 100).toFixed
 export function driftLine(outcome: DriftOutcome): string {
   switch (outcome.kind) {
     case 'admitted':
-      return `test weights: run ${outcome.run} drifted ${percent(outcome.share, 1)}% of the longest shard; recompute card #${outcome.card} admitted`
+      return `test weights: run ${outcome.run} crossed ${crossedLines(outcome.crossed)}; recompute card #${outcome.card} admitted`
     case 'fresh':
       return `test weights: run ${outcome.run} drifted ${percent(outcome.share, 1)}% of the longest shard, within the ${percent(outcome.line, 0)}% line`
     case 'held':
@@ -151,8 +150,10 @@ export class WeightsDriftWatch implements DriftWatch {
         case 'fresh':
           return { kind: 'fresh', run: run.databaseId, share: drift.share, line: drift.line }
         case 'stale': {
-          const card = this.parts.ledger.admit({ run: run.databaseId, head: run.headSha, share: drift.share, driftedSeconds: drift.driftedSeconds, longestShardSeconds: drift.longestShardSeconds, drifted: drift.drifted }, drift.table)
-          return { kind: 'admitted', run: run.databaseId, card, share: drift.share }
+          const { share, driftedSeconds, longestShardSeconds, measured, unweighted } = drift
+          const crossed = { share, driftedSeconds, longestShardSeconds, measured, unweighted }
+          const card = this.parts.ledger.admit({ run: run.databaseId, head: run.headSha, drifted: drift.drifted, ...crossed }, drift.table)
+          return { kind: 'admitted', run: run.databaseId, card, crossed }
         }
       }
     }

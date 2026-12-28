@@ -1,11 +1,17 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 
 const MODULES_FILE = 'scripts/contract/factory/modules.ts'
-const TASK_START_FILE = 'scripts/ports/task-start.ts'
+const PORTS_DECLARATION = 'declarations/modules/ports.json'
+const TASK_START_FILE = 'scripts/ladder/task-start.ts'
+const OLD_TASK_START_FILE = 'scripts/ports/task-start.ts'
+const IMPORTING_FOLDERS = ['scripts', 'src', 'tests']
+const SOURCE_FILE = /\.(?:ts|mts|js|mjs)$/
+const RELATIVE_SPECIFIER = /\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"]+)['"]/g
+const JS_SUFFIX = /\.js$/
 const RATCHET_FILE = 'contract/ratchet.json'
 const MOVED_TYPES = ['TaskStartDeps', 'TaskStartContract', 'TaskStartFlags']
 const PORTS_TO_PROJECT = 'boundary:ports->project'
@@ -29,23 +35,41 @@ function ratchetRow(key: string): number {
   return ratchet[key] ?? 0
 }
 
-describe('ports/task-start.ts is a composition root, out of the ports contract, and declares none of the task start types', () => {
+function sourceFilesIn(folder: string): string[] {
+  return readdirSync(path.join(REPO_ROOT, folder), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && SOURCE_FILE.test(entry.name))
+    .map(entry => path.relative(REPO_ROOT, path.join(entry.parentPath, entry.name)))
+}
+
+function importedFilesOf(file: string, source: string): string[] {
+  return [...source.matchAll(RELATIVE_SPECIFIER)].map(match => path.join(path.dirname(file), match[1]!).replace(JS_SUFFIX, '.ts'))
+}
+
+describe('ladder/task-start.ts is a composition root, out of the ports contract, and declares none of the task start types', () => {
   const modules = readFileSync(path.join(REPO_ROOT, MODULES_FILE), 'utf8')
   const taskStart = readFileSync(path.join(REPO_ROOT, TASK_START_FILE), 'utf8')
 
-  it('the COMPOSITION_ROOTS array names ports/task-start.ts as a full path', () => {
+  it('the start of a task stands in the folder of the ladder, and nothing imports its old path', () => {
+    expect(existsSync(path.join(REPO_ROOT, TASK_START_FILE))).toBe(true)
+    expect(existsSync(path.join(REPO_ROOT, OLD_TASK_START_FILE))).toBe(false)
+    const imports = IMPORTING_FOLDERS.flatMap(sourceFilesIn).map(file => ({ file, imported: importedFilesOf(file, readFileSync(path.join(REPO_ROOT, file), 'utf8')) }))
+    expect(imports.filter(({ imported }) => imported.includes(TASK_START_FILE)).map(({ file }) => file)).toContain('scripts/cli/task-start.ts')
+    expect(imports.filter(({ imported }) => imported.includes(OLD_TASK_START_FILE)).map(({ file }) => file)).toEqual([])
+  })
+
+  it('the COMPOSITION_ROOTS array names ladder/task-start.ts as a full path', () => {
     const roots = statementOf(modules, /export const COMPOSITION_ROOTS\b/)
     expect(roots, 'COMPOSITION_ROOTS is in modules.ts').not.toBe('')
-    expect(roots).toContain(`factory('ports/task-start.ts')`)
+    expect(roots).toContain(`factory('ladder/task-start.ts')`)
   })
 
-  it('the PORTS_CONTRACT array no longer names task-start.ts', () => {
-    const contract = statementOf(modules, /const PORTS_CONTRACT\b/)
-    expect(contract, 'PORTS_CONTRACT is in modules.ts').not.toBe('')
-    expect(contract).not.toContain('task-start.ts')
+  it('the contract of the ports declaration no longer names task-start.ts', () => {
+    const { contract } = JSON.parse(readFileSync(path.join(REPO_ROOT, PORTS_DECLARATION), 'utf8')) as { contract?: string[] }
+    expect(contract, `${PORTS_DECLARATION} declares a contract`).toBeDefined()
+    expect(contract!.filter(file => file.endsWith('task-start.ts'))).toEqual([])
   })
 
-  it('ports/task-start.ts declares none of the task start types', () => {
+  it('ladder/task-start.ts declares none of the task start types', () => {
     expect(MOVED_TYPES.filter(name => declares(taskStart, name))).toEqual([])
   })
 })

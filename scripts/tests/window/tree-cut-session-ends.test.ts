@@ -4,18 +4,22 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, MERGE_DONE, PR_OPENED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, MERGE_DONE, PR_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { STALLED_ACTOR, StalledSessions, UNDRIVEN_AFTER_MS } from '../../supervisor/stalled-sessions.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
+import { busOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
+import { RequestContext, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const PR = 1634
 const CARD = PR + 100
@@ -74,16 +78,16 @@ function launchedByTheBus({ made }: Room): void {
 }
 
 function context({ made, root }: Room): RequestContext {
-  return new RequestContext(made.db, made.clock.now, UNUSED_TOOLS, path.join(root, 'owner-answers'), () => null, root, made.gitHub.client, windowRequestBus())
+  return new RequestContext(made.db, made.clock.now, UNUSED_TOOLS, path.join(root, 'owner-answers'), () => null, root, made.gitHub.client, WINDOW_REQUEST_BUS)
 }
 
 function takeover({ made, root }: Room): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_TOOLS, path.join(root, 'owner-answers'), () => null, root, made.gitHub.client, windowRequestBus()).run()[0]!
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_TOOLS, WINDOW_REQUEST_BUS, path.join(root, 'owner-answers'), () => null, root, made.gitHub.client).run()[0]!
 }
 
 function sweep({ made }: Room, trees = new InMemoryProcessTable({})): string[] {
-  return new StalledSessions(made.db, made.clock.now, { cards: cardTransitions(), lifeOf: () => 'unknown', trees }).step()
+  return new StalledSessions(made.clock.now, { rounds: stalledRoundsOnTheFake(made.db), lifeOf: () => 'unknown', trees }).step()
 }
 
 function endsOf({ made }: Room): unknown[] {

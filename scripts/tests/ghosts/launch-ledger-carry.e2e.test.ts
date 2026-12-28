@@ -7,7 +7,7 @@ import { carryLedgerLines } from '../../ladder/ledger.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const WORLD = path.join(REPO_ROOT, 'scripts/tests/ghosts/fixtures/world.sh')
-const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch.ts')
+const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch-entry.ts')
 const LEDGER = path.join('.construct', 'runs.jsonl')
 const RUN_SEEDED_ON_MAIN = 'run-old'
 
@@ -37,7 +37,7 @@ function ghostTrees(w: string): string[] {
 
 function launchOk(): { w: string, mainLedger: string, ghostRuns: string[] } {
   const w = world('new', 'ok')
-  const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), LAUNCH, '--tasks', path.join(w, 'tasks.json')], {
+  const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), LAUNCH, '--tasks', path.join(w, 'tasks.json')], {
     input: 'yes\n',
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(w, 'bin')}:${process.env.PATH}` },

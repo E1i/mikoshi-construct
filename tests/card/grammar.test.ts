@@ -1,6 +1,7 @@
+import type { ParkedTask } from '../../src/card/parking.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardHead, cardLine, decisionsOf, parseCard, readBodyCard } from '../../src/card/grammar.js'
+import { blocksJsonOfLine, cardHead, cardLine, decisionsOf, parseCard, pathsNamedOutside, readBodyCard } from '../../src/card/grammar.js'
 import { readMilestones } from '../../src/manifest.js'
 
 const MILESTONES = readMilestones(path.join(import.meta.dirname, '..', '..'))!
@@ -62,6 +63,14 @@ describe('parseCard', () => {
   })
 })
 
+describe('blocksJsonOfLine', () => {
+  it('writes the blocks of a card line as JSON, and null for a line that is no card or no text', () => {
+    expect(blocksJsonOfLine(VALID)).toBe('[124]')
+    expect(blocksJsonOfLine('not a card line')).toBeNull()
+    expect(blocksJsonOfLine(null)).toBeNull()
+  })
+})
+
 describe('cardHead', () => {
   it('prints #<id> <name> [<kind>/…] without the lists', () => {
     const parsed = parseCard(VALID)
@@ -108,5 +117,37 @@ describe('readBodyCard', () => {
     expect(readBodyCard('not a card\n#1 x [implement/ice/S/cheap/auto] · depends — · blocks —').kind).toBe('refused')
     expect(readBodyCard('card: not a card').kind).toBe('refused')
     expect(readBodyCard('').kind).toBe('refused')
+  })
+})
+
+function parkedWith(touches: string[], creates: string[] = []): ParkedTask {
+  return { task: { touches }, creates } as unknown as ParkedTask
+}
+
+describe('pathsNamedOutside', () => {
+  const STOP = 'outside touches: scripts/policy/decisions/ holds the reader'
+
+  it('a directory path in a stop is covered by a touch under it', () => {
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/read.ts']), STOP)).toEqual([])
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/**']), STOP)).toEqual([])
+    expect(pathsNamedOutside(parkedWith([], ['scripts/policy/decisions/new.ts']), STOP)).toEqual([])
+  })
+
+  it('a directory path is still reported when no touch sits under it', () => {
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions-seal.ts']), STOP)).toEqual(['scripts/policy/decisions/'])
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/']), STOP)).toEqual([])
+  })
+
+  it('a list of paths is compared path by path, and an empty one names nothing', () => {
+    const listed = ['Dockerfile', '', 'docs/a b.md', 'scripts/a.ts', 'scripts/policy/decisions/']
+    expect(pathsNamedOutside(parkedWith(['scripts/a.ts', 'scripts/policy/decisions/read.ts']), listed)).toEqual(['Dockerfile', 'docs/a b.md'])
+    expect(pathsNamedOutside(parkedWith(['Dockerfile', 'docs/a b.md']), ['Dockerfile', '', 'docs/a b.md'])).toEqual([])
+  })
+
+  it('a file path in a stop still needs its exact touch', () => {
+    const text = 'outside touches: scripts/policy/decisions/read.ts'
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/write.ts']), text)).toEqual(['scripts/policy/decisions/read.ts'])
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/read.ts/extra.ts']), text)).toEqual(['scripts/policy/decisions/read.ts'])
+    expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/read.ts']), text)).toEqual([])
   })
 })

@@ -1,22 +1,30 @@
-import type { Lease } from '../../core/lease.js'
+import type { UpdateExecutor } from '../../nodes/update/update-executor.js'
+import type { Lease } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, QUESTION_AGENT } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { pathsOutsideTheBody } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, QUESTION_AGENT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { mergedCards, all as pullRequests } from '../../core/pr/pr-readings.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, cardReadsOfTheBus, cardTransitions, updateParts, waitLiftsTick } from '../../supervisor/composition.js'
+import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { WaitLifts } from '../../supervisor/wait-lifts.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { busOnFakeStore, taskKey, waitLiftPartsOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { eventsOf, liveBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
+import { decisionsInForceAt } from './rules-on.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf } from './update-detection.js'
+
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+
+function waitLifts(db: DatabaseSync, clock: () => Date): WaitLifts {
+  return new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS.launches(bus), card) }))
+}
 
 const DEPENDENCY_PR = 1756
 const DEPENDENCY = DEPENDENCY_PR + 100
@@ -65,10 +73,10 @@ function stoppedAfterAnEmptyRound(): DependentCard {
 function dependentCard(bench: MergeBench): DependentCard {
   return {
     bench,
-    sources: new AnswerSources({ db: bench.db, clock: bench.clock.now }),
+    sources: new AnswerSources({ answers: ANSWER_BUS.answers(bench.db), clock: bench.clock.now }),
     answerLease: head => ({ taskKey: `answer:${CARD}:${head}`, queue: 'answer', cardId: CARD, pr: PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' }),
-    waitsOfTheCard: () => cardReadsOfTheBus(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
-    answersOfTheCard: () => answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts()).filter(task => task.cardId === CARD).map(task => task.head),
+    waitsOfTheCard: () => cardBusOnTheFake(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
+    answersOfTheCard: () => answerCandidatesOf(bench.db, bench.clock.now().toISOString()).filter(task => task.cardId === CARD).map(task => task.head),
   }
 }
 
@@ -83,7 +91,7 @@ function heldByAnOpenDependency(): DependentCard {
 }
 
 function updatesOfThePr(bench: MergeBench): (string | undefined)[] {
-  return updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).filter(task => task.pr === PR).map(task => task.head)
+  return updateCandidatesOf(bench.db, bench.clock.now().toISOString()).filter(task => task.pr === PR).map(task => task.head)
 }
 
 function openDependent(depends: number[], pull: Partial<FakePull> = {}): DependentCard {
@@ -106,7 +114,7 @@ function mergeTheDependency(bench: MergeBench): void {
 }
 
 function updateExecutor(bench: MergeBench): UpdateExecutor {
-  return new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  return updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
 }
 
 describe('a dependency merge returns the dependent card (owner s631)', () => {
@@ -135,7 +143,7 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     card.bench.tick()
     detectUpdate(card.bench)
     card.bench.tick()
-    waitLiftsTick(card.bench.db, card.bench.clock.now).step()
+    waitLifts(card.bench.db, card.bench.clock.now).step()
     card.bench.tick()
 
     expect(updatesOfThePr(card.bench)).toEqual([])
@@ -151,7 +159,7 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     expect(card.answersOfTheCard()).toEqual([UPDATED_HEAD])
     expect(card.sources.sourceOf(card.answerLease(UPDATED_HEAD))).toMatchObject({ kind: 'question' })
     card.bench.tick()
-    waitLiftsTick(card.bench.db, card.bench.clock.now).step()
+    waitLifts(card.bench.db, card.bench.clock.now).step()
     card.bench.tick()
 
     expect(card.waitsOfTheCard()).toEqual([])
@@ -209,7 +217,7 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const ts = card.bench.clock.now().toISOString()
     queueTask(card.bench.db, ts, { queue: 'update', cardId: CARD, pr: PR, head: OLD_HEAD })
-    completeTask(card.bench.db, cardTransitions(), ts, leaseNext(card.bench.db, pullRequests(card.bench.db), ts, 'update', 'worker:update:worker-1')!, [])
+    completeTask(card.bench.db, cardTransitionsOnTheFake(), ts, leaseNext(card.bench.db, pullRequests(card.bench.db), ts, 'update', 'worker:update:worker-1')!, [])
     expect(taskState(card.bench.db, taskKey({ queue: 'update', cardId: CARD, pr: PR, head: OLD_HEAD }))).toMatchObject({ state: 'completed' })
 
     mergeTheDependency(card.bench)
@@ -265,7 +273,7 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     appendEvent(bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
     appendEvent(bench.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, detail: `card #${CARD} asks a question` }, legacy: false })
     bench.tick()
-    const sources = new AnswerSources({ db: bench.db, clock: bench.clock.now })
+    const sources = new AnswerSources({ answers: ANSWER_BUS.answers(bench.db), clock: bench.clock.now })
 
     expect(sources.sourceOf({ taskKey: `answer:${CARD}`, queue: 'answer', cardId: CARD, pr: null, head: null, leaseGen: 1, actor: 'worker:answer:worker-1' })).toMatchObject({ kind: 'question' })
   })

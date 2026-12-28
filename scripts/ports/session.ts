@@ -1,14 +1,17 @@
 import type { ClientAdapter, Invocation, Role, SessionPolicy, SessionReading, SessionSpec } from './client/contract.js'
-import { spawn } from 'node:child_process'
+import type { GhAccountToken } from './gh-account.js'
+import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, openSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
-import { BUS_DB_VARIABLE } from '../core/bus-path.js'
-import { CARD_VARIABLE, WINDOW_VARIABLE } from '../core/session-marks.js'
+import { BUS_DB_VARIABLE } from '../core/layout/bus-path.js'
+import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../core/layout/session-marks.js'
 import { CLIENT_ENV_PREFIXES, compactWindowOverlay } from './client/claude/adapter.js'
+import { accountToken, recordedAccount } from './gh-account.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
+import { machineDirOf, storedReviewModel } from './machine-limit-file.js'
 
-export { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../core/session-marks.js'
-export type { WindowMode } from '../core/session-marks.js'
+export { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../core/layout/session-marks.js'
+export type { WindowMode } from '../core/layout/session-marks.js'
 export { WIDE_VITEST_RULE } from './wide-vitest-guard.js'
 
 const PROXY_ENV_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy']
@@ -24,16 +27,16 @@ export function clientInvocation(adapter: ClientAdapter, spec: SessionSpec): Inv
   return invocation
 }
 
-const HEADLESS_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
+const NOTHING_ASKED: SessionPolicy = { form: 'headless', profile: 'client-default', writesTree: false, gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false }
 
-const ANY_HEADLESS_SESSION: SessionSpec = { kind: 'start', role: 'ghost', session: '', cwd: '', prompt: '', addDirs: [], pick: { model: null }, policy: HEADLESS_POLICY }
+const NO_SESSION: SessionSpec = { kind: 'start', role: 'review', session: '', cwd: '', prompt: '', addDirs: [], pick: { model: null }, policy: NOTHING_ASKED }
 
-export function headlessInvocation(adapter: ClientAdapter, parts: Partial<SessionSpec> = {}): Invocation {
-  return clientInvocation(adapter, { ...ANY_HEADLESS_SESSION, ...parts })
+function withNoSession(adapter: ClientAdapter): Invocation {
+  return clientInvocation(adapter, NO_SESSION)
 }
 
 export function clientCommand(adapter: ClientAdapter): string {
-  return headlessInvocation(adapter).command
+  return withNoSession(adapter).command
 }
 
 export function streamReading(adapter: ClientAdapter, stdoutPath: string): SessionReading {
@@ -42,9 +45,15 @@ export function streamReading(adapter: ClientAdapter, stdoutPath: string): Sessi
 
 export const REVIEW_MODEL_VARIABLE = 'CONSTRUCT_REVIEW_MODEL'
 
-export function reviewModelOf(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export type StoredReviewModel = () => string | null
+
+export function limitFileReviewModel(env: NodeJS.ProcessEnv = process.env): StoredReviewModel {
+  return () => storedReviewModel(machineDirOf(env))
+}
+
+export function reviewModelOf(env: NodeJS.ProcessEnv = process.env, stored: StoredReviewModel = limitFileReviewModel(env)): string | undefined {
   const model = env[REVIEW_MODEL_VARIABLE]?.trim()
-  return model === undefined || model === '' ? undefined : model
+  return model === undefined || model === '' ? stored() ?? undefined : model
 }
 
 export const CARD_SIZE_VARIABLE = 'CONSTRUCT_CARD_SIZE'
@@ -57,6 +66,35 @@ export function witnessEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Proces
 export function withoutCard(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { [CARD_VARIABLE]: _card, [CARD_SIZE_VARIABLE]: _size, [WINDOW_VARIABLE]: _window, ...rest } = base
   return rest
+}
+
+const WINDOW_LOOP_MARKS: readonly string[] = [LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE]
+const PREFIX_JOINER = /_$/
+
+function marksTheSession(name: string): boolean {
+  return WINDOW_LOOP_MARKS.includes(name) || CLIENT_ENV_PREFIXES.some(prefix => name.startsWith(prefix.replace(PREFIX_JOINER, '')))
+}
+
+export function witnessNodeEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const unmarked = Object.entries(withoutCard(witnessEnv(base))).filter(([name]) => !marksTheSession(name))
+  return { ...Object.fromEntries(unmarked), CI: 'true' }
+}
+
+export interface BoundedRun { status: number | null, output: string, timedOut: boolean }
+
+const RUN_BUFFER = 1 << 28
+const GROUP_PIPE = 3
+const COMMAND_STDERR = 4
+const NAMES_ITS_GROUP = `exec ${COMMAND_STDERR}>&2 2>/dev/null; set -m; bash -c "$1" 2>&${COMMAND_STDERR} ${GROUP_PIPE}>&- ${COMMAND_STDERR}>&- & echo "$!" >&${GROUP_PIPE}; exec ${GROUP_PIPE}>&-; wait "$!"`
+
+export type StopGroup = (group: number, name: NodeJS.Signals) => void
+
+export function boundedShell(command: string, cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, stopGroup: StopGroup): BoundedRun {
+  const result = spawnSync('bash', ['-c', NAMES_ITS_GROUP, 'bash', command], { cwd, env, encoding: 'utf8', maxBuffer: RUN_BUFFER, timeout: Math.max(1, Math.floor(timeoutMs)), stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+  const group = Number(result.output?.[GROUP_PIPE] ?? 0)
+  if (result.error !== undefined && group > 0)
+    stopGroup(group, 'SIGKILL')
+  return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}`, timedOut: (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' }
 }
 
 const SESSION_ENV_NAMES: ReadonlySet<string> = new Set([...PREPARE_ENV_KEYS, 'USER', 'LOGNAME', 'SHELL', 'TERM', 'GH_TOKEN', 'NODE_EXTRA_CA_CERTS'])
@@ -85,8 +123,20 @@ export function cardSessionOverlay(root: string, base: NodeJS.ProcessEnv, size: 
   return { ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }), ...compactWindowOverlay(root, base, size) }
 }
 
+export type AccountTokenOf = (account: string) => GhAccountToken
+
+export function withAccountToken(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env, tokenOf: AccountTokenOf = accountToken): NodeJS.ProcessEnv {
+  const account = recordedAccount(launching)
+  if (account === null)
+    return session
+  const token = tokenOf(account)
+  if (token.kind === 'failed')
+    throw new Error(token.reason)
+  return { ...session, GH_TOKEN: token.token }
+}
+
 export function sessionEnv(adapter: ClientAdapter, base: NodeJS.ProcessEnv = process.env, card?: number, cardOverlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...witnessEnv(listedVariables(base)), ...headlessInvocation(adapter).env }
+  const env: NodeJS.ProcessEnv = { ...witnessEnv(listedVariables(base)), ...withNoSession(adapter).env }
   if (card === undefined)
     return env
   const { [BUS_DB_VARIABLE]: _ownersBus, [CARD_SIZE_VARIABLE]: _inheritedSize, ...cardEnv } = env
@@ -94,6 +144,8 @@ export function sessionEnv(adapter: ClientAdapter, base: NodeJS.ProcessEnv = pro
 }
 
 export interface SpawnSessionParams {
+  role: Extract<Role, 'review' | 'ghost'>
+  policy: SessionPolicy
   cwd: string
   sessionId: string
   prompt: string
@@ -102,12 +154,12 @@ export interface SpawnSessionParams {
   env?: NodeJS.ProcessEnv
   addDirs?: string[]
   model?: string
-  role?: Extract<Role, 'review' | 'ghost'>
   started?: (pid: number) => void
 }
 
 export function spawnSession(adapter: ClientAdapter, params: SpawnSessionParams): Promise<number> {
-  const invocation = headlessInvocation(adapter, { role: params.role ?? ANY_HEADLESS_SESSION.role, session: params.sessionId, cwd: params.cwd, prompt: params.prompt, addDirs: params.addDirs ?? [], pick: { model: params.model ?? null } })
+  const invocation = clientInvocation(adapter, { kind: 'start', role: params.role, session: params.sessionId, cwd: params.cwd, prompt: params.prompt, addDirs: params.addDirs ?? [], pick: { model: params.model ?? null }, policy: params.policy })
+  const env = { ...withAccountToken(sessionEnv(adapter, params.env), params.env), ...invocation.env }
   const outFd = openSync(params.stdoutPath, 'w')
   const errFd = openSync(params.stderrPath, 'w')
   let closed = false
@@ -122,7 +174,7 @@ export function spawnSession(adapter: ClientAdapter, params: SpawnSessionParams)
   return new Promise((resolve, reject) => {
     const child = spawn(invocation.command, invocation.args, {
       cwd: params.cwd,
-      env: { ...sessionEnv(adapter, params.env), ...invocation.env },
+      env,
       stdio: ['ignore', outFd, errFd],
     })
     if (child.pid !== undefined)
@@ -147,10 +199,6 @@ export function sessionSpawner(adapter: ClientAdapter): SessionSpawner {
   return params => spawnSession(adapter, params)
 }
 
-export function reviewSessionSpawner(adapter: ClientAdapter): SessionSpawner {
-  return params => spawnSession(adapter, { ...params, role: 'review' })
-}
-
 export interface SessionRun {
   code: number
   stdout?: string
@@ -173,6 +221,4 @@ export class InMemorySessions {
     writeFileSync(params.stderrPath, answered.stderr ?? '')
     return answered.code
   }
-
-  readonly spawnReview: SessionSpawner = async params => this.spawn({ ...params, role: 'review' })
 }

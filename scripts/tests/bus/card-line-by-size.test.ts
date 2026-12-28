@@ -1,4 +1,4 @@
-import type { Lease } from '../../core/lease.js'
+import type { BusLease } from '../../core/ports/bus-contract.js'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,15 +7,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readBodyCard, SIZES } from '../../../src/card/grammar.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-page.js'
-import { SESSION_HEARTBEAT } from '../../core/events.js'
+import { SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { reachedContextLine } from '../../nodes/launch/continuation.js'
-import { realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { COMPACT_WINDOW_VARIABLE } from '../../ports/client/claude/adapter.js'
 import { CARD_SIZE_VARIABLE, cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
+import { heartbeatEnv } from '../../supervisor/heartbeat.js'
 import { PROJECT_VARIABLE, realExitReadings } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
+import { starterPortsOnFakeStore } from './bus-fake.js'
 
 const HOOK = path.resolve(import.meta.dirname, '../../../templates/ai/claude/scripts/construct/eddies.mjs')
 const UNKNOWN_SIZE_LINE = 120_000
@@ -72,7 +73,7 @@ function hookOn(root: string, session: string, context: number, size: string | n
 }
 
 function warnOf(root: string, size: string | null): unknown {
-  return realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db')).contextWarn
+  return realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db'), () => null).contextWarn
 }
 
 function cardLine(id: number, size: string): string {
@@ -133,14 +134,14 @@ describe('the line follows the size of the card', () => {
 
   it('the source of the line names the size it was read for', () => {
     const root = treeWithLimits()
-    const source = (size: string | null): unknown => realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db')).contextWarnSource
+    const source = (size: string | null): unknown => realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db'), () => null).contextWarnSource
     expect(source('L')).toBe('.claude/eddies.json cardContextLineBySize.L')
     expect(source(null)).toBe('.claude/eddies.json cardContextLine')
   })
 
   it('the coordinating window ignores a size in its environment', () => {
     const root = treeWithLimits()
-    expect(realExitReadings(claudeClient, { [CARD_SIZE_VARIABLE]: 'L' }, root, root, path.join(root, 'bus.db')).contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
+    expect(realExitReadings(claudeClient, { [CARD_SIZE_VARIABLE]: 'L' }, root, root, path.join(root, 'bus.db'), () => null).contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
   })
 })
 
@@ -197,7 +198,7 @@ describe('the session carries the size of its card', () => {
 
   it('a launch session carries it and a card with no readable size does not', () => {
     const root = treeWithLimits()
-    const ports = realStarterPorts(claudeClient, root, {}, '', () => 'u', id => id === 1 ? cardLine(1, 'L') : null, () => [], null, path.join(root, 'bus.db'))
+    const ports = starterPortsOnFakeStore({ client: claudeClient, bodyOf: id => id === 1 ? cardLine(1, 'L') : null, session: { repo: root, env: {}, originEnv: {}, sizeIn: cardSizeIn, overlay: cardSessionOverlay, sessionEnv, heartbeatEnv } })
     expect(ports.envOf(1)).toMatchObject({ [CARD_SIZE_VARIABLE]: 'L', CONSTRUCT_CARD: '1' })
     expect(Number(ports.envOf(1)[COMPACT_WINDOW_VARIABLE])).toBeGreaterThan(L_LINE)
     expect(ports.envOf(2)).not.toHaveProperty(CARD_SIZE_VARIABLE)
@@ -223,6 +224,7 @@ describe('the session carries the size of its card', () => {
         return 0
       },
       newSession: () => 'fresh-session',
+      now: Date.now,
       publish: () => {},
       context: () => 1000,
       contextWarn: (size) => {
@@ -230,7 +232,7 @@ describe('the session carries the size of its card', () => {
         return L_LINE
       },
     })
-    const lease = { cardId: 7, leaseGen: 1, head: 'a'.repeat(40), pr: 3, queue: 'answer', taskKey: 'answer:7' } as unknown as Lease
+    const lease = { cardId: 7, leaseGen: 1, head: 'a'.repeat(40), pr: 3, queue: 'answer', taskKey: 'answer:7' } as unknown as BusLease<'answer'>
     const source = { kind: 'changes', findings: [], events: [], decisions: [] }
     await answerer({ card: { session: 'card-session', worktree: root, branch: 'feat/x', pr: 3 }, lease, source, widened: null } as unknown as Parameters<typeof answerer>[0])
     expect(seen[0]).toMatchObject({ [CARD_SIZE_VARIABLE]: 'L' })
@@ -244,14 +246,14 @@ describe('the board reads each card under its own line', () => {
     const file = path.join(root, 'bus.db')
     writeBus(file, {
       cards: [{ id: 1801, state: 'running', lane: 'lane-1', line: cardLine(1801, 'L'), since: '2026-11-07T07:00:00.000Z' }, { id: 1802, state: 'running', lane: 'lane-2', line: cardLine(1802, 'M'), since: '2026-11-07T07:00:00.000Z' }, { id: 1803, state: 'running', lane: 'lane-3', line: '#1803 no size', since: '2026-11-07T07:00:00.000Z' }],
-      roles: [{ role: 'operator', status: 'idle', state: 'awake' }],
+      roles: [{ role: 'miko', status: 'idle', state: 'awake' }],
       events: [{ ts: '2026-11-07T07:59:00.000Z', type: 'netwatch.tick', card: null, payload: '{}' }, ...events.map(({ card, context }) => ({ ts: '2026-11-07T07:57:00.000Z', type: SESSION_HEARTBEAT, card, payload: JSON.stringify({ step: 'launch', session: `s-${card}`, context, model: MODEL }) }))],
     })
     const db = new DatabaseSync(file)
     db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
     db.close()
     let html = ''
-    expect(printBoard(file, NOW, (text) => {
+    expect(printBoardOnTheFake(file, NOW, (text) => {
       html += text
     }, path.join(root, 'miko.md'), 'html', eddiesFileIn(root))).toBe(0)
     return html

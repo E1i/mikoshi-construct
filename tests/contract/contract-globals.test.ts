@@ -1,12 +1,13 @@
 import type { Factory } from '../../scripts/contract/factory.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../scripts/contract/factory/by-concept.js'
 import { GLOBAL_FILES, GLOBALS_VERSION, globalsSection } from '../../scripts/contract/factory/globals.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const RECORDED: Factory = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as Factory
+const RECORDED = recordedFactory(REPO_ROOT) as Factory
 
 const roots: string[] = []
 

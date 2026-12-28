@@ -1,7 +1,7 @@
 {
   "entry": "layerWindowHandoffCheck",
   "group": null,
-  "path": "scripts/window/handoff-check.ts",
+  "path": "scripts/window/handoff-check-root.ts",
   "layer": "ghosts",
   "lists": []
 }

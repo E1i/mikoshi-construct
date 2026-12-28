@@ -5,9 +5,19 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { conceptsSection } from '../../scripts/contract/factory.js'
 import { assertOwnersExport, CONCEPTS, exportedNames, ownerExportFault } from '../../scripts/contract/factory/concepts.js'
+import { STOP_REASONS } from '../../scripts/core/card/card-automaton.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const OWNER = 'scripts/seeded/owner.ts'
+const OWNERS_OF_D_1231 = {
+  card: { owner: 'src/card/grammar.ts', ownerExport: 'Card' },
+  task: { owner: 'scripts/core/queue.ts', ownerExport: 'TASKS_PROJECTION' },
+  lane: { owner: 'scripts/nodes/launch/lane-assign.ts', ownerExport: 'chooseLane' },
+  shard: { owner: 'scripts/policy/shards.ts', ownerExport: 'activeWindowShards' },
+  ghost: { owner: 'scripts/ladder/supervise.ts', ownerExport: 'runSupervisor' },
+  wait: { owner: 'scripts/core/card/card-wait-rows.ts', ownerExport: 'waitRowsOf' },
+  stop: { owner: 'scripts/core/card/card-automaton.ts', ownerExport: 'STOP_REASONS' },
+}
 
 const scratchRoots: string[] = []
 
@@ -26,11 +36,11 @@ afterAll(() => {
 })
 
 function built(ownerExport: string): Concept {
-  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: true, ownerExport, axis: 'architecture', lore: null, detectors: [] }
+  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: true, ownerExport, axis: 'architecture', word: 'seeded', detectors: [] }
 }
 
 function proposed(): Concept {
-  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: false, ownerExport: null, axis: 'architecture', lore: null, detectors: [] }
+  return { id: 'seeded', title: 'seeded', owner: OWNER, ownerExists: false, ownerExport: null, axis: 'architecture', word: 'seeded', detectors: [] }
 }
 
 describe('a concept\'s owner is checked at the export, not the file', () => {
@@ -80,6 +90,16 @@ describe('a concept\'s owner is checked at the export, not the file', () => {
     for (const concept of owned)
       expect(ownerExportFault(concept, REPO_ROOT), `${concept.id}: ${concept.owner}`).toBeNull()
     expect(() => assertOwnersExport(CONCEPTS, REPO_ROOT)).not.toThrow()
+  })
+
+  it('the seven concepts of D-1231 name the owners the owner chose', () => {
+    for (const [id, chosen] of Object.entries(OWNERS_OF_D_1231)) {
+      const concept = CONCEPTS.find(candidate => candidate.id === id)
+
+      expect(concept, id).toMatchObject({ ...chosen, ownerExists: true, axis: 'architecture', detectors: [] })
+      expect(ownerExportFault(concept!, REPO_ROOT), id).toBeNull()
+    }
+    expect([...STOP_REASONS].sort()).toEqual(['ci', 'conflict', 'fault', 'question.agent', 'question.owner', 'review'])
   })
 
   it('a folder owner is read at its index.ts', () => {

@@ -2,8 +2,9 @@ import type { WitnessField } from '../../src/card/witness-fields.js'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
-import { LAYER_MAP, readLayerMap } from '../../scripts/core/layer-map.js'
-import { cardWitnessesOf } from '../../scripts/policy/policy.js'
+import { FACTORY_LISTS } from '../../scripts/core/layout/factory-paths.js'
+import { LAYER_MAP, readLayerMap } from '../../scripts/core/quality/layer-map.js'
+import { cardWitnessesOf } from '../../scripts/policy/witness-denial.js'
 import { layerMasksOf, runsOf } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { admittedReachOf, admittedTouchesOf, FACTORY_TWIN, fieldCommand, isChangeWitness, judgedCommand, layerEntryRefusals, renderedWitness, unjudgedCommand, witnessesOf, witnessFieldsLine, witnessFieldsOf, witnessText } from '../../src/card/witness-fields.js'
@@ -23,7 +24,7 @@ function cardText(body: string): string {
 }
 
 function draftOf(witnesses: unknown[], extra: Record<string, unknown> = {}): string {
-  return JSON.stringify({ cards: [{ name: 'thing', kind: 'implement', milestone: 'construct', size: 'S', touches: ['src/board/run.ts'], task: 'Do the thing.', witnesses, ...extra }] })
+  return JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'thing', kind: 'implement', milestone: 'construct', size: 'S', touches: ['src/board/run.ts'], task: 'Do the thing.', witnesses, ...extra }] })
 }
 
 const REPOSITORY = {
@@ -147,19 +148,13 @@ describe('the witness fields of a card', () => {
     expect(layerMasksOf(cardText('Do it.\n\nruns: ["tests/card/**"]'))).toEqual([])
   })
 
-  it('the layer ids a card may name are exactly the ids readLayerMap reads, because src/card may not import it', () => {
+  it('the grammar knows exactly the layers of the layer map', () => {
     const { files, folders } = readLayerMap()
-    const ids = [...Object.values(files), ...Object.values(folders)]
+    const ids = [...new Set([...Object.values(files), ...Object.values(folders)])].sort()
     expect(ids.length).toBeGreaterThan(0)
-    expect(layerEntryRefusals(ids.map(id => `layer:${id}`))).toEqual([])
+    expect(FACTORY_LISTS.layers).toEqual(ids)
+    expect(layerEntryRefusals([...ids, 'no-such-layer'].map(id => `layer:${id}`))).toEqual([`runs entry 'layer:no-such-layer' names no layer of ${LAYER_MAP}`])
     expect(factoryAssets()).toContain(LAYER_MAP)
-  })
-
-  it('a missing layer map refuses a layer entry by that cause, not as an unknown layer', () => {
-    const refusals = layerEntryRefusals(['layer:core'], [tmpdir()])
-    expect(refusals).toEqual([expect.stringContaining('cannot be checked')])
-    expect(refusals[0]).not.toContain('names no layer')
-    expect(layerEntryRefusals([], [tmpdir()])).toEqual([])
   })
 
   it('a runs field outside the test trees is unclear', () => {

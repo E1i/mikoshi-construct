@@ -1,3 +1,4 @@
+import type { ReviewPlan } from '../../nodes/review/review-depth.js'
 import type { Review } from '../../nodes/review/reviewer.js'
 import type { Tail } from '../../nodes/review/tail-card.js'
 import type { MergeBench } from './merge-bench.js'
@@ -5,21 +6,30 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { RISK_LEVELS } from '../../../src/card/risk.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { cardRiskOf } from '../../../src/commands/intake/check.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendCardEvent } from '../../core/card-bodies.js'
-import { REVIEW_RECORDED } from '../../core/events.js'
-import { RATCHET_FILE } from '../../core/generated-files.js'
+import { appendCardEvent } from '../../core/card/card-bodies.js'
+import { REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { RATCHET_FILE } from '../../core/layout/generated-files.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { fullReview, planReview } from '../../nodes/review/review-depth.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { ADVICE_LINE, ESCAPED_MUTATIONS_LINE, REVIEW_BAR_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { ADVICE_LINE, ESCAPED_MUTATIONS_LINE, REVIEW_BAR_LINE, reviewPrompt } from '../../nodes/review/review-prompt.js'
+import { reviewOf } from '../../nodes/review/review-record.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { mutationOnlyFindings } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
 import { followsTouches, neverFollows } from '../../policy/touch-scope.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
+
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const CARD_ID = 1688
 const HEAD = 'a'.repeat(40)
@@ -28,6 +38,7 @@ const TOUCHED = 'src/atlas/index.ts'
 const UNRELATED_TEST = 'scripts/tests/other/unrelated.test.ts'
 const GENERATED = 'contract/surface.json'
 const SOURCE = 'src/foo.ts'
+const R1_SOURCE = 'src/sync/write.ts'
 const MUTATION = 'src/atlas/index.ts:9 flipping the comparison survives the suite'
 const DEFECT = 'src/atlas/index.ts:12 drops the second row'
 const REACH = { touches: [TOUCHED], added: new Set<string>(), compositionRecords: [] }
@@ -81,7 +92,7 @@ async function recordedThroughTheWorker(touches: readonly string[] | null, findi
     appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', admittedRecord({ id: REVIEWED_CARD, file: `${REVIEWED_CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now()))
     bench.tick()
   }
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings, survivingMutations, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', ...(tails === null ? {} : { tail: { file: (tail: Tail) => tails.push(tail) } }) })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings, survivingMutations, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', ...(tails === null ? {} : { tail: { file: (tail: Tail) => tails.push(tail) } }) })
   bench.gitHub.open({ number: REVIEWED_PR, head: sha('b'), ref: `feat/card-${REVIEWED_CARD}`, body: cardBody(REVIEWED_PR) })
   bench.tick()
   await worker.step()
@@ -104,11 +115,18 @@ describe('a file outside the touches, first bar', () => {
     expect(plan.touchNotes).toEqual([line(GENERATED)])
   })
 
-  it('a source file outside the touches stays a finding', () => {
+  it('a source file outside the touches that nothing reserves is a note and not a finding', () => {
     const plan = firstPlan(SOURCE)
-    expect(plan.touchFindings).toEqual([line(SOURCE)])
+    expect(plan.touchFindings).toEqual([])
+    expect(plan.touchNotes).toEqual([line(SOURCE)])
+    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).not.toContain(`Report as a finding of this review: ${line(SOURCE)}`)
+  })
+
+  it('an R1 source file outside the touches stays a finding the prompt asks for', () => {
+    const plan = firstPlan(R1_SOURCE)
+    expect(plan.touchFindings).toEqual([line(R1_SOURCE)])
     expect(plan.touchNotes).toEqual([])
-    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).toContain(`Report as a finding of this review: ${line(SOURCE)}`)
+    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).toContain(`Report as a finding of this review: ${line(R1_SOURCE)}`)
   })
 
   it.each([
@@ -125,11 +143,17 @@ describe('a file outside the touches, first bar', () => {
     'scripts/tests/bus/helper.ts',
     'tests/fixtures/a.json',
     'README.md',
+  ])('%s is neither a test nor a generated file, and nothing reserves it, so it is a note', (file) => {
+    expect(followsTouches(file, REACH)).toBe(false)
+    expect(firstPlan(file)).toMatchObject({ touchFindings: [], touchNotes: [line(file)] })
+  })
+
+  it.each([
     'contract/accepted.json',
     'architecture/composition/doctor.yaml',
-  ])('%s is neither a test nor a generated file, so it stays a finding', (file) => {
+  ])('%s is reserved, so it stays a finding', (file) => {
     expect(followsTouches(file, REACH)).toBe(false)
-    expect(firstPlan(file).touchFindings).toEqual([line(file)])
+    expect(firstPlan(file)).toMatchObject({ touchFindings: [line(file)], touchNotes: [] })
   })
 
   it('the recorded ratchet is a generated file that follows, and the merge rule still reads it', () => {
@@ -202,7 +226,7 @@ describe('a finding on the pull request description, third bar', () => {
   })
 
   it('an advice that is no list of strings is refused', () => {
-    expect(() => reviewOf(JSON.stringify({ verdict: 'changes', findings: [DESCRIPTION], advice: DESCRIPTION }), 's-1')).toThrow(/advice that is no list of strings/)
+    expect(() => reviewOf(JSON.stringify({ verdict: 'changes', findings: [DESCRIPTION], advice: DESCRIPTION }), 's-1')).toThrow(/advice: expected array/)
   })
 
   it('every prompt states that only code, test and contract defects make the verdict changes', () => {
@@ -217,7 +241,8 @@ describe('one bar', () => {
     const template = readFileSync('templates/ai/claude/_claude/agents/review.md', 'utf8')
     expect(template).toContain(REVIEW_BAR_LINE)
     expect(REVIEW_BAR_LINE).toContain('on a card of any risk')
-    expect(REVIEW_BAR_LINE).toContain('one tail card at p1')
+    expect(REVIEW_BAR_LINE).toContain('A surviving mutation is no finding')
+    expect(REVIEW_BAR_LINE).not.toContain('tail card')
     expect(REVIEW_BAR_LINE).not.toContain('R3 or R4')
     expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
     expect(reviewPrompt(LEASE, { depth: 'full', why: 'a fixed plan', prediction: null }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
@@ -225,12 +250,17 @@ describe('one bar', () => {
   })
 })
 
-describe('mutation findings after the session gate', () => {
-  it('every review depth keeps a surviving mutation only for what escaped the card session\'s pre-push mutation run', () => {
-    expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
-    expect(reviewPrompt(LEASE, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
-    expect(reviewPrompt(LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
-    expect(ESCAPED_MUTATIONS_LINE).toContain('only when it escaped that run')
-    expect(ESCAPED_MUTATIONS_LINE).toContain('do not re-run or re-report a catalog mutation the session already killed')
+describe('the mutations belong to CI', () => {
+  it('every review depth leaves the mutations to CI', () => {
+    const plans: ReviewPlan[] = [firstPlan(SOURCE), fullReview('a fixed plan'), { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }]
+    for (const plan of plans) {
+      const prompt = reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')
+      expect(prompt).toContain(ESCAPED_MUTATIONS_LINE)
+      expect(prompt).toContain('survivingMutations is optional: leave it out')
+      expect(prompt).not.toMatch(/walk every mutation|witnesses and its mutations|survived: lines/i)
+    }
+    expect(ESCAPED_MUTATIONS_LINE).toContain('CI runs the mutations on the changed lines')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('Do not look for mutations')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('a surviving mutation is no finding of this review')
   })
 })

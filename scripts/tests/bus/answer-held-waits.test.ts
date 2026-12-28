@@ -1,20 +1,21 @@
-import type { Answerer } from '../../nodes/answer/answerer.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_RELEASED, CARD_STARTED, POLICY_DENIED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card/card-hold.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_RELEASED, CARD_STARTED, POLICY_DENIED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1754
 const PR = 1654
@@ -39,7 +40,7 @@ function heldCard() {
   let live: string | null = `a live session runs in ${worktree}`
   const answerer = vi.fn<Answerer>(async () => ({ session: SESSION, resumed: true, before: sha('a'), after: PUSHED, owner: null }))
   const cardTrees: CardTreeTools = { home: path.join(trees, 'worktrees'), exists: existsSync, branchOf: () => `feat/card-${CARD}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => live, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in the bench' }) })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => live, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in the bench' }) })
   return {
     made,
     answerer,

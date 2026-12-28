@@ -1,6 +1,9 @@
+import type { AcceptedConcepts } from '../../scripts/contract/factory.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { conceptsSection } from '../../scripts/contract/factory.js'
+import { CONCEPTS } from '../../scripts/contract/factory/concepts.js'
 import { mergePolicy } from '../../scripts/policy/policy.js'
 import { cardBody } from '../../scripts/tests/bus/github-fake.js'
 
@@ -29,8 +32,35 @@ describe('the accepted model', () => {
   it('the record holds its version and the concepts the owner ratified', () => {
     expect(JSON.parse(readFileSync(path.join(REPO_ROOT, ACCEPTED), 'utf8'))).toEqual({
       acceptedVersion: 1,
-      concepts: { 'generated-files': { owner: 'scripts/core/generated-files.ts', decision: 'D-335' } },
+      concepts: {
+        'answer-duties': { owner: 'scripts/nodes/answer/duties/', decision: 'D-1231' },
+        'bus-read': { owner: 'scripts/core/bus-read/', decision: 'D-1231' },
+        'card': { owner: 'src/card/grammar.ts', decision: 'D-1231' },
+        'ci-reading': { owner: 'src/ci-state.ts', decision: 'D-1231' },
+        'generated-files': { owner: 'scripts/core/layout/generated-files.ts', decision: 'D-335' },
+        'ghost': { owner: 'scripts/ladder/supervise.ts', decision: 'D-1231' },
+        'git': { owner: 'scripts/ports/git.ts', decision: 'D-1231' },
+        'handoff-status': { owner: 'scripts/core/session/handoff-status.ts', decision: 'D-1231' },
+        'lane': { owner: 'scripts/nodes/launch/lane-assign.ts', decision: 'D-1231' },
+        'layers': { owner: 'scripts/core/quality/layer-map.ts', decision: 'D-1231' },
+        'live-session': { owner: 'scripts/ports/session-liveness.ts', decision: 'D-1231' },
+        'owner-commands': { owner: 'scripts/core/command-registry/owner-commands.ts', decision: 'D-1231' },
+        'owner-decisions': { owner: 'scripts/policy/decisions/', decision: 'D-1231' },
+        'pid-liveness': { owner: 'scripts/quality/pid-alive.ts', decision: 'D-1231' },
+        'process-table': { owner: 'scripts/ports/process-table.ts', decision: 'D-1231' },
+        'shard': { owner: 'scripts/policy/shards.ts', decision: 'D-1231' },
+        'stop': { owner: 'scripts/core/card/card-automaton.ts', decision: 'D-1231' },
+        'task': { owner: 'scripts/core/queue.ts', decision: 'D-1231' },
+        'wait': { owner: 'scripts/core/card/card-wait-rows.ts', decision: 'D-1231' },
+        'window-requests': { owner: 'scripts/window/requests/', decision: 'D-1231' },
+      },
     })
+  })
+
+  it('every concept of the table has its owner accepted by a decision', () => {
+    const { concepts } = JSON.parse(readFileSync(path.join(REPO_ROOT, ACCEPTED), 'utf8')) as { concepts: AcceptedConcepts }
+    const statuses = Object.entries(conceptsSection(concepts)).map(([id, concept]) => [id, concept.status])
+    expect(statuses).toEqual(CONCEPTS.map(({ id }) => [id, 'accepted']))
   })
 
   it('the accepted model is an owner-merged path', () => {

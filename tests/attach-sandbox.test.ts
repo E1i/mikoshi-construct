@@ -3,12 +3,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { allowRule } from '../src/commands/attach/daemon-commands.js'
 import { runAttach, SETTINGS_FILE } from '../src/commands/attach/index.js'
 import { ATTACH_RECORD_FILE } from '../src/commands/attach/record.js'
 import { browserLabExcludedCommand, excludedBrowserLabLocally, isSettingsHook, PROCESS_TABLE_COMMAND, readSettings } from '../src/commands/attach/settings.js'
 import { askDetach } from '../src/commands/detach/index.js'
 import { runInit } from '../src/commands/init.js'
+import { allowRule } from '../src/materialize/daemon-commands.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { useIsolatedHome } from './isolated-home.js'
@@ -111,7 +111,8 @@ describe('init writes the exclusion where a home path stays on this machine', ()
     const captured = capturedUi()
     await runInit(captured.ui, { dir, preset: 'node-backend', yes: true, dryRun: false })
     expect(excludedOf(dir)).toEqual([browserLabExcludedCommand(), PROCESS_TABLE_COMMAND])
-    expect(settingsOf(dir, '.claude/settings.json').sandbox?.excludedCommands).toBeUndefined()
+    expect(settingsOf(dir, '.claude/settings.json').sandbox?.excludedCommands).not.toEqual(expect.arrayContaining([browserLabExcludedCommand()]))
+    expect(settingsOf(dir, '.claude/settings.json').sandbox?.excludedCommands).not.toEqual(expect.arrayContaining([PROCESS_TABLE_COMMAND]))
     expect(readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')).not.toContain(homedir())
     expect(captured.lines.join('\n')).not.toContain('without its exclusion')
   })

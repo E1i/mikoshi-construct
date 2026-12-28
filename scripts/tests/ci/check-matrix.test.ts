@@ -6,17 +6,30 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../../src/commands/board/index.js'
-import { buildCatalog, writeCatalog } from '../../cli/check-catalog.js'
+import { buildCatalog } from '../../cli/check-catalog.js'
 import { appendMatrix, buildMatrix, busMatrix, matrixArguments, matrixSummary, runMatrix, runMutation } from '../../cli/check-matrix.js'
-import { openBus } from '../../core/db.js'
-import { CHECKS_MATRIX_EVENT } from '../../core/events.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { CHECKS_MATRIX_EVENT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { checkCatalogRepositoryOf, checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
+import { catalogIn } from './catalog-in.js'
 
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+
+function openDatabase(file: string): DatabaseSync {
+  return new DatabaseSync(file)
+}
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const MATRIX_MODULE = path.resolve(import.meta.dirname, '../../cli/check-matrix.ts')
+const BUILT_ENTRY = 'scripts/core/layout/built-entry.ts'
 
 const GRAPH: Graph = new Map([
   ['scripts/core/db.ts', []],
@@ -32,8 +45,9 @@ const BRIEF = [
 
 function catalogDb(briefText: string) {
   const db = openDatabase(':memory:')
-  writeCatalog(db, buildCatalog({ graph: GRAPH, testText: () => '', cards: [], briefs: [{ card: 1, text: briefText }], journal: '' }))
-  return db
+  const catalog = catalogIn(db)
+  catalog.write(buildCatalog({ graph: GRAPH, testText: () => '', cards: [], briefs: [{ card: 1, text: briefText }], journal: '' }))
+  return catalog
 }
 
 const MERGE_TEST = 'scripts/tests/bus/merge-worker.test.ts'
@@ -43,11 +57,12 @@ const ORIGINAL = 'export const ok = true\n'
 function rowsOf(change: { find: string, replacement: string } | { prose: string }, killedBy: string | null, layer: string) {
   const db = openDatabase(':memory:')
   const [operator, find, replacement] = 'prose' in change ? [change.prose, null, null] : [`${change.find} → ${change.replacement}`, change.find, change.replacement]
-  writeCatalog(db, {
+  const catalog = catalogIn(db)
+  catalog.write({
     tests: [{ test: MERGE_TEST, layer: 'bus:merge', kind: 'unit', what: '', witness: '' }],
     mutations: [{ card: 7, id: 'm1', operator, file: MERGE_FILE, layer, killedBy, judged: null, find, replacement }],
   })
-  return db
+  return catalog
 }
 
 function mutation(overrides: Partial<MatrixMutation>): MatrixMutation {
@@ -77,8 +92,8 @@ function tree(): string {
 describe('the check matrix built from the catalog rows', () => {
   it('a catalog mutation in a touched layer is killed by its own test', async () => {
     const root = tree()
-    const db = rowsOf({ find: 'ok = true', replacement: 'ok = false' }, 'scripts/tests/bus/merge-worker.test.ts', 'bus:merge')
-    const matrix = buildMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', db)
+    const catalog = rowsOf({ find: 'ok = true', replacement: 'ok = false' }, 'scripts/tests/bus/merge-worker.test.ts', 'bus:merge')
+    const matrix = buildMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', catalog)
     expect(matrix.layers.map(layer => layer.layer)).toEqual(['bus:merge'])
     expect(matrix.layers[0]!.tests).toEqual(['scripts/tests/bus/merge-worker.test.ts'])
     const results = await runMatrix(matrix, root, nodeKills)
@@ -89,8 +104,8 @@ describe('the check matrix built from the catalog rows', () => {
 
   it('a mutation the test cannot see survives', async () => {
     const root = tree()
-    const db = rowsOf({ find: 'ok = true', replacement: 'ok = true ' }, 'scripts/tests/bus/merge-worker.test.ts', 'bus:merge')
-    const matrix = buildMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', db)
+    const catalog = rowsOf({ find: 'ok = true', replacement: 'ok = true ' }, 'scripts/tests/bus/merge-worker.test.ts', 'bus:merge')
+    const matrix = buildMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', catalog)
     expect((await runMatrix(matrix, root, nodeKills)).map(result => result.outcome)).toEqual(['survived'])
   })
 
@@ -209,7 +224,7 @@ describe('the check matrix built from the catalog rows', () => {
     db.exec('CREATE TABLE check_tests (test TEXT PRIMARY KEY, layer TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, witness TEXT NOT NULL)')
     db.exec('CREATE TABLE check_mutations (card INTEGER NOT NULL, id TEXT NOT NULL, operator TEXT NOT NULL, file TEXT NOT NULL, layer TEXT NOT NULL, killed_by TEXT, judged TEXT, PRIMARY KEY (card, id))')
     db.prepare('INSERT INTO check_mutations (card, id, operator, file, layer, killed_by, judged) VALUES (?, ?, ?, ?, ?, ?, ?)').run(7, 'm1', 'ok = true → ok = false', MERGE_FILE, 'bus:merge', MERGE_TEST, null)
-    const matrix = buildMatrix([MERGE_FILE], GRAPH, () => '', db)
+    const matrix = buildMatrix([MERGE_FILE], GRAPH, () => '', catalogIn(db))
     expect(matrix.skipped.map(entry => entry.why)).toEqual(['the catalog predates its find and replace columns; refill it'])
     expect(matrix.layers.flatMap(layer => layer.mutations)).toEqual([])
   })
@@ -239,7 +254,7 @@ describe('checks:matrix and the bus', () => {
     ]
     const file = busFile()
     const db = openBus(file)
-    expect(appendMatrix(db, { pr: 922, head: BUS_HEAD }, matrix, results, BUS_TS, 'test')).toBe(true)
+    expect(appendMatrix(checkCatalogRepositoryOf(db, BUS_CONTRACT), { pr: 922, head: BUS_HEAD }, matrix, results, BUS_TS, 'test')).toBe(true)
     const [row] = matrixEvents(db)
     db.close()
     expect(row).toMatchObject({ type: CHECKS_MATRIX_EVENT, actor: 'worker:checks-matrix:test', card_id: null, pr: 922, head: BUS_HEAD })
@@ -251,9 +266,9 @@ describe('checks:matrix and the bus', () => {
   it('a second matrix for the same PR head is not appended twice, and one for a full run carries its reason', () => {
     const full: Matrix = { full: 'the change touches the harness', layers: [], skipped: [] }
     const db = openBus(busFile())
-    expect(appendMatrix(db, { pr: 9, head: BUS_HEAD }, full, [], BUS_TS, 'test')).toBe(true)
-    expect(appendMatrix(db, { pr: 9, head: BUS_HEAD }, full, [], '2026-10-20T11:00:00.000Z', 'test')).toBe(false)
-    expect(appendMatrix(db, { pr: 9, head: null }, full, [], BUS_TS, 'test')).toBe(true)
+    expect(appendMatrix(checkCatalogRepositoryOf(db, BUS_CONTRACT), { pr: 9, head: BUS_HEAD }, full, [], BUS_TS, 'test')).toBe(true)
+    expect(appendMatrix(checkCatalogRepositoryOf(db, BUS_CONTRACT), { pr: 9, head: BUS_HEAD }, full, [], '2026-10-20T11:00:00.000Z', 'test')).toBe(false)
+    expect(appendMatrix(checkCatalogRepositoryOf(db, BUS_CONTRACT), { pr: 9, head: null }, full, [], BUS_TS, 'test')).toBe(true)
     expect(matrixEvents(db).map(row => JSON.parse(row.payload).full)).toEqual(['the change touches the harness', 'the change touches the harness'])
     db.close()
   })
@@ -271,16 +286,45 @@ describe('checks:matrix and the bus', () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'check-matrix-bus-'))
     try {
       const busPath = path.join(root, 'bus.db')
-      expect(() => busMatrix(['scripts/notes/print.ts'], GRAPH, () => '', busPath)).toThrow(`no bus at ${busPath}`)
+      expect(() => busMatrix(['scripts/notes/print.ts'], GRAPH, () => '', checkCatalogsOf(BUS_CONTRACT), busPath)).toThrow(`no bus at ${busPath}`)
       const db = openBus(busPath)
-      writeCatalog(db, buildCatalog({ graph: GRAPH, testText: () => '', cards: [], briefs: [{ card: 7, text: BRIEF }], journal: '' }))
-      const read = buildMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', db)
+      catalogIn(db).write(buildCatalog({ graph: GRAPH, testText: () => '', cards: [], briefs: [{ card: 7, text: BRIEF }], journal: '' }))
+      const read = buildMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', catalogIn(db))
       db.close()
       expect(read.full).toBeNull()
-      expect(busMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', busPath)).toEqual(read)
+      expect(busMatrix(['scripts/nodes/merge/merge-worker.ts'], GRAPH, () => '', checkCatalogsOf(BUS_CONTRACT), busPath)).toEqual(read)
     }
     finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
+})
+
+describe('checks:catalog and checks:matrix started as their package scripts', () => {
+  it('each reaches the named bus through the pre-push entry and gives back its exit code', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'bound-checks-'))
+    const { GITHUB_STEP_SUMMARY: _summary, ...inherited } = process.env
+    const bus = path.join(root, 'bus.db')
+    const started = (script: string, args: readonly string[]) => spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', BUILT_ENTRY, script, ...args], { cwd: REPO_ROOT, env: { ...inherited, CONSTRUCT_BUS_DB: bus, CONSTRUCT_HANDOFF_DIR: root }, encoding: 'utf8' })
+    try {
+      openBus(bus).close()
+      const catalog = started('scripts/cli/check-catalog.ts', [])
+      expect(catalog.stderr).toBe('')
+      expect(catalog.status).toBe(0)
+      expect(catalog.stdout).toMatch(/^\[checks:catalog\] [1-9]\d* tests, 0 mutations\n$/)
+
+      const matrix = started('scripts/cli/check-matrix.ts', ['--pr', '922', '--head', BUS_HEAD, 'package.json'])
+      expect(matrix.stderr).toBe('')
+      expect(matrix.status).toBe(0)
+      expect(matrix.stdout).toContain('full run')
+      const db = openBus(bus)
+      expect(matrixEvents(db)).toEqual([expect.objectContaining({ type: CHECKS_MATRIX_EVENT, pr: 922, head: BUS_HEAD })])
+      db.close()
+
+      expect(started('scripts/cli/check-matrix.ts', ['--pr', 'x']).status).toBe(1)
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 360_000)
 })

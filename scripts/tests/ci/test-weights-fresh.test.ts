@@ -5,8 +5,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FILE_WEIGHTS_NAME } from '../../ci/file-weights-reporter.js'
 import { updateWeights } from '../../ci/shard.js'
-import { MAX_DRIFTED_SHARE, MAX_UNWEIGHTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, measurementFromRuns, WEIGHTS_PATH, weightsDrift, weightsFreshness } from '../../ci/test-weights.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { MAX_DRIFTED_SHARE, MAX_UNWEIGHTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, measurementFromRuns, RECOMPUTE_COMMAND, WEIGHTS_PATH, weightsDrift, weightsFreshness } from '../../ci/test-weights.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { processGit } from '../../ports/git.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -96,6 +96,15 @@ describe('the shard weight table is fresh by measured time, not by file count', 
     const unweighted = weightsDrift(measured, table({ [files[0]!]: undefined }))
     expect(unweighted).toMatchObject({ drifted: [files[0]], stale: true })
     expect(unweighted.line).toContain(pnpmCommand('test:weights', '--from', 'main'))
+  })
+
+  it('both red lines say that the bus recomputes the table and that the command is for a person', () => {
+    for (const { line } of [weightsFreshness(files, {}), weightsDrift(measured, {})]) {
+      expect(line).toContain('threshold; the bus recomputes the table through a card of its own (D-600)')
+      expect(line).toContain(`any other card leaves ${WEIGHTS_PATH} as main has it`)
+      expect(line).toContain(`${RECOMPUTE_COMMAND} is for a person, not for a card`)
+      expect(line).not.toContain('recompute the table with')
+    }
   })
 
   it('a table recomputed from the same measurements is green', () => {

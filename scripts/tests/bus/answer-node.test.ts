@@ -1,45 +1,105 @@
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { AnswerNodeParts, AnswerRun, AnswerStep } from '../../nodes/answer/answer-worker.js'
-import type { Answered, Answerer } from '../../nodes/answer/answerer.js'
+import type { Question, QuestionKind } from '../../core/ports/question.js'
+import type { AnswerRun, AnswerStep } from '../../nodes/answer/answer-worker.js'
+import type { Answered, Answerer } from '../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerOutcome, ShardDecider, ShardDecision } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Usage } from '../../ports/client/contract.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { LastHeartbeat } from '../../supervisor/heartbeat.js'
+import type { Lease, QueuedTask } from './bus-fake.js'
+import type { AnswerNodePartsOnTheBus } from './fake/answer.js'
 import type { MergeBench } from './merge-bench.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { PREPUSH_COMMAND } from '../../ci/prepush.js'
-import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, SHARD_DECIDED, SHARD_ISSUED, TASK_ENQUEUED } from '../../core/events.js'
-import { assertHeld, failTask, leaseNext, StaleLease } from '../../core/lease.js'
-import { NODE_CURSORS } from '../../core/node.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { AnswerNode, answerNodeOf } from '../../nodes/answer/answer-worker.js'
-import { claudeAnswerer, tokensOf, windowGateRule } from '../../nodes/answer/answerer.js'
+import { DROPPED_LANE, notMine, NOT_MINE as REASON_NOT_MINE } from '../../core/card/card-automaton.js'
+import { bodyNotFoldedYet } from '../../core/card/card-bodies.js'
+import { LIVE_SESSION_IN_THE_TREE } from '../../core/card/card-hold.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, SHARD_DECIDED, SHARD_ISSUED, TASK_ENQUEUED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { headOf, all as pullRequests } from '../../core/pr/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { windowGateRule } from '../../nodes/answer/answer-prompts.js'
+import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
+import { claudeAnswerer, tokensOf } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
-import { cardDecisionCommand, DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, VERSION_PR_RESERVATION } from '../../policy/shards.js'
-import { answerParts, busProjections, cardTransitions } from '../../supervisor/composition.js'
-import { busSessionPulse, lastHeartbeat } from '../../supervisor/heartbeat.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
+import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
+import { cardDecisionCommand, DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, RATCHET_GROWTH } from '../../policy/shards.js'
+import { cardAllowancesIn } from '../../policy/touch-scope.js'
+import { promptsDirOf } from '../../ports/prompt-store.js'
+import { factoryText } from '../../ports/repository-text.js'
+import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { asking, writtenQuestion } from '../nodes/question-report.js'
+import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busSessionPulseOn, lastHeartbeatOn } from './bound-supervisor.js'
+import { answerNodeOfOnFakeStore, AnswerNodeOnFakeStore, busOnFakeStore, FAILURES_TO_STOP, heartbeatBusOnFakeStore, keyOf, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
+
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { StaleLease } = LAUNCH_BUS
+const { appendEvent, assertHeld, failTask, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const CARDS = cardTransitions()
+const ANSWER_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  declared: ANSWER_NODE,
+  scopeOf: answerScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => answerCandidatesOf(db, ts),
+  executor: AnswerExecutor,
+  cards: CARDS,
+  contract: BUS_CONTRACT,
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), cardId), 'answer'),
+  headOf,
+  bodyNotFoldedYet,
+  sourceOf: answerSourceOf,
+  leaseOrder: answerLeaseOrderAmong,
+  lineOf: answerStepLine,
+  reasons: { notMine: REASON_NOT_MINE, staleHead: STALE_ANSWER_HEAD, verdictNotRecorded: VERDICT_NOT_RECORDED, amendNotFolded: AMEND_NOT_FOLDED },
+} as const
+const answerNodeOf = answerNodeOfOnFakeStore({
+  node: ANSWER_WIRING,
+  compose: db => db,
+  silentMs: SILENT_MS,
+  promptsDirOf,
+  allowances: db => cardId => cardAllowancesIn(new BusDecisions(db), cardId),
+  windowDecision: windowDecisionOfTheCard,
+}, process.env)
+
+class AnswerNode extends AnswerNodeOnFakeStore {
+  constructor(parts: AnswerNodePartsOnTheBus) {
+    super(ANSWER_WIRING, parts)
+  }
+}
+
+function lastHeartbeat(db: DatabaseSync, card: number): LastHeartbeat | null {
+  return lastHeartbeatOn(HEARTBEAT_BUS, db, card)
+}
+
+interface Scope {
+  pr?: number
+  cardId?: number
+}
+
+const NODE_CURSORS = 'node_cursors'
+
+type DetectionMode = 'shadow' | 'live'
 
 const OWN_GATE = readShiftGate(path.join(import.meta.dirname, '../../..'))
 
@@ -48,6 +108,7 @@ const roots: string[] = []
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const OWNER_QUESTION = 'may the card also touch .claude/settings.json?'
 const R1_QUESTION = 'may the card also touch architecture/owner-merges.md?'
+const OWNERS_KIND: Partial<Question> = { kind: 'claude-config' }
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -93,13 +154,13 @@ function bench(): MergeBench {
 }
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow'): ProbedAnswerNode {
-  const parts: AnswerNodeParts = { liveSession: () => null, silentMs: SILENT_MS, db: made.db, answerer: async () => {
+  const parts: AnswerNodePartsOnTheBus = { liveSession: () => null, silentMs: SILENT_MS, db: made.db, answerer: async () => {
     throw new Error('the probe answers nothing')
   }, ownerMerges: () => '', clock: made.clock.now, session: 'node-1', cardText: () => null, mode, env: {} }
   return new ProbedAnswerNode(parts)
 }
 
-async function once(node: AnswerNode): Promise<void> {
+async function once(node: AnswerNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -136,7 +197,7 @@ function keysOf(made: MergeBench, via: 'event' | 'tick'): string[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).map(keyOf)
+  return answerCandidatesOf(made.db, made.clock.now().toISOString()).map(keyOf)
 }
 
 function answerTasks(made: MergeBench, cardId: number): number {
@@ -182,10 +243,10 @@ function questionUnderShard(made: MergeBench, now: Date, shard: ShardIssue | nul
   return { trees, lease: () => leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')! }
 }
 
-function askingAnswerer(question: string): Answerer {
+function askingAnswerer(question: string, change = OWNERS_KIND): Answerer {
   let asked = false
   return async () => {
-    const owner = asked ? null : question
+    const owner = asked ? null : asking(question, change)
     asked = true
     return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner }
   }
@@ -198,19 +259,17 @@ async function askedUnderShard(made: MergeBench, question: string, isolation?: I
   return executor.answer(lease())
 }
 
+function askedOfKind(made: MergeBench, question: string, change: Partial<Question>): Promise<AnswerOutcome> {
+  return askedUnderShard(made, question, PARTIAL, LIVE_DECISIONS, () => WINDOW_DECISION, askingAnswerer(question, change))
+}
+
 function ownerWaitOf(detail: string): Record<string, unknown> {
-  return { id: expect.stringMatching(/^Q\d+$/) as unknown, need: 'decision', text: `card #905 asks: ${detail}`, command: cardDecisionCommand(905), card: 905, lift: { on: ['decision', 'amend'] } }
+  const text = `card #905 asks: ${detail}`
+  return { id: expect.stringMatching(/^Q\d+$/) as unknown, need: 'decision', text, command: cardDecisionCommand(905), card: 905, question: expect.objectContaining({ text }) as unknown, lift: { on: ['decision', 'amend'] } }
 }
 
-const KEPT_BY_THE_OWNER: Record<string, string[]> = {
-  [VERSION_PR_RESERVATION]: ['may the version pull request merge?', 'is changeset-release/main ready?', 'merge chore: version packages?'],
-  'npm-stage': ['approve the npm stage?'],
-  'security-invariants': ['may it edit security-invariants?'],
-  'ratchet-growth': ['may the boundary row grow in contract/ratchet.json?'],
-}
-
-function admitted(made: MergeBench, cardId: number): void {
-  const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
+function admitted(made: MergeBench, cardId: number, who = 'shift'): void {
+  const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/a.ts\ncontinue: stop\nwho: ${who}\n\nAnswer it.\n`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${cardId}`, payload: { card: `#${cardId}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
 }
 
@@ -291,7 +350,7 @@ describe('an answer on an amended card body', () => {
     const { key, lease, trees } = questionOnTheOldBody(made)
     const answerer: Answerer = async () => {
       admitBody(made, NEW_BODY)
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: 'may the card go on?' }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking('may the card go on?') }
     }
 
     const outcome = await executorOf(made, trees, answerer).answer(lease())
@@ -340,7 +399,7 @@ describe('an answer on an amended card body', () => {
     const requests: Parameters<Answerer>[0][] = []
     const answerer: Answerer = async (request) => {
       requests.push(request)
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: `allow ${wait}?` }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking(`allow ${wait}?`) }
     }
 
     const outcome = await executorOf(made, trees, answerer).answer(lease())
@@ -355,7 +414,7 @@ describe('an answer on an amended card body', () => {
     const made = bench()
     const { lease, trees } = questionOnTheOldBody(made)
     const wait = openOwnerWait(made.db, made.clock.now().toISOString(), 'policy', { need: 'decision', text: 'may the card go on?', card: CARD, pr: 1005 })
-    const answerer: Answerer = async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: `allow ${wait}?` })
+    const answerer: Answerer = async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking(`allow ${wait}?`) })
 
     expect(await executorOf(made, trees, answerer).answer(lease())).toMatchObject({ kind: 'stopped', detail: `allow ${wait}?` })
   })
@@ -419,6 +478,17 @@ describe('the answer node', () => {
     await once(node)
     expect(eventsOf(made.db, NODE_EQUIVALENCE)).toEqual([{ same: keys, only_node: [], only_derive: [], event_id: expect.any(Number) as unknown }])
     expect(keys.map(key => enqueuedOf(made, key))).toEqual(enqueued)
+  })
+
+  it('a question of a window card stays with the window while the same question of a shift card is a candidate', () => {
+    const made = bench()
+    admitted(made, 905, 'window')
+    admitted(made, 906, 'shift')
+    stopped(made, 905)
+    stopped(made, 906)
+    reduce(made.db, 'pending', busProjections())
+
+    expect(answerCandidatesOf(made.db, made.clock.now().toISOString()).map(task => task.cardId)).toEqual([906])
   })
 
   it('i1: in live mode the node and deriveQueues detect one key, and there is one task row and one task.enqueued', async () => {
@@ -520,16 +590,17 @@ describe('the answer node', () => {
 
   it('a question the session asks again after a decision it could not act on holds for the window', async () => {
     const made = bench()
-    const outcome = await askedUnderShard(made, OWNER_QUESTION, PARTIAL, LIVE_DECISIONS, () => WINDOW_DECISION, async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: OWNER_QUESTION }))
+    const outcome = await askedUnderShard(made, OWNER_QUESTION, PARTIAL, LIVE_DECISIONS, () => WINDOW_DECISION, async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking(OWNER_QUESTION, OWNERS_KIND) }))
     expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: expect.stringContaining('held for the window') as unknown })
     expect(eventsOf(made.db, SHARD_DECIDED)).toHaveLength(1)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
   })
 
   it('a refused owner question stops the card as a question', async () => {
+    const written = writtenQuestion(OWNER_QUESTION, OWNERS_KIND)
     const refusals: Record<string, (owner: string) => object> = {
-      write: owner => ({ result: 'the owner file was refused', permission_denials: [{ tool_name: 'Write', tool_use_id: 't1', tool_input: { file_path: owner, content: `${OWNER_QUESTION}\n` } }] }),
-      bash: owner => ({ result: OWNER_QUESTION, permission_denials: [{ tool_name: 'Bash', tool_use_id: 't1', tool_input: { command: `echo question > ${owner}` } }] }),
+      write: owner => ({ result: 'the owner file was refused', permission_denials: [{ tool_name: 'Write', tool_use_id: 't1', tool_input: { file_path: owner, content: `${written}\n` } }] }),
+      bash: owner => ({ result: written, permission_denials: [{ tool_name: 'Bash', tool_use_id: 't1', tool_input: { command: `echo question > ${owner}` } }] }),
     }
     for (const [tool, refusal] of Object.entries(refusals)) {
       const made = bench()
@@ -548,6 +619,7 @@ describe('the answer node', () => {
           return 0
         },
         newSession: () => 'new-session-1',
+        now: Date.now,
         publish: card => published.push(card.branch),
       })
       const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
@@ -574,8 +646,9 @@ describe('the answer node', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
-      pulse: busSessionPulse(made.db.location()!, made.clock.now, () => ({})),
+      pulse: busSessionPulseOn(HEARTBEAT_BUS, made.db.location()!, made.clock.now, () => ({})),
     })
     const held = lease()
     expect(lastHeartbeat(made.db, 905)).toBeNull()
@@ -601,6 +674,7 @@ describe('the answer node', () => {
     const { trees, lease } = questionUnderShard(made, made.clock.now(), null)
     const worktree = path.join(trees, 'mc-905')
     writeFileSync(path.join(worktree, 'pnpm-lock.yaml'), '')
+    mkdirSync(path.join(worktree, 'node_modules'))
     writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: ['pnpm typecheck', 'pnpm lint', PREPUSH_COMMAND] } })}\n`)
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
     const seconds = (count: number): void => made.clock.advance(count * 1_000)
@@ -669,6 +743,7 @@ describe('the answer node', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
       context: session => contexts.get(session) ?? null,
       contextWarn: () => 200_000,
@@ -705,7 +780,7 @@ describe('the answer node', () => {
     let given = ''
     const answerer = async (request: Parameters<Answerer>[0]): Promise<Answered & { input: AnswerInput }> => {
       given = answerPrompt(request, cardBody, windowGateRule(request.card, OWN_GATE, '/answers/card-session-1.1.owner.txt'))
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: given, cardBody } }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: given, stamp: roleStampOf('answer', factoryText), cardBody } }
     }
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, prompts: path.join(trees, 'prompts') })
 
@@ -725,13 +800,39 @@ describe('the answer node', () => {
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
     const blocker = path.join(trees, 'a-file')
     writeFileSync(blocker, '')
-    const answerer = async (): Promise<Answered & { input: AnswerInput }> => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: 'the answer prompt', cardBody: 'the card body' } })
+    const answerer = async (): Promise<Answered & { input: AnswerInput }> => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: 'the answer prompt', stamp: roleStampOf('answer', factoryText), cardBody: 'the card body' } })
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, prompts: path.join(blocker, 'prompts') })
 
     expect(await executor.answer(lease())).toMatchObject({ kind: 'answered', head: sha('e') })
     const [answered] = eventsOf(made.db, CARD_ANSWERED)
     expect(answered).toMatchObject({ prompt_sha: createHash('sha256').update('the answer prompt').digest('hex'), prompt_unstored: expect.any(String) as unknown, card_body_sha: createHash('sha256').update('the card body').digest('hex') })
     expect(answered).not.toHaveProperty('prompt_path')
+  })
+
+  it('card.answered names the version of the answer contract and the hash of its instruction', async () => {
+    const made = bench()
+    const { trees, lease } = questionUnderShard(made, made.clock.now(), null)
+    const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
+    const heads = [sha('a'), sha('e')]
+    const answerer = claudeAnswerer(path.join(trees, 'answers'), {
+      client: claudeClient,
+      cardText: () => null,
+      available: () => true,
+      remoteHead: () => heads.shift() ?? null,
+      spawn: async (run) => {
+        writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
+        return 0
+      },
+      newSession: () => 'new-session-1',
+      now: Date.now,
+      publish: () => {},
+    })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
+
+    expect(await executor.answer(lease())).toMatchObject({ kind: 'answered', head: sha('e') })
+    const [answered] = eventsOf(made.db, CARD_ANSWERED)
+    expect(answered).toMatchObject({ role: 'answer', role_version: ROLE_CONTRACTS.answer.version, instruction_sha: instructionShaOf('answer', file => readFileSync(file, 'utf8')) })
+    expect(answered).not.toHaveProperty('instruction_unread')
   })
 
   it('card.answered carries no measurement from an answerer that reports no usage', async () => {
@@ -788,33 +889,36 @@ describe('the answer node', () => {
     }
   })
 
-  it('a reserved card question stays the owner\'s under a decisions shard', async () => {
+  it('the words of a reservation keep nothing from a decisions shard', async () => {
     const made = bench()
-    const question = `${OWNER_QUESTION} #905 reserved`
-    expect(await askedUnderShard(made, question, PARTIAL)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: question })
-    expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
-    expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(question)])
+    const question = 'is the version pull request ready? #905 reserved'
+    expect(await askedUnderShard(made, question, PARTIAL)).toMatchObject({ kind: 'decided', question })
+    expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 
-  it('the version pull request, the npm stage and security-invariants stay the owner\'s under any shard', async () => {
-    expect(Object.keys(KEPT_BY_THE_OWNER).sort()).toEqual(Object.keys(OWNERS_UNDER_ANY_SHARD).sort())
-    for (const [reservation, asks] of Object.entries(KEPT_BY_THE_OWNER)) {
-      for (const ask of asks) {
-        const made = bench()
-        const question = `${OWNER_QUESTION} ${ask}`
-        expect(await askedUnderShard(made, question, PARTIAL)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: `${question} (${reservation} stays the owner's under any shard)` })
-        expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
-        expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(`${question} (${reservation} stays the owner's under any shard)`)])
-      }
+  it('the kinds kept from every shard stay the owner\'s under any shard, and a growth is refused before it is asked', async () => {
+    const question = 'may the card go on?'
+    const kept = Object.keys(OWNERS_UNDER_ANY_SHARD) as QuestionKind[]
+    expect(kept).toContain(RATCHET_GROWTH)
+    for (const kind of kept.filter(each => each !== RATCHET_GROWTH)) {
+      const made = bench()
+      const detail = `${question} (${kind} stays the owner's under any shard)`
+      expect(await askedOfKind(made, question, { kind })).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
+      expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
+      expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(detail)])
     }
+    const made = bench()
+    expect(await askedOfKind(made, question, { kind: 'ratchet-growth', rows: ['gate:bus'] })).toMatchObject({ kind: 'stopped', reason: 'question.agent' })
+    expect([...eventsOf(made.db, SHARD_DECIDED), ...eventsOf(made.db, OWNER_WAIT_OPENED)]).toEqual([])
   })
 
   it('a question naming an R1 owner file stops with an owner wait under a decisions shard, and a repeat opens no second wait', async () => {
     const made = bench()
     const detail = `${R1_QUESTION} (architecture/owner-merges.md is R1 and stays the owner's under any shard)`
-    expect(await askedUnderShard(made, R1_QUESTION, PARTIAL)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
+    const paths = ['architecture/owner-merges.md']
+    expect(await askedOfKind(made, R1_QUESTION, { paths })).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
     made.clock.advance(1_000)
-    expect(await askedUnderShard(made, R1_QUESTION, PARTIAL)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
+    expect(await askedOfKind(made, R1_QUESTION, { paths })).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
     expect(eventsOf(made.db, CARD_STOPPED).filter(stop => stop.reason === 'question.owner')).toHaveLength(2)
     expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(detail)])

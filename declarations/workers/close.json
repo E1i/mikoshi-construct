@@ -1,4 +1,4 @@
 {
   "worker": "close",
-  "path": "scripts/nodes/close/close-worker.ts"
+  "path": "scripts/nodes/close/close-root.ts"
 }

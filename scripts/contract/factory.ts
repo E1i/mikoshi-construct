@@ -1,4 +1,4 @@
-import type { BusSection } from './factory/bus.js'
+import type { BusSection, FactoryBus } from './factory/bus.js'
 import type { CardSection } from './factory/card.js'
 import type { Axis, ClientNamed, Concept } from './factory/concepts.js'
 import type { FilesSection } from './factory/files.js'
@@ -9,11 +9,11 @@ import type { PortModule, PortsSection } from './factory/ports.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { repositoryRoot } from '../core/built-entry.js'
-import { FACTORY_FOLDERS } from '../core/factory-paths.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
+import { FACTORY_FOLDERS } from '../core/layout/factory-paths.js'
 import { busSection } from './factory/bus.js'
 import { cardSection } from './factory/card.js'
-import { assertNoLoreConflict, assertOwnersExport, CONCEPTS, withClientDetectors } from './factory/concepts.js'
+import { assertNoWordConflict, assertOwnersExport, CONCEPTS, withClientDetectors } from './factory/concepts.js'
 import { filesSection } from './factory/files.js'
 import { globalsSection } from './factory/globals.js'
 import { modulesSection } from './factory/modules.js'
@@ -44,7 +44,7 @@ export interface FactoryConcept {
   ownerExists: boolean
   ownerExport: string | null
   axis: Axis
-  lore: string | null
+  word: string
   status: ConceptStatus
 }
 
@@ -84,11 +84,11 @@ function ratifiedOwnerStatus({ id, owner }: Concept, accepted: AcceptedConcepts)
 }
 
 export function conceptsSection(accepted: AcceptedConcepts, concepts: readonly Concept[] = CONCEPTS, root: string = REPO_ROOT): Record<string, FactoryConcept> {
-  assertNoLoreConflict(concepts)
+  assertNoWordConflict(concepts)
   assertOwnersExport(concepts, root)
   return Object.fromEntries(concepts.map((concept) => {
-    const { id, title, owner, ownerExists, ownerExport, axis, lore } = concept
-    return [id, { title, owner, ownerExists, ownerExport, axis, lore, status: ratifiedOwnerStatus(concept, accepted) }]
+    const { id, title, owner, ownerExists, ownerExport, axis, word } = concept
+    return [id, { title, owner, ownerExists, ownerExport, axis, word, status: ratifiedOwnerStatus(concept, accepted) }]
   }))
 }
 
@@ -144,8 +144,8 @@ function acceptedConcepts(root: string): AcceptedConcepts {
   return concepts
 }
 
-export function generateFactory(client: FactoryClient, root: string = REPO_ROOT): Factory {
-  const bus = busSection(root)
+export function generateFactory(client: FactoryClient, factoryBus: FactoryBus, root: string = REPO_ROOT): Factory {
+  const bus = busSection(factoryBus, root)
   const concepts = withClientDetectors(CONCEPTS, client.isClient)
   return {
     factoryVersion: FACTORY_VERSION,

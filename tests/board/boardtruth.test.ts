@@ -1,5 +1,5 @@
-import type { StoredEvent } from '../../scripts/core/stored.js'
-import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import type { SeedEvent } from './bus-fixture.js'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,21 +8,27 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { printBoard } from '../../scripts/cli/board-page.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { byId } from '../../scripts/core/events-query.js'
-import { CARD_MOVED, CARD_PLANNED, LANE_ASSIGNED, PLAN_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
-import { OWNER } from '../../scripts/core/inbox.js'
-import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/stored.js'
+import { OWNER } from '../../scripts/core/decisions/inbox.js'
+import { CARD_MOVED, CARD_PLANNED, EVENT_PAYLOADS, LANE_ASSIGNED, PLAN_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../scripts/core/events/events.js'
+import { payloadOf, Rejection } from '../../scripts/core/events/stored-event.js'
+import { planRepositoryOf } from '../../scripts/core/repositories/plan-repository.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { goalOf } from '../../src/commands/board/goal.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { backlogLines, boardScreens, flowLines, waitHint, waitsLines } from '../../src/commands/board/screens.js'
 import { factoryLiveness, WINDOW_SILENT_MS } from '../../src/commands/liveness.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
+
+const { byId } = BUS_CONTRACT
+const { storedByKey } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
+const BOARD_BUS = BOARD_PAGE_BUS.board
+const LIVENESS_BUS = BOARD_BUS.readOnly
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const { RUNNING_VERSION, LOADED_VERSION } = vi.hoisted(() => ({ RUNNING_VERSION: '9.9.9-running', LOADED_VERSION: '0.0.0-loaded' }))
 
@@ -66,7 +72,7 @@ function busWith(events: SeedEvent[], cards: Parameters<typeof writeBus>[1]['car
 
 function pageOf(busPath: string): string {
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(path.dirname(busPath), 'miko.md'), 'html')).toBe(0)
   return html
@@ -107,7 +113,7 @@ function greeting(template: string, busFile: string): string {
 function planEvent(db: DatabaseSync, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(db, { ts: NOW.toISOString(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(db, db.prepare(`SELECT ${STORED_COLUMNS} FROM events WHERE id = ?`).get(storedByKey(db, dedupeKey).id) as unknown as StoredEvent, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+  foldPlanEvent(planRepositoryOf(db, { byId }), storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
 }
 
 function seedCard(db: DatabaseSync, card: number, lane: string): void {
@@ -125,10 +131,10 @@ function windowBeat(milliseconds: number): SeedEvent {
 describe('the board tells the truth and hints', () => {
   it('bus live reads the liveness function: stale heartbeat is offline', () => {
     const fresh = busWith([windowBeat(2 * MINUTE)])
-    expect(factoryLiveness(fresh, NOW.getTime(), BOARD_BUS.readOnly).state).toBe('live')
+    expect(factoryLiveness(fresh, NOW.getTime(), LIVENESS_BUS).state).toBe('live')
     expect(pageOf(fresh)).toContain('<span class="live" id="bus-live">bus live</span>')
     for (const silent of [busWith([windowBeat(WINDOW_SILENT_MS + MINUTE)]), busWith([])]) {
-      expect(factoryLiveness(silent, NOW.getTime(), BOARD_BUS.readOnly).state).toBe('offline')
+      expect(factoryLiveness(silent, NOW.getTime(), LIVENESS_BUS).state).toBe('offline')
       const html = pageOf(silent)
       expect(html).toContain('<span class="live" id="bus-live" data-stale>bus offline</span>')
       expect(html).not.toContain('bus live')
@@ -145,11 +151,11 @@ describe('the board tells the truth and hints', () => {
       { id: 'Q5', need: 'command', text: 'the merge queue runs unswitched', command: 'pnpm decisions:add "[owner] allow-live merge"', card: null, pr: null, since, ...OWNER_LIFTED },
     ]
     expect(waits.map(waitHint)).toEqual([
-      { who: 'owner', command: 'pnpm owner:answer Q1 "…"' },
-      { who: 'owner', command: 'pnpm owner:answer Q2 "…"' },
+      { who: 'owner', command: 'construct-answer Q1 <option> [comment]' },
+      { who: 'owner', command: 'construct-answer Q2 <option> [comment]' },
       { who: 'owner', command: 'merge PR #669 (owner)' },
       { who: 'window', command: 'pnpm intake --admit parking/lane-21/1407.md' },
-      { who: 'owner', command: 'pnpm owner:answer Q5 "…"' },
+      { who: 'owner', command: 'construct-answer Q5 <option> [comment]' },
     ])
     const [line] = waitsLines(noFacts({ waits }), PLAIN_LORE)
     for (const wait of waits) {
@@ -195,7 +201,7 @@ describe('the board tells the truth and hints', () => {
 
   it('the header version is the version of the running construct', () => {
     const html = pageOf(busWith([]))
-    expect(html).toContain(`<p class="subtitle">${LORE.subtitle(RUNNING_VERSION)}</p>`)
+    expect(html).toContain(`<p class="subtitle" id="slot-subtitle">${LORE.subtitle(RUNNING_VERSION)}</p>`)
     expect(html).not.toContain(LOADED_VERSION)
   })
 

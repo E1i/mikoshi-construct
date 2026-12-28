@@ -381,7 +381,7 @@ const EVENT_ACCESS_CODE = [
   `  const declared: readonly string[] = ${THE_DECLARATION}[type]`,
   '  const undeclared = Object.keys(payload).filter(key => !declared.includes(key))',
   '  if (undeclared.length > 0)',
-  `    throw new Error(\`\${type} declares no payload key \${undeclared.join(', ')} in ${THE_DECLARATION} of scripts/core/events.ts; nothing written\`)`,
+  `    throw new Error(\`\${type} declares no payload key \${undeclared.join(', ')} in ${THE_DECLARATION} of scripts/core/events/events.ts; nothing written\`)`,
   '  return payload as EventPayload<T>',
   '}',
   '',
@@ -392,7 +392,7 @@ const EVENT_ACCESS_CODE = [
   '',
   'export function catalogued(type: string): EventType {',
   `  if (!Object.hasOwn(${THE_DECLARATION}, type))`,
-  `    throw new Error(\`\${type} declares no payload in ${THE_DECLARATION} of scripts/core/events.ts, so nothing may write or fold it\`)`,
+  `    throw new Error(\`\${type} declares no payload in ${THE_DECLARATION} of scripts/core/events/events.ts, so nothing may write or fold it\`)`,
   '  return type as EventType',
   '}',
   '',
@@ -412,7 +412,7 @@ export function eventsCode(events: Readonly<Record<string, { keys: readonly stri
   const rows = Object.entries(events).map(([type, { keys }]) => {
     const constant = constants.get(type)
     if (constant === undefined)
-      throw new Error(`the contract declares event ${type}, which no constant of scripts/core/events.ts names`)
+      throw new Error(`the contract declares event ${type}, which no constant of scripts/core/events/events.ts names`)
     return `  [${constant}]: [${keys.map(key => `'${key}'`).join(', ')}],`
   })
   return [GENERATED_EVENTS_FROM, ...rows, ...EVENT_ACCESS_CODE].join('\n')

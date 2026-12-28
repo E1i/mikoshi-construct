@@ -5,32 +5,53 @@ import type { AdmitOptions, AdmitResult, JournalledIntake } from '../src/command
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { runCommand } from 'citty'
+import { DatabaseSync } from 'node:sqlite'
+import { runCommand, runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TASK_START_FLAGS } from '../scripts/cli/task-start.js'
-import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
-import { cardBodyText } from '../scripts/core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busCardAdmissions, busCardEvents } from '../scripts/intake/bus-intake.js'
-import { runBusIntake } from '../scripts/intake/intake.js'
+import { cardBodyText } from '../scripts/core/card/card-bodies.js'
+import { writtenBeforeHistoryEnds } from '../scripts/core/events/events.js'
+import { Rejection } from '../scripts/core/events/stored-event.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/layout/bus-path.js'
+import { cardBodyRepositoryOf } from '../scripts/core/repositories/card-body-repository.js'
+import { taskStartsAt } from '../scripts/core/repositories/task-start-repository.js'
+import * as intake from '../scripts/intake/bus-intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
+import { runTaskStart } from '../scripts/ladder/task-start.js'
+import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
-import { recordDecision } from '../scripts/policy/decisions/index.js'
-import { cardWitnessesOf } from '../scripts/policy/policy.js'
-import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { cardWitnessesOf } from '../scripts/policy/witness-denial.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BusDecisions, recordDecision } from '../scripts/tests/bus/decisions-on.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
-import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
+import { createMain } from '../src/command-tree.js'
+import { witnessDowngrades } from '../src/commands/intake/admit-witnesses.js'
+import { AMEND_SOURCE, downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit } from '../src/commands/intake/admit.js'
 import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.js'
 import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { isWithin, parkingTree } from '../src/commands/intake/parking-tree.js'
-import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-touches.js'
-import { createMain } from '../src/program.js'
+import { IMPORTER_REASON, SHARED_REASON, TEST_SUPPORT_REASON } from '../src/commands/intake/settle-touches.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardAdmissions, busCardEvents } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
+const runBusIntake = runBusIntakeOnFakeStore({
+  ports: busIntakePorts,
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.repositoryOf(db), release),
+  run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
+  refused: (line) => {
+    process.stderr.write(`${line}\n`)
+    process.exitCode = 1
+  },
+})
 
 const NOW = new Date('2026-10-05T09:00:00.000Z')
 const A_MINUTE_LATER = new Date(NOW.getTime() + 60_000)
@@ -76,6 +97,11 @@ function mergedInBus(w: World, ...ids: string[]): void {
     w.cards.set(id, 'merged')
 }
 
+function queuedInBus(w: World, ...ids: string[]): void {
+  for (const id of ids)
+    w.cards.set(id, 'queued')
+}
+
 function recorded(card: string, fields: Partial<JournalledIntake> = {}): () => JournalledIntake {
   return () => ({ card, bodySha: undefined, confirmation: 'none', source: 'admit', ts: NOW.toISOString(), event: 1, ...fields })
 }
@@ -98,7 +124,7 @@ function admitThroughBus(w: World, file: string, options: Partial<AdmitOptions> 
   const db = openBus(busOf(w))
   try {
     const result = runAdmit({ file, dir: w.repo, dryRun: false, autoConfirm: false, parkingRoot: w.parking, events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => w.cards, ...options }, () => AFTER_THE_CUTOFF)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     return result
   }
   finally {
@@ -152,7 +178,7 @@ function printed(result: AdmitResult): { lines: string[], exit: number } {
 
 function taskStart(w: World, card: string): number {
   const deps: TaskStartDeps = {
-    contract: BUS_CONTRACT,
+    starts: taskStartsAt(TASK_START_CONTRACT),
     flags: TASK_START_FLAGS,
     cwd: '/repo',
     git: (_cwd, args) => {
@@ -253,6 +279,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a corrected admission of a card whose parking file is there leaves the file as it was, the bus carrying the corrected text', () => {
     const w = world()
     const file = stalePark(w)
+    queuedInBus(w, '70')
     const written = readFileSync(file, 'utf8')
     expect(admitThroughBus(w, file, { autoConfirm: true }).status).toBe('admitted')
     mergedSeventy(w)
@@ -266,6 +293,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a corrected admission from the bus body writes no parking file and is carried by its card.admitted event and card_bodies alone', () => {
     const w = world()
     const file = stalePark(w)
+    queuedInBus(w, '70')
     expect(admitThroughBus(w, file, { autoConfirm: true }).status).toBe('admitted')
     mergedSeventy(w)
     rmSync(file)
@@ -356,6 +384,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a card whose depends are not merged is admitted carrying them, with a waiting on #N event beside its card.admitted', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const file = park(w, 82, WAITING)
     const before = readFileSync(file, 'utf8')
 
@@ -372,6 +401,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a card waiting on an unmerged depends writes no card.waiting when no bus is wired, and an amend of an admitted card does not wait', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const file = park(w, 82, WAITING)
     const admitted = admit(w, file, { events: undefined })
     expect(admitted).toMatchObject({ status: 'admitted', inBus: false })
@@ -385,6 +415,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const w = world()
     park(w, 80, CLEAN)
     park(w, 90, CLEAN.replace('#80 clean-card', '#90 board-card'))
+    queuedInBus(w, '80')
     const file = park(w, 83, STALE_WAITING, 'scripts/board/run.ts')
     const before = readFileSync(file, 'utf8')
     mergedSeventy(w)
@@ -399,17 +430,32 @@ describe('construct intake --admit takes a card parked before the intake door', 
     expect(admit(w, file, { confirm: token })).toMatchObject({ status: 'admitted', card: { line: STALE_WAITING_ADMITTED } })
   })
 
-  it('a depends on a card that is neither parked, done nor merged is admitted with an unclear mark, not left waiting', () => {
+  it('a depends on a card the bus does not hold is refused by name, and with no bus wired it is held as an open choice', () => {
     const w = world()
     const file = park(w, 82, WAITING.replace('depends #80', 'depends #79'))
-    expect(admit(w, file)).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
-    expect(latestText(w, file)).toContain('unclear: depends')
+    const refused = admit(w, file)
+    expect(refused).toEqual({ status: 'refused', why: '#82 depends on #79, which the bus holds no card for, so it would wait for ever; admit #79 first, or take #79 out of its depends' })
+    expect(printed(refused).exit).toBe(INTAKE_EXIT.refused)
+    expect(admittedEvents(w)).toBe(0)
+
+    expect(admit(w, file, { cardStates: undefined })).toMatchObject({ status: 'openChoices', card: { unclear: [{ field: 'depends' }] }, open: [expect.stringContaining('depends — \'#79\'')] })
+    expect(admittedEvents(w)).toBe(0)
     expect(payloadsOf(w, 'card.waiting')).toEqual([])
+  })
+
+  it('an amend that adds a depends the bus does not hold is refused, and one that keeps an old one is admitted', () => {
+    const w = world()
+    const kept = WAITING.replace('depends #80', 'depends #79')
+    const file = park(w, 82, kept)
+    expect(admit(w, file, { admissions: recorded(WAITING.replace('depends #80', 'depends —'), { bodySha: 'an earlier body' }) })).toMatchObject({ status: 'refused', why: expect.stringContaining('#82 depends on #79') })
+    expect(admittedEvents(w)).toBe(0)
+    expect(admit(w, file, { events: undefined, admissions: recorded(kept, { bodySha: 'an earlier body' }) }).status).toBe('admitted')
   })
 
   it('a dry run of a first admission with an unmerged depends writes nothing', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const file = park(w, 82, WAITING)
     const before = readFileSync(file, 'utf8')
     const dry = admit(w, file, { dryRun: true })
@@ -451,7 +497,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const candidates = (): number[] => {
       const db = openBus(busOf(w))
       try {
-        return launchCandidates(db, () => false).map(candidate => candidate.cardId)
+        return launchCandidates(LAUNCH_BUS.launches(db), () => false, Date.now).map(candidate => candidate.cardId)
       }
       finally {
         db.close()
@@ -473,6 +519,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const w = world()
     park(w, 80, CLEAN)
     park(w, 90, CLEAN.replace('#80 clean-card', '#90 board-card'))
+    queuedInBus(w, '80')
     const file = park(w, 83, STALE_WAITING, 'scripts/board/run.ts')
     mergedSeventy(w)
     const dry = admit(w, file, { dryRun: true })
@@ -484,6 +531,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
 
   it('a stale --confirm admits nothing', () => {
     const w = world()
+    park(w, 90, CLEAN.replace('#80 clean-card', '#90 board-card'))
     const file = park(w, 81, STALE, 'scripts/board/run.ts')
     mergedSeventy(w)
     const held = admit(w, file, { confirm: 'not-the-token' })
@@ -591,12 +639,14 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const w = world()
     const file = park(w, 80, CLEAN, 'scripts/board/run.ts, src/nowhere.ts')
     const result = admit(w, file, { autoConfirm: true })
-    expect(result.status).toBe('admitted')
-    const text = latestText(w, file)
+    const text = result.status === 'openChoices' ? result.card.text : ''
     expect(text).toContain('touches: src/board/run.ts, src/nowhere.ts\n')
     expect(text).toContain('who: shift\n')
     expect(text).toContain('corrected: touches — scripts/board/run.ts → src/board/run.ts')
     expect(text).toContain(`unclear: touches — 'src/nowhere.ts' does not exist`)
+    expect(admittedEvents(w)).toBe(0)
+    park(w, 80, CLEAN, 'scripts/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
     expect(admittedPayloads(w)[0]).toMatchObject({ confirmation: 'auto', source: 'admit' })
   })
 
@@ -677,8 +727,8 @@ describe('construct intake --admit holds an amend that lowers an admitted witnes
     writeFileSync(decisionsOf(w), `# Owner decisions\n\n- D-7 · 2026-10-13 — ${text} · card #${cardId} · decisions:add\n`)
     const db = openBus(busOf(w))
     try {
-      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [cardId] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [cardId] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()
@@ -696,7 +746,7 @@ describe('construct intake --admit holds an amend that lowers an admitted witnes
     expect(exit).toBe(INTAKE_EXIT.waiting)
     expect(lines.join('\n')).toContain(downgradeAction(80, ACCEPTANCE, [ACCEPTANCE]))
     expect(admittedEvents(w)).toBe(1)
-    expect(ownerWaits(w)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', text: 'разрешить понижение свидетеля #80 W1', card_id: 80, state: 'open', answer: null }])
+    expect(ownerWaits(w)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', text: `card #80 weakens its witness W1; old: ${ACCEPTANCE}; new: ${INVARIANT}`, card_id: 80, state: 'open', answer: null }])
     expect(admitThroughBus(w, file, { decisions: heldIn(decisionsOf(w)) }).status).toBe('ownerWait')
     expect(ownerWaits(w)).toHaveLength(1)
   })
@@ -930,8 +980,8 @@ describe('construct intake --admit reads the witness fields', () => {
     writeFileSync(decisionsOf(w), `# Owner decisions\n\n- D-7 · 2026-10-13 — ${text} · card #80 · decisions:add\n`)
     const db = openBus(busOf(w))
     try {
-      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [80] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [80] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(db.prepare('SELECT state, answer FROM owner_waits').all()).toMatchObject([{ state: 'open', answer: null }])
     }
     finally {
@@ -998,8 +1048,8 @@ describe('construct intake --admit reads the witness fields', () => {
     const backfilled = park(w, 82, CLEAN.replace('#80', '#82'), 'src/board/**', prose)
     expect(admitThroughBus(w, backfilled, { decisions: heldIn(decisionsOf(w)) })).toMatchObject({ status: 'admitted', source: 'admit' })
     const db2 = openBus(busOf(w))
-    reduce(db2, 'pending', busProjections())
-    const backfill = backfillWitnessFields(db2, '2026-11-04T12:00:00.000Z').backfill
+    reduce(db2, 'pending', projectionsOnTheFake())
+    const backfill = backfillWitnessFields(cardBodyRepositoryOf(db2, { ...INTAKE.bus, ofPr: () => [] }), '2026-11-04T12:00:00.000Z').backfill
     const shownBefore = witnessFieldsOfCard({ id: 82, witnessFields: [], runs: [], text: latestText(w, backfilled) }, backfill)
     expect(shownBefore).toMatchObject({ witnesses: [{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/board/run.test.ts', test: 'the board runs' }], runs: ['tests/board/**'] })
     const backfilledExport = runExport({ card: '#82', admissions: busCardAdmissions(db2) })
@@ -1155,6 +1205,7 @@ describe('construct intake --admit reports ok only once its card.admitted is in 
   it('a lost admission writes no card.waiting beside it', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const written: string[] = []
     const result = admit(w, park(w, 82, WAITING), { events: event => written.push(event.type), autoConfirm: true })
     expect(result.status).toBe('refused')
@@ -1184,8 +1235,8 @@ describe('construct intake --admit reports ok only once its card.admitted is in 
     })
     const previousExit = process.exitCode
     try {
-      recordDecision(db, { ts: NOW.toISOString(), decisionId: 7, text: '[owner] admit the card', cards: [80] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: NOW.toISOString(), decisionId: 7, text: '[owner] admit the card', cards: [80] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
       await runBusIntake(db, ['--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking], 's1')
       expect(process.exitCode ?? 0).toBe(0)
     }
@@ -1262,15 +1313,14 @@ describe('construct intake --admit and the creates line', () => {
     mkdirSync(w.parking, { recursive: true })
     const file = path.join(w.parking, '80.md')
     writeFileSync(file, `card: ${CLEAN}\nbranch: feat/card-80\ntouches: src/board/fresh.ts\ncreates: src/board/fresh.ts (bogus)\ncontinue: stop\nwho: shift\n\nDo the thing.\n`)
-    admit(w, file)
-    expect(latestText(w, file)).toContain(`unclear: creates — creates entry 'src/board/fresh.ts (bogus)' names kind 'bogus', not one of ghosts, plain`)
+    const held = admit(w, file)
+    expect(held.status === 'openChoices' ? held.open : []).toContain(`creates — creates entry 'src/board/fresh.ts (bogus)' names kind 'bogus', not one of ghosts, plain`)
   })
 
   it('a parked card without a creates line parses as before', () => {
     const w = world()
     const file = park(w, 80, CLEAN, 'src/board/fresh.ts')
-    expect(admit(w, file).status).toBe('admitted')
-    expect(latestText(w, file)).toContain('unclear: touches')
+    expect(admit(w, file)).toMatchObject({ status: 'openChoices', card: { unclear: [{ field: 'touches' }] } })
   })
 })
 
@@ -1289,27 +1339,29 @@ describe('construct intake --admit across the folders of the parking', () => {
     parkIn(w, 'later', 43, '#43 other [implement/runner/S/cheap/owner] · depends — · blocks —')
     const line = '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks #43'
     const file = parkIn(w, 'notes', 58, line)
+    queuedInBus(w, '53')
     expect(admit(w, file)).toMatchObject({ status: 'admitted', card: { line, unclear: [] } })
     expect(payloadsOf(w, 'card.waiting')).toEqual([{ depends: [53], code: 'depends', detail: expect.stringContaining('the bus lifts it by') }])
     expect(latestText(w, file)).not.toContain('unclear:')
   })
 
-  it('a depends on a card parked under another parking root stays unclear', () => {
+  it('a depends on a card parked under another parking root stays unclear when no bus is wired', () => {
     const w = world()
     parkIn(w, 'later', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
     const file = parkIn(w, 'notes', 58, '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks —')
-    const result = admit(w, file, { parkingRoot: path.join(w.root, 'elsewhere') })
-    expect(result).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
-    expect(latestText(w, file)).toContain('unclear: depends')
+    const result = admit(w, file, { parkingRoot: path.join(w.root, 'elsewhere'), cardStates: undefined })
+    expect(result).toMatchObject({ status: 'openChoices', card: { unclear: [{ field: 'depends' }] } })
+    expect(admittedEvents(w)).toBe(0)
   })
 
   it('a card sliced through the bus carries no lane and lays no lane directory in the parking', () => {
     const w = world()
     mkdirSync(path.join(w.repo, 'src', 'atlas'), { recursive: true })
     writeFileSync(path.join(w.repo, 'src', 'atlas', 'map.ts'), '')
+    mkdirSync(path.join(w.repo, '.changeset'))
     const card = (name: string, touches: string[]): Record<string, unknown> => ({ name, kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches, task: `Do the thing in ${name}.`, witnesses: ['`pnpm run quality` is green'] })
     const draft = path.join(w.root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [card('board-run', ['src/board/run.ts', '.changeset/**']), card('atlas-map', ['src/atlas/map.ts', '.changeset/**']), card('board-all', ['src/board/**'])] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card('board-run', ['src/board/run.ts', '.changeset/**']), card('atlas-map', ['src/atlas/map.ts', '.changeset/**']), card('board-all', ['src/board/**'])] }))
     const db = openBus(busOf(w))
     const result = (() => {
       try {
@@ -1366,7 +1418,7 @@ describe('construct intake --admit through the CLI entry', () => {
     })
     const previousExit = process.exitCode
     try {
-      await runCommand(createMain(), { rawArgs: ['intake', '--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking, ...extra] })
+      await runCommand(createMain(() => BOARD_PAGE_BUS.board), { rawArgs: ['intake', '--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking, ...extra] })
       return { exit: process.exitCode, output: written.join('') }
     }
     finally {
@@ -1425,19 +1477,100 @@ describe('admission settles the touches before launch', () => {
     return result.card.text
   }
 
-  it('widens the touches with a file beside a touched file that imports it, as a correction', () => {
+  function withHelper(w: World): void {
+    mkdirSync(path.join(w.repo, 'tests'), { recursive: true })
+    writeFileSync(path.join(w.repo, 'tests', 'board-run.test.ts'), 'import { run } from \'../src/board/run.js\'\nimport { bench } from \'./board-helper.js\'\n')
+    writeFileSync(path.join(w.repo, 'tests', 'board-helper.ts'), 'export const bench = 1\n')
+  }
+
+  function touchesOf(text: string): string {
+    return text.split('\n').find(line => line.startsWith('touches: '))!
+  }
+
+  it('adds neither a file beside a touched file that imports it nor a helper of a covering test', () => {
     const w = world()
     withImporter(w)
+    withHelper(w)
     const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts'))
-    expect(dryRunText(result)).toContain('touches: src/board/run.ts, src/board/view.ts\n')
-    expect(result.status === 'dryRun' ? result.card.corrections : []).toContainEqual({ field: 'touches', was: '(absent)', now: 'src/board/view.ts', reason: IMPORTER_REASON })
+    expect(dryRunText(result)).toContain('touches: src/board/run.ts\n')
+    expect(result.status === 'dryRun' ? result.card.corrections : null).toEqual([])
   })
 
   it('holds a widened card for a person when nobody confirmed the corrections', () => {
     const w = world()
     withImporter(w)
-    expect(settle(w, park(w, 80, CLEAN, 'src/board/run.ts'), { dryRun: false, autoConfirm: false }).status).toBe('awaiting')
+    expect(settle(w, park(w, 80, CLEAN, 'src/board/run.ts', 'Move the reads onto src/board/view.ts.'), { dryRun: false, autoConfirm: false }).status).toBe('awaiting')
   })
+
+  it('two amends in a row with no new file leave the touches as they were', () => {
+    const w = world()
+    withImporter(w)
+    withHelper(w)
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    expect(touchesOf(first)).toBe('touches: src/board/run.ts')
+    for (const round of [1, 2]) {
+      const amended = admit(w, file, { autoConfirm: true, source: AMEND_SOURCE, body: `${latestText(w, file)}Round ${round}.\n` })
+      expect(amended.status).toBe('admitted')
+      expect(touchesOf(admittedCardText(amended))).toBe('touches: src/board/run.ts')
+      expect(admittedCardText(amended)).not.toContain('corrected: ')
+    }
+  })
+
+  it('a second admission of a card swollen with importers and test helpers keeps only the paths written into it', () => {
+    const w = world()
+    withImporter(w)
+    withHelper(w)
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const swollen = [
+      first.replace('touches: src/board/run.ts\n', 'touches: src/board/run.ts, src/board/view.ts, tests/board-helper.ts\n'),
+      `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`,
+      `corrected: touches — (absent) → tests/board-helper.ts — ${TEST_SUPPORT_REASON}`,
+      '',
+    ].join('\n')
+    const again = admit(w, file, { autoConfirm: true, source: AMEND_SOURCE, body: swollen })
+    expect(again.status).toBe('admitted')
+    expect(admittedCardText(again)).toBe(first)
+    expect(again.status === 'admitted' ? again.card.corrections : null).toEqual([])
+  })
+
+  it('a second admission of a swollen card names no retired path as shared with the live card that touches it', () => {
+    const w = world()
+    withImporter(w)
+    parkLive(w, 95, 'src/board/run.ts, src/board/view.ts')
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const swollen = `${first.replace('touches: src/board/run.ts\n', 'touches: src/board/run.ts, src/board/view.ts\n')}corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}\n`
+    const again = admit(w, file, { autoConfirm: true, source: AMEND_SOURCE, body: swollen })
+    expect(again.status).toBe('admitted')
+    expect(admittedCardText(again)).toBe(first)
+    expect(admittedCardText(again)).toContain(sharedNote('src/board/run.ts', '#95'))
+    expect(JSON.stringify(admittedPayloads(w).at(-1))).not.toContain('src/board/view.ts')
+  })
+
+  it('a second admission keeps a touch whose retired widening line is only quoted', () => {
+    const w = world()
+    withImporter(w)
+    const quoted = `A person quotes corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts, src/board/view.ts', `Do the thing.\n${quoted}`))
+    expect(touchesOf(dryRunText(result))).toBe('touches: src/board/run.ts, src/board/view.ts')
+    expect(dryRunText(result)).toContain(`${quoted}\n`)
+  })
+
+  for (const [ending, end] of [['a trailing space', ' '], ['a carriage return', '\r']]) {
+    it(`a retired widening line that ends the body with ${ending} is no whole line: its path and the line stay`, () => {
+      const w = world()
+      withImporter(w)
+      const resembling = `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}${end}`
+      const text = dryRunText(settle(w, park(w, 80, CLEAN, 'src/board/run.ts, src/board/view.ts', `Do the thing.\n${resembling}`)))
+      expect(touchesOf(text)).toBe('touches: src/board/run.ts, src/board/view.ts')
+      expect(text).toContain(`${resembling}\n`)
+    })
+  }
 
   it('refuses a first admission whose touches cross the seam, and names the cut', () => {
     const w = world()
@@ -1462,6 +1595,71 @@ describe('admission settles the touches before launch', () => {
     expect(result.status).toBe('admitted')
     expect(admittedPayloads(w).at(-1)).toMatchObject({ card: CLEAN, confirmation: 'none' })
     expect(latestText(w, path.join(w.parking, '80.md'))).toContain(`shared with #95: ${SHARED_REASON}`)
+  })
+
+  function sharedNote(file: string, cards: string): string {
+    return `corrected: touches — ${file} → ${file} — shared with ${cards}: ${SHARED_REASON}`
+  }
+
+  function parkLive(w: World, id: number, touches: string): void {
+    expect(admit(w, park(w, id, `#${id} live-card [implement/runner/S/cheap/owner] · depends — · blocks —`, touches), { autoConfirm: true }).status).toBe('admitted')
+    w.cards.set(String(id), 'queued')
+  }
+
+  it('an amend replaces the shared notes of the earlier admission instead of adding a second set', () => {
+    const w = world()
+    withImporter(w)
+    parkLive(w, 95, 'src/board/run.ts')
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const shared = (cards: string): string => sharedNote('src/board/run.ts', cards)
+    expect(first.endsWith(`Do the thing.\n\n${shared('#95')}\n`)).toBe(true)
+    expect(admit(w, file, { autoConfirm: true, body: first }).status).toBe('alreadyAdmitted')
+
+    parkLive(w, 96, 'src/board/run.ts')
+    const amended = admit(w, file, { autoConfirm: true, body: first })
+    expect(amended.status).toBe('admitted')
+    expect(admittedCardText(amended)).toBe(first.replaceAll('shared with #95:', 'shared with #95, #96:'))
+
+    w.cards.set('95', 'merged')
+    w.cards.set('96', 'merged')
+    const alone = admit(w, file, { autoConfirm: true, body: `${latestText(w, file)}\n${shared('#95')}\n` })
+    expect(admittedCardText(alone)).toBe(first.replace(`\n\n${shared('#95')}\n`, '\n'))
+  })
+
+  it('an amend removes no line that only resembles a shared note', () => {
+    const w = world()
+    const note = sharedNote('src/board/run.ts', '#95')
+    const written = [
+      `A person quotes ${note}`,
+      `${note} and adds a word`,
+      `corrected: touches — src/board/old.ts → src/board/run.ts — shared with #95: ${SHARED_REASON}`,
+      'corrected: touches — src/board/run.ts → src/board/run.ts — shared with #95: a person keeps it',
+    ]
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts', ['Do the thing.', ...written, note, 'The last word.'].join('\n')))
+    expect(dryRunText(result).endsWith(`\n\n${['Do the thing.', ...written, 'The last word.'].join('\n')}\n`)).toBe(true)
+  })
+
+  it('a shared test helper stays in the corrections of the event and out of the body', () => {
+    const w = world()
+    const helper = 'scripts/tests/board/bench.ts'
+    writeFileSync(path.join(w.repo, helper), '')
+    parkLive(w, 95, `src/board/run.ts, ${helper}`)
+    const file = park(w, 80, CLEAN, `src/board/run.ts, ${helper}`)
+    const result = admit(w, file)
+    expect(result.status).toBe('admitted')
+    expect(printed(result).lines.join('\n')).toContain(sharedNote(helper, '#95'))
+    expect(JSON.stringify(admittedPayloads(w).at(-1)?.corrections)).toContain(`${helper} → ${helper} — shared with #95: ${SHARED_REASON}`)
+    const body = latestText(w, file)
+    expect(body).toContain(`${sharedNote('src/board/run.ts', '#95')}\n`)
+    expect(body).not.toContain(`corrected: touches — ${helper}`)
+  })
+
+  it('a correction that moves a touch under a test root stays in the body', () => {
+    const w = world()
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.test.ts'))
+    expect(dryRunText(result)).toContain('corrected: touches — src/board/run.test.ts → scripts/tests/board/run.test.ts — ')
   })
 
   it('leaves an amend whose touches cross the seam to the window that chose them', () => {

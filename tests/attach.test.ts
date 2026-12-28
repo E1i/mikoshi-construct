@@ -20,7 +20,7 @@ import { IGNORED_ENTRIES } from '../src/detect/ignored-entries.js'
 import { planMaterialize } from '../src/materialize/plan.js'
 import { ATTACH_CARRIERS, ATTACH_GUARD, ATTACH_WINDOW_HOOKS, getPreset, groupsFor } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 import { useIsolatedHome } from './isolated-home.js'
@@ -91,6 +91,7 @@ const MONOREPO_VARS = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: VERSION,
+  webPackages: '',
 }
 
 describe('a0 control: init on the same fixture changes tracked files', () => {
@@ -416,6 +417,7 @@ describe('a carrier path that appears after the collision check is never overwri
       projectName: () => Promise.resolve(undefined),
       review: () => Promise.resolve(undefined),
       lanes: () => Promise.resolve(3),
+      mutations: () => Promise.resolve('off'),
       harnessCommand: () => Promise.resolve(HARNESS),
       confirm: () => {
         mkdirSync(path.dirname(path.join(dir, target)), { recursive: true })
@@ -652,6 +654,7 @@ describe('the commit guard: attach installs one entry in the untracked settings 
       projectName: () => Promise.resolve(undefined),
       review: () => Promise.resolve(undefined),
       lanes: () => Promise.resolve(3),
+      mutations: () => Promise.resolve('off'),
       harnessCommand: () => Promise.resolve(HARNESS),
       confirm: () => {
         writeSettings(dir, '{ nope')
@@ -664,7 +667,7 @@ describe('the commit guard: attach installs one entry in the untracked settings 
 
     expect(result.status).toBe('refused')
     expect(result.refusal).toBe('settings-unreadable')
-    expect(result.rolledBack).toHaveLength(24)
+    expect(result.rolledBack).toHaveLength(25)
     expect(listing(dir)).toEqual([...before, '.claude/', SETTINGS_FILE].sort())
     expect(readFileSync(path.join(dir, SETTINGS_FILE), 'utf8')).toBe('{ nope')
     expect(existsSync(path.join(dir, '.construct'))).toBe(false)
@@ -697,6 +700,7 @@ function racingPrompter(beforeConfirm: () => void): Prompter {
     projectName: () => Promise.resolve(undefined),
     review: () => Promise.resolve(undefined),
     lanes: () => Promise.resolve(3),
+    mutations: () => Promise.resolve('off'),
     harnessCommand: () => Promise.resolve(HARNESS),
     confirm: () => {
       beforeConfirm()

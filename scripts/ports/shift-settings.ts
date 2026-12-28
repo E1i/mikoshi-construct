@@ -3,9 +3,10 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/commands/attach/daemon-commands.js'
+import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../src/client-record.js'
+import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/materialize/daemon-commands.js'
 import { isJsonObject } from '../../src/materialize/strategies.js'
-import { LISTING_COMMAND } from '../core/process-listing.js'
+import { LISTING_COMMAND } from '../core/ports/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
 import { WIDE_VITEST_HOOKS } from './wide-vitest-guard.js'
 
@@ -13,9 +14,7 @@ const SANDBOX_UID = process.getuid?.() ?? -1
 
 export const TSX_PIPE_DIRECTORY = `/tmp/claude-${SANDBOX_UID}/tsx-${SANDBOX_UID}`
 
-const TRUSTD_MACH_LOOKUP = 'com.apple.trustd*'
-
-export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: [TRUSTD_MACH_LOOKUP] } } as const
+export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: SANDBOX_MACH_LOOKUPS } } as const
 
 const SESSION_BASH_CAP_MS = String(30 * 60 * 1000)
 
@@ -33,7 +32,7 @@ const PACKAGE_STORE_FILES: ReadonlySet<string> = new Set(['.modules.yaml'])
 
 const PACKAGE_STORE_RECORDS = ['.pnpm', ...PACKAGE_STORE_FILES]
 
-const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache'])
+const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.vitest-cache', '.cache'])
 
 export interface ShiftSettings {
   sandbox: typeof CARD_SESSION_SANDBOX & { excludedCommands?: string[], filesystem?: { allowWrite?: string[], denyWrite?: string[] }, network: { allowedDomains?: string[] } }
@@ -151,7 +150,7 @@ function grantedSandbox(card: number | null, home: string, tree: string): ShiftS
   const grant = grantOf(card)
   const allowWrite = [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree)]
   const networked = grant === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [...grant.domains] } }
-  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], [LISTING_COMMAND]) }
+  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]) }
   const denyWrite = treePackagesOf(tree)
   return { ...sandbox, filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } }
 }

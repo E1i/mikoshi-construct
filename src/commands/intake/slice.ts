@@ -1,7 +1,7 @@
 import type { PastCard } from '../../card/complexity.js'
 import type { Contour, Decision, Kind, Milestone, Size, SliceParent, SliceSources } from '../../card/grammar.js'
 import type { CheckedCard, Correction } from './check.js'
-import type { DraftCard, UnclearField } from './draft.js'
+import type { DraftCard, DraftChoice, UnclearField } from './draft.js'
 import { createdPaths, withinTouches } from '../../../scripts/policy/touch-scope.js'
 import { historyLines, seamLines, splitSignal, volumeLines, volumeSignal } from '../../card/complexity.js'
 import { cardLine, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
@@ -217,6 +217,15 @@ function slicedCard(card: CheckedCard, slice: CardSlice, at: number, dependents:
     witnesses: witnesses.length > 0 ? witnesses : card.witnesses,
     unclear: witnesses.length > 0 ? card.unclear : [...card.unclear, { field: 'witnesses', reason: `no witness of ${card.name} names a test of slice ${at + 1}; every witness of the card is kept until a person narrows them` }],
   }
+}
+
+function nameOf(line: string): string {
+  return line.split(' ')[1]!
+}
+
+export function openChoicesOf(choices: readonly DraftChoice[], cards: readonly Pick<SlicedCard, 'line' | 'unclear'>[]): string[] {
+  const asked = choices.filter(choice => choice.answer === undefined).map(choice => `${choice.question.trim()} — options: ${choice.options.map(option => option.trim()).join(' | ')}`)
+  return [...asked, ...cards.flatMap(card => card.unclear.map(({ field, reason }) => `${nameOf(card.line)}: ${field} — ${reason}`))]
 }
 
 export function cutSlices(cards: readonly CheckedCard[], sliced: readonly SlicedCard[]): CheckedCard[] {

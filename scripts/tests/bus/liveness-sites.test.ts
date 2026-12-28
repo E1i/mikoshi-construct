@@ -58,7 +58,7 @@ describe('only the supervisor judges liveness, and every other ps, pid file and 
   })
 
   it('a declared live-session judge is a site of its file, and a list of sessions is not', () => {
-    for (const spelling of [`export function liveSessionIn(tree: string) {}`, `function isSessionAlive() {}`, `export const sessionLiveness = () => 1`])
+    for (const spelling of [`export function liveSessionIn(tree: string) {}`, `function isSessionAlive() {}`, `export const sessionLiveness = () => 1`, `function markedSessionRuns() {}`, `export const sessionGroupLives = () => 1`])
       expect(livenessSites(new Map([['scripts/bus/session.ts', spelling]])), spelling).toEqual([{ file: 'scripts/bus/session.ts', kind: 'live-session' }])
     for (const unrelated of [`export function liveSessions() {}`, `const ok = liveSessionIn(tree)`])
       expect(livenessSites(new Map([['scripts/bus/session.ts', unrelated]])), unrelated).toEqual([])

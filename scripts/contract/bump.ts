@@ -1,18 +1,20 @@
+import type { Programs } from '../ports/child-process.js'
 import type { BumpLevel } from './declared.js'
 import type { ChangeLevel, SurfaceReading } from './semantic-diff.js'
 import type { Surface } from './surface.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
-import { repositoryRoot } from '../core/built-entry.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
+import { GENERATED_FILES } from '../core/layout/generated-files.js'
+import { outputOf } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { BUMP_LEVELS, declaredLevel, headVersion } from './declared.js'
 import { factoryVerdicts } from './factory-bump.js'
+import { bumpVerdict, conceptsGateAt, factoryAtRef, recordedFactory } from './factory/by-concept.js'
 import { cliArgs, cliEnv, failureLine, tagCli } from './json-samples.js'
 import { isUnbaselined, requiredChange, SECTIONS, unbaselined } from './semantic-diff.js'
 import { reportContractRefusals, SURFACE_VERSION, tagSurfaceReading } from './surface.js'
@@ -21,6 +23,11 @@ const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const SURFACE_FILE = GENERATED_FILES.surface.path
 const FACTORY_FILE = GENERATED_FILES.factory.path
 const UNVERSIONED_SURFACE = 1
+const NO_TAG_REACHED = /No names found|No (?:annotated )?tags can describe/
+
+export const UNCHECKED_EXIT = 3
+
+class Unchecked extends Error {}
 
 export interface RefReading {
   reading: SurfaceReading
@@ -126,18 +133,20 @@ export function generatedFromCode(root: string, tag: string, role: Role, why: st
   }
 }
 
-export const TAG_CLI: TagObserver = {
-  install: worktree => execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: worktree, stdio: ['ignore', 'pipe', 'pipe'] }),
-  run: (worktree) => {
-    const home = mkdtempSync(path.join(tmpdir(), 'construct-run-'))
-    try {
-      execFileSync(process.execPath, cliArgs(tagCli(worktree), ['--help']), { env: cliEnv(home), stdio: ['ignore', 'pipe', 'pipe'] })
-    }
-    finally {
-      rmSync(home, { recursive: true, force: true })
-    }
-  },
-  observe: tagSurfaceReading,
+export function tagObserver(programs?: Programs): TagObserver {
+  return {
+    install: worktree => outputOf('pnpm', ['install', '--frozen-lockfile'], { cwd: worktree }, programs),
+    run: (worktree) => {
+      const home = mkdtempSync(path.join(tmpdir(), 'construct-run-'))
+      try {
+        outputOf(process.execPath, cliArgs(tagCli(worktree), ['--help']), { env: cliEnv(home) }, programs)
+      }
+      finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    },
+    observe: worktree => tagSurfaceReading(worktree, programs),
+  }
 }
 
 export function requiredLevel(change: ChangeLevel, version: string): BumpLevel {
@@ -154,7 +163,24 @@ export function isWeaker(declared: BumpLevel, required: BumpLevel): boolean {
 }
 
 function readingAt(root: string, ref: string, role: Role): RefReading {
-  return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, why => generatedFromCode(root, ref, role, why, TAG_CLI))
+  return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, why => generatedFromCode(root, ref, role, why, tagObserver()))
+}
+
+function recordedReadingAt(root: string, ref: string, role: Role): RefReading {
+  return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, (why) => {
+    throw new Unchecked(`${why}, so its code has to be checked out and installed`)
+  })
+}
+
+function reachedTag(root: string): string {
+  try {
+    return baseTag(root)
+  }
+  catch (error) {
+    if (NO_TAG_REACHED.test(String(error)))
+      throw new Unchecked('the tree reaches no release tag')
+    throw error
+  }
 }
 
 function requiredLines(tag: string, reading: RefReading, head: SurfaceReading, version: string): { required: BumpLevel, lines: string[] } {
@@ -175,39 +201,54 @@ function runPair(root: string, baseRef: string, headRef: string): number {
   const version = (JSON.parse(gitShow(root, headRef, 'package.json')) as { version: string }).version
   const base = readingAt(root, baseRef, 'base')
   const { lines } = requiredLines(baseRef, base, head.reading, version)
-  const factory = factoryGate(baseRef, recordAt(root, baseRef, FACTORY_FILE), recordAt(root, headRef, FACTORY_FILE))
+  const factory = factoryGate(baseRef, factoryAtRef(processGit, root, baseRef), factoryAtRef(processGit, root, headRef))
   const report = reportGate(baseRef, base.reading, head.reading)
   console.warn([...lines, `head ${headRef}: ${head.note}`, `head ${headRef}: the declared level is not compared for an explicit --base/--head pair`, ...factory.lines, ...report.lines].join('\n'))
   return 0
 }
 
-function run(root: string): number {
-  const tag = baseTag(root)
+function run(root: string, baseReadingAt: typeof readingAt): number {
+  const tag = reachedTag(root)
   const head = JSON.parse(readFileSync(path.join(root, SURFACE_FILE), 'utf8')) as Surface
-  const base = readingAt(root, tag, 'base')
+  const base = baseReadingAt(root, tag, 'base')
   const { required, lines } = requiredLines(tag, base, head, headVersion(root))
   const declared = declaredLevel(root, tag)
   lines.splice(2, 0, `declared: ${declared}`)
-  const factory = factoryGate(tag, recordAt(root, tag, FACTORY_FILE), JSON.parse(readFileSync(path.join(root, FACTORY_FILE), 'utf8')) as unknown)
+  const factory = factoryGate(tag, factoryAtRef(processGit, root, tag), recordedFactory(root))
   const reportContract = reportGate(tag, base.reading, head)
-  const weaker = isWeaker(declared, required)
-  const report = [...lines, ...(weaker ? [`declared ${declared} is weaker than required ${required}: add a changeset of level ${required} for mikoshi-construct`] : []), ...factory.lines, ...reportContract.lines].join('\n')
-  if (weaker || factory.red || reportContract.red) {
-    console.error(report)
-    return 1
+  const verdict = bumpVerdict({ lines, weaker: weakerLine(declared, required), factory, concepts: conceptsGateAt(root), reportContract })
+  if (verdict.exit !== 0) {
+    console.error(verdict.report)
+    return verdict.exit
   }
-  console.warn(report)
+  console.warn(verdict.report)
   return 0
 }
 
-function main(): number {
-  const { values } = parseArgs({ options: { base: { type: 'string' }, head: { type: 'string' } } })
+function weakerLine(declared: BumpLevel, required: BumpLevel): string | null {
+  return isWeaker(declared, required) ? `declared ${declared} is weaker than required ${required}: add a changeset of level ${required} for mikoshi-construct` : null
+}
+
+function checkedOrUnchecked(check: () => number): number {
+  try {
+    return check()
+  }
+  catch (error) {
+    if (!(error instanceof Unchecked))
+      throw error
+    console.error(error.message)
+    return UNCHECKED_EXIT
+  }
+}
+
+export function bump(args: string[], root = REPO_ROOT): number {
+  const { values } = parseArgs({ args, options: { 'base': { type: 'string' }, 'head': { type: 'string' }, 'recorded-base': { type: 'boolean' } } })
   if (values.base == null && values.head == null)
-    return run(REPO_ROOT)
+    return checkedOrUnchecked(() => run(root, values['recorded-base'] === true ? recordedReadingAt : readingAt))
   if (values.base == null || values.head == null)
     throw new Error('--base and --head go together: give both or neither')
-  return runPair(REPO_ROOT, values.base, values.head)
+  return runPair(root, values.base, values.head)
 }
 
 if (process.argv[1]?.endsWith('bump.ts'))
-  process.exit(main())
+  process.exit(bump(process.argv.slice(2)))

@@ -8,12 +8,19 @@ import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, commandMayWrite, DescendantWatch, GIT_TREE_TOOLS, HEAD_MOVED, missedBeatLine, mutatedPaths, osDescendants, PREPARED_TREE_LINE, realReviewStart, ReviewFailed, reviewOf, reviewPrompt, reviewSession, ReviewTrees, unreadableDescendantsLine } from '../../nodes/review/reviewer.js'
+import { PREPARED_TREE_LINE, reviewPrompt, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/review-prompt.js'
+import { reviewOf } from '../../nodes/review/review-record.js'
+import { DescendantWatch, osDescendants, reviewSession, unreadableDescendantsLine } from '../../nodes/review/review-session.js'
+import { GIT_TREE_TOOLS, HEAD_MOVED, mutatedPaths, ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer, commandMayWrite, missedBeatLine, ReviewFailed } from '../../nodes/review/reviewer.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { headlessInvocation } from '../../ports/session.js'
+import { factoryText } from '../../ports/repository-text.js'
+import { clientInvocation } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 import { sha } from './github-fake.js'
+import { reviewStartOnTheFake } from './review-detection.js'
 
 const lease = { taskKey: `review:1050:950:${sha('a')}`, queue: 'review' as const, cardId: 1050, pr: 950, head: sha('a'), leaseGen: 1, actor: 'worker:review:w' }
 const full = fullReview('a fixed plan')
@@ -33,8 +40,8 @@ describe('reviewer', () => {
   })
 
   it('a review file without a verdict word or a findings list is refused', () => {
-    expect(() => reviewOf('{"verdict":"approve","findings":[]}', 's-1')).toThrow(/names no verdict/)
-    expect(() => reviewOf('{"verdict":"pass"}', 's-1')).toThrow(/no findings list/)
+    expect(() => reviewOf('{"verdict":"approve","findings":[]}', 's-1')).toThrow(/verdict: expected one of "pass", "changes"/)
+    expect(() => reviewOf('{"verdict":"pass"}', 's-1')).toThrow(/findings: missing/)
   })
 
   it('the prompt names the task, the pull request, its tree, its head and the verdict file', () => {
@@ -46,7 +53,7 @@ describe('reviewer', () => {
 
   it('the prompt of the first full review asks for every finding of the pass in one verdict, not in portions', () => {
     const prompt = reviewPrompt(lease, full, '/tmp/t', '/tmp/v.json')
-    expect(prompt).toContain('Walk every mutation over the changed lines and report every finding of this pass in one verdict, not in portions.')
+    expect(prompt).toContain('Read every changed line and report every finding of this pass in one verdict, not in portions.')
   })
 
   it('the prompt of a first diff review reads only since..head against the card, its witnesses and touches, and makes each touch finding a finding', () => {
@@ -67,8 +74,33 @@ describe('reviewer', () => {
     expect(prompt).toContain('report every finding of this pass in one verdict, not in portions')
   })
 
+  it('a visual review is told to read the shots and the diff, to run nothing and to write the same verdict file, and its session is given the folder of the shots', () => {
+    const shots = '/trees/1050/.construct/browser/run'
+    const visual = { adapter: 'sample', shots }
+    const first = { depth: 'diff' as const, round: 'first' as const, why: 'visual', since: sha('c'), touchFindings: ['server/pay.ts is outside the touches'], touchNotes: [] }
+    const prompt = reviewPrompt(lease, { ...first, visual }, '/tmp/t', '/tmp/v.json')
+    expect(prompt).toContain(`Read every before and after shot in ${shots}`)
+    expect(prompt).toContain(`${sha('c')}..${sha('a')}`)
+    expect(prompt).toContain('Report as a finding of this review: server/pay.ts is outside the touches')
+    expect(prompt).toContain(VISUAL_RUNS_LINE)
+    expect(prompt).not.toContain(WITNESS_RUNS_LINE)
+    expect(prompt).toContain('writing /tmp/v.json as JSON')
+    expect(reviewSession('/repo', '/reviews', 's-1', lease, { ...first, visual }, {}).addDirs).toEqual(['/reviews', shots])
+
+    const again = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('b'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
+    expect(again).toContain(`Read every before and after shot in ${shots}`)
+    expect(again).toContain('Earlier finding: the field is cut')
+    expect(again).toContain('a new finding on code the change neither touches nor affects, which the first pass already read, is not allowed')
+    expect(again).not.toContain('Report no new finding against the code')
+    const unchanged = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('a'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
+    expect(unchanged).toContain('Report no new finding against the code')
+
+    expect(reviewPrompt(lease, first, '/tmp/t', '/tmp/v.json')).toContain(WITNESS_RUNS_LINE)
+    expect(reviewSession('/repo', '/reviews', 's-1', lease, first, {}).addDirs).toEqual(['/reviews'])
+  })
+
   it('the review session starts in the worker repository, never in the tree of the pull request it reviews', () => {
-    const params = reviewSession('/repo', '/reviews', 's-1', lease, full)
+    const params = reviewSession('/repo', '/reviews', 's-1', lease, full, {})
     expect(params.cwd).toBe('/repo')
     expect(params.tree).toBe('/reviews/s-1')
     expect(params.cwd).not.toBe(params.tree)
@@ -88,7 +120,7 @@ describe('reviewer', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'bus-reviewer-ceiling-'))
     try {
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      const failed = await claudeReviewer(claudeClient, trees, async (spawned) => {
+      const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async (spawned) => {
         throw new Error(`the session ${spawned.sessionId} could not start`)
       })(lease, full).catch((error: unknown) => error)
       expect(failed).toBeInstanceOf(ReviewFailed)
@@ -133,7 +165,7 @@ describe('reviewer', () => {
       const locked = (): void => {
         throw new Error('database is locked')
       }
-      const review = await claudeReviewer(claudeClient, trees, working, locked, BEAT_MS, () => null, { ...realReviewStart(), descendants: osDescendants(new InMemoryProcessTable({})) })(lease, full)
+      const review = await claudeReviewer(claudeClient, trees, { ...reviewStartOnTheFake(), descendants: osDescendants(new InMemoryProcessTable({})) }, working, locked, BEAT_MS)(lease, full)
       expect(review.verdict).toBe('pass')
       expect(said.mock.calls.map(call => call[0])).toEqual([missedBeatLine(review.session, new Error('database is locked'))])
       expect(missedBeatLine('s-1', new Error('database is locked'))).toBe('[bus:review] the heartbeat of review session s-1 was not recorded, the review goes on: database is locked')
@@ -170,7 +202,7 @@ describe('reviewer', () => {
         return 0
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      const review = await claudeReviewer(claudeClient, trees, working, (beaten, session) => beats.push(`${beaten.taskKey} ${session}`), BEAT_MS)(lease, full)
+      const review = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), working, (beaten, session) => beats.push(`${beaten.taskKey} ${session}`), BEAT_MS)(lease, full)
       expect(beatsAt).toEqual([0, 1, 1, 2, 2])
       expect(beats).toEqual([`${lease.taskKey} ${review.session}`, `${lease.taskKey} ${review.session}`])
     }
@@ -192,7 +224,7 @@ describe('reviewer', () => {
         return 0
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      expect(await claudeReviewer(claudeClient, trees, running)(lease, full)).toMatchObject({ verdict: 'pass', model: 'claude-haiku-5-5' })
+      expect(await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), running)(lease, full)).toMatchObject({ verdict: 'pass', model: 'claude-haiku-5-5' })
       expect(spawned.map(params => params.model)).toEqual(['claude-sonnet-5-5'])
     }
     finally {
@@ -216,13 +248,13 @@ describe('reviewer', () => {
       }
 
       const trees = new ReviewTrees('/repo', dir, { git, worktrees: () => [], ...cleanTree })
-      const review = await claudeReviewer(claudeClient, trees, passing)(lease, full)
+      const review = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), passing)(lease, full)
       expect(review).toMatchObject({ verdict: 'pass', findings: [] })
       expect(given).toContain(`[review:${lease.taskKey}]`)
-      expect(review.input).toEqual({ prompt: given })
+      expect(review.input).toEqual({ prompt: given, stamp: roleStampOf('review', factoryText) })
       expect(review.tree!.path.startsWith(`${dir}/`)).toBe(true)
       expect(review.tree!.release()).toBe('fatal: the tree is locked')
-      const failed = await claudeReviewer(claudeClient, trees, async () => 1)(lease, full).catch((error: unknown) => error)
+      const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async () => 1)(lease, full).catch((error: unknown) => error)
       expect(failed).toMatchObject({ message: expect.stringMatching(/exited 1/) })
       expect((failed as { held: { release: () => string | null } }).held.release()).toBe('fatal: the tree is locked')
     }
@@ -257,7 +289,7 @@ describe('reviewer', () => {
       const spawned: string[] = []
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [' M a.txt'] }) })
 
-      await expect(claudeReviewer(claudeClient, trees, async (params) => {
+      await expect(claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async (params) => {
         spawned.push(params.sessionId)
         return 0
       })(lease, full)).rejects.toThrow(/not clean before the review: {2}M a\.txt/)
@@ -292,7 +324,7 @@ describe('reviewer', () => {
       const run = async (stdout: string): Promise<unknown> => {
         let states = 0
         const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: states++ === 0 ? [] : [' D a.txt', ' D b.txt'] }) })
-        return claudeReviewer(claudeClient, trees, async (params) => {
+        return claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async (params) => {
           writeFileSync(params.stdoutPath, stdout)
           writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
           return 0
@@ -373,7 +405,7 @@ describe('reviewer', () => {
         worktrees: () => [],
         ...cleanTree,
       })
-      const failed = await claudeReviewer(claudeClient, trees, async () => 0)(lease, full).catch((error: unknown) => error)
+      const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async () => 0)(lease, full).catch((error: unknown) => error)
 
       expect(failed).toBeInstanceOf(Error)
       expect(failed).not.toBeInstanceOf(ReviewFailed)
@@ -405,7 +437,7 @@ describe('reviewer', () => {
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
 
-      await claudeReviewer(claudeClient, trees, passing, () => {}, 50, (pr) => {
+      await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), passing, () => {}, 50, (pr) => {
         asked.push(pr)
         return body
       })(lease, full, 'the card text')
@@ -480,7 +512,7 @@ describe('reviewer', () => {
   })
 
   it('an added directory goes before the headless flags, so it cannot take the prompt as a second directory', () => {
-    const argvOf = (addDirs: string[]): string[] => headlessInvocation(claudeClient, { role: 'review', session: 's-1', prompt: 'the prompt', addDirs }).args
+    const argvOf = (addDirs: string[]): string[] => clientInvocation(claudeClient, { kind: 'start', role: 'review', session: 's-1', cwd: '', prompt: 'the prompt', addDirs, pick: { model: null }, policy: policyOf('review') }).args
     const argv = argvOf(['/reviews'])
     expect(argv.slice(argv.indexOf('--add-dir'), argv.indexOf('--add-dir') + 3)).toEqual(['--add-dir', '/reviews', '--tools'])
     expect(argv.indexOf('--add-dir')).toBeLessThan(argv.indexOf('-p'))

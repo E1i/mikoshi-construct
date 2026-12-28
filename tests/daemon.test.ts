@@ -1,6 +1,6 @@
 import type { AgentOptions, DaemonResult, Evidence } from './daemon-workflow.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ import { labelledAgentTokens, labelledTranscripts } from '../src/commands/cost/s
 import { askDetach } from '../src/commands/detach/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { UNREAD_BUS } from './cost-roots.js'
 import { commandOf, CORE, evidenceDirectoryOf, REPO_ROOT, run, runWorkflow } from './daemon-workflow.js'
 import { useIsolatedHome } from './isolated-home.js'
 
@@ -70,13 +71,22 @@ function repository(objects: string[]): string {
   return root
 }
 
-async function runDaemon(root: string, objects: number, limit?: number, mechanicReturns: unknown = 'observed'): Promise<{ result: DaemonResult, mechanics: string[], prompts: string[], widest: number, labCopies: string[] }> {
+function nameModels(root: string, models: Record<string, string>): void {
+  const adapterFile = path.join(root, ADAPTER, 'adapter.json')
+  writeFileSync(adapterFile, JSON.stringify({ ...JSON.parse(readFileSync(adapterFile, 'utf8')) as Record<string, unknown>, models }))
+}
+
+const SESSION_MODEL = 'no model option'
+
+async function runDaemon(root: string, objects: number, limit?: number, mechanicReturns: unknown = 'observed', models?: Record<string, string>): Promise<{ result: DaemonResult, mechanics: string[], prompts: string[], widest: number, labCopies: string[], modelOf: Record<string, string | undefined> }> {
+  const modelOf: Record<string, string | undefined> = {}
   const mechanics: string[] = []
   const prompts: string[] = []
   const labCopies: string[] = []
   let active = 0
   let widest = 0
   async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
+    modelOf[options.label ?? ''] = 'model' in options ? options.model : SESSION_MODEL
     if (options.schema != null) {
       const command = commandOf(prompt)
       const commandResult = run(root, command)
@@ -98,10 +108,10 @@ async function runDaemon(root: string, objects: number, limit?: number, mechanic
     active -= 1
     return 'observed'
   }
-  const args = { adapter: ADAPTER, run: RUN, ...(limit == null ? {} : { limit }) }
+  const args = { adapter: ADAPTER, run: RUN, ...(limit == null ? {} : { limit }), ...(models == null ? {} : { models }) }
   const result = await runWorkflow(args, agent)
   expect(result.objects).toHaveLength(objects)
-  return { result, mechanics, prompts, widest, labCopies }
+  return { result, mechanics, prompts, widest, labCopies, modelOf }
 }
 
 function evidenceOf(root: string, object: string): Evidence {
@@ -136,6 +146,54 @@ describe('daemon.workflow and daemon-run.mjs', () => {
     const directory = `.construct/daemon/${RUN}/alpha`
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain(`hands runs with its working directory in ${directory}, so a path you pass to hands, a screenshot or a file to upload, resolves against the evidence directory`)
+  })
+
+  it('each role runs on the model the adapter names, then on the one the args name, else on that of the session', async () => {
+    const observed = `daemon:${RUN}:alpha`
+    const root = repository(['alpha'])
+
+    expect((await runDaemon(root, 1)).modelOf).toEqual({ 'objects': SESSION_MODEL, 'prepare:alpha': SESSION_MODEL, [observed]: SESSION_MODEL, 'verdict:alpha': SESSION_MODEL })
+
+    const args = { command: 'args-command', object: 'args-object' }
+    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ 'objects': 'args-command', 'prepare:alpha': 'args-command', [observed]: 'args-object', 'verdict:alpha': 'args-command' })
+
+    nameModels(root, { command: 'adapter-command' })
+    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ 'objects': 'args-command', 'prepare:alpha': 'adapter-command', [observed]: 'args-object', 'verdict:alpha': 'adapter-command' })
+
+    nameModels(root, { command: 'adapter-command', object: 'adapter-object' })
+    expect((await runDaemon(root, 1, undefined, null)).modelOf).toEqual({ 'objects': SESSION_MODEL, 'prepare:alpha': 'adapter-command', [observed]: 'adapter-object', 'unobserved:alpha': 'adapter-command' })
+  })
+
+  it('objects prints the models of an adapter that has them and no key for one that has none', () => {
+    const root = repository(['alpha'])
+    const listed = (): Record<string, unknown> => JSON.parse(run(root, `node scripts/construct/daemon-run.mjs objects ${ADAPTER}`).stdout) as Record<string, unknown>
+
+    expect(listed()).not.toHaveProperty('models')
+    nameModels(root, { object: 'adapter-object' })
+    expect(listed().models).toEqual({ object: 'adapter-object' })
+  })
+
+  it('the agent of an object is told to read the digest and not the raw output', async () => {
+    const root = repository(['alpha'])
+
+    const { prompts: [prompt] } = await runDaemon(root, 1)
+
+    expect(prompt).toMatch(/ hands --extension .* --digest '<css selector>' -- -s 'alpha' /)
+    expect(prompt).toContain('Open a raw file only when the digest does not answer')
+    expect(prompt).toContain('console.json and network.json')
+    expect(prompt).not.toContain('the JSON stdout of each lab command')
+  })
+
+  it('names network.json in the evidence only when the lab wrote it', () => {
+    const root = repository(['alpha'])
+    const directory = `.construct/daemon/${RUN}/alpha`
+    const verdict = (): number => run(root, `node scripts/construct/daemon-run.mjs verdict ${ADAPTER} ${RUN} alpha --agent a`).exitCode
+
+    expect(verdict()).toBe(0)
+    expect(evidenceOf(root, 'alpha')).not.toHaveProperty('network')
+    write(root, `${directory}/network.json`, '{"session":"alpha","requests":[]}\n')
+    expect(verdict()).toBe(0)
+    expect(evidenceOf(root, 'alpha').network).toBe(`${directory}/network.json`)
   })
 
   it('records an object whose prepare fails as unobserved and starts no agent for it', async () => {
@@ -220,6 +278,288 @@ describe('daemon.workflow and daemon-run.mjs', () => {
   it('keeps the carried twins identical to the sources', () => {
     for (const file of TWINS)
       expect(readFileSync(path.join(REPO_ROOT, 'templates/ai/claude', file), 'utf8')).toBe(readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+  })
+})
+
+interface Pass {
+  result: DaemonResult
+  calls: { label: string, prompt: string, model: string | undefined }[]
+  observing: string[]
+  profiles: string[]
+  labCopies: string[]
+}
+
+async function pass(root: string, args: Record<string, unknown>, mechanicReturns: unknown = 'observed', triageReturns: unknown = '\n the badge is grey, decide whether grey counts \nmore'): Promise<Pass> {
+  const seen: Omit<Pass, 'result'> = { calls: [], observing: [], profiles: [], labCopies: [] }
+  async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
+    const label = options.label ?? ''
+    seen.calls.push({ label, prompt, model: options.model })
+    if (options.schema != null) {
+      const ran = run(root, commandOf(prompt))
+      if (label.startsWith('prepare:') && ran.exitCode === 0) {
+        const { profile, labCopy } = JSON.parse(ran.stdout) as { profile?: string, labCopy: string | null }
+        seen.profiles.push(...profile == null ? [] : [profile])
+        seen.labCopies.push(...labCopy == null ? [] : [labCopy])
+        directories.push(...profile == null ? [] : [profile])
+      }
+      return ran
+    }
+    if (label.startsWith('triage:'))
+      return triageReturns
+    seen.observing.push(prompt)
+    if (mechanicReturns != null)
+      write(root, `${evidenceDirectoryOf(prompt)}/lab-1.json`, '{"observed":true}\n')
+    return mechanicReturns
+  }
+  const result = await runWorkflow({ adapter: ADAPTER, run: RUN, ...args }, agent)
+  return { result, ...seen }
+}
+
+function successExits(root: string, codes: Record<string, number>): void {
+  write(root, `${ADAPTER}/success.mjs`, [
+    `const code = ${JSON.stringify(codes)}[process.argv[2].split('/').at(-1)]`,
+    'console.log(\'exit \' + code)',
+    'process.exit(code)',
+    '',
+  ].join('\n'))
+}
+
+describe('an object the success command leaves to a person', () => {
+  it('a success command that exits 3 sends the object to triage and any other code stays unobserved', async () => {
+    const root = repository(['held', 'missed', 'two', 'seen', 'four'])
+    successExits(root, { held: 0, missed: 1, two: 2, seen: 3, four: 4 })
+
+    const { result, calls } = await pass(root, {})
+
+    expect(result.objects.map(({ object, verdict, line }) => [object, verdict, line])).toEqual([
+      ['held', 'holds', 'exit 0'],
+      ['missed', 'false', 'exit 1'],
+      ['two', 'unobserved', 'exit 2'],
+      ['seen', 'triage', 'exit 3'],
+      ['four', 'unobserved', 'exit 4'],
+    ])
+    expect(evidenceOf(root, 'seen')).toMatchObject({ verdict: 'triage', line: 'exit 3' })
+    expect(result.unobserved).toEqual(['two', 'four'])
+    expect(result.triage).toEqual([{ object: 'seen', line: 'the badge is grey, decide whether grey counts' }])
+    const triaged = calls.filter(call => call.label.startsWith('triage:'))
+    expect(triaged.map(call => call.label)).toEqual(['triage:seen'])
+    expect(triaged[0]?.prompt).toContain(`Read the evidence directory .construct/daemon/${RUN}/seen/`)
+    expect(triaged[0]?.prompt).toContain('Change nothing')
+  })
+
+  it('the triage agent runs on the model of its role and one that returns nothing leaves the verdict to triage', async () => {
+    const root = repository(['seen'])
+    successExits(root, { seen: 3 })
+    const triageModel = ({ calls }: Pass): string | undefined => calls.find(call => call.label === 'triage:seen')?.model
+
+    expect(triageModel(await pass(root, {}))).toBeUndefined()
+    expect(triageModel(await pass(root, { models: { triage: 'args-triage' } }))).toBe('args-triage')
+    nameModels(root, { triage: 'adapter-triage' })
+    const last = await pass(root, { models: { triage: 'args-triage' } }, 'observed', null)
+
+    expect(triageModel(last)).toBe('adapter-triage')
+    expect(last.result.triage).toEqual([{ object: 'seen', line: 'the triage agent did not return' }])
+    expect(last.result.objects[0]?.verdict).toBe('triage')
+  })
+})
+
+describe('a preparation kept for a later pass', () => {
+  const SECOND_RUN = '20261028T111111123Z-4343'
+  const LOCKS = ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort']
+
+  function baseProfile(): string {
+    const base = scratch('construct-daemon-base-')
+    write(base, 'Default/Preferences', '{"login":true}\n')
+    for (const lock of LOCKS)
+      write(base, lock, 'held\n')
+    chmodSync(base, 0o755)
+    return base
+  }
+
+  function evidenceIn(root: string, runId: string): Evidence {
+    return JSON.parse(readFileSync(path.join(root, '.construct/daemon', runId, 'alpha/evidence.json'), 'utf8')) as Evidence
+  }
+
+  function preparedFile(root: string): string {
+    return path.join(root, '.construct/daemon', RUN, 'alpha/prepared.json')
+  }
+
+  function profilesOf(object: string): string[] {
+    return readdirSync(tmpdir()).filter(name => name.startsWith(`daemon-profile-${object}-`))
+  }
+
+  it('a second pass starts from the profile the first pass kept and removes it after the verdict', async () => {
+    const root = repository(['alpha'])
+    const first = await pass(root, { keepPreparation: true, baseProfile: baseProfile() })
+    const [profile] = first.profiles as [string]
+
+    expect(path.dirname(profile)).toBe(realpathSync(tmpdir()))
+    expect(path.basename(profile)).toMatch(/^daemon-profile-alpha-/)
+    expect(statSync(profile).mode & 0o777).toBe(0o700)
+    expect(readdirSync(profile)).toEqual(['Default'])
+    expect(JSON.parse(readFileSync(preparedFile(root), 'utf8'))).toEqual({ profile, ready: true })
+    expect(first.observing[0]).toContain(` --profile '${profile}'`)
+    expect(first.observing[0]).not.toContain('--profile-from')
+    expect(first.observing[0]).not.toContain('already prepared: an earlier pass')
+
+    const second = await pass(root, { run: SECOND_RUN, preparationOf: RUN, baseProfile: baseProfile() })
+
+    expect(second.profiles).toEqual([profile])
+    expect(second.observing[0]).toContain(` --profile '${profile}'`)
+    expect(second.observing[0]).not.toContain('--profile-from')
+    expect(second.observing[0]).toContain('The state of the browser is already prepared')
+    expect(evidenceIn(root, SECOND_RUN)).toMatchObject({ verdict: 'holds' })
+    expect(evidenceIn(root, SECOND_RUN)).not.toHaveProperty('preparation')
+    expect(existsSync(profile)).toBe(false)
+    expect(second.labCopies).toHaveLength(1)
+    expect(second.labCopies).not.toEqual(first.labCopies)
+    for (const labCopy of [...first.labCopies, ...second.labCopies])
+      expect(existsSync(labCopy)).toBe(false)
+    for (const runId of [RUN, SECOND_RUN])
+      expect(readdirSync(path.join(root, '.construct/daemon', runId, 'alpha'), { withFileTypes: true }).filter(entry => entry.isDirectory())).toEqual([])
+  })
+
+  it('an object with no kept profile is prepared as usual and its evidence says so', async () => {
+    const root = repository(['alpha', 'broken'])
+    const base = baseProfile()
+
+    const { observing, profiles, result } = await pass(root, { run: SECOND_RUN, preparationOf: RUN, baseProfile: base })
+
+    expect(profiles).toEqual([])
+    expect(observing).toHaveLength(1)
+    expect(observing[0]).toContain(` --profile-from '${base}'`)
+    expect(observing[0]).not.toContain('already prepared: an earlier pass')
+    expect(evidenceIn(root, SECOND_RUN)).toMatchObject({ verdict: 'holds', preparation: 'fresh' })
+    expect(result.unobserved).toEqual(['broken'])
+    expect(JSON.parse(readFileSync(path.join(root, '.construct/daemon', SECOND_RUN, 'broken/evidence.json'), 'utf8'))).toMatchObject({ verdict: 'unobserved', preparation: 'fresh' })
+  })
+
+  it('a prepared.json that names no profile of the object is not followed', async () => {
+    const root = repository(['alpha'])
+    const others = [scratch('construct-daemon-other-'), scratch('daemon-profile-beta-'), path.join(scratch('construct-daemon-parent-'), 'daemon-profile-alpha-nested')]
+    mkdirSync(others[2] as string)
+
+    for (const text of [...others.map(profile => JSON.stringify({ profile, ready: true })), '{', 'null', '{"profile":1}']) {
+      write(path.dirname(preparedFile(root)), 'prepared.json', text)
+      expect((await pass(root, { run: SECOND_RUN, preparationOf: RUN })).profiles, text).toEqual([])
+      expect(evidenceIn(root, SECOND_RUN).preparation, text).toBe('fresh')
+    }
+    for (const profile of others) {
+      run(root, `node scripts/construct/daemon-run.mjs verdict ${ADAPTER} ${RUN} alpha --agent a --profile ${profile}`)
+      expect(existsSync(profile)).toBe(true)
+    }
+  })
+
+  it('a pass whose agent did not return keeps no half-prepared profile', async () => {
+    const root = repository(['alpha'])
+
+    const { profiles, result } = await pass(root, { keepPreparation: true }, null)
+
+    expect(result.unobserved).toEqual(['alpha'])
+    expect(profiles).toHaveLength(1)
+    expect(existsSync(profiles[0] as string)).toBe(false)
+  })
+
+  it('a profile whose agent never returned is not handed to a later pass as prepared', async () => {
+    const root = repository(['alpha'])
+    const prepared = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${RUN} alpha --keep`).stdout) as { profile: string, labCopy: string }
+    directories.push(prepared.profile, prepared.labCopy)
+
+    const later = await pass(root, { run: SECOND_RUN, preparationOf: RUN })
+
+    expect(later.profiles).toEqual([])
+    expect(later.observing[0]).not.toContain('already prepared: an earlier pass')
+    expect(evidenceIn(root, SECOND_RUN).preparation).toBe('fresh')
+  })
+
+  it('a prepare step that does not report leaves no kept profile behind', async () => {
+    const root = repository(['alpha'])
+    let profile = ''
+    async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
+      const ran = run(root, commandOf(prompt))
+      if (options.label !== 'prepare:alpha')
+        return ran
+      profile = (JSON.parse(ran.stdout) as { profile: string }).profile
+      expect(existsSync(profile)).toBe(true)
+      return null
+    }
+
+    const result = await runWorkflow({ adapter: ADAPTER, run: RUN, keepPreparation: true }, agent)
+
+    expect(result.objects[0]).toMatchObject({ verdict: 'unobserved', line: 'prepare did not report' })
+    expect(existsSync(profile)).toBe(false)
+  })
+
+  it('a reused profile carries no hands records of an earlier session', async () => {
+    const records = ['hands.console-before.json', 'hands.journal.jsonl']
+    const labSource = readFileSync(path.join(REPO_ROOT, 'scripts/construct/browser-lab.mjs'), 'utf8')
+    for (const record of records)
+      expect(labSource).toContain(`= '${record}'`)
+    const root = repository(['alpha'])
+    const base = baseProfile()
+    records.forEach(record => write(base, record, '[]\n'))
+    const [profile] = (await pass(root, { keepPreparation: true, baseProfile: base })).profiles as [string]
+    expect(readdirSync(profile)).toEqual(['Default'])
+    records.forEach(record => write(profile, record, '[]\n'))
+
+    const reused = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${SECOND_RUN} alpha --from ${RUN}`).stdout) as { profile: string, labCopy: string }
+    directories.push(reused.labCopy)
+
+    expect(reused.profile).toBe(profile)
+    expect(readdirSync(profile)).toEqual(['Default'])
+  })
+
+  it('a prepare that fails or is refused leaves no profile it made', () => {
+    const root = repository(['broken-kept'])
+    const prepare = (options: string): ReturnType<typeof run> => run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${RUN} broken-kept ${options}`)
+
+    expect(JSON.parse(prepare('--keep').stdout)).toMatchObject({ prepared: false })
+    const absent = prepare('--keep --profile-from absent-base')
+    expect(absent.exitCode).toBe(1)
+    expect(absent.stderr).toMatch(/^the base profile .*absent-base does not exist/)
+    write(root, `${ADAPTER}/adapter.json`, '{}')
+    expect(prepare('--keep').exitCode).toBe(1)
+    expect(profilesOf('broken-kept')).toEqual([])
+  })
+
+  it('a run continued with a kept preparation replaces its earlier profile', async () => {
+    const root = repository(['alpha'])
+
+    const [first] = (await pass(root, { keepPreparation: true })).profiles as [string]
+    const [second] = (await pass(root, { keepPreparation: true })).profiles as [string]
+
+    expect(existsSync(first)).toBe(false)
+    expect(existsSync(second)).toBe(true)
+  })
+
+  it('keepPreparation and preparationOf together are refused before any agent starts', async () => {
+    const root = repository(['alpha'])
+
+    const { result, calls } = await pass(root, { keepPreparation: true, preparationOf: RUN })
+
+    expect(result).toMatchObject({ status: 'refused', objects: [] })
+    expect(result.line).toContain('exclude each other')
+    expect(calls).toEqual([])
+    for (const options of [`--keep --from ${RUN}`, '--profile-from base'])
+      expect(run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${RUN} alpha ${options}`).exitCode).toBe(2)
+  })
+
+  it('a run without the new args asks for no profile and records no preparation', async () => {
+    const root = repository(['alpha'])
+
+    const { calls, profiles } = await pass(root, {})
+
+    expect(profiles).toEqual([])
+    expect(calls.filter(call => /--keep|--from|--profile |--fresh/.test(call.prompt)).map(call => call.label)).toEqual([])
+    expect(existsSync(preparedFile(root))).toBe(false)
+    expect(evidenceOf(root, 'alpha')).not.toHaveProperty('preparation')
+  })
+
+  it('the browser files left out of a kept profile are the ones the browser lab leaves out', () => {
+    const listOf = (file: string): string | undefined => readFileSync(path.join(REPO_ROOT, file), 'utf8').match(/^const PROFILE_RUNTIME_FILES = .*$/m)?.[0]
+
+    expect(listOf('scripts/construct/daemon-run.mjs')).toContain(LOCKS.map(name => `'${name}'`).join(', '))
+    expect(listOf('scripts/construct/daemon-run.mjs')).toBe(listOf('scripts/construct/browser-lab.mjs'))
   })
 })
 
@@ -473,7 +813,7 @@ describe('the daemon objects in the cost report', () => {
     mkdirSync(path.join(projects, projectKey(root)), { recursive: true })
     mkdirSync(path.join(root, '.construct', 'daemon', RUN, 'alpha'), { recursive: true })
 
-    const report = costReport(root, { projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
+    const report = costReport(root, { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
 
     expect('daemon' in report).toBe(false)
     expect('daemon' in costJson(report, false)).toBe(false)
@@ -487,7 +827,7 @@ describe('the daemon objects in the cost report', () => {
     mkdirSync(path.join(projects, projectKey(root)), { recursive: true })
     write(root, `.construct/daemon/${RUN}/alpha/evidence.json`, JSON.stringify({ object: 'alpha', verdict: 'holds', agent: label }))
 
-    const report = costReport(root, { projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
+    const report = costReport(root, { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
 
     expect(report.daemon).toEqual([{ run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: null }])
   })
@@ -504,8 +844,10 @@ interface HandsLab {
   root: string
   base: string
   calls: () => HandsCall[]
-  hands: (...argv: string[]) => { status: number | null, stderr: string }
+  hands: (...argv: string[]) => { status: number | null, stdout: string, stderr: string }
 }
+
+const SELECTORS_READ = [{ selector: '#total', count: 1, value: '17' }]
 
 function handsLab({ failClose = false } = {}): HandsLab {
   const root = realpathSync(scratch('construct-hands-root-'))
@@ -519,6 +861,10 @@ function handsLab({ failClose = false } = {}): HandsLab {
     'const fs = require(\'node:fs\')',
     'const args = process.argv.slice(2)',
     `fs.appendFileSync(${JSON.stringify(record)}, \`\${JSON.stringify({ cwd: process.cwd(), args })}\\n\`)`,
+    'if (args.includes(\'--raw\')) {',
+    `  console.log(${JSON.stringify(JSON.stringify(SELECTORS_READ))})`,
+    '  process.exit(0)',
+    '}',
     'if (args[0] !== \'install-browser\') {',
     '  fs.mkdirSync(\'.playwright-cli\', { recursive: true })',
     '  fs.appendFileSync(\'.playwright-cli/console-1.log\', \'[LOG] \' + args.filter(arg => arg !== \'--config\' && !arg.endsWith(\'hands.config.json\')).join(\' \') + \'\\n\')',
@@ -538,7 +884,7 @@ function handsLab({ failClose = false } = {}): HandsLab {
       : [],
     hands: (...argv) => {
       const ran = spawnSync(process.execPath, [LAB_SCRIPT, 'hands', '--extension', path.join(root, 'extension'), ...argv], { cwd: root, encoding: 'utf8', env })
-      return { status: ran.status, stderr: ran.stderr }
+      return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr }
     },
   }
 }
@@ -614,6 +960,71 @@ describe('the hands core of the browser lab', () => {
       session: 'a',
       console: ['[LOG] -s a open http://x', '[LOG] -s a click e1', '[LOG] -s a close'],
     })
+  })
+
+  it('hands with a digest prints the summary and leaves the raw output in the evidence directory', () => {
+    const lab = handsLab()
+    const hands = (...argv: string[]): ReturnType<HandsLab['hands']> => lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', ...argv)
+    hands('--', '-s', 'a', 'open', 'http://x')
+    const [profile] = lab.calls().map(userDataDirectory) as [string]
+    const config = JSON.parse(readFileSync(path.join(profile, 'hands.config.json'), 'utf8')) as { browser: { initPage: string[] } }
+    expect(config.browser.initPage.map(script => existsSync(script))).toEqual([true])
+    const sent = { at: '2026-12-28T00:00:00.000Z', method: 'POST', url: 'http://x/order', status: null, failed: null, body: 'item=<4 chars>' }
+    const dialog = { at: '2026-12-28T00:00:01.000Z', dialog: 'alert', message: 'Saved' }
+    write(profile, 'hands.journal.jsonl', [{ id: '1', ...sent }, { id: '1', status: 302 }, dialog].map(entry => `${JSON.stringify(entry)}\n`).join(''))
+    write(lab.root, 'evidence/a/.playwright-cli/console-2.log', '[     12ms] [LOG] tick\n[    900ms] [LOG] tick\n')
+
+    const digested = hands('--digest', '#total', '--', '-s', 'a', 'click', 'e1')
+
+    expect(digested.status, digested.stderr).toBe(0)
+    const { raw, ...digest } = JSON.parse(digested.stdout) as { raw: string, [key: string]: unknown }
+    expect(digest).toMatchObject({
+      selectors: SELECTORS_READ,
+      console: [{ line: '[LOG] -s a open http://x', count: 1 }, { line: '[LOG] -s a click e1', count: 1 }, { line: '[LOG] tick', count: 2 }],
+      dialogs: [dialog],
+      requests: [{ line: 'POST http://x/order 302 item=<4 chars>', count: 1 }],
+    })
+    expect(digest).not.toHaveProperty('output')
+    expect(path.dirname(raw)).toBe(path.join(lab.root, 'evidence/a'))
+    expect(readFileSync(raw, 'utf8')).toBe('ok\n')
+    const read = lab.calls().at(-1)?.args ?? []
+    expect(read.slice(0, 4)).toEqual(['-s', 'a', '--raw', 'eval'])
+    expect(read[4]).toContain('["#total"]')
+
+    const closed = hands('--', '-s', 'a', 'close')
+
+    expect(closed.status, closed.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(path.join(lab.root, 'evidence/a/network.json'), 'utf8'))).toEqual({ session: 'a', requests: [{ ...sent, status: 302 }] })
+  })
+
+  it('a digest with no record of an open runs nothing', () => {
+    const lab = handsLab()
+
+    const refused = lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', '--digest', '#total', '--', '-s', 'a', 'snapshot')
+
+    expect(refused.status).toBe(127)
+    expect(refused.stderr).toContain('nothing was run')
+    expect(lab.calls()).toEqual([])
+  })
+
+  it('a failed close writes no network.json and keeps none of an earlier session', () => {
+    const lab = handsLab({ failClose: true })
+    write(lab.root, 'evidence/a/network.json', '{"session":"a","requests":[{"url":"http://earlier/"}]}\n')
+    lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', '--', '-s', 'a', 'open', 'http://x')
+
+    expect(lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', '--', '-s', 'a', 'close').status).toBe(127)
+    expect(existsSync(path.join(lab.root, 'evidence/a/network.json'))).toBe(false)
+  })
+
+  it('hands without --evidence names no page script', () => {
+    const lab = handsLab()
+    const profile = path.join(lab.root, 'profile')
+
+    const opened = lab.hands('--profile', profile, '--', 'open', 'http://x')
+
+    expect(opened.status, opened.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(path.join(profile, 'hands.config.json'), 'utf8')).browser).not.toHaveProperty('initPage')
+    expect(existsSync(path.join(profile, 'hands.page.cjs'))).toBe(false)
   })
 
   it('a profile copy left by a session that never closed is swept', () => {

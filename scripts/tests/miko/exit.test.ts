@@ -1,4 +1,4 @@
-import type { RoleStop, WindowEnd } from '../../nodes/restart/role.js'
+import type { RoleStop, WindowEnd } from '../../core/session/roles.js'
 import type { ExitLine, ExitReadings } from '../../window/eddies-measure.js'
 import type { MikoExitDeps, ProcessRow } from '../../window/exit.js'
 import { spawn } from 'node:child_process'
@@ -22,11 +22,11 @@ function tableOf(text: string): ProcessRow[] {
 }
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop.ts')
-const EXIT = path.join(REPO_ROOT, 'scripts', 'window', 'exit.ts')
-const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx')
+const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop-root.ts')
+const EXIT = path.join(REPO_ROOT, 'scripts', 'window', 'exit-root.ts')
 const TSX_LOADER = pathToFileURL(path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href
 const SESSION = 'session-972'
+const NO_BUS = (): null => null
 const LIMITS = { contextLimit: 250000, sessionSpend: 3000000, agentSpend: 2000000, runSpend: 3000000, warnRatio: 0.8 }
 const CONTEXT_WARN = LIMITS.contextLimit * LIMITS.warnRatio
 const SPEND_WARN = LIMITS.sessionSpend * LIMITS.warnRatio
@@ -41,7 +41,7 @@ case "$1" in
 esac
 case "$2" in
   exit)
-    "$TSX" "$EXIT" 2>>"$STUB_DIR/exit.err"
+    '${process.execPath}' --import '${TSX_LOADER}' "$EXIT" 2>>"$STUB_DIR/exit.err"
     echo "$?" >> "$STUB_DIR/exit.code"
     sleep "\${3:-30}" >/dev/null 2>&1
     echo survived >> "$STUB_DIR/survived" ;;
@@ -94,7 +94,7 @@ function journal(dir: string): ExitLine[] {
 
 function run(dir: string, command: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null, signal: NodeJS.Signals | null, stderr: string }> {
   const child = spawn(command, args, {
-    env: { ...process.env, HOME: dir, STUB_DIR: dir, MIKO_CLAUDE: path.join(dir, 'claude'), TSX, EXIT, CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, CONSTRUCT_BUS_DB: path.join(dir, 'bus.db'), CONSTRUCT_CARD: '', ...env },
+    env: { ...process.env, HOME: dir, STUB_DIR: dir, MIKO_CLAUDE: path.join(dir, 'claude'), EXIT, CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, CONSTRUCT_BUS_DB: path.join(dir, 'bus.db'), CONSTRUCT_CARD: '', ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   })
   let stderr = ''
@@ -110,7 +110,7 @@ const AT_CONTEXT: ExitReadings = { ...BELOW, context: CONTEXT_WARN }
 const AT_SPEND_WARN: ExitReadings = { ...BELOW, spent: SPEND_WARN }
 const AT_SPEND: ExitReadings = { ...BELOW, spent: LIMITS.sessionSpend }
 
-const underLoop = tableOf('  1     0 /sbin/launchd\n 10     1 node tsx scripts/window/loop.ts\n 12    10 claude\n 13    12 zsh\n 14    13 node exit.ts\n')
+const underLoop = tableOf('  1     0 /sbin/launchd\n 10     1 node tsx scripts/window/loop-root.ts\n 12    10 claude\n 13    12 zsh\n 14    13 node exit.ts\n')
 const outsideLoop = tableOf('  1     0 /sbin/launchd\n 12     1 claude\n 13    12 zsh\n 14    13 node exit.ts\n')
 
 interface Outcome {
@@ -146,7 +146,7 @@ function exit(overrides: Partial<MikoExitDeps>): Outcome {
 describe('pnpm miko:exit ends the claude of the current Mikoshi window', () => {
   it('ends a stub session at the context warn under the loop, the loop starts the next one, which ends the loop on its own, the exit is journalled and no exit request is left', async () => {
     const dir = home(['write exit', 'end-loop'])
-    const { code, stderr } = await run(dir, TSX, [LOOP])
+    const { code, stderr } = await run(dir, process.execPath, ['--import', TSX_LOADER, LOOP])
     expect(code).toBe(0)
     expect(read(dir, 'calls').split('\n').filter(Boolean)).toEqual(['1', '2'])
     expect(read(dir, 'exit.err')).toContain('the loop ends the session at the context limit')
@@ -185,7 +185,7 @@ describe('pnpm miko:exit ends the claude of the current Mikoshi window', () => {
     writeFileSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), 'old handoff')
     const threeMinutesAgo = (Date.now() - 3 * 60 * 1000) / 1000
     utimesSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), threeMinutesAgo, threeMinutesAgo)
-    const { code } = await run(dir, TSX, [LOOP])
+    const { code } = await run(dir, process.execPath, ['--import', TSX_LOADER, LOOP])
     expect(code).toBe(0)
     expect(read(dir, 'exit.code').trim()).toBe('1')
     expect(read(dir, 'survived').trim()).toBe('survived')
@@ -209,7 +209,7 @@ describe('pnpm miko:exit ends the claude of the current Mikoshi window', () => {
 
 describe('exitDecision reads the stop reason, the process chain and the age of miko.md', () => {
   const now = 1_000_000_000
-  const loop = { pid: 10, ppid: 1, args: 'node /x/node_modules/tsx/dist/cli.mjs /x/scripts/window/loop.ts' }
+  const loop = { pid: 10, ppid: 1, args: 'node /x/node_modules/tsx/dist/cli.mjs /x/scripts/window/loop-root.ts' }
   const shell = { pid: 11, ppid: 10, args: 'sh -c claude --permission-mode auto "$@" miko' }
   const claude = { pid: 12, ppid: 11, args: 'claude --permission-mode auto' }
   const zsh = { pid: 13, ppid: 12, args: '/bin/zsh -c -l eval pnpm miko:exit' }
@@ -300,7 +300,7 @@ describe('miko:exit ends a session only at a stop reason', () => {
 
   it('without the session file the counters are unknown and a DONE exit still happens', () => {
     const dir = scratch()
-    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'))
+    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(readings).toEqual({ ...UNREAD, sessionId: SESSION, contextWarn: CONTEXT_WARN, contextWarnSource: '.claude/eddies.json contextLimit × warnRatio', budgetWarned: false, spendWarn: SPEND_WARN })
     const outcome = exit({ status: () => 'DONE', readings: () => readings, handoffMtime: () => undefined })
     expect(outcome.kills).toEqual([12])
@@ -312,7 +312,7 @@ describe('miko:exit ends a session only at a stop reason', () => {
     { name: 'no transcript of the session', env: { CLAUDE_CODE_SESSION_ID: SESSION } },
   ])('an unread context at the warn ends the session as a context stop and journals its counters as unknown ($name)', ({ env }) => {
     const dir = scratch()
-    const readings = realExitReadings(claudeClient, env, dir, dir, path.join(dir, 'bus.db'))
+    const readings = realExitReadings(claudeClient, env, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(readings.context).toBe(UNKNOWN)
     const outcome = exit({ readings: () => readings, recordExit: line => appendExitLine(dir, line) })
     expect(outcome).toMatchObject({ code: 0, kills: [12] })
@@ -339,7 +339,7 @@ describe('the line this session crossed is the stop, by the record of the hook',
     const dir = scratch()
     const file = transcript(dir, [usageLine('2026-11-05T00:00:00.000Z', 'r1', { input: CONTEXT_WARN }), usageLine('2026-11-05T00:10:00.000Z', 'r2', { input: COMPACTED })])
     writeFileSync(path.join(dir, '.construct', 'eddies.jsonl'), `${journalLines.join('\n')}\n`)
-    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'))
+    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(readings).toMatchObject({ context: COMPACTED, contextSource: file })
     return readings
   }
@@ -363,7 +363,7 @@ describe('the line this session crossed is the stop, by the record of the hook',
     const dir = scratch()
     transcript(dir, [usageLine('2026-11-05T00:00:00.000Z', 'r1', { input: COMPACTED })])
     mkdirSync(path.join(dir, '.construct', 'eddies.jsonl'))
-    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'))
+    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(readings.budgetWarned).toBe(UNKNOWN)
     expect(stopReasonOf('CONTINUE', readings)).toBeNull()
     expect(notAtAStopRefusal(readings)).toContain('budget-warn of this session unknown (.construct/eddies.jsonl)')
@@ -389,7 +389,7 @@ describe('the line this session crossed is the stop, by the record of the hook',
   it('the line of a card session names cardContextLine as its source', () => {
     const dir = scratch()
     writeFileSync(path.join(dir, '.claude', 'eddies.json'), JSON.stringify({ ...LIMITS, cardContextLine: 90000 }))
-    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '7' }, dir, dir, path.join(dir, 'bus.db'))).toMatchObject({ contextWarn: 90000, contextWarnSource: '.claude/eddies.json cardContextLine', budgetWarned: UNKNOWN })
+    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '7' }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)).toMatchObject({ contextWarn: 90000, contextWarnSource: '.claude/eddies.json cardContextLine', budgetWarned: UNKNOWN })
   })
 })
 
@@ -487,7 +487,7 @@ describe('under the pnpm miko loop miko:exit asks the loop to end the session an
 
 describe('under the loop variables there is one path whatever the process table shows', () => {
   const env = { MIKO_LOOP_PID: '10', MIKO_EXIT_REQUEST: '/h/miko-exit.request' }
-  const claudeAbove = tableOf(' 10 1 node tsx scripts/window/loop.ts\n 12 10 claude\n 13 12 zsh\n 14 13 claude\n 15 14 node exit.ts\n')
+  const claudeAbove = tableOf(' 10 1 node tsx scripts/window/loop-root.ts\n 12 10 claude\n 13 12 zsh\n 14 13 claude\n 15 14 node exit.ts\n')
 
   it('the request file is the loop variable whenever the loop pid is set, and absent otherwise', () => {
     expect(loopRequestOf(env)).toBe(env.MIKO_EXIT_REQUEST)
@@ -497,7 +497,7 @@ describe('under the loop variables there is one path whatever the process table 
 
   it('the request names the nearest claude above the caller, which outlives the caller, and nothing when ps fails or no claude is found', () => {
     expect(sessionClaudeOf(claudeClient.processes, () => claudeAbove, 15)).toBe(14)
-    expect(sessionClaudeOf(claudeClient.processes, () => tableOf(' 10 1 node tsx scripts/window/loop.ts\n 15 10 node exit.ts\n'), 15)).toBeUndefined()
+    expect(sessionClaudeOf(claudeClient.processes, () => tableOf(' 10 1 node tsx scripts/window/loop-root.ts\n 15 10 node exit.ts\n'), 15)).toBeUndefined()
     expect(sessionClaudeOf(claudeClient.processes, () => {
       throw Object.assign(new Error('spawnSync ps EPERM'), { code: 'EPERM' })
     }, 15)).toBeUndefined()
@@ -579,7 +579,7 @@ describe('a core version change on main is a stop reason of a session the loop s
     mkdirSync(path.dirname(coreFile))
     writeFileSync(coreFile, '# Window core\n\nwindow-core v4\n')
     transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 1 })])
-    const session = path.join(dir, 'session')
+    const session = path.join(dir, 'claude')
     writeFileSync(session, `#!/bin/sh
 echo "$${LOADED_CORE_VARIABLE}" >> "$STUB_DIR/loaded"
 if [ "$(wc -l < "$STUB_DIR/loaded")" -gt 1 ]; then

@@ -1,26 +1,36 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Role, SilentOwnerSession } from '../../../nodes/restart/role.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { Role } from '../../../core/session/roles.js'
+import type { SilentOwnerSession } from '../../../nodes/restart/role.js'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { signStampsSince } from '../../../core/events-query.js'
-import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../../core/events.js'
-import { LEASE_MS, leaseQueued } from '../../../core/lease.js'
-import { WINDOW_ACTOR } from '../../../core/node.js'
-import { keyOf, queueTask } from '../../../core/queue.js'
-import { reduce } from '../../../core/reducer.js'
-import { cardClosed, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
-import { leasedAt } from '../../../nodes/close/ended-card-trees.js'
+import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
+import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { closeBusFileOf, closeRepositoryOf } from '../../../core/repositories/close-repository.js'
+import { reviewReadingsOf } from '../../../core/repositories/review-repository.js'
+import { roleRepositoryOf, rolesProjection } from '../../../core/session/roles.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
-import { sessionsUnderLiveLeases } from '../../../nodes/review/review-worker.js'
-import { busProjections } from '../../../supervisor/composition.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
-import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
-import { requestFromWindow } from '../../../window/window-requests.js'
+import { recordWindowHeartbeat } from '../../bus/bound-window.js'
+import { busOnFakeStore, closeBusOnFakeStore, keyOf, LEASE_MS, readOnlyPortOnFakeStore, reviewExecutorBusOnFakeStore, roleBusOnFakeStore, sessionsUnderLiveLeasesOnFakeStore, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../bus/merge-bench.js'
+import { requestFromWindow } from '../../bus/window-requests-on.js'
+
+const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const sessionsUnderLiveLeases = sessionsUnderLiveLeasesOnFakeStore(Rejection)
+
+type EventStamp = Parameters<typeof silentOwnerSession>[1][number]
+
+const WINDOW_ACTOR = WINDOW_SESSION_BUS.windowActor
 
 const SILENT_OWNER_SESSION_AT_BASE = `
   SELECT roles.role, roles.handoff, roles.event_id, max(signs.ts) AS last_sign FROM roles
@@ -31,6 +41,12 @@ const SILENT_OWNER_SESSION_AT_BASE = `
 `
 const OWNED_ROLES = `SELECT role, handoff, event_id FROM roles WHERE state = 'owner' ORDER BY role`
 const WINDOW_SIGNS = { types: [WINDOW_HEARTBEAT], actorPrefix: WINDOW_ACTOR }
+
+function signStampsSince(db: DatabaseSync, since: number, { types, actorPrefix }: typeof WINDOW_SIGNS): EventStamp[] {
+  const { events, EITHER_JOURNAL } = WINDOW_SESSION_BUS
+  const signs = [...events(db, { types, since, legacy: EITHER_JOURNAL }), ...events(db, { actorPrefix, since, legacy: EITHER_JOURNAL })]
+  return [...new Map(signs.map(({ id, ts }) => [id, { id, ts }])).values()].sort((a, b) => a.id - b.id)
+}
 
 describe('a silent owner session is judged from the signs past the event of the role as values', () => {
   const HANDOFF = '/handoff/miko.md'
@@ -58,17 +74,17 @@ describe('a silent owner session is judged from the signs past the event of the 
 
   it('the bus gives the stamps of the window signs past an event, and node-restart finds the session the base reading found', () => {
     const db = openBus(':memory:')
-    expect(recordWindowHeartbeat(db, at(-10 * LEASE_MS), 'owner-session')).toBe(true)
-    observeRoleStop(db, at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(-10 * LEASE_MS), 'owner-session')).toBe(true)
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
-    expect(roleToOwner(db, at(10), ACTOR, THRESHOLDS)).toMatchObject({ role: 'miko' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), ACTOR, THRESHOLDS)).toMatchObject({ role: 'miko' })
     reduce(db, 'pending', busProjections())
     const roleEvent = (db.prepare(OWNED_ROLES).get() as { event_id: number }).event_id
     expect(signStampsSince(db, roleEvent, WINDOW_SIGNS)).toEqual([])
 
-    requestFromWindow(db, at(1000), 'owner-session', { kind: 'status' })
+    requestFromWindow(WINDOW_REQUEST_BUS, db, at(1000), 'owner-session', { kind: 'status' })
     for (const beat of [0.5, 1, 1.5].map(lease => at(1000 + lease * LEASE_MS)))
-      expect(recordWindowHeartbeat(db, beat, 'owner-session')).toBe(true)
+      expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, beat, 'owner-session')).toBe(true)
     const stamps = signStampsSince(db, roleEvent, WINDOW_SIGNS)
     expect(stamps.length).toBeGreaterThanOrEqual(4)
     expect(stamps.every(stamp => stamp.id > roleEvent)).toBe(true)
@@ -80,7 +96,7 @@ describe('a silent owner session is judged from the signs past the event of the 
     expect(judged.filter(silentSince => atBase(db, silentSince) === null)).not.toEqual([])
 
     const silent = atBase(db, at(1001 + 1.5 * LEASE_MS))!
-    expect(returnSilentRole(db, at(1001 + 2.5 * LEASE_MS), ACTOR)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: silent.last_sign })
+    expect(returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(1001 + 2.5 * LEASE_MS), ACTOR)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: silent.last_sign })
     db.close()
   })
 })
@@ -105,8 +121,9 @@ describe('the readings the nodes now take from the owners keep their filters', (
   it('a card closed only in the legacy journal is closed', () => {
     const db = openBus(':memory:')
     event(db, CARD_CLOSED, `${CARD_CLOSED}:legacy`, { cardId: CARD, legacy: true })
-    expect(cardClosed(db, CARD)).toBe(true)
-    expect(cardClosed(db, CARD + 1)).toBe(false)
+    const closes = closeRepositoryOf(db, CLOSE_BUS)
+    expect(closes.cardClosed(CARD)).toBe(true)
+    expect(closes.cardClosed(CARD + 1)).toBe(false)
     db.close()
   })
 
@@ -114,7 +131,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const db = openBus(':memory:')
     event(db, CARD_VERIFIED, `${CARD_VERIFIED}:probe`, { cardId: CARD, payload: { report: 'reports/probe.md', verification: 'run' } })
     event(db, CARD_VERIFIED, `${CARD_VERIFIED}:pr`, { cardId: CARD + 1, pr: 77, payload: { report: 'reports/pr.md', verification: 'run' } })
-    expect(probeClosingCardIds(db)).toEqual([CARD])
+    expect(closeRepositoryOf(db, CLOSE_BUS).probesToClose()).toEqual([CARD])
     db.close()
   })
 
@@ -128,7 +145,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
       db.prepare('INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, \'open\', (SELECT max(id) FROM events))').run(pr, CARD)
     }
     db.close()
-    expect(pullRequestOfCard(busPath, String(CARD))).toBe(23)
+    expect(pullRequestOfCard(closeBusFileOf(CLOSE_BUS, busPath), String(CARD))).toBe(23)
   })
 
   it('a lease holds a card only until its lease_until', () => {
@@ -136,8 +153,9 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'close' as const, cardId: CARD }
     queueTask(db, TS, task)
     leaseQueued(db, TS, keyOf(task), 'worker:close:1')
-    expect(leasedAt(db, CARD, TS)).toBe(true)
-    expect(leasedAt(db, CARD, new Date(Date.parse(TS) + 10 * LEASE_MS).toISOString())).toBe(false)
+    const closes = closeRepositoryOf(db, CLOSE_BUS)
+    expect(closes.treeLeasedAt(CARD, TS)).toBe(true)
+    expect(closes.treeLeasedAt(CARD, new Date(Date.parse(TS) + 10 * LEASE_MS).toISOString())).toBe(false)
     db.close()
   })
 
@@ -161,7 +179,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD }
     queueTask(db, TS, task)
     const lease = leaseQueued(db, TS, keyOf(task), 'worker:review:1')!
-    expect(earlierChangesRounds(db, lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
+    expect(earlierChangesRounds(reviewReadingsOf(db, REVIEW_BUS), lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
     db.close()
   })
 
@@ -170,24 +188,26 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const ends = ['2026-11-20T09:00:00.000Z', '2026-11-20T11:00:00.000Z', '2026-11-20T10:00:00.000Z']
     ends.forEach((ts, at) => event(db, ROLE_RETURNED, `${ROLE_RETURNED}:${at}`, { ts, payload: { role: 'miko', ended: 'close' } }))
     event(db, ROLE_RETURNED, `${ROLE_RETURNED}:no-end`, { ts: '2026-11-20T12:00:00.000Z', payload: { role: 'miko' } })
-    expect(lastWindowEnd(db)).toBe('2026-11-20T11:00:00.000Z')
+    expect(lastWindowEnd(roleRepositoryOf(db, ROLE_BUS))).toBe('2026-11-20T11:00:00.000Z')
     db.close()
   })
 
-  it('with two owner sessions the earlier one is judged from every sign past its own event', () => {
+  it('a second owner session of the window is judged only from the signs past its own event', () => {
     const db = openBus(':memory:')
     const at = (ms: number): string => new Date(Date.parse(TS) + ms).toISOString()
-    observeRoleStop(db, at(0), 'worker:operator:1', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'context', raised: false })
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(0), 'worker:miko:1', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
-    expect(roleToOwner(db, at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'operator' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
     reduce(db, 'pending', busProjections())
-    expect(recordWindowHeartbeat(db, at(20), 'owner-session')).toBe(true)
-    observeRoleStop(db, at(10 * LEASE_MS), 'worker:miko:1', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(20), 'owner-session')).toBe(true)
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(10 * LEASE_MS), 'worker:miko:1', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
-    expect(roleToOwner(db, at(10 * LEASE_MS + 10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10 * LEASE_MS + 10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
     reduce(db, 'pending', busProjections())
-    expect((db.prepare(OWNED_ROLES).all() as unknown[]).length).toBe(2)
-    expect(returnSilentRole(db, at(12 * LEASE_MS), 'worker:restart:w')).toEqual({ role: 'operator', handoff: '/handoff/operator.md', lastSign: at(20) })
+    expect((db.prepare(OWNED_ROLES).all() as unknown[]).length).toBe(1)
+    expect(returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(12 * LEASE_MS), 'worker:restart:w')).toBeNull()
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(12 * LEASE_MS), 'owner-session')).toBe(true)
+    expect(returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(14 * LEASE_MS), 'worker:restart:w')).toEqual({ role: 'miko', handoff: '/handoff/miko.md', lastSign: at(12 * LEASE_MS) })
     db.close()
   })
 })

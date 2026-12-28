@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mikoshi-construct/contours/bus-review/1",
+  "title": "Bus review verdict",
+  "description": "The verdict file a review session started by the bus writes, read by reviewOf of scripts/nodes/review/review-record.ts. The line of the review prompt that asks for the file is built from this schema, and the description of a text is what that line says about it. A key this schema does not name is let through.",
+  "type": "object",
+  "required": ["verdict", "findings"],
+  "properties": {
+    "verdict": { "enum": ["pass", "changes"] },
+    "findings": { "type": "array", "items": { "type": "string", "description": "one finding per string" } },
+    "survivingMutations": { "type": "array", "items": { "type": "string", "description": "a finding string, repeated exactly" } },
+    "prBodyNotes": { "type": "array", "items": { "type": "string", "description": "a finding string, repeated exactly" } },
+    "advice": { "type": "array", "items": { "type": "string", "description": "a finding string, repeated exactly" } },
+    "outsideTouches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding", "path"],
+        "properties": {
+          "finding": { "type": "string", "description": "a finding string, repeated exactly" },
+          "path": { "type": "string", "description": "the changed file outside the touches that the finding is about" }
+        }
+      }
+    }
+  }
+}

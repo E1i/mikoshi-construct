@@ -26,7 +26,7 @@ Acceptance for any change touching `templates/` or `src/materialize`: an empty d
 `construct init --yes --preset <preset>` → `pnpm install` → `pnpm run quality` is green, with no manual
 edits. Run it before reporting done.
 
-pnpm 12.4.2, the pinned `packageManager`, rejects `pnpm -s`; write `pnpm --silent` or `pnpm exec`.
+pnpm 12.10.1, the pinned `packageManager`, rejects `pnpm -s`; write `pnpm --silent` or `pnpm exec`.
 
 ## Layout
 

@@ -2,12 +2,37 @@
   "module": "decisions",
   "layer": "policy",
   "paths": [
-    "scripts/core/inbox.ts",
-    "scripts/core/card-decisions.ts",
+    "scripts/core/decisions/inbox.ts",
+    "scripts/core/decisions/card-decisions.ts",
+    "scripts/core/decisions/decision-tables.ts",
+    "scripts/core/decisions/rule-reads.ts",
     "scripts/policy/live-decision.ts",
     "scripts/policy/decisions/",
-    "scripts/owner/"
+    "scripts/owner/",
+    "scripts/cli/decisions-root.ts",
+    "scripts/cli/decisions-add-root.ts",
+    "scripts/cli/decisions-drop-root.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/decisions/card-decisions.ts",
+    "scripts/core/decisions/decision-tables.ts",
+    "scripts/core/decisions/inbox.ts",
+    "scripts/core/decisions/rule-reads.ts",
+    "scripts/owner/answer-process.ts",
+    "scripts/owner/channel.ts",
+    "scripts/owner/drop-door.ts",
+    "scripts/owner/inbox.ts",
+    "scripts/owner/say.ts",
+    "scripts/owner/shell-bus.ts",
+    "scripts/policy/decisions/add.ts",
+    "scripts/policy/decisions/decisions.ts",
+    "scripts/policy/decisions/index.ts",
+    "scripts/policy/decisions/projection.ts",
+    "scripts/policy/decisions/read.ts",
+    "scripts/policy/decisions/wait-folds.ts",
+    "scripts/policy/decisions/writer.ts",
+    "scripts/policy/live-decision.ts"
+  ]
 }

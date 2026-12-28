@@ -111,10 +111,20 @@ function releaseRuns(run: { conclusion: string, event: string, headSha: string, 
   return evaluate(expression, {})
 }
 
-function jobsThatRun(outputs: Record<string, string>): string[] {
+const FEATURE_PULL_REQUEST: Trigger = { event: 'pull_request', headRef: 'feat/x' }
+
+interface Trigger { event: string, headRef: string }
+
+function triggered(condition: string, { event, headRef }: Trigger): string {
+  return condition
+    .replace(/!startsWith\(github\.head_ref, '([^']*)'\)/g, (_, prefix: string) => String(!headRef.startsWith(prefix)))
+    .replaceAll('github.event_name', `'${event}'`)
+}
+
+function jobsThatRun(outputs: Record<string, string>, trigger: Trigger = FEATURE_PULL_REQUEST): string[] {
   return Object.entries(ci.jobs)
     .filter(([name]) => name !== 'required')
-    .filter(([, job]) => job.if === undefined || evaluate(job.if, outputs))
+    .filter(([, job]) => job.if === undefined || evaluate(triggered(job.if, trigger), outputs))
     .map(([name]) => name)
     .sort()
 }
@@ -183,6 +193,16 @@ describe('cut 2: a release-only version pull request runs the release job set', 
     expect(jobsThatRun({ ...outputs, 'fast-path': 'false' })).toEqual(Object.keys(ci.jobs).filter(job => job !== 'required').sort())
     const verdict = await verdictNeeds(resultsOf({ ...outputs, 'fast-path': 'false' }, { lint: 'skipped' }), 'full')
     expect(blockingJobs(verdict)).toEqual(['lint: skipped'])
+  })
+
+  it.each<[string, Trigger]>([
+    ['a push', { event: 'push', headRef: '' }],
+    ['a merge group', { event: 'merge_group', headRef: '' }],
+    ['the version pull request', { event: 'pull_request', headRef: VERSION_BRANCH }],
+  ])('the full lane of %s runs every job but the mutations', (_, trigger) => {
+    const outputs = { 'lane': 'full', 'fast-path': 'false' }
+    expect(jobsThatRun(outputs, trigger)).toEqual(jobsThatRun(outputs).filter(job => job !== 'mutations'))
+    expect(jobsThatRun(outputs)).toContain('mutations')
   })
 
   it.each<[string, LaneRun]>([

@@ -11,3 +11,6 @@ coverage/
 .construct/
 .claude/settings.local.json
 .pnpm-store/
+.playwright-cli/
+playwright-report/
+test-results/

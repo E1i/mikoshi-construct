@@ -1,0 +1,206 @@
+import type { CiAct } from '../../ports/ci-reading.js'
+import type { GhFailureCause } from '../../ports/gh.js'
+import type { ArtifactDownload } from '../weights-law.js'
+import type { Mutant } from './generate.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { messageOf } from '../../core/layout/errors.js'
+
+export const MUTATIONS_JOB = 'mutations'
+export const SURVIVORS_ARTIFACT = 'mutation-survivors'
+export const SURVIVORS_FILE = 'mutation-survivors.json'
+export const NIGHT_ARTIFACT = 'mutations-night'
+export const NIGHT_FILE = 'mutations-night.json'
+export const SURVIVORS_CONTRACT = 2
+export const SURVIVORS_CONTRACT_BEFORE_UNCHECKED = 1
+
+export interface SurvivingMutant {
+  file: string
+  line: number
+  operator: string
+  source: string
+  replacement: string
+}
+
+export interface UncheckedMutant extends SurvivingMutant {
+  reason: string
+}
+
+export interface MutantsLeft {
+  survivors: SurvivingMutant[]
+  unchecked: UncheckedMutant[]
+  unnamed: number
+}
+
+export interface Survivors extends MutantsLeft {
+  head: string
+}
+
+export interface NightMutant extends SurvivingMutant {
+  pr: number
+}
+
+export interface NightUnchecked extends NightMutant {
+  reason: string
+  nights: number
+}
+
+export interface NightReport {
+  head: string
+  taken: number[]
+  survivors: NightMutant[]
+  killed: NightMutant[]
+  gone: NightMutant[]
+  unchecked: NightUnchecked[]
+}
+
+export type ParsedNight = { read: NightReport } | { refused: string }
+export type ParsedSurvivors = { read: Survivors } | { refused: string }
+
+type Checks = Readonly<Record<string, (value: unknown) => boolean>>
+
+const LINE_BREAK = '\n'
+const FULL_SHA = /^[0-9a-f]{40}$/
+
+const isText = (value: unknown): boolean => typeof value === 'string'
+const isFilledText = (value: unknown): boolean => isText(value) && value !== ''
+const isCountFrom = (least: number) => (value: unknown): boolean => Number.isInteger(value) && Number(value) >= least
+
+const REPORT_FIELDS: Checks = {
+  contract: value => value === SURVIVORS_CONTRACT,
+  head: value => isText(value) && FULL_SHA.test(String(value)),
+  unchecked: Array.isArray,
+  survivors: Array.isArray,
+}
+const FIELDS_BEFORE_UNCHECKED: Checks = { ...REPORT_FIELDS, contract: value => value === SURVIVORS_CONTRACT_BEFORE_UNCHECKED, unchecked: isCountFrom(0) }
+
+const SURVIVOR_FIELDS: Checks = { file: isFilledText, line: isCountFrom(1), operator: isFilledText, source: isFilledText, replacement: isText }
+const UNCHECKED_FIELDS: Checks = { ...SURVIVOR_FIELDS, reason: isFilledText }
+
+const NIGHT_FIELDS: Checks = { ...REPORT_FIELDS, taken: value => Array.isArray(value) && value.every(isCountFrom(1)), killed: Array.isArray, gone: Array.isArray }
+const NIGHT_MUTANT_FIELDS: Checks = { ...SURVIVOR_FIELDS, pr: isCountFrom(1) }
+const NIGHT_UNCHECKED_FIELDS: Checks = { ...NIGHT_MUTANT_FIELDS, reason: isFilledText, nights: isCountFrom(1) }
+
+interface Report {
+  head: string
+  survivors: SurvivingMutant[]
+  unchecked: UncheckedMutant[] | number
+}
+
+export function survivorOf(file: string, source: string, { operator, line, start, end, text }: Pick<Mutant, 'operator' | 'line' | 'start' | 'end' | 'text'>): SurvivingMutant {
+  const from = source.slice(0, start).lastIndexOf(LINE_BREAK) + 1
+  const lineEnd = source.indexOf(LINE_BREAK, end)
+  const to = lineEnd === -1 ? source.length : lineEnd
+  return { file, line, operator, source: source.slice(from, to), replacement: source.slice(from, start) + text + source.slice(end, to) }
+}
+
+export function survivorsText(head: string, unchecked: readonly UncheckedMutant[], survivors: readonly SurvivingMutant[]): string {
+  return `${JSON.stringify({ contract: SURVIVORS_CONTRACT, head, unchecked, survivors }, null, 2)}\n`
+}
+
+function faultIn(name: string, value: unknown, fields: Checks): string | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return `${name} is not an object`
+  const wrong = Object.entries(fields).find(([key, holds]) => !holds((value as Record<string, unknown>)[key]))
+  if (wrong !== undefined)
+    return `${name}.${wrong[0]} is missing or of another shape`
+  const unknown = Object.keys(value).find(key => !Object.hasOwn(fields, key))
+  return unknown === undefined ? null : `${name}.${unknown} is an unknown key`
+}
+
+function faultAmong(name: string, mutants: readonly unknown[], fields: Checks): string | null {
+  return mutants.map((mutant, at) => faultIn(`${name}[${at}]`, mutant, fields)).find(found => found !== null) ?? null
+}
+
+function isBeforeUnchecked(value: unknown): boolean {
+  return (value as { contract?: unknown } | null)?.contract === SURVIVORS_CONTRACT_BEFORE_UNCHECKED
+}
+
+function jsonIn(text: string): { value: unknown } | { refused: string } {
+  try {
+    return { value: JSON.parse(text) }
+  }
+  catch (error) {
+    return { refused: `it is not JSON: ${messageOf(error)}` }
+  }
+}
+
+export function nightText(report: NightReport): string {
+  return `${JSON.stringify({ contract: SURVIVORS_CONTRACT, ...report }, null, 2)}\n`
+}
+
+export function parseNight(text: string): ParsedNight {
+  const json = jsonIn(text)
+  if ('refused' in json)
+    return json
+  const misshapen = faultIn('night', json.value, NIGHT_FIELDS)
+  if (misshapen !== null)
+    return { refused: misshapen }
+  const { head, taken, survivors, killed, gone, unchecked } = json.value as NightReport
+  const fault = faultAmong('survivors', survivors, NIGHT_MUTANT_FIELDS)
+    ?? faultAmong('killed', killed, NIGHT_MUTANT_FIELDS)
+    ?? faultAmong('gone', gone, NIGHT_MUTANT_FIELDS)
+    ?? faultAmong('unchecked', unchecked, NIGHT_UNCHECKED_FIELDS)
+  return fault === null ? { read: { head, taken, survivors, killed, gone, unchecked } } : { refused: fault }
+}
+
+export function parseSurvivors(text: string): ParsedSurvivors {
+  const json = jsonIn(text)
+  if ('refused' in json)
+    return json
+  const { value } = json
+  const misshapen = faultIn('survivors', value, isBeforeUnchecked(value) ? FIELDS_BEFORE_UNCHECKED : REPORT_FIELDS)
+  if (misshapen !== null)
+    return { refused: misshapen }
+  const { head, survivors, unchecked } = value as Report
+  const [named, unnamed] = typeof unchecked === 'number' ? [[], unchecked] : [unchecked, 0]
+  const fault = faultAmong('survivors', survivors, SURVIVOR_FIELDS) ?? faultAmong('unchecked', named, UNCHECKED_FIELDS)
+  return fault === null ? { read: { head, survivors, unchecked: named, unnamed } } : { refused: fault }
+}
+
+type Unread = { kind: 'later', why: string } | { kind: 'unread', why: string }
+
+export type SurvivorsOfRun = { kind: 'read' } & MutantsLeft | Unread
+export type NightOfRun = { kind: 'read' } & NightReport | Unread
+
+type SurvivorsDownload = (...asked: Parameters<ArtifactDownload>) => CiAct
+
+interface AskedArtifact<Report> {
+  run: number
+  name: string
+  file: string
+  parse: (text: string) => { read: Report } | { refused: string }
+}
+
+const NO_ARTIFACT_CAUSE: GhFailureCause = 'failed'
+
+function artifactOfRun<Report>(download: SurvivorsDownload, { run, name, file, parse }: AskedArtifact<Report>): { kind: 'read', report: Report } | Unread {
+  const dir = mkdtempSync(path.join(tmpdir(), `${name}-`))
+  try {
+    const downloaded = download(run, { name, dir })
+    if (!downloaded.done)
+      return { kind: (downloaded.cause ?? NO_ARTIFACT_CAUSE) === NO_ARTIFACT_CAUSE ? 'unread' : 'later', why: `the ${name} artifact of run ${run} was not downloaded: ${downloaded.reason}` }
+    const parsed = parse(readFileSync(path.join(dir, file), 'utf8'))
+    return 'refused' in parsed ? { kind: 'unread', why: `the ${name} artifact of run ${run} was refused: ${parsed.refused}` } : { kind: 'read', report: parsed.read }
+  }
+  catch (error) {
+    return { kind: 'unread', why: `the ${name} artifact of run ${run} could not be read: ${messageOf(error)}` }
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export function survivorsOfRun(download: SurvivorsDownload, run: number, head: string): SurvivorsOfRun {
+  const artifact = artifactOfRun(download, { run, name: SURVIVORS_ARTIFACT, file: SURVIVORS_FILE, parse: parseSurvivors })
+  if (artifact.kind !== 'read')
+    return artifact
+  const { head: judged, ...left } = artifact.report
+  return judged === head ? { kind: 'read', ...left } : { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} names the head ${judged}, not ${head}` }
+}
+
+export function nightOfRun(download: SurvivorsDownload, run: number): NightOfRun {
+  const artifact = artifactOfRun(download, { run, name: NIGHT_ARTIFACT, file: NIGHT_FILE, parse: parseNight })
+  return artifact.kind === 'read' ? { kind: 'read', ...artifact.report } : artifact
+}

@@ -1,20 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_SHARD_VARIABLE } from '../../../src/commands/intake/confirm.js'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
-import { windowShardOfRun } from '../../intake/intake.js'
+import { CARD_ADMITTED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
+import { windowShardRulesOf } from '../../core/repositories/rule-repository.js'
+import { windowShardOfRun as windowShardOfRunOn } from '../../intake/intake.js'
 import { windowShardEnded } from '../../policy/shards.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, shardReadsOnFakeStore } from './bus-fake.js'
 
-const INTAKE = fileURLToPath(new URL('../../intake/intake.ts', import.meta.url))
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const shardReads = shardReadsOnFakeStore(Rejection)
+
+const INTAKE = fileURLToPath(new URL('../../cli/intake-root.ts', import.meta.url))
 const SHARD = 'shard-window'
 const HOUR_MS = 3_600_000
 const SPAWNS_MS = 60_000
@@ -39,7 +44,7 @@ function bench(): Bench {
   const repo = path.join(root, 'repo')
   mkdirSync(path.join(repo, 'src'), { recursive: true })
   writeFileSync(path.join(repo, 'src', 'a.ts'), 'export const a = 1\n')
-  writeFileSync(path.join(root, 'draft.json'), JSON.stringify({ cards: [{ number: 12, name: 'first', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Change a.', witnesses: ['`true` exits 0'] }] }))
+  writeFileSync(path.join(root, 'draft.json'), JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ number: 12, name: 'first', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Change a.', witnesses: ['`test -f src/a.ts` exits 0'] }] }))
   writeFileSync(path.join(root, 'taken.txt'), '12\n')
   return { root, repo, bus: path.join(root, 'bus.db') }
 }
@@ -52,6 +57,10 @@ function onBus<T>(w: Bench, read: (db: DatabaseSync) => T): T {
   finally {
     db.close()
   }
+}
+
+function windowShardOfRun(client: typeof claudeClient, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
+  return windowShardOfRunOn(windowShardRulesOf(db, shardReads), client, env, now)
 }
 
 function issueShard(db: DatabaseSync, now: Date): void {

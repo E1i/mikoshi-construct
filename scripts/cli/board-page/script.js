@@ -1,9 +1,10 @@
 (() => {
   const names = window.BOARD_NAMES
+  const patch = window.BOARD_PATCH
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
-  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '' }
+  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {}, gaps: {} }
   let written = document.body.dataset.written
   let period = Number(document.body.dataset.tickMs)
   let due = null
@@ -22,7 +23,7 @@
   try {
     const stored = JSON.parse(localStorage.getItem(names.viewKey) || '{}')
     const [text, number, object] = [value => typeof value === 'string', value => typeof value === 'number', value => value !== null && typeof value === 'object']
-    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
+    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text, tables: object, gaps: object }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
   }
   catch {}
   const stampWaits = () => {
@@ -38,6 +39,7 @@
     view.waitsTab = radio.dataset.waitsTab
     save()
   })
+  const [tables, gaps] = [window.BOARD_TABLES(names.tables, view.tables, save), window.BOARD_GAPS_VIEW(names.gaps, view.gaps, { load, save, shown: () => tables.show() })]
   let boardFilters = null
   const showFilter = (hash) => {
     const backlog = document.getElementById(names.backlog)
@@ -49,6 +51,7 @@
       backlog.setAttribute(names.filterAttribute, hash.slice(1))
     else
       backlog.removeAttribute(names.filterAttribute)
+    tables.show()
   }
   showFilter(location.hash || view.filter)
   const daemon = { popped: null, by: null, touch: false, wasOpen: false }
@@ -115,6 +118,7 @@
       if (Object.hasOwn(view.trees, node.dataset.tree))
         node.open = view.trees[node.dataset.tree]
     })
+    gaps.show()
   }
   document.addEventListener('toggle', ({ target }) => {
     if (!target.dataset || !target.dataset.tree || view.trees[target.dataset.tree] === target.open)
@@ -212,8 +216,9 @@
     else if (!dialog.open)
       view.open = null
   }
-  const takeMarks = (next) => {
-    if (next === null || typeof next !== 'object')
+  const takeMarks = ({ dialogs: next, gaps: records }) => {
+    gaps.take(records)
+    if (!next || typeof next !== 'object')
       return
     Object.keys(marks).filter(name => !Object.hasOwn(next, name)).forEach(name => delete marks[name])
     Object.assign(marks, next)
@@ -221,7 +226,7 @@
       open(view.open)
   }
   const activates = event => event.key === 'Enter' || event.key === ' '
-  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [data-daemon-slot]')) => Boolean(control) && control !== block && control.closest('[data-open]') === block
+  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [role="button"], [data-daemon-slot], .dtree li, details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block
   dialog.addEventListener('close', () => {
     wanted = null
     view.open = null
@@ -232,7 +237,7 @@
       dialog.close()
   })
   document.addEventListener('click', (event) => {
-    if (tapDaemon(event))
+    if (tapDaemon(event) || gaps.click(event.target))
       return
     const fold = event.target.closest && event.target.closest('[data-fold]')
     if (fold) {
@@ -274,11 +279,13 @@
       return
     }
     const hit = event.target.closest && event.target.closest('[data-open]')
-    if (hit && hit.tagName !== 'BUTTON' && activates(event)) {
+    if (hit && hit.tagName !== 'BUTTON' && activates(event) && !insideInteractive(event.target, hit)) {
       event.preventDefault()
       open(hit.dataset.open)
       return
     }
+    if (event.target.closest && event.target.closest('input:not([type="radio"]), textarea, select, [contenteditable]'))
+      return
     if (event.key === 'h' || event.key === 'H')
       open(names.handoffDialog)
     if (event.key === 'd' || event.key === 'D')
@@ -336,71 +343,6 @@
       void node.offsetWidth
     }
     node.classList.add(name)
-  }
-  const KEYS = ['id', 'data-svc', 'data-card', 'data-agents', 'data-task', 'data-lane', 'data-slot-queue', 'data-family', 'data-event', 'data-node', 'data-cell', 'data-open']
-  const keyOf = (node) => {
-    if (node.nodeType !== 1)
-      return null
-    const name = KEYS.find(attribute => node.hasAttribute(attribute))
-    return name === undefined ? null : `${node.nodeName}|${name}=${node.getAttribute(name)}`
-  }
-  const syncAttributes = (node, next) => {
-    Array.from(node.attributes).forEach((attribute) => {
-      if (!next.hasAttribute(attribute.name))
-        node.removeAttribute(attribute.name)
-    })
-    Array.from(next.attributes).forEach((attribute) => {
-      if (node.getAttribute(attribute.name) !== attribute.value)
-        node.setAttribute(attribute.name, attribute.value)
-    })
-  }
-  const patchNode = (node, next) => {
-    if (node.nodeType !== 1) {
-      if (node.nodeValue !== next.nodeValue)
-        node.nodeValue = next.nodeValue
-      return
-    }
-    syncAttributes(node, next)
-    patchChildren(node, next)
-  }
-  const reusable = (node, next) => node !== null && node.nodeType === next.nodeType && node.nodeName === next.nodeName && keyOf(node) === null
-  function patchChildren(parent, next) {
-    const keyed = new Map()
-    Array.from(parent.childNodes).forEach((child) => {
-      const key = keyOf(child)
-      if (key !== null && !keyed.has(key))
-        keyed.set(key, child)
-    })
-    let cursor = parent.firstChild
-    Array.from(next.childNodes).forEach((incoming) => {
-      const key = keyOf(incoming)
-      const match = key === null ? (reusable(cursor, incoming) ? cursor : null) : keyed.get(key) || null
-      if (key !== null)
-        keyed.delete(key)
-      if (match === null) {
-        parent.insertBefore(incoming, cursor)
-        return
-      }
-      if (match === cursor)
-        cursor = cursor.nextSibling
-      else
-        parent.insertBefore(match, cursor)
-      patchNode(match, incoming)
-    })
-    while (cursor !== null) {
-      const after = cursor.nextSibling
-      cursor.remove()
-      cursor = after
-    }
-  }
-  const patch = (slot, html) => {
-    const template = document.createElement('template')
-    template.innerHTML = html
-    if (!template.content || !slot.childNodes) {
-      slot.innerHTML = html
-      return
-    }
-    patchChildren(slot, template.content)
   }
   const markSlots = (before) => {
     document.querySelectorAll('[data-slot-queue]').forEach((row) => {
@@ -548,11 +490,13 @@
     const minute = flowMinute()
     const families = familyReadings()
     document.title = names.titlePrefix + board.written
+    tables.release()
     moveServices(() => Object.keys(board.slots).forEach((name) => {
       const slot = document.getElementById(names.slotPrefix + name)
       if (slot && typeof board.slots[name] === 'string')
         patch(slot, board.slots[name])
     }))
+    window.BOARD_PROCESS.mark()
     markSlots(before)
     shiftFlow(minute)
     moveFamilies(families)
@@ -626,9 +570,13 @@
       script.remove()
       done(false)
     }
-    script.src = src
+    script.src = src + ((location.search || '').match(new RegExp(`[?&]${names.repoParameter}=[^&#]*`)) || [''])[0].replace(/^[?&]/, src.includes('?') ? '&' : '?')
     document.head.appendChild(script)
   }
+  const loadBoard = (src, done) => load(src, (ok) => {
+    window.BOARD_PROCESS.answered(ok)
+    done(ok)
+  })
   const applyChanges = (stamp, got, gone) => {
     const slots = {}
     Object.keys(got).forEach((name) => {
@@ -645,7 +593,7 @@
   const readableStamp = stamp => stamp !== null && typeof stamp === 'object' && typeof stamp.written === 'string' && stamp.hashes !== null && typeof stamp.hashes === 'object' && Array.isArray(stamp.filters)
   const fetchChanges = (settled) => {
     window.BOARD_STAMP = undefined
-    load(`${names.stampFile}?t=${Date.now()}`, (ok) => {
+    loadBoard(`${names.stampFile}?t=${Date.now()}`, (ok) => {
       const stamp = window.BOARD_STAMP
       if (!ok || !readableStamp(stamp)) {
         held = null
@@ -656,7 +604,7 @@
       if (typeof stamp.tickMs === 'number' && stamp.tickMs > 0)
         period = stamp.tickMs
       written = stamp.written
-      takeMarks(stamp.dialogs)
+      takeMarks(stamp)
       const changed = Object.keys(stamp.hashes).filter(name => held[name] !== stamp.hashes[name])
       const gone = Object.keys(held).filter(name => !Object.hasOwn(stamp.hashes, name))
       const got = {}
@@ -672,7 +620,7 @@
       }
       if (left === 0)
         finish()
-      changed.forEach(name => load(`${names.sectionPrefix}${name}.js?h=${stamp.hashes[name]}`, () => {
+      changed.forEach(name => loadBoard(`${names.sectionPrefix}${name}.js?h=${stamp.hashes[name]}`, () => {
         left -= 1
         if (left === 0)
           finish()
@@ -681,11 +629,11 @@
   }
   const fetchWhole = (settled) => {
     window.BOARD = undefined
-    load(`${names.dataFile}?t=${Date.now()}`, (ok) => {
+    loadBoard(`${names.dataFile}?t=${Date.now()}`, (ok) => {
       const board = window.BOARD
       if (ok && readable(board)) {
         held = board.hashes !== null && typeof board.hashes === 'object' ? Object.fromEntries(Object.entries(board.hashes).filter(([name]) => typeof board.slots[name] === 'string')) : null
-        takeMarks(board.dialogs)
+        takeMarks(board)
       }
       if (ok)
         receive(board)
@@ -749,51 +697,4 @@
     schedule()
   if (frame)
     frame(countdown)
-  const round = names.round
-  const channels = hex => [1, 3, 5].map(from => Number.parseInt(hex.slice(from, from + 2), 16))
-  const mixed = (from, to, share) => {
-    const end = channels(to)
-    return `#${channels(from).map((channel, index) => Math.round(channel + (end[index] - channel) * share).toString(16).padStart(2, '0')).join('')}`
-  }
-  const colourOf = (share) => {
-    if (share >= 1)
-      return round.over
-    const bounded = Math.max(0, share)
-    return bounded < round.warnShare ? mixed(round.calm, round.warn, bounded / round.warnShare) : mixed(round.warn, round.over, (bounded - round.warnShare) / (1 - round.warnShare))
-  }
-  const pad = value => String(value).padStart(2, '0')
-  const clockOf = (ms) => {
-    const whole = Math.max(0, Math.floor(ms))
-    return `${pad(Math.floor(whole / 60000))}:${pad(Math.floor(whole % 60000 / 1000))}.${pad(Math.floor(whole % 1000 / 10))}`
-  }
-  const tickRound = (node, now) => {
-    const elapsed = Math.max(0, now - Date.parse(node.dataset.roundStart))
-    const expected = Number(node.dataset.roundExpectedMs)
-    const clock = node.querySelector('.round-clock')
-    const label = node.querySelector('.round-label')
-    if (!(expected > 0)) {
-      if (clock)
-        clock.textContent = clockOf(elapsed)
-      return
-    }
-    const share = elapsed / expected
-    const over = share >= 1
-    node.setAttribute('data-phase', over ? 'over' : share >= round.warnShare ? 'warn' : 'calm')
-    node.style.setProperty('--_round', colourOf(share))
-    node.style.setProperty('--_left', `${Math.round(Math.max(0, 1 - share) * 100)}%`)
-    if (clock)
-      clock.textContent = over ? `+${clockOf(elapsed - expected)}` : clockOf(expected - elapsed)
-    if (label)
-      label.textContent = over ? round.overTime : round.remaining
-  }
-  const ticks = () => {
-    const now = Date.now()
-    document.querySelectorAll('[data-round-start]').forEach((node) => {
-      if (node.dataset && node.dataset.roundStart && node.style && node.querySelector)
-        tickRound(node, now)
-    })
-    requestAnimationFrame(ticks)
-  }
-  if (typeof requestAnimationFrame === 'function')
-    requestAnimationFrame(ticks)
 })()

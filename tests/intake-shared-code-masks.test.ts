@@ -7,7 +7,7 @@ import { printAdmit, runAdmit } from '../src/commands/intake/admit.js'
 import { INTAKE_EXIT, printIntake, runIntake } from '../src/commands/intake/index.js'
 import { contourMapFiles, SHARED_CODE_DIRECTORIES, sharedCodeMaskRefusals } from '../src/commands/intake/shared-code-masks.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const NOW = new Date('2026-10-22T09:00:00.000Z')
@@ -24,7 +24,7 @@ const CONTOUR_MAP = [
   '| disk.ts | 211 | disk |',
   '| github.ts | 89 | github |',
   '',
-  '### scripts/core/ (1 файлов, 48 строк)',
+  '### scripts/core/session/ (1 файлов, 48 строк)',
   '',
   '| файл | строк | что делает сейчас |',
   '|---|---:|---|',
@@ -50,10 +50,11 @@ function world(): World {
   const root = mkdtempSync(path.join(tmpdir(), 'intake-masks-'))
   roots.push(root)
   const repo = path.join(root, 'repo')
-  for (const file of ['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/tests/bus/queue.test.ts', 'scripts/core/eddies.ts']) {
+  for (const file of ['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/tests/bus/queue.test.ts', 'scripts/core/session/eddies.ts']) {
     mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
     writeFileSync(path.join(repo, file), '')
   }
+  mkdirSync(path.join(repo, '.changeset'))
   const contourMap = path.join(root, 'contour-map.md')
   writeFileSync(contourMap, CONTOUR_MAP)
   return { root, repo, parking: path.join(root, 'parking'), contourMap }
@@ -102,7 +103,7 @@ describe('intake refuses a ** mask over shared factory code', () => {
 
   it('a mask over a new directory named in creates is admitted', () => {
     const w = world()
-    expect(admit(w, park(w, 'scripts/ports/fresh/**', 'scripts/ports/fresh')).status).toBe('admitted')
+    expect(admit(w, park(w, 'scripts/ports/fresh/**', 'scripts/ports/fresh/**')).status).toBe('admitted')
   })
 
   it('a mask over a parent of shared code is refused as well', () => {
@@ -120,8 +121,8 @@ describe('intake refuses a ** mask over shared factory code', () => {
   })
 
   it('proposes only the files the contour map lists under the masked directory', () => {
-    expect(contourMapFiles(CONTOUR_MAP, 'scripts/core')).toEqual(['scripts/core/eddies.ts'])
-    expect(contourMapFiles(CONTOUR_MAP, 'scripts')).toEqual(['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/core/eddies.ts'])
+    expect(contourMapFiles(CONTOUR_MAP, 'scripts/core')).toEqual(['scripts/core/session/eddies.ts'])
+    expect(contourMapFiles(CONTOUR_MAP, 'scripts')).toEqual(['scripts/ports/disk.ts', 'scripts/ports/github.ts', 'scripts/core/session/eddies.ts'])
   })
 
   it('every shared directory is one this repository has', () => {
@@ -131,7 +132,7 @@ describe('intake refuses a ** mask over shared factory code', () => {
   it('a draft with a mask over shared code parks nothing', () => {
     const w = world()
     const draft = path.join(w.root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'bus-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', touches: ['scripts/ports/**'], task: 'Do it.', witnesses: ['`true` passes'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'bus-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', touches: ['scripts/ports/**'], task: 'Do it.', witnesses: ['`true` passes'] }] }))
     const result = runIntake({ draft, taken: '-', parking: w.parking, parkingRoot: w.parking, contourMap: w.contourMap, dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => '' })
     expect(result).toMatchObject({ status: 'refused', refusal: 'sharedCodeMask' })
     const { lines, exit } = printed(ui => printIntake(ui, result))

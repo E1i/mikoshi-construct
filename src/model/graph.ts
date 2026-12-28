@@ -1,3 +1,4 @@
+import type { RepositoryFiles } from '../detect/repository-files.js'
 import type { Claim, Fact, Hypothesis, RepositoryModel } from './schema.js'
 import type { ClaimStages, FactEvaluation, ModelStateReport, StageFinding } from './state.js'
 import { CHAIN_STAGES } from './path.js'
@@ -11,7 +12,7 @@ export type ModelPicture
   = | { at: 'drawn', mermaid: string }
     | { at: Exclude<PictureReading, 'drawn'> }
 
-export type StateSource = (model: RepositoryModel, root: string) => ModelStateReport
+export type StateSource = (model: RepositoryModel, files: RepositoryFiles) => ModelStateReport
 
 export const PICTURE_PROSE: Record<PictureReading, string> = {
   'drawn': 'What this tool holds about the repository, and the files each reading stands on. A fact several entries stand on is drawn once, with one edge from each of them. Every state below is derived on read, never stored.',
@@ -215,10 +216,10 @@ export function renderModelGraph(model: RepositoryModel, derived: ModelStateRepo
   return mermaidFromGraph(graphOfModel(model, derived))
 }
 
-export function pictureOfModel(model: RepositoryModel | null, root: string, states: StateSource = deriveModelState): ModelPicture {
+export function pictureOfModel(model: RepositoryModel | null, files: RepositoryFiles, states: StateSource = deriveModelState): ModelPicture {
   if (model == null)
     return { at: 'no-model' }
   if (model.facts.length === 0 && model.claims.length === 0 && model.hypotheses.length === 0)
     return { at: 'no-entry' }
-  return { at: 'drawn', mermaid: renderModelGraph(model, states(model, root)) }
+  return { at: 'drawn', mermaid: renderModelGraph(model, states(model, files)) }
 }

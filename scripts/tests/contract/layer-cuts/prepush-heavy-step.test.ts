@@ -30,7 +30,7 @@ describe('throughQueue takes the machine lock from the pre-push entry, not from 
     expect(sourceLines().filter(line => /\bheavyStep\b/.test(line) || LOCK_IMPORT.test(line))).toEqual([])
     const entry = sourceLines(PREPUSH_ENTRY)
     expect(entry.some(line => LOCK_IMPORT.test(line))).toBe(true)
-    expect(entry.some(line => /processParts\(heavyStep\)/.test(line))).toBe(true)
+    expect(entry.some(line => /processParts\(heavyStep, /.test(line))).toBe(true)
   })
 
   it('a full run goes through the queue it is given, a layered run does not', async () => {

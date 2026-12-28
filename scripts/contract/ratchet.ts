@@ -1,17 +1,21 @@
 import type { LawCells } from '../nodes/laws.js'
+import type { Programs } from '../ports/child-process.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ModuleGraphSpec, ModulesSection } from './factory/modules.js'
 import type { BoundarySide, MovedEdges } from './module-graph/boundary.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { gapRows, LAW_CELLS } from '../nodes/laws.js'
+import { outputOf } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
-import { FACTORY_CONTRACT, graphOfSection, MODULE_GRAPH, SOURCE_TREES } from './factory/modules.js'
+import { DEBT_PREFIX, debtFiles, debtGrowthCause, debtNumbers } from './debt-counters.js'
+import { FACTORY_LAWS_KEY, factoryLawNumbers, factoryLawsGrowthCause } from './factory-laws.js'
+import { recordedFactory } from './factory/by-concept.js'
+import { graphOfSection, MODULE_GRAPH, SOURCE_TREES } from './factory/modules.js'
 import { findSites, overlapsSection } from './factory/overlaps.js'
 import { parsedFiles } from './factory/walk.js'
 import { BOUNDARY_PREFIX, boundaryNumbers, boundaryReport, exportedNames, identifiedViolations, movedRows } from './module-graph/boundary.js'
@@ -35,6 +39,8 @@ const SECOND_PARENT = 'HEAD^2'
 const GATED_MODULE = 'bus'
 const GATE_TREES = [...SOURCE_TREES, 'tests']
 const TEST_FILE = /\.test\.m?ts$/
+const ONE_FILE = 1
+const LEAST_PARTS = 2
 
 export type SpecReader = (tree: string) => ModuleGraphSpec
 
@@ -43,6 +49,7 @@ type PublishedModules = Omit<ModulesSection, 'composition_imports'> & Partial<Pi
 export interface BaseSources {
   mainRefs?: readonly string[]
   git?: GitRunner
+  programs?: Programs
   env?: Readonly<Record<string, string | undefined>>
 }
 
@@ -54,6 +61,8 @@ export interface MoveSources extends BaseSources {
 export const LAW_GAP_PREFIX = 'law-gaps:'
 
 export const GATE_PREFIX = 'gate:'
+
+export const PARTS_UNDECLARED_KEY = 'parts-undeclared'
 
 export const RATCHET_RECORD = 'contract/ratchet.json'
 
@@ -79,6 +88,19 @@ export function bigFileNumbers(root: string, threshold: number): RatchetNumbers 
 
 export function lawGapNumbers(cells: LawCells = LAW_CELLS): RatchetNumbers {
   return Object.fromEntries(gapRows(cells).map(({ law, node }) => [`${LAW_GAP_PREFIX}${law}:${node}`, 1]))
+}
+
+function filesPerModule(root: string, spec: ModuleGraphSpec): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const holder of sourceFiles(root, SOURCE_TREES.filter(tree => existsSync(path.join(root, tree)))).flatMap(file => ownerOf(spec, file)))
+    counts.set(holder, (counts.get(holder) ?? 0) + 1)
+  return counts
+}
+
+export function partsUndeclaredNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH): RatchetNumbers {
+  const files = filesPerModule(root, spec)
+  const undeclared = Object.keys(spec.modules).filter(module => (files.get(module) ?? 0) > ONE_FILE && (spec.parts?.[module]?.length ?? 0) < LEAST_PARTS)
+  return { [PARTS_UNDECLARED_KEY]: undeclared.length }
 }
 
 function importersOf(root: string, files: readonly string[], code: readonly string[]): Map<string, string[]> {
@@ -149,7 +171,7 @@ export function gateNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH, 
 }
 
 export function generateNumbers(root: string, threshold: number): RatchetNumbers {
-  return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
+  return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...partsUndeclaredNumbers(root), ...factoryLawNumbers(root), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root), ...debtNumbers(root) }
 }
 
 function beyondMoved(moved: number, growth: number): string {
@@ -212,16 +234,16 @@ export function renamesSince(root: string, base: string, git: GitRunner = proces
   return new Map(rows.filter(([status, was, now]) => RENAMED.test(status ?? '') && was !== undefined && now !== undefined).map(([, was, now]) => [was!, now!]))
 }
 
-function treeAt(root: string, commit: string, git: GitRunner): string {
+function treeAt(root: string, commit: string, git: GitRunner, programs?: Programs): string {
   const tree = mkdtempSync(path.join(tmpdir(), 'ratchet-base-'))
-  execFileSync('tar', ['-x', '-C', tree], { timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL', input: git.readBytes(root, ['archive', '--format=tar', commit], OUTPUT_LIMIT, TIMED) })
+  outputOf('tar', ['-x', '-C', tree], { timeoutMs: GIT_TIMEOUT_MS, endSignal: 'SIGKILL', errors: 'shown', input: git.readBytes(root, ['archive', '--format=tar', commit], OUTPUT_LIMIT, TIMED) }, programs)
   if (existsSync(path.join(root, DEPENDENCIES)))
     symlinkSync(path.join(root, DEPENDENCIES), path.join(tree, DEPENDENCIES))
   return tree
 }
 
 export function specInTree(tree: string): ModuleGraphSpec {
-  const { modules } = JSON.parse(readFileSync(path.join(tree, FACTORY_CONTRACT), 'utf8')) as { modules: PublishedModules }
+  const { modules } = recordedFactory(tree) as { modules: PublishedModules }
   return graphOfSection({ ...modules, composition_imports: modules.composition_imports ?? {} })
 }
 
@@ -235,7 +257,7 @@ export function ownershipMoves(root: string, grown: readonly string[], sources: 
   const git = sources.git ?? processGit
   const base = branchBase(root, sources)
   const readSpec = sources.readSpec ?? specInTree
-  const tree = treeAt(root, base, git)
+  const tree = treeAt(root, base, git, sources.programs)
   try {
     return movedRows(sideOf(tree, readSpec(tree)), sideOf(root, sources.headSpec ?? MODULE_GRAPH), grown, renamesSince(root, base, git))
   }
@@ -261,15 +283,19 @@ function gateBase(root: string, sources: BaseSources): string {
   return base === commitOf(root, 'HEAD', git) ? commitOf(root, FIRST_PARENT, git) ?? base : base
 }
 
-export function busTestFilesGainedOverBase(root: string, sources: MoveSources = {}): string[] {
-  const tree = treeAt(root, gateBase(root, sources), sources.git ?? processGit)
+function readAtBase<Reading>(root: string, sources: BaseSources, read: (tree: string) => Reading): Reading {
+  const tree = treeAt(root, gateBase(root, sources), sources.git ?? processGit, sources.programs)
   try {
-    const before = new Set(gatedTestFiles(tree, (sources.readSpec ?? specInTree)(tree), GATED_MODULE))
-    return gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE).filter(file => !before.has(file))
+    return read(tree)
   }
   finally {
     rmSync(tree, { recursive: true, force: true })
   }
+}
+
+export function busTestFilesGainedOverBase(root: string, sources: MoveSources = {}): string[] {
+  const before = new Set(readAtBase(root, sources, tree => gatedTestFiles(tree, (sources.readSpec ?? specInTree)(tree), GATED_MODULE)))
+  return gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE).filter(file => !before.has(file))
 }
 
 function gateGrowthCauses(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources): Map<string, string> {
@@ -283,9 +309,28 @@ function gateGrowthCauses(root: string, recorded: RatchetNumbers, generated: Rat
   }
 }
 
+function debtGrowthCauses(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: BaseSources): [string, string][] {
+  const grown = Object.keys(generated).filter(key => key.startsWith(DEBT_PREFIX) && generated[key]! > (recorded[key] ?? 0))
+  if (grown.length === 0)
+    return []
+  const now = debtFiles(root)
+  try {
+    const before = readAtBase(root, sources, debtFiles)
+    return grown.map(key => [key, debtGrowthCause(key, now, before)])
+  }
+  catch (error) {
+    return grown.map(key => [key, `the row counts ${now.get(key)?.join(', ')}; which of them are new is not known, because the base could not be read: ${error instanceof Error ? error.message : String(error)}`])
+  }
+}
+
+function growthCauses(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources): Map<string, string> {
+  const causes = new Map([...gateGrowthCauses(root, recorded, generated, sources), ...debtGrowthCauses(root, recorded, generated, sources)])
+  return (generated[FACTORY_LAWS_KEY] ?? 0) > (recorded[FACTORY_LAWS_KEY] ?? 0) ? causes.set(FACTORY_LAWS_KEY, factoryLawsGrowthCause(root)) : causes
+}
+
 export function checkRatchet(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): string[] {
   const moved = ownershipMoves(root, grownBoundaryRows(recorded, generated), sources)
-  return [...ratchetBreaks(recorded, generated, moved, gateGrowthCauses(root, recorded, generated, sources)), ...adapterSuiteBreaks(root, sources.headSpec ?? MODULE_GRAPH)]
+  return [...ratchetBreaks(recorded, generated, moved, growthCauses(root, recorded, generated, sources)), ...adapterSuiteBreaks(root, sources.headSpec ?? MODULE_GRAPH)]
 }
 
 export function readRatchet(root: string): RatchetNumbers {

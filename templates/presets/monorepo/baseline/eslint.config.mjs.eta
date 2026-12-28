@@ -4,6 +4,10 @@ const WORKSPACE_PACKAGES = {{workspacePackages}}
 
 const ALLOWED_WORKSPACE_IMPORTS = {{allowedWorkspaceImports}}
 
+{{#if webPackages}}
+const WEB_PACKAGES = '{{webPackages}}'.split(',')
+
+{{/if}}
 const PROCESS_ENV_MEMBER = 'MemberExpression[object.name="process"][property.name="env"]'
 const PROCESS_ENV_VIA_GLOBAL_THIS = 'MemberExpression[object.object.name="globalThis"][object.property.name="process"][property.name="env"]'
 const PROCESS_ENV_DESTRUCTURED = 'VariableDeclarator[init.name="process"] > ObjectPattern > Property[key.name="env"]'
@@ -26,6 +30,21 @@ const SHARED_IMPORT = `:matches(ImportDeclaration, ExportNamedDeclaration, Expor
 const SHARED_REQUIRE = `CallExpression[callee.name="require"][arguments.0.value=${SHARED_SPECIFIER}]`
 const SHARED_MODULE = `:matches(${SHARED_IMPORT}, ${SHARED_REQUIRE})`
 
+{{#if webPackages}}
+const CLASS_LIST_ACCESS = ':matches([callee.object.property.name="classList"], [callee.object.property.value="classList"])'
+const CLASS_LIST_METHOD = ':matches([callee.property.name=/^(add|remove|toggle|replace)$/], [callee.property.value=/^(add|remove|toggle|replace)$/])'
+const CLASS_LIST_CALL = `CallExpression${CLASS_LIST_ACCESS}${CLASS_LIST_METHOD}`
+const CLASS_LIST_BINDING = 'VariableDeclarator:matches([init.property.name="classList"], [init.property.value="classList"])'
+const CLASS_LIST_MUTATION = `:matches(${CLASS_LIST_CALL}, ${CLASS_LIST_BINDING})`
+
+const STYLE_ACCESS = ':matches([left.object.property.name="style"], [left.object.property.value="style"])'
+const INLINE_STYLE_WRITE = `AssignmentExpression${STYLE_ACCESS}`
+const STYLE_METHOD = ':matches([callee.property.name=/^(setProperty|removeProperty)$/], [callee.property.value=/^(setProperty|removeProperty)$/])'
+const INLINE_STYLE_CALL = `CallExpression:matches([callee.object.property.name="style"], [callee.object.property.value="style"])${STYLE_METHOD}`
+const STYLE_BINDING = 'VariableDeclarator:matches([init.property.name="style"], [init.property.value="style"])'
+const INLINE_STYLE_PROPERTY = `:matches(${INLINE_STYLE_CALL}, ${STYLE_BINDING})`
+
+{{/if}}
 function dependencyBoundary([directory, allowed]) {
   const forbidden = WORKSPACE_PACKAGES.filter(name => !allowed.includes(name))
   return {
@@ -68,6 +87,17 @@ const NO_SHARED_OUTSIDE_CONTRACTS = {
   message: 'Contract types enter an app only through src/contracts/types.ts: import them from there',
 }
 
+{{#if webPackages}}
+const NO_STATE_CLASSES = {
+  selector: CLASS_LIST_MUTATION,
+  message: 'State crosses into CSS as a data-* or ARIA attribute; classes name things, never state',
+}
+const NO_INLINE_STYLES = {
+  selector: `${INLINE_STYLE_WRITE}, ${INLINE_STYLE_PROPERTY}`,
+  message: 'Scripts do not write inline styles: set a data-* attribute and let the stylesheet re-bind custom properties',
+}
+
+{{/if}}
 function restrictSyntax(files, restrictions) {
   return { files, rules: { 'no-restricted-syntax': ['error', ...restrictions] } }
 }
@@ -86,6 +116,30 @@ const restrictedSyntax = [
   restrictSyntax(PACKAGE_ENVIRONMENT_READERS, [NO_RAW_SQL]),
 ]
 
+{{#if webPackages}}
+const FRONTEND_BANS = [NO_STATE_CLASSES, NO_INLINE_STYLES]
+
+function sourceOf(directory) {
+  return directory === '.' ? 'src/**' : `${directory}/src/**`
+}
+
+function narrowedTo(directory, files) {
+  const everySibling = `${directory.split('/')[0]}/*/`
+  return files.filter(file => file.startsWith(everySibling)).map(file => file.replace(everySibling, `${directory}/`))
+}
+
+function withFrontendBans({ files, rules }) {
+  const [, ...restrictions] = rules['no-restricted-syntax']
+  const webFiles = WEB_PACKAGES.flatMap(directory => narrowedTo(directory, files))
+  return webFiles.length === 0 ? [] : [restrictSyntax(webFiles, [...restrictions, ...FRONTEND_BANS])]
+}
+
+const frontendSyntax = [
+  restrictSyntax(WEB_PACKAGES.map(sourceOf), FRONTEND_BANS),
+  ...restrictedSyntax.flatMap(withFrontendBans),
+]
+
+{{/if}}
 export default antfu(
   {
     isInEditor: false,
@@ -94,10 +148,13 @@ export default antfu(
     },
   },
   {
-    ignores: ['**/dist/**', '**/node_modules/**', 'pnpm-lock.yaml', '{{contractTypesOutput}}'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/.pnpm-store/**', '**/.playwright-cli/**', '**/playwright-report/**', '**/test-results/**', 'pnpm-lock.yaml', '{{contractTypesOutput}}'],
   },
   ...dependencyBoundaries,
   ...restrictedSyntax,
+{{#if webPackages}}
+  ...frontendSyntax,
+{{/if}}
   {
     files: ['apps/*/src/server.ts', 'apps/*/src/scripts/**'],
     rules: {

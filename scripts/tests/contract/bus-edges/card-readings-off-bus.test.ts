@@ -1,29 +1,28 @@
-import type { HoldBus } from '../../../core/card-hold.js'
-import type { CardBusAppend, CardBusTask } from '../../../core/card-reads.js'
+import type { HoldBus } from '../../../core/card/card-hold.js'
+import type { CardBusAppend, CardBusTask } from '../../../core/card/card-reads.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { withdrawLaunchTasksOfHeldCardsOn } from '../../../core/card-hold.js'
-import { CARD_HELD, TASK_WITHDRAWN } from '../../../core/events.js'
+import { withdrawLaunchTasksOfHeldCardsOn } from '../../../core/card/card-hold.js'
+import { CARD_HELD, TASK_WITHDRAWN } from '../../../core/events/events.js'
 import { BusFake } from '../../bus/bus-fake.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
-const FACTORY_PATHS = 'scripts/core/factory-paths.ts'
+const FACTORY_PATHS = 'scripts/core/layout/factory-paths.ts'
 const CARD_READINGS = 'scripts/core/card-readings.ts'
 const PARTNERS = [
   CARD_READINGS,
-  'scripts/core/backfill-source.ts',
-  'scripts/core/card-hold.ts',
+  'scripts/core/card/backfill-source.ts',
+  'scripts/core/card/card-hold.ts',
   'scripts/intake/parking-reads.ts',
-  'scripts/intake/admissions.ts',
   'scripts/supervisor/card-waits.ts',
 ]
 const CORE_AND_OWNER_IMPORTERS = [
-  'scripts/core/inbox.ts',
-  'scripts/core/card-hold.ts',
-  'scripts/core/cards-nobody-holds.ts',
-  'scripts/core/pr-folds.ts',
+  'scripts/core/decisions/inbox.ts',
+  'scripts/core/card/card-hold.ts',
+  'scripts/core/pr/cards-nobody-holds.ts',
+  'scripts/core/pr/pr-folds.ts',
   'scripts/owner/answer.ts',
 ]
 const SEARCHED_TREES = ['scripts', 'src']
@@ -82,15 +81,15 @@ describe('card-readings is off the bus, and its partners with it', () => {
   it('the reader sees a type-only import, a re-export, a value import and a side-effect import, and resolves them against the bus list', () => {
     const owned = busOwnedPaths()
     const sample = [
-      `import type { BusEvent } from './db.js'`,
-      `export { events } from './events-query.js'`,
+      `import type { BusEvent } from '../db.js'`,
+      `export { events } from '../events-query.js'`,
       `import {\n  CARD_BODIES,\n} from './card-reads.js'`,
-      `import './sqlite.js'`,
+      `import '../sqlite.js'`,
     ].join('\n')
-    expect(importedPaths('scripts/core/card-hold.ts', sample)).toEqual(['scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/card-reads.ts', 'scripts/core/sqlite.ts'])
+    expect(importedPaths('scripts/core/card/card-hold.ts', sample)).toEqual(['scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/card/card-reads.ts', 'scripts/core/sqlite.ts'])
     expect(ownedBy(owned, 'scripts/core/db.ts')).toBe(true)
     expect(ownedBy(owned, 'scripts/core/events-query.ts')).toBe(true)
-    expect(ownedBy(owned, 'scripts/core/card-reads.ts')).toBe(false)
+    expect(ownedBy(owned, 'scripts/core/card/card-reads.ts')).toBe(false)
   })
 
   it('card-readings and its partners import no bus-owned file', () => {

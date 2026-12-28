@@ -1,13 +1,14 @@
 import type { DraftCard } from '../../../src/commands/intake/draft.js'
 import type { RepositoryFacts } from '../../../src/commands/intake/facts.js'
 import { describe, expect, it } from 'vitest'
-import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
+import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/layout/factory-paths.js'
+import { FACTORY_CONCEPT_FOLDER } from '../../../scripts/policy/touch-scope.js'
 import { checkDraft, nonPathTouchRefusals, placementRefusals } from '../../../src/commands/intake/check.js'
 import { parseDraft } from '../../../src/commands/intake/draft.js'
 
 const CHECK = 'src/commands/intake/check.ts'
 const TOUCH_SCOPE = 'scripts/policy/touch-scope.ts'
-const OWNER_COMMANDS = 'scripts/core/owner-commands.ts'
+const OWNER_COMMANDS = 'scripts/core/command-registry/owner-commands.ts'
 const NEW_RULE = 'scripts/policy/new-rule.ts'
 const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
 const NETWATCH = 'scripts/ports/netwatch.ts'
@@ -31,16 +32,18 @@ const GRAPH = {
 }
 
 const RECORDS: Readonly<Record<string, string>> = {
-  [GENERATED_FILES.factory.path]: JSON.stringify({ modules: GRAPH }),
+  [`${FACTORY_CONCEPT_FOLDER}/modules.json`]: JSON.stringify(GRAPH),
   [RATCHET_FILE.path]: JSON.stringify({ [GROWN_ROW]: 6, threshold: 800 }),
+  'contract/modules.modules.json': JSON.stringify(['outside the concept folder']),
 }
 
-const repository: RepositoryFacts & { read: (relative: string) => string | null } = {
+const repository: RepositoryFacts & { read: (relative: string) => string | null, filesUnder: (directory: string) => string[] } = {
   exists: () => true,
   pathsNamed: () => [],
   commandResolves: () => true,
   testsCovering: () => [],
   read: relative => RECORDS[relative] ?? null,
+  filesUnder: directory => Object.keys(RECORDS).filter(relative => relative.startsWith(`${directory}/`)),
 }
 
 const facts = { taken: new Set<number>(), parked: new Set<number>(), done: new Set<string>(), merged: new Set<string>(), repository }
@@ -81,7 +84,7 @@ describe('intake refuses a placement that grows a ratchet row and names the near
   })
 
   it('the draft imports field names the row with its counts and both files', () => {
-    const parsed = parseDraft(JSON.stringify({ cards: [{ ...draft, unclear: undefined, depends: undefined, blocks: undefined, creates: undefined, imports: [{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }] }] }))
+    const parsed = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ ...draft, unclear: undefined, depends: undefined, blocks: undefined, creates: undefined, imports: [{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }] }] }))
     expect(parsed.kind).toBe('draft')
     const card = parsed.kind === 'draft' ? parsed.cards[0]! : draft
     expect(card.imports).toEqual([{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }])
@@ -101,7 +104,7 @@ describe('intake refuses a placement that grows a ratchet row and names the near
 
   it('a draft whose imports entry is not { from, to } is refused', () => {
     for (const imports of [[{ from: CHECK }], [{ from: CHECK, to: NEW_RULE, why: 'x' }], 'src/a.ts']) {
-      const parsed = parseDraft(JSON.stringify({ cards: [{ ...draft, imports }] }))
+      const parsed = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ ...draft, imports }] }))
       expect(parsed.kind === 'refused' ? parsed.reasons.join('\n') : '').toContain('\'imports\' must be a list of { "from"')
     }
   })
@@ -113,7 +116,21 @@ describe('intake refuses a placement that grows a ratchet row and names the near
     expect(placementRefusals({ ...draft, imports }, bare)).toEqual([])
     const broken = { ...repository, read: (relative: string) => relative === RATCHET_FILE.path ? RECORDS[relative]! : '{}' }
     expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository: broken })[0]!.unclear.map(entry => entry.reason)).toEqual([
-      `the imports of this card's placement cannot be measured: ${GENERATED_FILES.factory.path} holds no module graph; a person places the card`,
+      `the imports of this card's placement cannot be measured: ${FACTORY_CONCEPT_FOLDER} holds no module graph; a person places the card`,
     ])
+  })
+
+  it('the graph comes from the concept files, not from the assembled contract beside them', () => {
+    const imports = [{ from: CHECK, to: NEW_RULE }]
+    const assembledOnly = { ...repository, filesUnder: () => [], read: (relative: string) => relative === GENERATED_FILES.factory.path ? JSON.stringify({ modules: GRAPH }) : RECORDS[relative] ?? null }
+    expect(placementRefusals({ ...draft, imports }, assembledOnly)).toEqual([])
+    expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository: assembledOnly })[0]!.unclear).toEqual([])
+    expect(placementRefusals({ ...draft, imports }, repository)).not.toEqual([])
+  })
+
+  it('a modules file outside the concept folder does not enter the graph', () => {
+    const imports = [{ from: CHECK, to: NEW_RULE }]
+    expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository })[0]!.unclear).toEqual([])
+    expect(placementRefusals({ ...draft, imports }, repository)).toHaveLength(1)
   })
 })

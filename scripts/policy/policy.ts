@@ -1,23 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Witness } from '../ports/witnesses.js'
-import type { InForceDecision } from './decisions/index.js'
+import type { ScopedDecision } from '../core/decisions/decision-tables.js'
+import type { ImportBinding, PatchSide } from './port-starts.js'
 import { readBodyCard } from '../../src/card/grammar.js'
+import { ownerPathsOf } from '../../src/card/owner-paths.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
-import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
-import { isChangeWitness, ownerPathsOf } from '../../src/commands/intake/check.js'
-import { WEIGHTS_PATH } from '../ci/weights-law.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { mergeRecordOf, ofCard } from '../core/events-query.js'
-import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
+import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card/card-automaton.js'
+import { WEIGHTS_PATH } from '../core/layout/factory-paths.js'
+import { GENERATED_FILES, judgedBySource } from '../core/layout/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
+import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText, unpairedCalls } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
-import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
+import { DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
 import { VERSION_BRANCH } from './version-branch.js'
-
-export { VERSION_BRANCH }
 
 export const OWNER_MERGES = 'architecture/owner-merges.md'
 export const RELEASE_KIND = 'release'
@@ -68,7 +63,7 @@ export interface MergeFacts {
   shardActive: boolean
   shardUnder: number | null
   windowShard: string | null
-  decisions: readonly InForceDecision[]
+  decisions: readonly ScopedDecision[]
   weightsAtHead?: string | null
 }
 
@@ -162,7 +157,6 @@ const ARRAY_PUNCTUATION_ONLY = /^[[\]\s,()]*$/
 const CHILD_PROCESS_IMPORT = 'an import of child_process'
 const FROM_CHILD_PROCESS = /\bfrom\s*["'](?:node:)?child_process["']/g
 const BARE_CHILD_PROCESS_IMPORT = /\bimport\s*["'](?:node:)?child_process["']/
-const IMPORT_KEYWORD = 'import'
 const TYPE_ONLY_CLAUSE = /^type[\s{*]/
 const SIDE_EFFECT_IMPORT = '*side-effect'
 const UNSANDBOXED_LINE_FORMS: readonly { form: string, line: RegExp }[] = [
@@ -177,32 +171,31 @@ const MODULE_BINDINGS: ReadonlySet<string> = new Set(['*', 'default'])
 const DATA_WITHOUT_COMMANDS = /^(?:contract|declarations)\/.+\.json$/
 const WEIGHTS_TABLE = /^\s*\{(?:\s*"[\w-]+(?:\/[\w-][\w.-]*)*\.test\.ts"\s*:\s*-?\d+(?:\.\d+)?\s*(?:,(?!\s*\})|(?=\})))*\}\s*$/
 
-type PatchSide = '-' | '+'
-
-interface ImportBinding {
-  imported: string
-  local: string
-}
-
-function callsCommand(text: string, bindings: readonly ImportBinding[]): boolean {
-  for (const match of text.matchAll(CALL_SITE)) {
+function commandCallsIn(text: string, bindings: readonly ImportBinding[]): number {
+  return [...text.matchAll(CALL_SITE)].filter((match) => {
     const { callee, member } = match.groups as { callee: string, member?: string }
     const binding = bindings.find(entry => entry.local === callee)
-    if (binding === undefined)
-      continue
-    if (member === undefined ? COMMAND_NAMES.has(binding.imported) : MODULE_BINDINGS.has(binding.imported) && COMMAND_NAMES.has(member))
-      return true
-  }
-  return false
+    return binding !== undefined && (member === undefined ? COMMAND_NAMES.has(binding.imported) : MODULE_BINDINGS.has(binding.imported) && COMMAND_NAMES.has(member))
+  }).length
 }
 
 interface CommandCall {
   form: string
   text: string
+  line: string
+  at?: number
+  inCode?: boolean
+  start?: string
 }
 
 function callKey(call: CommandCall): string {
   return `${call.form}\u0000${call.text}`
+}
+
+function closesOnItsLine({ line }: CommandCall): boolean {
+  const bare = line.replace(STRING_LITERAL, '')
+  const open = [...bare].reduce((depth, char) => '(['.includes(char) ? depth + 1 : ')]'.includes(char) ? Math.max(0, depth - 1) : depth, 0)
+  return open === 0 && !/["'`]|\/[/*]|[:=]$/.test(bare)
 }
 
 function bracketDepthChange(text: string): number {
@@ -220,20 +213,22 @@ function entriesOf(segment: string): string[] {
 
 function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBinding[]): CommandCall[] {
   const calls: CommandCall[] = []
+  const codeLines = codeLinesOf(sideText(hunk, side)).values()
   let depth = 0
   let keyAwaitsArray = false
   for (const line of hunk.split('\n').slice(1)) {
     const mark = line[0]
     if (mark !== ' ' && mark !== side)
       continue
+    const code = codeLines.next().value ?? ''
     const own = mark === side
     const text = line.slice(1)
     const trimmed = text.trim()
     if (own) {
       const importLine = new RegExp(FROM_CHILD_PROCESS.source).test(text) || BARE_CHILD_PROCESS_IMPORT.test(text)
-      calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed })))
-      if (callsCommand(text, bindings))
-        calls.push({ form: SPAWN_CALL, text: trimmed })
+      calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed, line: trimmed })))
+      const callsInCode = commandCallsIn(code, bindings)
+      calls.push(...Array.from({ length: commandCallsIn(text, bindings) }, (_, index) => ({ form: SPAWN_CALL, text: trimmed, line: trimmed, inCode: index < callsInCode })))
     }
     let inside: string | undefined
     if (depth > 0) {
@@ -243,7 +238,7 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
       const key = text.indexOf(EXCLUDED_COMMANDS)
       if (key !== -1) {
         if (own)
-          calls.push({ form: EXCLUDED_COMMANDS, text: trimmed })
+          calls.push({ form: EXCLUDED_COMMANDS, text: trimmed, line: trimmed })
         const rest = text.slice(key + EXCLUDED_COMMANDS.length)
         const open = rest.indexOf('[')
         keyAwaitsArray = open === -1 && /^["']?\??\s*(?:[:=]\s*)?$/.test(rest)
@@ -260,95 +255,52 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
     if (inside === undefined)
       continue
     if (own)
-      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry })))
+      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry, line: trimmed })))
     depth = Math.max(0, depth + bracketDepthChange(inside))
   }
   return calls
 }
 
-function sideText(hunk: string, side: PatchSide): string {
-  return hunk.split('\n').slice(1).filter(line => line[0] === ' ' || line[0] === side).map(line => line.slice(1)).join('\n')
+function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): (ImportBinding & { clause: string })[] {
+  return hunks
+    .flatMap(hunk => importClausesOf(sideText(hunk, side), FROM_CHILD_PROCESS))
+    .filter(clause => !TYPE_ONLY_CLAUSE.test(clause))
+    .flatMap(clause => importBindingsOf(clause).map(binding => ({ ...binding, clause })))
 }
 
-function importBindingsOf(clause: string): ImportBinding[] {
-  const bindings: ImportBinding[] = []
-  const named = /\{(?<names>[^}]*)\}/.exec(clause)
-  for (const entry of (named?.groups?.names ?? '').split(',')) {
-    const name = entry.trim()
-    if (name !== '' && !name.startsWith('type ')) {
-      const [imported, local] = name.split(/\s+as\s+/).map(part => part.trim())
-      bindings.push({ imported: imported!, local: local ?? imported! })
-    }
-  }
-  const outside = clause.replace(/\{[^}]*\}/, '')
-  const namespace = /\*\s*as\s+(?<local>[\w$]+)/.exec(outside)
-  if (namespace !== null)
-    bindings.push({ imported: '*', local: namespace.groups!.local! })
-  const fallback = /^\s*(?<local>[\w$]+)\s*(?:,|$)/.exec(outside)
-  if (fallback !== null)
-    bindings.push({ imported: 'default', local: fallback.groups!.local! })
-  return bindings
+function childProcessImportsOn(hunks: readonly string[], side: PatchSide): CommandCall[] {
+  const named = childProcessBindingsOn(hunks, side).map(({ imported, clause }) => ({ form: CHILD_PROCESS_IMPORT, text: imported, line: clause }))
+  const bare = hunks.filter(hunk => BARE_CHILD_PROCESS_IMPORT.test(sideText(hunk, side)))
+  return [...named, ...bare.map(() => ({ form: CHILD_PROCESS_IMPORT, text: SIDE_EFFECT_IMPORT, line: SIDE_EFFECT_IMPORT }))]
 }
 
-function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): ImportBinding[] {
-  const bindings: ImportBinding[] = []
-  for (const hunk of hunks) {
-    const text = sideText(hunk, side)
-    for (const match of text.matchAll(FROM_CHILD_PROCESS)) {
-      const head = text.slice(0, match.index)
-      const start = head.lastIndexOf(IMPORT_KEYWORD)
-      const clause = start === -1 ? '' : head.slice(start + IMPORT_KEYWORD.length).trim()
-      if (!TYPE_ONLY_CLAUSE.test(clause))
-        bindings.push(...importBindingsOf(clause))
-    }
-  }
-  return bindings
-}
-
-function childProcessSymbolsOn(hunks: readonly string[], side: PatchSide): Set<string> {
-  const symbols = new Set(childProcessBindingsOn(hunks, side).map(binding => binding.imported))
-  if (hunks.some(hunk => BARE_CHILD_PROCESS_IMPORT.test(sideText(hunk, side))))
-    symbols.add(SIDE_EFFECT_IMPORT)
-  return symbols
-}
-
-function newChildProcessSymbolIn(hunks: readonly string[]): CommandCall | undefined {
-  const removed = childProcessSymbolsOn(hunks, '-')
-  const added = [...childProcessSymbolsOn(hunks, '+')].find(symbol => !removed.has(symbol))
-  return added === undefined ? undefined : { form: CHILD_PROCESS_IMPORT, text: added }
-}
-
-function newCommandCallIn(patch: string): CommandCall | undefined {
+function unpairedInFile(patch: string, side: PatchSide): CommandCall[] {
   const hunks = patch.split(HUNK_START).filter(hunk => hunk.startsWith('@@'))
-  const symbol = newChildProcessSymbolIn(hunks)
-  if (symbol !== undefined)
-    return symbol
-  const removed = new Map<string, number>()
-  const removedBindings = childProcessBindingsOn(hunks, '-')
-  const addedBindings = childProcessBindingsOn(hunks, '+')
-  for (const call of hunks.flatMap(hunk => callsOnSide(hunk, '-', removedBindings)))
-    removed.set(callKey(call), (removed.get(callKey(call)) ?? 0) + 1)
-  for (const call of hunks.flatMap(hunk => callsOnSide(hunk, '+', addedBindings))) {
-    const held = removed.get(callKey(call)) ?? 0
-    if (held === 0)
-      return call
-    removed.set(callKey(call), held - 1)
-  }
-  return undefined
+  const otherSide = side === '+' ? '-' : '+'
+  const importedOnOther = new Set(childProcessImportsOn(hunks, otherSide).map(({ text }) => text))
+  const callsOn = (at: PatchSide): CommandCall[] => [...hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at))), ...portStartsOn(hunks, at)]
+  const [own, other] = [callsOn(side), callsOn(otherSide)]
+  const startOf = (call: CommandCall): string => call.start ?? callKey(call)
+  const unchangedKey = (call: CommandCall): string => `${callKey(call)}\u0000${startOf(call)}`
+  const edited = unpairedCalls(unpairedCalls(own, other, unchangedKey), unpairedCalls(other, own, unchangedKey), startOf)
+  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...edited]
 }
 
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   const weightsTableOnly = facts.files.length === 1 && facts.files[0] === WEIGHTS_PATH && WEIGHTS_TABLE.test(facts.weightsAtHead ?? '')
-  for (const { filename, patch, additions } of facts.patched) {
-    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
-      continue
-    if (patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
-      return denied('unsandboxed_command', `GitHub gives no patch for ${filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
-    const call = patch === undefined ? undefined : newCommandCallIn(patch)
-    if (call !== undefined)
-      return denied('unsandboxed_command', `the diff of ${filename} adds ${call.form} (${call.text}) that its removed lines do not hold: a command outside the sandbox stays the owner's under every shard and every decision`)
-  }
-  return null
+  const judged = facts.patched.filter(({ filename }) => !(RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || judgedBySource(filename) || (weightsTableOnly && filename === WEIGHTS_PATH)))
+  const unread = judged.find(({ filename, patch, additions }) => patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
+  if (unread !== undefined)
+    return denied('unsandboxed_command', `GitHub gives no patch for ${unread.filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
+  const unpairedOn = (side: PatchSide): (CommandCall & { filename: string })[] => judged.flatMap(({ filename, patch = '' }) => unpairedInFile(patch, side).map(call => ({ ...call, filename })))
+  const lineKey = (moved: CommandCall): string => `${callKey(moved)}\u0000${moved.line}`
+  const [added, removed] = [unpairedOn('+'), unpairedOn('-')]
+  const closed = removed.filter(closesOnItsLine)
+  const fresh = unpairedCalls(added, closed, lineKey)
+  const directLeft = [...removed.filter(call => !closesOnItsLine(call)), ...unpairedCalls(closed, added, lineKey)].filter(({ inCode }) => inCode === true)
+  const uncovered = new Set(unpairedCalls(fresh.filter(({ form }) => form === PORT_START), directLeft, ({ filename }) => filename))
+  const call = fresh.find(entry => entry.form !== PORT_START || uncovered.has(entry))
+  return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form}${call.at === undefined ? '' : ` at line ${call.at}`} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)
 }
 
 const RATCHET_RECORD = 'contract/ratchet.json'
@@ -511,6 +463,10 @@ function ownerPathOf(facts: MergeFacts): string | undefined {
   return facts.files.find(file => meetsAny(file, globs))
 }
 
+export function ownerPrDecisionOf(decisions: readonly ScopedDecision[]): number | null {
+  return decisions.find(decision => decision.decisionId === OWNER_PR_MERGED_BY_THE_BUS)?.decisionId ?? null
+}
+
 export function mergePolicy(facts: MergeFacts): MergeVerdict {
   const reservation = reserved(facts)
   if (reservation !== null)
@@ -537,7 +493,7 @@ export function mergePolicy(facts: MergeFacts): MergeVerdict {
     return { kind: 'allowed', rule: 'owner_under_shard', detail: `${why}; an unspent shard of its run, card or pull request covers it` }
   if (facts.windowShard !== null)
     return { kind: 'allowed', rule: 'owner_under_shard', detail: `${why}; the window shard ${facts.windowShard} covers it until its term` }
-  if (!facts.decisions.some(entry => entry.decisionId === OWNER_PR_MERGED_BY_THE_BUS))
+  if (ownerPrDecisionOf(facts.decisions) === null)
     return denied('owner_without_shard', `${why}, no unspent shard of its run, card or pull request covers it and D-${OWNER_PR_MERGED_BY_THE_BUS} is not in force`)
   const r1 = facts.files.find(file => riskOf(file).level === OWNER_EVEN_UNDER_THE_DECISION)
   if (r1 !== undefined)
@@ -648,152 +604,4 @@ export function underOwnerDecision(verdict: MergeVerdict, decisionId: number, pr
   if (verdict.kind === 'denied' && !YIELDS_TO_THE_OWNER_DECISION.has(verdict.rule))
     return verdict
   return pastRoundLimit(verdict.detail, decisionId, pr, head)
-}
-
-export const WITNESS_REASON = 'witness'
-export const GREEN = 'green'
-export const RED = 'red'
-export const UNCHECKED = 'unchecked'
-
-const CREATES_LINE = /^creates:(.*)$/m
-const BACKTICKED = /`([^`]+)`/g
-const EXITS_ONE_ON_HEAD_ZERO_ON_BASE = /\bexits 1 on (?:the )?head,? and (?:exits )?0 on (?:the )?(?:base|main)\b/i
-const NEGATION = /^!\s+/
-
-export type WitnessVerdict = typeof GREEN | typeof RED | typeof UNCHECKED
-
-const STORED_VERDICTS: ReadonlySet<unknown> = new Set([GREEN, RED, UNCHECKED])
-
-function storedVerdict(stored: unknown): WitnessVerdict {
-  return STORED_VERDICTS.has(stored) ? stored as WitnessVerdict : RED
-}
-
-export interface CardWitnesses {
-  acceptance: Witness[]
-  invariants: Witness[]
-}
-
-export interface WitnessSubject extends CardWitnesses {
-  cardId: number
-  cardBody: string
-  creates: string[]
-}
-
-export function cardCreatesOf(body: string): string[] {
-  return createdPaths((CREATES_LINE.exec(body)?.[1] ?? '').split(',').map(entry => entry.trim()).filter(entry => entry !== ''))
-}
-
-export interface WitnessRecord {
-  verdict: WitnessVerdict
-  base: string
-  detail: string
-}
-
-export { MERGE_RECORD } from '../core/events-query.js'
-
-function commandsOf(item: string): string[] {
-  return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim()).filter(command => command !== '')
-}
-
-function failsOnHeadPassesOnBase(item: string): boolean {
-  return EXITS_ONE_ON_HEAD_ZERO_ON_BASE.test(item.replace(BACKTICKED, ''))
-}
-
-function negated(commands: readonly string[]): string {
-  const [only] = commands
-  if (commands.length === 1 && NEGATION.test(only!))
-    return only!.replace(NEGATION, '')
-  return commands.length === 1 ? `! ${only!}` : `! { ${commands.join(' && ')}; }`
-}
-
-export function cardWitnessesOf(body: string): CardWitnesses {
-  const judged = judgedFieldWitnessesOf(body)
-  if (judged !== null)
-    return judged
-  const items = witnessesOf(body).filter(item => commandsOf(item).length > 0)
-  const byExit = items.filter(failsOnHeadPassesOnBase)
-  const rest = items.filter(item => !byExit.includes(item))
-  return {
-    acceptance: [
-      ...rest.filter(isChangeWitness).map(item => ({ criterion: item, command: commandsOf(item).join(' && ') })),
-      ...byExit.map(item => ({ criterion: item, command: negated(commandsOf(item)) })),
-    ],
-    invariants: rest.filter(item => !isChangeWitness(item)).flatMap(item => commandsOf(item).map(command => ({ criterion: item, command }))),
-  }
-}
-
-function latestAdmissionWithText(db: DatabaseSync, cardId: number): { bodySha: string, text: string } | null {
-  for (const row of ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
-    const { bodySha, text } = row.data ?? {}
-    if (typeof bodySha === 'string' && typeof text === 'string')
-      return { bodySha, text }
-  }
-  return null
-}
-
-export function witnessSubjectOf(db: DatabaseSync, cardId: number): WitnessSubject | null {
-  const admission = latestAdmissionWithText(db, cardId)
-  if (admission === null)
-    return null
-  const witnesses = cardWitnessesOf(admission.text)
-  return witnesses.acceptance.length + witnesses.invariants.length === 0 ? null : { cardId, cardBody: admission.bodySha, creates: cardCreatesOf(admission.text), ...witnesses }
-}
-
-export function cardWitnessRunsOf(db: DatabaseSync, cardId: number): string[] {
-  const subject = witnessSubjectOf(db, cardId)
-  return subject === null ? [] : [...subject.acceptance, ...subject.invariants].map(witness => witness.command)
-}
-
-export interface WitnessDenial {
-  detail: string
-  base: string | null
-}
-
-export function witnessRecordOf(db: DatabaseSync, cardId: number, head: string, base: string | null, cardBody: string): WitnessRecord | null {
-  const payload = ofCard(db, cardId, { types: [WITNESS_RECORDED], head, newestFirst: true })
-    .map(row => row.data ?? {})
-    .find(data => data.cardBody === cardBody && (base === null || data.base === base))
-  if (payload === undefined)
-    return null
-  return { verdict: storedVerdict(payload.verdict), base: String(payload.base ?? ''), detail: String(payload.detail ?? '') }
-}
-
-function recordDenial(db: DatabaseSync, subject: WitnessSubject, head: string, base: string | null): WitnessDenial | null {
-  const record = witnessRecordOf(db, subject.cardId, head, base, subject.cardBody)
-  const where = base === null ? '' : ` on the base ${base}`
-  if (record === null)
-    return { detail: `no ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head}${where} under card body ${subject.cardBody}: the witness node has not run every card witness red on the base and green on this head`, base }
-  if (record.verdict === UNCHECKED)
-    return { detail: `the ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head} on the base ${record.base} under card body ${subject.cardBody} could not check, so nothing passed: ${record.detail}`, base }
-  if (record.verdict !== GREEN)
-    return { detail: `the ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head} on the base ${record.base} under card body ${subject.cardBody} is red: ${record.detail}`, base }
-  return null
-}
-
-function noHeld(cardId: number, what: 'head' | 'base'): WitnessDenial {
-  return { detail: `card #${cardId} declares witnesses and the task names no ${what} to hold a witness record for`, base: null }
-}
-
-export function witnessDenial(db: DatabaseSync, cardId: number, head: string | null, base: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, cardId)
-  if (subject === null)
-    return null
-  if (head === null)
-    return noHeld(cardId, 'head')
-  if (base === null)
-    return noHeld(cardId, 'base')
-  return recordDenial(db, subject, head, base)
-}
-
-export function closeWitnessDenial(db: DatabaseSync, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, cardId)
-  if (subject === null)
-    return null
-  if (head === null)
-    return noHeld(cardId, 'head')
-  const merge = pr === null ? null : mergeRecordOf(db, pr)
-  if (merge === null)
-    return recordDenial(db, subject, head, null)
-  const { witnessBase } = merge
-  return typeof witnessBase === 'string' ? recordDenial(db, subject, head, witnessBase) : null
 }

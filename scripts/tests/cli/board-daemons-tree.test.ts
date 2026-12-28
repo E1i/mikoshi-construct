@@ -2,7 +2,7 @@ import type { DaemonEntry } from '../../cli/board-page/daemon-catalog.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { daemonOf, installedDaemons } from '../../cli/board-page/daemon-catalog.js'
 import { daemonsCell } from '../../cli/board-page/miko-panel.js'
 
@@ -70,7 +70,7 @@ describe('the DAEMONS tree', () => {
     const children = /<ul class="daemon-mutations">([\s\S]*?)<\/ul><\/details><\/li>$/.exec(loaded)![1]!
     expect(children).toBe(ADAPTERS.map(mutation => `<li><span class="mut">${mutation}</span></li>`).join(''))
     expect(rowOf(html, 'MCP_DEVKIT')).toContain('<ul class="daemon-mutations"></ul></details></li>')
-    expect(loaded).toContain('<span class="daemon-pane" id="daemon-pane-BROWSER_LAB" role="tooltip" data-daemon-pane="BROWSER_LAB" data-state="loaded"><span class="pane-name">BROWSER_LAB</span><span class="pane-tag">LOADED</span>')
+    expect(loaded).toContain('<span class="daemon-pane" id="daemon-pane-BROWSER_LAB" role="tooltip" data-daemon-pane="BROWSER_LAB" data-state="loaded" popover="manual"><span class="pane-name">BROWSER_LAB</span><span class="pane-tag">LOADED</span>')
     expect(loaded).toContain(`<ul class="pane-mutations">${ADAPTERS.map(mutation => `<li>${mutation}</li>`).join('')}</ul></span></span>`)
     expect(LORE.boardDaemonPane.count(1)).toBe('1 mutation')
     expect(PLAIN_LORE.boardDaemonPane.count(3)).toBe('3 mutations')
@@ -88,6 +88,9 @@ describe('the DAEMONS tree', () => {
     const tag = ruleOf('.tagd')
     expect(tag).toMatch(/^\n\.tagd \{[^&]*background: var\(--led-on\);/)
     expect(tag).toContain('&[data-state="sleep"] { background: var(--daemon-off); }')
+    expect(tag).toContain('&[data-state="unread"] { outline: 1px dashed var(--daemon-off); background: none; color: var(--daemon-ink-off); }')
+    expect(STYLE).toMatch(/\n {2}&\[data-state="unread"\] \{[^}]*--_led: transparent;[^}]*--_glow: none; \}\n\}/)
+    expect(ruleOf('.dsum[data-state="unread"] .nm')).toContain('color: var(--daemon-ink-off);')
     expect(ruleOf('.dsum .nm')).toContain('color: var(--daemon-ink);')
     expect(ruleOf('.dsum[data-state="sleep"] .nm')).toBe('\n.dsum[data-state="sleep"] .nm { color: var(--daemon-ink-off); }')
   })

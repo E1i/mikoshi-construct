@@ -1,17 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { RequestContext } from '../../window/requests/context.js'
-import path from 'node:path'
+import type { FakeTick } from '../bus/bus-fake.js'
+import type { Clock } from '../bus/github-fake.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardHoldOn, liftableHoldsOn, releaseHoldAndQueueAgainOn, withdrawLaunchTasksOfHeldCardsOn } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
+import { pathsOutsideTheBody } from '../../core/card/card-bodies.js'
+import { cardHoldOn, liftableHoldsOn, releaseHoldAndQueueAgainOn, withdrawLaunchTasksOfHeldCardsOn } from '../../core/card/card-hold.js'
+import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { mergedCards } from '../../core/pr/pr-readings.js'
+import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
+import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
+import { busOnFakeStore, orderAndShardTermTicksOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { benchOrderTick, BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake as cardBusOfTheBus, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { decisionsInForceAt } from '../bus/rules-on.js'
+import { requestRepositoryOn } from '../bus/window-requests-on.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOfTheBus, launch: LAUNCH_BUS })
+const LIFTS = { cardsOf: cardBusOfTheBus, holdsOf: cardBusOfTheBus, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db: DatabaseSync, card: number) => launchGenerationOf(LAUNCH_BUS.launches(db), card) }
+const WALL_CLOCK = { now: () => new Date() } as Clock
+
+function supervisorTicks(db: DatabaseSync): FakeTick {
+  return orderAndShardTermTicksOnFakeStore(Rejection, db, { order: benchOrderTick(db, WALL_CLOCK), sweep: WaitLifts, product: LIFTS })
+}
+
 const TS = '2026-11-29T08:00:00.000Z'
 const CARD = 2142
 const NAMED_IN_THE_REASON = 2290
@@ -34,7 +48,7 @@ afterEach(() => {
 })
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = openBus(':memory:')
   buses.push(db)
   appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD}:admitted`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1' }, legacy: false })
   queueTask(db, TS, { queue: 'launch', cardId: CARD })
@@ -46,7 +60,7 @@ function held(db: DatabaseSync, argv: readonly string[]): void {
   sequence += 1
   const payload = requestOf(['hold', '--card', String(CARD), ...argv])
   expect(payload).not.toBeNull()
-  const context = { db, now: () => TS, holds: () => cardBusOfTheBus(db) } as unknown as RequestContext
+  const context = { now: () => TS, holds: () => cardBusOfTheBus(db), port: requestRepositoryOn(db, WINDOW_REQUEST_BUS) } as unknown as RequestContext
   expect(holdFor(context, sequence, payload!, CARD_HELD)).toMatchObject({ done: true })
   reduce(db, 'pending', busProjections())
 }
@@ -61,7 +75,7 @@ function merged(db: DatabaseSync, card: number): string[] {
   sequence += 1
   appendEvent(db, { ts: TS, type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: card, pr: null, head: null, dedupeKey: `fixture:${MERGE_DONE}:${sequence}`, payload: {}, legacy: false })
   reduce(db, 'pending', busProjections())
-  const lines = orderAndShardTermTicks(db, REPO_ROOT).step()
+  const lines = supervisorTicks(db).step()
   reduce(db, 'pending', busProjections())
   return lines.filter(line => line.includes('hold '))
 }
@@ -117,7 +131,7 @@ describe('a hold lifts on the card its declared lift names and never on a card i
     expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: ${reason}`)
 
     const fresh = bus()
-    const context = { db: fresh, now: () => TS, holds: () => cardBusOfTheBus(fresh) } as unknown as RequestContext
+    const context = { now: () => TS, holds: () => cardBusOfTheBus(fresh), port: requestRepositoryOn(fresh, WINDOW_REQUEST_BUS) } as unknown as RequestContext
     expect(holdFor(context, 1, requestOf(['hold', '--card', String(CARD), '--reason', reason])!, CARD_HELD)).toMatchObject({ done: false })
     expect(cardHoldOf(fresh, CARD)).toBeNull()
   })

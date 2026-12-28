@@ -10,7 +10,7 @@ starts from `pnpm board`, never from the session's memory of them. With no flag 
 release progress, what waits for the owner, the cards by stage, the live backlog by lane and the services — sized for a
 window's context; `pnpm board --json` prints the bus as JSON for a script, a megabyte with every card the bus ever held,
 and `pnpm board --json --live` prints the same object with only the live cards (`isLive` in `src/commands/board/screens.ts`:
-a card with a body, not closed, in a flow stage and a live state), which is the window's start reading of the cards; `pnpm board --html`
+a card with a body, not closed, in a flow stage and a live state), which is the window's reading of the cards on demand, never before its first action; `pnpm board --html`
 prints the HTML page, megabytes long, for a browser and never for a window's reading.
 
 While any Ghost is running, the coordinating window keeps `pnpm board --every 180` running in the background, which
@@ -55,7 +55,7 @@ the card's `continue` field says. A launch report with no valid handoff stops th
 `MAX_RESTARTS` in `scripts/nodes/launch/continuation.ts` the card stops with `continuation-limit`, both with no push. At the
 spend warn a launch session still ends with the bus committing, pushing and opening its pull request from the tree.
 
-At the Eddies warn the window writes its handoff with the fields `scripts/core/handoff-fields.ts` lists, one labelled line
+At the Eddies warn the window writes its handoff with the fields `scripts/core/session/handoff-fields.ts` lists, one labelled line
 or heading each, and runs `pnpm handoff:check <file>`. A handoff that fails is not a handoff, and the next window does not
 start from it. The handoff does not grow and does not retell the queue: it holds exactly one STOP section, at most
 `HANDOFF_LIMIT` bytes, UTF-8, by one measure in `handoff:check` and `handoff:write` (a refusal names the largest field), a `queue:` of card numbers only (`#N`, in an order the
@@ -70,9 +70,9 @@ Mikoshi, the interactive window the owner opens, runs under `pnpm miko`: a loop 
 the one built into VS Code included) that starts `claude` (`$MIKO_CLAUDE`, default `claude --permission-mode dontAsk`). At
 the limit Mikoshi writes its own handoff, `~/.construct/handoff/miko.md`, through `pnpm handoff:write` (in any other repository the same loop runs as the package bin `miko`, with
 `miko handoff write`, `miko watch --once` and `miko exit` for the three `pnpm` scripts, its handoff in
-`~/.construct/<owner>--<repo>/handoff` and its bus that repository's own), under the same contract as the
-Operator's handoff (the fields, one STOP section, `HANDOFF_LIMIT`, `prev:` to the archive), and then ends its own
-process. A session ends at exactly one of four stop reasons, decided by `stopReasonOf` in `scripts/window/exit.ts`: the context of its last answer is at or above `contextLimit` × `warnRatio` (a session with `CONSTRUCT_CARD`: `cardContextLine`) or this session already crossed that line by the hook's record, a `budget-warn` line of level `session-context` with its `session_id` in `.construct/eddies.jsonl`, whatever compaction has done to the context since, its spend is at or above the spend warn, `sessionSpend` × `warnRatio` (all three in `.claude/eddies.json`, both readings taken from the session's own transcript the way Eddies takes them), the last `STATUS:` of `miko.md` is `DONE`, or the session's loaded core is below the core on main: the `window-core vN` the loop read from `architecture/window-core.md` at launch and passed in `MIKO_LOADED_CORE` is lower than the one that file carries now. A session without that variable has no loaded core and is not stopped by this reason. A closed card, a wait for `merge.done`, `review.recorded` or `card.verified`, a wait for an answer, or a last `STATUS:` of `OWNER` is none of them: at `OWNER` the window writes its question as a `question:` line of the draft, one line each, and `pnpm handoff:write` opens the owner wait from it unless one with that text is open, with no `pnpm bus:request`, and records `Q<N> open` in the owner waits field; a draft with no `question:` line opens a wait naming the handoff, unless its owner waits field already names an open one; a bus it cannot reach leaves the handoff written and says the question stands only there. The window keeps settling every other card with `pnpm miko:watch --once` in the same session until the answer comes, closes the wait with `pnpm bus:request owner.wait.close`, then writes `STATUS: CONTINUE` with `pnpm handoff:write`; the window does not ask the owner about what the shard already allows it, and two checks hold that: `STATUS: OWNER` under a decisions shard is refused outside the boundaries the bus keeps, and `owner.wait --need merge` is refused for a pull request `mergePolicy` allows under the live window shard. A decision in free text cannot be judged mechanically, so no check reads it; the window waits with `pnpm miko:watch --once` in the same session and takes the next card in the same session, and `pnpm miko:exit` refuses with `not at a stop condition: wait with pnpm miko:watch --once --card <N> or take the next card`, followed by what it read: the context, the line, the source of each and whether a `budget-warn` of this session was found, an unread value as `unknown`. `pnpm handoff:write` at every boundary stays as insurance, without `pnpm miko:exit`. At the context warn, the spend warn or a core change the window runs `pnpm handoff:write`, then `pnpm miko:exit`. A context `miko:exit` cannot read (no session id, no transcript) counts as at the warn, as it does for `operator-boundary`: the session ends with reason `context` and its counters journalled as `unknown`. `pnpm handoff:write` never runs `pnpm miko:exit`, whatever status it writes. Each exit appends one `session-exit` line to `.construct/eddies.jsonl` in the project directory: the session id, the counters of its first and last answer, its spend by the Eddies calculation, the reason, and the cards and bus events since the session started, each `unknown` when it could not be read; a refusal writes none. A session writes one handoff, named by `CONSTRUCT_HANDOFF` (unset or empty it is `miko.md` in `$CONSTRUCT_HANDOFF_DIR`, else in `~/.construct/handoff` in this checkout and in `~/.construct/<owner>--<repo>/handoff` in any other repository, an empty variable read as unset): the Eddies warn of a session without `CONSTRUCT_CARD` names that file, and `pnpm handoff:write` refuses a new handoff file that is not it. A session with `CONSTRUCT_CARD` writes its task handoff, whatever `CONSTRUCT_HANDOFF` it inherited, and `pnpm handoff:write` does not hold it to `miko.md`. `pnpm miko:exit`
+`~/.construct/<owner>--<repo>/handoff` and its bus that repository's own), under the one
+handoff contract (the fields, one STOP section, `HANDOFF_LIMIT`, `prev:` to the archive), and then ends its own
+process. A session ends at exactly one of four stop reasons, decided by `stopReasonOf` in `scripts/window/exit.ts`: the context of its last answer is at or above `contextLimit` × `warnRatio` (a session with `CONSTRUCT_CARD`: `cardContextLine`) or this session already crossed that line by the hook's record, a `budget-warn` line of level `session-context` with its `session_id` in `.construct/eddies.jsonl`, whatever compaction has done to the context since, its spend is at or above the spend warn, `sessionSpend` × `warnRatio` (all three in `.claude/eddies.json`, both readings taken from the session's own transcript the way Eddies takes them), the last `STATUS:` of `miko.md` is `DONE`, or the session's loaded core is below the core on main: the `window-core vN` the loop read from `architecture/window-core.md` at launch and passed in `MIKO_LOADED_CORE` is lower than the one that file carries now. A session without that variable has no loaded core and is not stopped by this reason. A closed card, a wait for `merge.done`, `review.recorded` or `card.verified`, a wait for an answer, or a last `STATUS:` of `OWNER` is none of them: at `OWNER` the window writes its question as a `question:` line of the draft, one line each, and `pnpm handoff:write` opens the owner wait from it unless one with that text is open, with no `pnpm bus:request`, and records `Q<N> open` in the owner waits field; a draft with no `question:` line opens a wait naming the handoff, unless its owner waits field already names an open one; a bus it cannot reach leaves the handoff written and says the question stands only there. The window keeps settling every other card with `pnpm miko:watch --once` in the same session until the answer comes, closes the wait with `pnpm bus:request owner.wait.close`, then writes `STATUS: CONTINUE` with `pnpm handoff:write`; the window does not ask the owner about what the shard already allows it, and two checks hold that: `STATUS: OWNER` under a decisions shard is refused outside the boundaries the bus keeps, and `owner.wait --need merge` is refused for a pull request `mergePolicy` allows under the live window shard. A decision in free text cannot be judged mechanically, so no check reads it; the window waits with `pnpm miko:watch --once` in the same session and takes the next card in the same session, and `pnpm miko:exit` refuses with `not at a stop condition: wait with pnpm miko:watch --once --card <N> or take the next card`, followed by what it read: the context, the line, the source of each and whether a `budget-warn` of this session was found, an unread value as `unknown`. `pnpm handoff:write` at every boundary stays as insurance, without `pnpm miko:exit`. At the context warn, the spend warn or a core change the window runs `pnpm handoff:write`, then `pnpm miko:exit`. A context `miko:exit` cannot read (no session id, no transcript) counts as at the warn: the session ends with reason `context` and its counters journalled as `unknown`. `pnpm handoff:write` never runs `pnpm miko:exit`, whatever status it writes. Each exit appends one `session-exit` line to `.construct/eddies.jsonl` in the project directory: the session id, the counters of its first and last answer, its spend by the Eddies calculation, the reason, and the cards and bus events since the session started, each `unknown` when it could not be read; a refusal writes none. A session writes one handoff, named by `CONSTRUCT_HANDOFF` (unset or empty it is `miko.md` in `$CONSTRUCT_HANDOFF_DIR`, else in `~/.construct/handoff` in this checkout and in `~/.construct/<owner>--<repo>/handoff` in any other repository, an empty variable read as unset): the Eddies warn of a session without `CONSTRUCT_CARD` names that file, and `pnpm handoff:write` refuses a new handoff file that is not it. A session with `CONSTRUCT_CARD` writes its task handoff, whatever `CONSTRUCT_HANDOFF` it inherited, and `pnpm handoff:write` does not hold it to `miko.md`. `pnpm miko:exit`
 (`scripts/window/exit.ts`) ends the nearest `claude` among its ancestors at `STATUS: DONE` unconditionally; at
 the context, spend or core reason, only when a `scripts/window/loop.ts` process stands above that claude and `miko.md` was
 written in the last two minutes (`FRESH_MS`), which proves the handoff exists for the next session and permits nothing
@@ -116,17 +116,17 @@ in the IDE extensions as in the CLI.
 
 Mikoshi, as foreman, does not poll: it waits on events, a stall, a repeated refusal and a dead session with `pnpm miko:watch --once` (#1081).
 
-Owner decisions are not in the handoff, and the record of them is the bus: the `decisions` table holds each decision's
-number, cards, term, what it supersedes and its state, in force or archived. Archived is a state the bus sets itself: on
-`merge.done` or the close of the last card a decision names, when its term ends, and when a later decision supersedes it.
-Nothing is deleted, and a number already given stays given. A decision with no card is general and leaves force only by
-its term or by a superseding decision. `pnpm decisions:add` writes a request into the bus, whichever shell runs it, and
-what is in force has no limit in bytes.
+Owner decisions are not in the handoff, and the record of them is the bus: the `decisions` table holds those in force. A
+decision lives as long as its card or release (D-1206): when all its cards have ended, its release plan is closed or its
+term has passed, the next tick writes `decision.expired` and deletes the row; a superseding decision deletes what it
+supersedes. No archive is kept, the journal keeps the events, and a number is never given twice. A decision with no end is
+refused unless `--standing` marks it as a standing rule. `pnpm decisions:add` writes a request into the bus, whichever shell
+runs it.
 
-`pnpm decisions` reads what is in force. `~/.construct/owner-decisions.md` and its archive are a projection the bus rebuilds on every tick; a hand edit is
-undone by the next rebuild, and it never reaches a merge, which reads the table. The bus never reads the file back: a
-decision enters only through `pnpm decisions:add`. The projection is a numbered record: one line
-per decision in the shape `DECISION_FORMAT` states, `- D-N · <date> — <decision> [· superseded-by D-M]`. Headings and
+`pnpm decisions` reads what is in force. `~/.construct/owner-decisions.md` is a projection the bus rebuilds on every tick, exactly the rows in force; a hand edit is
+undone by the next rebuild, and it never reaches a merge, which reads the table. A rebuild the rules below refuse keeps the
+old file and logs why, once. A decision enters only through `pnpm decisions:add`. The projection is a numbered record: one line
+per decision in the shape `DECISION_FORMAT` states, `- D-N · <date> — <decision>` and its tails. Headings and
 prose before the first list item are the preamble.
 
 A session reads the decisions with `pnpm decisions`, which takes the file the handoff's `decisions:` field names and prints
@@ -134,11 +134,11 @@ only the decisions in force; under a card it prints the decisions of that card a
 the whole file for any of these: after the first list item, a non-blank line that is not a decision line in that shape
 (a number other than `D-` and `[1-9][0-9]*`, no date, an empty decision, a line without the bullet, an ordered item, a
 heading); a `superseded-by` anywhere but as the exact trailing `· superseded-by D-M`; a `D-N` twice; numbers that do not
-run 1..n in file order; a `superseded-by` naming the decision itself, an earlier number or no decision in the file; or two
+rise in file order (gaps are allowed); a `superseded-by` naming the decision itself, an earlier number or no decision in the file; or two
 identical decisions in force — so no prose reaches a session to reconcile, and no cycle of `superseded-by` can empty it.
 
-Across a boundary between contours goes a numbered record, not prose. Mikoshi's messages to the Operator (the
-foreman's to the brain) carry only references — a decision `D-N`, a card `#N`, a journal line — and one line of
+Across a boundary between contours goes a numbered record, not prose. Mikoshi's messages across it
+carry only references — a decision `D-N`, a card `#N`, a journal line — and one line of
 substance; whatever a reference cannot carry is written into its record first (a decision into the decisions file, a
 card change through `pnpm intake --admit`), and the message names it.
 
@@ -162,19 +162,19 @@ their `depends` are merged, and the bus answer node answers a stopped or reviewe
 
 The window does not write a card's tree: the card's session and the answer node do, and a third writer collides with
 them. The one exit is `pnpm bus:request takeover --card <N> --reason <text>`, for a card the bus has no route for. The bus
-accepts it when the card's latest turn is a `question.owner` stop with no lift, when its latest witnesses are green and it
-has no open pull request, or when it needs an answer or launch task (its latest turn is a stop, or its open pull request
-has red CI or a `changes` verdict) and none has moved for `TAKEOVER_AFTER_MINUTES`. It refuses, naming the reason, a card
-that has ended, is held, has a queued or leased task of any node (a review included), or has a session still running. An
-accepted takeover appends `card.held` and `card.takeover`, both by the window and with the reason, so the answer node
+accepts it when the card's latest turn is a `question.owner` stop with no lift or a `fault` stop with no live session
+after it, when its latest witnesses are green with no open pull request, or when it needs an answer or launch task (a stop,
+or an open pull request with red CI or a `changes` verdict) and none has moved for `TAKEOVER_AFTER_MINUTES`. It refuses,
+naming the reason, a card that has ended, is held, has a queued or leased task of any node (reviews too) or a running
+session. An accepted takeover appends `card.held` and `card.takeover`, both by the window with the reason, so the answer node
 denies the card as held. The window makes the minimal change in the tree by hand, and `pnpm bus:request release --card <N>`
-ends the takeover and queues again each answer task the hold withdrew. A hold, a takeover included, keeps launch, answer, merge, continuations and restarts until its `card.released`.
+ends the takeover and requeues each answer task the hold withdrew. A hold, a takeover included, keeps launch, answer, merge, continuations and restarts until its `card.released`.
 
 A card's dead end no window-recipes row names is diagnosed by a `scan` agent on a copy of the bus, not in the
 window: it runs `pnpm bus:copy <dir>`, a copy of `bus.snapshot.db`, never `bus.db`, and returns only the cause and
 the move; the window runs the move.
 
-`pnpm bus:request drop --card <N> --reason <text>` appends `card.dropped` by the window, with the reason, for a card the bus knows that has no admitted body and has not ended; a card with a body keeps the `pnpm intake --move` route.
+`pnpm bus:request drop --card <N> --reason <text>` drops an open card with no admitted body; one with a body keeps the `pnpm intake --move` route. The owner drops any: `construct-answer '#N' drop "<reason>"`, a live one after `owner.stop`.
 
 `pnpm doctor:factory`
 compares the permissions the factory needs, `contract/factory-permissions.json`, with `.claude/settings.local.json`
@@ -338,9 +338,9 @@ and prints the owner's pull command for the main tree; the owner runs it.
 The principle is *The cheapest contour that gives the required proof* in
 [architecture/principles.md](principles.md), and the first step of `/plan`
 ([.claude/commands/plan.md](../.claude/commands/plan.md)) applies it: for each new task the contour is
-chosen before anything else, the cheap path (an ordinary session in its own worktree, `pnpm run
+chosen first, the cheap path (an ordinary session in its own worktree, `pnpm run
 quality`, a pull request and CI, with no brief, witnesses, mutations or Ghost) or the ladder path (a
-brief, witnesses and a Ghost). What fits each is listed there and not repeated here. The ladder is
+brief, witnesses and a Ghost). What fits each is listed there. The ladder is
 not the default, and the cheap path keeps its discipline: CI and
 [architecture/owner-merges.md](owner-merges.md) apply to it unchanged.
 
@@ -382,7 +382,7 @@ shift starts its tasks through the same `task:start`, so the door holds there to
 holds no pull request of the card, so a report never stands in for a review and a merge; `--pr` and `--report` together are
 refused, and nothing closes a task whose start line carries no card. An implement task closes by a pull request only on its own: `task:close`, and the shift through it,
 refuse with nothing written when the first line of the body names another card or the body cannot be read. A pull
-request an owner decision shares closes with `--shared-by D-<N>`, a recorded owner decision, in force or archived,
+request an owner decision shares closes with `--shared-by D-<N>`, an owner decision in force
 that names both cards, and the line records it as `sharedBy`. That `event:path` line carries `verification`, and a closing line without that word
 does not close the task: the board shows its verification as UNKNOWN until a line that carries it is written. The line
 and the words are in
@@ -396,8 +396,8 @@ an owner-merged path in [architecture/owner-merges.md](owner-merges.md) waits fo
 or `templates/` with no matrix count line is refused with that reason. A card with `who: window` is the window's.
 
 The risk is read in the same step, before the contour, by the table in `/plan`, which is the only statement
-of the levels and their signs. Here the core part that many others depend on has exactly three parts, each
-of which reads as critical: the mechanism of the ladder itself (the implement skill, the agent files, the
+of the levels and their signs. Here the core has exactly three parts, each read
+as critical: the mechanism of the ladder itself (the implement skill, the agent files, the
 ladder script and check-acceptance); a write into a repository someone else owns (what `init`, `attach`,
 `sync` and `detach` write, including the content of every carrier they write); and the security
 invariants in [architecture/security-invariants.md](security-invariants.md). Every other
@@ -413,7 +413,7 @@ Five tasks from the journal are read by it after the fact.
 | changeset-style, PR #350 | a writing rule in CONTRIBUTING.md and one test on pending changesets | documentation and tests, the word points at the release path and the work publishes nothing | low: nothing beyond the cheap path | cheap | no |
 | morse-v3, PR #314 | a tool under scripts/morse/ that runs only in this repository | tooling | low: nothing beyond the cheap path | ladder, for the proof it needed | no: risk does not lower a contour |
 
-Morse is not introduced, and the classification is not designed in advance.
+Morse is not introduced, and the classification is not designed in advance. Name the shots of a `visual:` card ([docs/cli.md](../docs/cli.md#a-visual-only-card)) in its pull request by `pr.body`.
 
 ## Ghosts
 

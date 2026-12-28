@@ -1,10 +1,12 @@
-import type { Lore } from '../../ui/lore.js'
-import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, OwnerWait } from './bus.js'
+import type { Lore } from '../../ui/lore/index.js'
+import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, LaneHead } from './bus.js'
+import type { OwnerWait } from './index.js'
 import type { CardStage, CardStanding } from './live-view.js'
-import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/owner-commands.js'
+import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/command-registry/owner-commands.js'
 import { SHORT_SHA } from './bus.js'
 import { planLine } from './goal.js'
-import { CARD_STAGES, flowColumn, heldLine, inLiveView, isLive, isRunning, isUnsettled } from './live-view.js'
+import { dependsOf } from './lane-chains.js'
+import { CARD_STAGES, flowColumn, heldLine, inLiveView, isLive, isRunning, isUnsettled, laneMark } from './live-view.js'
 import { queuedLine } from './sessions.js'
 
 export type { CardStanding }
@@ -27,6 +29,7 @@ const BAR_CELLS = 10
 const BAR_DONE = '\u2588'
 const BAR_LEFT = '\u2591'
 const REQUEST_SCRIPT = 'bus:request'
+const NO_REASON = 'the hold names no reason'
 
 export type HintRunner = 'window' | 'owner'
 
@@ -38,8 +41,6 @@ export interface Hint {
 export const REGISTER_PLAN_HINT: Hint = { who: 'window', command: pnpmCommand(REQUEST_SCRIPT, 'plan', '--op', 'open', '--plan', '<id>', '--title', '<text>', '--goal', '<text>', '--file', '<absolute plan file>') }
 export const ADMIT_CARD_HINT: Hint = { who: 'window', command: `${ADMIT_COMMAND} <parking>/<N>.md` }
 
-const DEPENDS_PART = /· depends ([^·]*)/
-const CARD_NUMBER = /#(\d+)/g
 const SLICE_MARK = '◧'
 const CARD_NOUN = 'card'
 const TASK_NOUN = 'task'
@@ -115,14 +116,53 @@ function tallyLines(cards: BusCard[]): string[] {
   return live.length === 0 ? [] : [tallyLine(taskTally(live))]
 }
 
+export interface HoldEvent {
+  id: number
+  card: number | null
+  fields: { readonly reason?: unknown, readonly takeover?: unknown }
+}
+
+type HoldLayer = 'owner' | 'takeover'
+
+function latestLayer(layers: Map<HoldLayer, { id: number, reason: string }>): HoldLayer | null {
+  const [owner, takeover] = [layers.get('owner'), layers.get('takeover')]
+  if (owner === undefined)
+    return takeover === undefined ? null : 'takeover'
+  return takeover === undefined || owner.id > takeover.id ? 'owner' : 'takeover'
+}
+
+export function ownerHolds(held: readonly HoldEvent[], released: readonly HoldEvent[], stoppedOutside: ReadonlyMap<number, string> = new Map()): Map<number, string> {
+  const releases = new Set(released.map(event => event.id))
+  const cards = new Map<number, Map<HoldLayer, { id: number, reason: string }>>()
+  for (const event of [...held, ...released].sort((a, b) => a.id - b.id)) {
+    if (event.card === null)
+      continue
+    const layers = cards.get(event.card) ?? new Map<HoldLayer, { id: number, reason: string }>()
+    cards.set(event.card, layers)
+    const latest = latestLayer(layers)
+    if (releases.has(event.id)) {
+      if (latest !== null)
+        layers.delete(latest)
+      continue
+    }
+    const layer: HoldLayer = event.fields.takeover == null ? 'owner' : 'takeover'
+    const reason = typeof event.fields.reason === 'string' && event.fields.reason !== '' ? event.fields.reason : stoppedOutside.get(event.card) ?? NO_REASON
+    layers.set(layer, { id: layers.get(layer)?.id ?? event.id, reason })
+  }
+  return new Map([...cards].flatMap(([card, layers]) => latestLayer(layers) === 'owner' ? [[card, layers.get('owner')!.reason] as const] : []))
+}
+
 export function standingOf(facts: Pick<BusFacts, 'goal'>, held: ReadonlyMap<number, string> = new Map()): CardStanding {
   return { releases: new Map(facts.goal?.plans.flatMap(plan => plan.cards.map(card => [card.card, plan.id] as const)) ?? []), held }
 }
 
 function openDepends(card: BusCard, cards: readonly BusCard[]): string[] {
-  const named = DEPENDS_PART.exec(card.line ?? '')?.[1] ?? ''
   const open = new Set(cards.filter(each => isUnsettled(each)).map(each => each.id))
-  return [...named.matchAll(CARD_NUMBER)].map(match => Number(match[1])).filter(id => open.has(id)).map(id => `#${id}`)
+  return dependsOf(card).filter(id => open.has(id)).map(id => `#${id}`)
+}
+
+function headAhead(card: BusCard, facts: StandingFacts): LaneHead | undefined {
+  return laneMark(card) === 'waits' ? facts.laneHeads?.find(head => head.lane === card.lane && head.card !== card.id) : undefined
 }
 
 function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string {
@@ -142,6 +182,9 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
     return lore.boardCardBlockedBy(depends)
   if (lane !== undefined)
     return lore.boardCardWaitsOn(lane.reason)
+  const ahead = headAhead(card, facts)
+  if (ahead !== undefined)
+    return lore.boardCardBehind(`#${ahead.card}`, ahead.reason)
   return queued === undefined ? lore.boardCardNoBlocker : lore.boardCardWaitsOn(queuedLine(queued, new Date(facts.at)))
 }
 
@@ -275,17 +318,23 @@ export function waitAction(wait: OwnerWait, lore: Lore): string {
   return `${wait.text} \u00B7 ${hintLine(waitHint(wait), lore)}`
 }
 
-function waitName(wait: OwnerWait, lore: Lore): string {
+export type QuestionLines = (wait: OwnerWait, lore: Lore) => string[] | null
+
+const NO_QUESTION_LINES: QuestionLines = () => null
+
+function waitName(wait: OwnerWait, lore: Lore, asked: QuestionLines): string {
   const target = waitTarget(wait)
-  return `${wait.id} ${wait.need}${target === null ? '' : ` ${target}`} (${waitAction(wait, lore)})`
+  const name = `${wait.id} ${wait.need}${target === null ? '' : ` ${target}`}`
+  return asked(wait, lore) === null ? `${name} (${waitAction(wait, lore)})` : name
 }
 
-export function waitsLines(facts: BusFacts, lore: Lore): string[] {
+export function waitsLines(facts: BusFacts, lore: Lore, asked: QuestionLines = NO_QUESTION_LINES): string[] {
   const owners = facts.waits.filter(wait => !liftedByTheWindow(wait))
   const windows = facts.waits.filter(liftedByTheWindow)
-  const parts = [...facts.waitsStale === undefined ? [] : [facts.waitsStale], ...owners.map(wait => waitName(wait, lore))]
-  const ownerLine = parts.length === 0 ? [] : [lore.boardServiceLine(WAITS_ROLE, `${owners.length}`, undefined, parts.join(' \u00B7 '))]
-  return windows.length === 0 ? ownerLine : [...ownerLine, lore.boardServiceLine(WINDOW_WAITS_ROLE, `${windows.length}`, undefined, windows.map(wait => waitName(wait, lore)).join(' \u00B7 '))]
+  const questions = (waits: readonly OwnerWait[]): string[] => waits.flatMap(wait => asked(wait, lore) ?? [])
+  const parts = [...facts.waitsStale === undefined ? [] : [facts.waitsStale], ...owners.map(wait => waitName(wait, lore, asked))]
+  const ownerLines = parts.length === 0 ? [] : [lore.boardServiceLine(WAITS_ROLE, `${owners.length}`, undefined, parts.join(' \u00B7 ')), ...questions(owners)]
+  return windows.length === 0 ? ownerLines : [...ownerLines, lore.boardServiceLine(WINDOW_WAITS_ROLE, `${windows.length}`, undefined, windows.map(wait => waitName(wait, lore, asked)).join(' \u00B7 ')), ...questions(windows)]
 }
 
 function tailStep(tail: BusTail): string {
@@ -316,11 +365,11 @@ export interface Screens {
   footer: string
 }
 
-export function boardScreens(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map()): Screens {
+export function boardScreens(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map(), asked: QuestionLines = NO_QUESTION_LINES): Screens {
   const standing = standingOf(facts, held)
   return {
     screens: [
-      { title: lore.boardTabFlow, lines: [...goalLines(facts, lore), ...waitsLines(facts, lore), ...tailLines(facts, lore, all), ...behindCardsLines(facts, lore), ...tallyLines(facts.cards), ...flowLines(facts.cards, lore), ...flowHintLines(facts.cards, lore)] },
+      { title: lore.boardTabFlow, lines: [...goalLines(facts, lore), ...waitsLines(facts, lore, asked), ...tailLines(facts, lore, all), ...behindCardsLines(facts, lore), ...tallyLines(facts.cards), ...flowLines(facts.cards, lore), ...flowHintLines(facts.cards, lore)] },
       { title: lore.boardTabBacklog, lines: [...behindCardsLines(facts, lore), ...backlogLines(backlogCards(facts.cards, facts.at, all), lore, facts.cards, facts.waits, card => standingLine(card, facts, standing, lore))] },
       { title: lore.boardTabServices, lines: [...servicesLines(facts, lore), ...queuedLines(facts, lore), ...pulseLines(facts, lore), ...matrixLines(facts, lore), ...groupLines(facts, lore)] },
     ],
@@ -328,7 +377,7 @@ export function boardScreens(facts: BusFacts, lore: Lore, all = false, held: Rea
   }
 }
 
-export function screenLines(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map()): string[] {
-  const { screens, footer } = boardScreens(facts, lore, all, held)
+export function screenLines(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map(), asked: QuestionLines = NO_QUESTION_LINES): string[] {
+  const { screens, footer } = boardScreens(facts, lore, all, held, asked)
   return [...screens.flatMap(screen => [screen.title, ...screen.lines]), footer]
 }

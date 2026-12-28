@@ -2,8 +2,11 @@
   "event": "window.subagent",
   "constant": "WINDOW_SUBAGENT_EVENT",
   "payload": [
+    "instruction_sha",
+    "instruction_unread",
     "phase",
     "role",
+    "role_version",
     "session",
     "step",
     "task",

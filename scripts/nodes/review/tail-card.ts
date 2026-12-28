@@ -1,6 +1,8 @@
+import type { Question } from '../../core/ports/question.js'
+import type { LimitStop } from './round-limit-question.js'
 import { createHash } from 'node:crypto'
-import { CARD_ADMITTED } from '../../core/events.js'
-import { OWNER_ANSWER_COMMAND } from '../../core/owner-commands.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { roundLimitQuestion } from './round-limit-question.js'
 
 export const TAIL_SOURCE = 'review-tail'
 export const TAIL_ACTOR = `worker:intake:${TAIL_SOURCE}`
@@ -37,10 +39,63 @@ export interface TailParent {
   touches: readonly string[]
 }
 
+export interface OutsideTouchMark {
+  finding: string
+  path: string
+}
+
 export interface MarkedFindings {
   findings: readonly string[]
   survivingMutations?: readonly string[]
   prBodyNotes?: readonly string[]
+  outsideTouches?: readonly OutsideTouchMark[]
+}
+
+function isOutsideTouchMark(value: unknown): value is OutsideTouchMark {
+  const mark = value as Partial<Record<keyof OutsideTouchMark, unknown>> | null
+  return typeof mark?.finding === 'string' && typeof mark.path === 'string'
+}
+
+export function outsideTouchMarksOf(value: unknown, session: string): { outsideTouches?: OutsideTouchMark[] } {
+  if (value === undefined)
+    return {}
+  if (!Array.isArray(value) || !value.every(isOutsideTouchMark))
+    throw new Error(`the review of session ${session} has an outsideTouches that is no list of findings with their paths`)
+  return { outsideTouches: value.map(({ finding, path }) => ({ finding, path })) }
+}
+
+export interface MarkBounds {
+  markable: readonly string[]
+  reserved: readonly string[]
+}
+
+const NOTHING_MARKABLE: MarkBounds = { markable: [], reserved: [] }
+
+export function acceptedMarks({ findings, outsideTouches = [] }: MarkedFindings, { markable, reserved }: MarkBounds = NOTHING_MARKABLE, busFinding: string | null = null): OutsideTouchMark[] {
+  const reported = new Set(findings.filter(finding => finding !== busFinding).map(finding => finding.trim()))
+  const refused = new Set(outsideTouches.filter(mark => !markable.includes(mark.path)).map(mark => mark.finding.trim()))
+  return outsideTouches.filter(({ finding }) => reported.has(finding.trim()) && !refused.has(finding.trim()) && !reserved.some(file => finding.includes(file)))
+}
+
+export function findingsThatCount({ findings, outsideTouches = [] }: MarkedFindings): string[] {
+  const notes = new Set(outsideTouches.map(mark => mark.finding.trim()))
+  return findings.filter(finding => !notes.has(finding.trim()))
+}
+
+type AdvisedFindings = MarkedFindings & { advice?: readonly string[] }
+
+export function findingsThatKeepChanges(review: AdvisedFindings): string[] {
+  const harmless = new Set([...(review.survivingMutations ?? []), ...(review.prBodyNotes ?? []), ...(review.advice ?? [])].map(finding => finding.trim()))
+  return findingsThatCount(review).filter(finding => !harmless.has(finding.trim()))
+}
+
+type JudgedFindings = AdvisedFindings & { verdict: 'pass' | 'changes' }
+
+export function notesNeverMakeChanges<R extends JudgedFindings>(review: R): R {
+  const counted = findingsThatCount(review)
+  const advice = new Set((review.advice ?? []).map(finding => finding.trim()))
+  const onlyNotesLeft = counted.length < review.findings.length && counted.every(finding => advice.has(finding.trim()))
+  return onlyNotesLeft ? { ...review, verdict: 'pass' } : review
 }
 
 export function mutationOnlyFindings(review: MarkedFindings): string[] | null {
@@ -49,9 +104,10 @@ export function mutationOnlyFindings(review: MarkedFindings): string[] | null {
   const mutations = new Set((review.survivingMutations ?? []).map(finding => finding.trim()))
   const bodyNotes = new Set((review.prBodyNotes ?? []).map(finding => finding.trim()))
   const isMutation = (finding: string): boolean => mutations.has(finding.trim())
-  if (!review.findings.every(finding => isMutation(finding) || bodyNotes.has(finding.trim())))
+  const counted = findingsThatCount(review)
+  if (!counted.every(finding => isMutation(finding) || bodyNotes.has(finding.trim())))
     return null
-  return review.findings.filter(isMutation)
+  return counted.filter(isMutation)
 }
 
 function headerOf(text: string): Map<string, string> {
@@ -139,33 +195,14 @@ export function tailKey(taskKey: string): string {
 
 export const SUPERSEDED_TARGET = 'superseded'
 
-export interface UnstartedTail {
-  card: number
-  bodySha: string | null
-}
-
-export type UnstartedTails = (parent: number) => readonly UnstartedTail[]
-
 export function supersededReason(pass: TailPass, by: number | null): string {
   const origin = `the review of PR #${pass.pr ?? '—'} at ${pass.head ?? '—'}`
   return by === null ? `superseded: ${origin} recorded pass with no surviving mutation` : `superseded by tail #${by}: ${origin}`
 }
 
-export const LIMIT_CHOICES = ['merge', 'slices', 'stop'] as const
-
-export function limitChoiceLine(cardId: number, pr: number, line: string): string {
-  return `${line} Card #${cardId} waits for the owner on PR #${pr}: ${LIMIT_CHOICES.join(' / ')} — merge the PR as it stands, cut the card into slices, or stop it. Answer with ${OWNER_ANSWER_COMMAND} #${cardId} "<${LIMIT_CHOICES.join('|')}>".`
-}
-
-export interface LimitStop {
-  cardId: number
-  pr: number
-  line: string
-}
-
 export interface LimitWait {
   need: 'decision'
-  text: string
+  question: Question
   card: number
   pr: number
   lift: { on: Array<'decision' | 'amend' | 'pr-merged'> }
@@ -174,5 +211,5 @@ export interface LimitWait {
 export function limitWaitOf(stop: LimitStop, recutOutcome: { kind: string } | null): LimitWait | null {
   if (recutOutcome !== null)
     return null
-  return { need: 'decision', text: limitChoiceLine(stop.cardId, stop.pr, stop.line), card: stop.cardId, pr: stop.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }
+  return { need: 'decision', question: roundLimitQuestion(stop), card: stop.cardId, pr: stop.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }
 }

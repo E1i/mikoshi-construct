@@ -1,11 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
+import type { BusLease } from '../../core/ports/bus-contract.js'
+import type { VerdictRecords } from '../../core/pr/pull-request-records.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { NO_ISOLATION } from '../../ports/isolation.js'
-import { EITHER_JOURNAL, events } from '../../core/events-query.js'
-import { CARD_ANSWERED, CARD_STARTED } from '../../core/events.js'
-import { assertHeld } from '../../core/lease.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { Meter } from '../../ports/meter.js'
 import { ciOf } from '../../ports/snapshot.js'
@@ -19,45 +16,25 @@ export type Denial
 
 export type VerdictOutcome = { kind: 'recorded' } | { kind: 'denied', denial: Denial }
 
-export interface VerdictRequest {
-  lease: Lease
+export interface VerdictRequest<Q extends string> {
+  lease: BusLease<Q>
   verdict: VerdictWord
   reviewerSession: string
 }
 
 const REPO = 'repos/{owner}/{repo}'
 const STATUS_STATE: Record<VerdictWord, ReviewStatus['state']> = { pass: 'success', changes: 'failure' }
-const AUTHOR_TURNS: readonly string[] = [CARD_STARTED, CARD_ANSWERED]
 
 interface Pull {
   state?: string
   head?: { sha?: string }
 }
 
-function sessionsIn(payload: Record<string, unknown>): string[] {
-  const listed = Array.isArray(payload.sessions) ? payload.sessions.map(each => (each as { id?: unknown } | null)?.id) : []
-  return [payload.session, ...listed].filter((each): each is string => typeof each === 'string' && each !== '')
-}
-
-export function authorSessions(db: DatabaseSync, cardId: number): Set<string> {
-  const rows = events(db, { card: cardId, legacy: EITHER_JOURNAL }).filter(row => row.legacy || AUTHOR_TURNS.includes(row.type))
-  const sessions = new Set<string>()
-  for (const row of rows) {
-    try {
-      const payload = JSON.parse(String(row.payload)) as unknown
-      if (payload !== null && typeof payload === 'object')
-        sessionsIn(payload as Record<string, unknown>).forEach(session => sessions.add(session))
-    }
-    catch {}
-  }
-  return sessions
-}
-
 function technical(reason: TechnicalReason, detail: string): Denial {
   return { kind: 'technical', reason, detail }
 }
 
-export function freshDenial(gitHub: GitHub, lease: Lease, nowMs: () => number, requiredCheck: string): Denial | null {
+export function freshDenial(gitHub: GitHub, lease: BusLease, nowMs: () => number, requiredCheck: string): Denial | null {
   const meter = new Meter(gitHub, nowMs)
   try {
     const pull = meter.get(`${REPO}/pulls/${lease.pr}`) as Pull
@@ -73,10 +50,10 @@ export function freshDenial(gitHub: GitHub, lease: Lease, nowMs: () => number, r
   }
 }
 
-export function recordVerdict(db: DatabaseSync, gitHub: GitHub, publish: StatusPublisher, request: VerdictRequest, nowMs: () => number, requiredCheck: string): VerdictOutcome {
+export function recordVerdict<Q extends string>(repository: VerdictRecords<Q>, gitHub: GitHub, publish: StatusPublisher, request: VerdictRequest<Q>, nowMs: () => number, requiredCheck: string): VerdictOutcome {
   const { lease } = request
-  assertHeld(db, lease)
-  if (authorSessions(db, lease.cardId).has(request.reviewerSession))
+  repository.assertHeld(lease)
+  if (repository.authorSessions(lease.cardId).has(request.reviewerSession))
     return { kind: 'denied', denial: { kind: 'authority', rule: 'reviewer_is_author', detail: `session ${request.reviewerSession} wrote card #${lease.cardId}` } }
   const denial = freshDenial(gitHub, lease, nowMs, requiredCheck)
   if (denial !== null)

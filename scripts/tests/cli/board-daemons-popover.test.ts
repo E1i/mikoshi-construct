@@ -3,7 +3,8 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const DAEMONS = ['LAB', 'KIT', 'EYE']
 const PANE_RULE = /\.daemon-pane \{[\s\S]*?\n\}/
@@ -120,6 +121,6 @@ describe('the DAEMONS popover in the page', () => {
   it('the popover floats over the tree from its bay and never resizes it, and every bay is one size', () => {
     expect(/\.sd-mini \{[^}]*\}/.exec(STYLE)![0]).toContain('position: relative;')
     expect(STYLE).toContain('inline-size: 84px; block-size: 56px;')
-    expect(STYLE).toContain('.dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }')
+    expect(STYLE).not.toContain('.dtree summary:has(.daemon-slot[data-pop])')
   })
 })

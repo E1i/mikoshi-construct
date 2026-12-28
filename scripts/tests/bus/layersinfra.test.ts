@@ -1,14 +1,25 @@
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
-import { appendEvent } from '../../core/db.js'
-import { MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { MergeNode } from '../../nodes/merge/merge-worker.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
+import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
+import { MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { catalogIn } from '../ci/catalog-in.js'
+import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { benchOverlaps, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+import { MERGE_NODE_WIRING } from './merge-detection.js'
+import { UPDATE_NODE_WIRING } from './update-detection.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const CARDS = cardTransitionsOnTheFake()
+const NODE = { rejection: Rejection, supply: nodeSupplyOnFakeStore(CARDS, pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine } }
+const MERGE_WIRING = { ...NODE, ...MERGE_NODE_WIRING, cards: CARDS, overlaps: benchOverlaps }
+const UPDATE_WIRING = { ...NODE, ...UPDATE_NODE_WIRING }
 
 const BY_LAYERS = { [RERUN_VARIABLE]: 'by-layers' }
 const MERGE_PUT = `${REPO}/pulls/970/merge`
@@ -35,7 +46,7 @@ function onThisHostAfterMainMerged(mainFiles: string[], prFiles = PR_FILES): Mer
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1070, pr: 970, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-  writeCatalog(made.db, { tests: CATALOG, mutations: [] })
+  catalogIn(made.db).write({ tests: CATALOG, mutations: [] })
   made.gitHub.upToDateRequired = true
   made.gitHub.requiredContexts = []
   made.gitHub.requiredChecks = []
@@ -46,15 +57,15 @@ function onThisHostAfterMainMerged(mainFiles: string[], prFiles = PR_FILES): Mer
   return made
 }
 
-async function once(node: MergeNode | UpdateNode): Promise<void> {
+async function once(node: MergeNodeOnFakeStore | UpdateNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
 
 async function mergeAndUpdate(made: MergeBench): Promise<string[]> {
   const parts: MergeNodeParts = { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: BY_LAYERS }
-  const merge = new MergeNode(parts)
-  const update = new UpdateNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env: BY_LAYERS })
+  const merge = new MergeNodeOnFakeStore(MERGE_WIRING, parts)
+  const update = new UpdateNodeOnFakeStore(UPDATE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env: BY_LAYERS })
   for (let round = 0; round < 2; round += 1) {
     await once(merge)
     await once(update)

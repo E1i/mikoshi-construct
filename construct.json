@@ -8,7 +8,7 @@
     "command": "pnpm run quality"
   },
   "shift": {
-    "prepush": ["pnpm typecheck", "pnpm lint", "pnpm exec node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ci/prepush-entry.ts"],
+    "prepush": ["pnpm typecheck", "pnpm lint", "pnpm exec node --disable-warning=ExperimentalWarning scripts/core/layout/built-entry.ts scripts/ci/prepush-entry.ts"],
     "handoffWrite": "pnpm handoff:write <handoff> <draft>",
     "codeMatrix": "architecture/code-matrix.md"
   },
@@ -17,16 +17,22 @@
   },
   "contracts": null,
   "lanes": 7,
+  "mutations": {
+    "run": "ci",
+    "minutes": 15
+  },
   "sharedAppendFiles": [
     "templates/attach/earlier-carriers.json",
     "contract/surface.json",
     "contract/factory.json",
     "contract/ratchet.json",
     "scripts/ci/sandbox-failing.jsonl",
-    "scripts/core/events.ts",
+    "scripts/core/events/events.ts",
     "architecture/add-population.md",
     "architecture/self-hosting-drift.yaml",
-    ".dependency-cruiser-known-violations.json"
+    ".dependency-cruiser-known-violations.json",
+    "declarations/modules/**",
+    "declarations/may-use/**"
   ],
   "vars": {
     "projectName": "mikoshi-construct",

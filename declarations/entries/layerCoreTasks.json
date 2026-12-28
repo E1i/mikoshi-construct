@@ -1,7 +1,7 @@
 {
   "entry": "layerCoreTasks",
   "group": null,
-  "path": "scripts/core/tasks.ts",
+  "path": "scripts/core/session/tasks.ts",
   "layer": "ghosts",
   "lists": []
 }

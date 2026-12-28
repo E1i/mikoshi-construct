@@ -9,6 +9,7 @@ import { renderAtlasDocs } from '../src/atlas/docs.js'
 import { renderAtlas } from '../src/atlas/page.js'
 import { THEME_SCRIPT } from '../src/atlas/theme.js'
 import { FILE_LEAF_LIMIT } from '../src/atlas/tree.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
 
@@ -31,7 +32,7 @@ function input(label: string): Parameters<typeof renderAtlas>[0] {
   mkdirSync(path.join(root, 'press'))
   writeFileSync(path.join(root, 'press/main.ts'), 'x\n')
   const model = parseModel(document(label), 'M')
-  return { repo: { name: { text: 'orchard', from: 'package.json' } }, model, states: deriveModelState(model, root) }
+  return { repo: { name: { text: 'orchard', from: 'package.json' } }, model, states: deriveModelState(model, repositoryFilesAt(root)) }
 }
 
 describe('the docs view', () => {
@@ -79,7 +80,7 @@ const MANY: AtlasMechanics = {
 
 function docsOf(document: unknown, mechanics?: AtlasMechanics): string {
   const model = parseModel(JSON.stringify(document), 'M')
-  return renderAtlasDocs({ repo: { name: { text: 'orchard', from: 'package.json' } }, model, states: deriveModelState(model, tmpdir()), mechanics }, 'construct.model.json', '', FILES)
+  return renderAtlasDocs({ repo: { name: { text: 'orchard', from: 'package.json' } }, model, states: deriveModelState(model, repositoryFilesAt(tmpdir())), mechanics }, 'construct.model.json', '', FILES)
 }
 
 function longestList(html: string): number {

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FACT_KINDS, MODEL_FILE, parseModel } from '../src/model/schema.js'
-import { buildModel, mergeModel, readModel, writeModel } from '../src/model/write.js'
+import { buildModel, mergeModel } from '../src/model/write.js'
+import { modelAt, putModel } from './model-record.js'
 
 const PROTOCOL = path.resolve(import.meta.dirname, '../templates/ai/shared/_claude/commands/construct-discover.md')
 
@@ -141,14 +142,14 @@ describe('a hypothesis discovery wrote survives the next init', () => {
   it('rewrites the construct-authored half byte for byte and carries the discovery half over unchanged', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'construct-protocol-'))
     const input = { vars: VARS, contracts: false, sample: true }
-    writeModel(dir, buildModel(input))
-    const first = readModel(dir) as RepositoryModel
+    putModel(dir, buildModel(input))
+    const first = modelAt(dir) as RepositoryModel
 
     const { fact, hypothesis } = discoveryEntry('9f1c0b7e1b3b9f0e2a4c6d8e0a2b4c6d8e0a2b4c')
-    writeModel(dir, { ...first, facts: [...first.facts, fact], hypotheses: [hypothesis] })
+    putModel(dir, { ...first, facts: [...first.facts, fact], hypotheses: [hypothesis] })
 
-    writeModel(dir, mergeModel(readModel(dir), buildModel(input)).model)
-    const after = readModel(dir) as RepositoryModel
+    putModel(dir, mergeModel(modelAt(dir), buildModel(input)).model)
+    const after = modelAt(dir) as RepositoryModel
 
     expect(constructHalf(after)).toBe(constructHalf(first))
     expect(after.hypotheses).toEqual([hypothesis])

@@ -1,15 +1,34 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
-import { LAUNCH_STOP_WITH_NO_PULL_REQUEST } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections, deriveQueuesOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { registerCardFunctions } from '../../core/card/card-functions.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/decisions/inbox.js'
+import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr/pr-readings.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
+import { busOnFakeStore, composeBusOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, registerFakeQueueFunctions } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { queuePassOnTheFake } from './merge-detection.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+
+function deriveAnswers(db: DatabaseSync, ts: string): void {
+  derivedQueues(queuePassOnTheFake(db, [ANSWER_QUEUE_SOURCE]), ts)
+}
 
 const CARD = 1825
 const PR = 1561
@@ -54,7 +73,7 @@ function released(db: DatabaseSync, request: number, { cardId = CARD, legacy = f
 
 function cardStoppedAskingToWiden(beforeTheStop: (db: DatabaseSync) => void = () => {}): DatabaseSync {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-released-takeover-'))
-  const db = openComposedBus(path.join(root, 'bus.db'))
+  const db = composeBus(openBus(path.join(root, 'bus.db')))
   opened.push({ db, root })
   admitted(db, 'body', 'scripts/a.ts')
   appendEvent(db, { ts: TS, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: 'unused', branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
@@ -74,8 +93,8 @@ function cardStoppedAskingToWidenThenHeld(takeover = true): DatabaseSync {
 
 function answersAfter(db: DatabaseSync, last: () => void): number {
   last()
-  reduce(db, 'pending', busProjections())
-  deriveQueuesOfTheBus(db, TS)
+  reduce(db, 'pending', projectionsOnTheFake())
+  deriveAnswers(db, TS)
   return (db.prepare(`SELECT count(*) AS n FROM tasks WHERE queue = 'answer' AND card_id = ? AND head = ?`).get(CARD, HEAD_THE_WINDOW_PUSHED) as { n: number }).n
 }
 

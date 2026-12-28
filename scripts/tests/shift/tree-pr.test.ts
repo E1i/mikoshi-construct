@@ -1,26 +1,34 @@
 import type { CardStarter } from '../../nodes/launch/launch-executor.js'
-import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-cli.js'
+import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
 import type { TreeCard, TreePrPorts } from '../../nodes/launch/tree-pr.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING } from '../../core/events.js'
-import { treeReportPath } from '../../core/places.js'
-import { reduce } from '../../core/reducer.js'
-import { LaunchNode, noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
+import { treeReportPath } from '../../core/session/places.js'
+import { noPullRequestDetail } from '../../nodes/launch/ended-session.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { collectReport } from '../../nodes/launch/report-collect.js'
-import { busCardReturned, busCardStopped, busCardText, busCardWaited, busLastRefusal, busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
-import { reportClosingOf, treePr } from '../../nodes/launch/tree-pr.js'
+import { reportClosingOf } from '../../nodes/launch/tree-pr-format.js'
+import { busCardReturned, busCardStopped, busCardText, busCardWaited, busLastRefusal, busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
+import { treePr } from '../../nodes/launch/tree-pr.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection))
 
 const roots: string[] = []
 
@@ -62,6 +70,8 @@ describe('treePr', () => {
           return ''
         if (args[0] === 'rev-list')
           return '1\n'
+        if (args[0] === 'diff' && args.includes('--name-status'))
+          return ''
         return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
       },
       gh: () => {
@@ -82,7 +92,7 @@ describe('tree-pr reads its card from the bus', () => {
     const db = openBus(busPath)
     try {
       appendEvent(db, { ts: '2026-10-21T00:00:00.000Z', type: CARD_ADMITTED, actor: 'policy', cardId: 951, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:951`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-951', text: CARD_TEXT, textSha: textSha(CARD_TEXT) }, legacy: false })
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()
@@ -125,7 +135,7 @@ describe('tree-pr reads its card from the bus', () => {
     const opened: [number, number][] = []
     const lines: string[] = []
 
-    const code = runTreePr(['951', root], { ...docsOnlyPorts(bodies), card: busCardText(busPath), opened: (cardId, pr) => opened.push([cardId, pr]), ...UNREFUSED }, line => lines.push(line))
+    const code = runTreePr(['951', root], { ...docsOnlyPorts(bodies), card: busCardText(TREE_PR_BUS, busPath), opened: (cardId, pr) => opened.push([cardId, pr]), ...UNREFUSED }, line => lines.push(line))
 
     expect({ code, lines, opened, cardLine: bodies.map(body => body.split('\n')[0]) }).toEqual({ code: 0, lines: [`${PREFIX}card #951: PR #901`], opened: [[951, 901]], cardLine: ['#951 x [implement/netwatch/S/cheap/auto] · depends — · blocks —'] })
   })
@@ -136,7 +146,7 @@ describe('tree-pr reads its card from the bus', () => {
     const busPath = busWithCard(root)
     const absent = path.join(root, 'no-bus.db')
 
-    expect({ admitted: busCardText(busPath)(951), other: busCardText(busPath)(952), absent: busCardText(absent)(951), created: existsSync(absent) }).toEqual({ admitted: CARD_TEXT, other: null, absent: null, created: false })
+    expect({ admitted: busCardText(TREE_PR_BUS, busPath)(951), other: busCardText(TREE_PR_BUS, busPath)(952), absent: busCardText(TREE_PR_BUS, absent)(951), created: existsSync(absent) }).toEqual({ admitted: CARD_TEXT, other: null, absent: null, created: false })
   })
 })
 
@@ -149,7 +159,7 @@ describe('a session that ends without a pull request', () => {
       made.close()
   })
 
-  async function endedSession(cardId: number, kind: 'probe' | 'implement'): Promise<{ node: LaunchNode, made: ReturnType<typeof mergeBench> }> {
+  async function endedSession(cardId: number, kind: 'probe' | 'implement'): Promise<{ node: LaunchNodeOnFakeStore, made: ReturnType<typeof mergeBench> }> {
     const made = mergeBench()
     benches.push(made)
     const line = `#${cardId} card-${cardId} [${kind}/netwatch/M/cheap/${kind === 'probe' ? 'none' : 'auto'}] · depends — · blocks —`
@@ -157,10 +167,10 @@ describe('a session that ends without a pull request', () => {
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: kind === 'probe' ? 'none' : 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text) }, legacy: false })
     made.tick()
     const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => REPORT, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => REPORT, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     made.tick()
     return { node, made }
   }
@@ -262,7 +272,7 @@ function launchedBus(root: string, cardIds: number[]): PrOpenedBus {
   for (const cardId of cardIds)
     appendEvent(db, { ts: '2026-10-22T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:${cardId}:1`, payload: {}, legacy: false })
   db.close()
-  return { busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: untouchable }
+  return { bus: TREE_PR_BUS, busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: untouchable }
 }
 
 type BusPorts = Omit<TreePrCliPorts, 'git' | 'gh' | 'resume'>
@@ -273,7 +283,7 @@ function busPorts(bus: PrOpenedBus, text: string): BusPorts {
     opened: busPrOpened(bus),
     stopped: busCardStopped(bus),
     waited: busCardWaited(bus),
-    lastRefusal: busLastRefusal(bus.busPath),
+    lastRefusal: busLastRefusal(TREE_PR_BUS, bus.busPath),
     returned: busCardReturned(bus),
   }
 }
@@ -553,8 +563,14 @@ describe('a refusal the session can fix returns the card to it once', () => {
     expect({ code, events }).toEqual({ code: 0, events: [PR] })
   })
 
-  it('a test helper outside touches is a wait for the window and the session leaves touches unchanged', () => {
-    const outside = 'scripts/tests/other/helper.ts'
+  it('a helper no touch links to is widened by the node and opens no wait', () => {
+    const { code, events } = settled('ladder', { files: [{ path: SCRIPT }, { path: 'scripts/other/helper.ts' }] }, untouchable)
+
+    expect({ code, events }).toEqual({ code: 0, events: [PR] })
+  })
+
+  it('a reserved path is a wait for the window and the session leaves touches unchanged', () => {
+    const outside = 'scripts/nodes/close/close-executor.ts'
     const { code, bus } = settled('ladder', { files: [{ path: SCRIPT }, { path: outside }] }, untouchable)
 
     const db = openBus(bus.busPath)
@@ -606,7 +622,7 @@ describe('a refusal the session can fix returns the card to it once', () => {
     const { code, events } = settled('cheap', state, (_cardId, _worktree, prompt) => {
       fixes.shift()!(reportIn(prompt))
       return true
-    }, openingGh(), collectReport)
+    }, openingGh(), (tree, saved) => collectReport(LAUNCH_BUS, tree, saved))
 
     expect({ code, events, unused: fixes.length }).toEqual({ code: 0, events: [RETURNED('a:no-matrix-line'), RETURNED('a:no-changeset'), PR], unused: 0 })
   })

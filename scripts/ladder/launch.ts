@@ -1,7 +1,7 @@
 import type { Signal, SignalStyle } from '../../src/ui/signal.js'
-import type { RangeDiffOutcome } from '../core/journal.js'
-import type { StartedTree, Task } from '../core/tasks.js'
+import type { StartedTree, Task } from '../core/session/tasks.js'
 import type { Expect } from './expect.js'
+import type { GhostJournal, RangeDiffOutcome } from './journal.js'
 import type { Sketch } from './sketch.js'
 import type { FallKind, PreparedTask, SupervisorPayload, TaskContext, TaskOutcome } from './supervise.js'
 import { randomUUID } from 'node:crypto'
@@ -11,14 +11,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { renderSignal, terminalStyle } from '../../src/ui/signal.js'
-import { ENTRY_RESULT, entryEvent } from '../core/entry.js'
-import { journalText, recordGhostLine } from '../core/journal.js'
-import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
-import { readTasksFile, startedTree } from '../core/tasks.js'
+import { constructCommand, pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { ENTRY_RESULT, entryEvent } from '../core/events/entry-line.js'
+import { readTasksFile, startedTree } from '../core/session/tasks.js'
 import { processGit } from '../ports/git.js'
 import { approvedHashPath, approverOf, cardNumberOf, checkApproval, fallsOf, journalEvents, MORSE, morseApprovalOf, revocationOf, revokeEvent, sha256Hex } from './approval.js'
 import { launchStepExpects } from './expect-sample.js'
 import { briefEffort, formatExpect, formatStepBreakdown, parseExpect } from './expect.js'
+import { journalText, recordGhostLine } from './journal.js'
 import { lookupMatrixRow } from './matrix.js'
 import { REGENERATED_PATHS } from './regenerated.js'
 import { describeSketch, parseSketch, rangeDiffVerdict } from './sketch.js'
@@ -49,7 +49,7 @@ function sketchRefusals(repo: string, taskId: string, baseSha: string, sketch: S
     return refused(`sketch ${sketch.sha.slice(0, 7)} does not contain origin/main ${baseSha.slice(0, 7)}; rebase ${sketch.branch} onto origin/main and re-approve the brief`)
   if (approvedSketch === sketch.sha)
     return { refusals: [], rangeDiff: 'identical', regenerated: [] }
-  const verdict = rangeDiffVerdict(args => git(repo, args), approvedSketch, sketch.sha, baseSha, REGENERATED_PATHS)
+  const verdict = rangeDiffVerdict(args => git(repo, [...args]), approvedSketch, sketch.sha, baseSha, REGENERATED_PATHS)
   if (!verdict.ok)
     return refused(verdict.reason)
   const regenerated = verdict.regenerated ?? []
@@ -142,8 +142,8 @@ function parseArgs(argv: string[]): LaunchArgs {
   }
 }
 
-function twoFallsRefusals(journalPath: string, tasks: Task[], ownerAllows: number[]): string[] {
-  const events = journalEvents(journalPath)
+function twoFallsRefusals(journalPath: string, ghostJournal: GhostJournal, tasks: Task[], ownerAllows: number[]): string[] {
+  const events = journalEvents(journalPath, ghostJournal)
   return tasks.flatMap((task) => {
     if (ownerAllows.includes(task.card.id))
       return []
@@ -186,18 +186,19 @@ function tasksFileRefusals(out: string, matrixPath: string | undefined, tasks: T
   return refusals
 }
 
-async function prepareAndPreflight(repo: string, statusPath: string, out: string, matrixPath: string | undefined, tasks: Task[], ownerAllows: number[]): Promise<{ baseSha: string, prepared: PreparedTask[], byMorse: ReadonlySet<string>, refusals: string[] }> {
-  const refusals = [...tasksFileRefusals(out, matrixPath, tasks), ...twoFallsRefusals(journalPathOf(out), tasks, ownerAllows)]
+async function prepareAndPreflight(repo: string, statusPath: string, out: string, matrixPath: string | undefined, tasks: Task[], ownerAllows: number[], ghostJournal: GhostJournal): Promise<{ baseSha: string, prepared: PreparedTask[], byMorse: ReadonlySet<string>, refusals: string[] }> {
+  const refusals = [...tasksFileRefusals(out, matrixPath, tasks), ...twoFallsRefusals(journalPathOf(out), ghostJournal, tasks, ownerAllows)]
 
   git(repo, ['fetch', 'origin', 'main'])
   const baseSha = git(repo, ['rev-parse', 'origin/main'])
 
   const statusText = existsSync(statusPath) ? await readFile(statusPath, 'utf8') : undefined
   const journalPath = journalPathOf(out)
-  const journal = journalText(journalPath)
+  const journal = journalText(journalPath, ghostJournal)
+  const cardStarts = ghostJournal.cardStarts()
   const prepared: PreparedTask[] = []
   const byMorse = new Set<string>()
-  const events = journalEvents(journalPath)
+  const events = journalEvents(journalPath, ghostJournal)
 
   for (const task of tasks) {
     const approval = checkApproval(task.brief)
@@ -239,7 +240,7 @@ async function prepareAndPreflight(repo: string, statusPath: string, out: string
       continue
     }
 
-    const tree = startedTree(journal, task.card)
+    const tree = startedTree(journal, task.card, cardStarts)
     const startSha = sketchCheck.refusals.length > 0 ? undefined : sketch.kind === 'branch' ? sketch.sha : baseSha
     const refusal = treeRefusal(task, tree, journalPath, startSha, baseSha)
     if (refusal !== undefined)
@@ -331,23 +332,23 @@ async function superviseBatch(payload: SupervisorPayload): Promise<TaskOutcome[]
   return JSON.parse(readFileSync(resultPath, 'utf8')) as TaskOutcome[]
 }
 
-async function main(): Promise<void> {
-  const { tasksFile, ownerAllows, fall, revoke } = parseArgs(process.argv.slice(2))
+export async function runLaunch(argv: string[], journal: GhostJournal): Promise<void> {
+  const { tasksFile, ownerAllows, fall, revoke } = parseArgs(argv)
   const { repo, status, out, tasks, matrix } = readTasksFile(tasksFile)
 
   if (fall !== null) {
-    recordGhostLine('launch', fallEvent(fall.card, fall.kind))
-    console.log(`card #${fall.card}: fall ${fall.kind} recorded on the bus, ${fallsOf(journalEvents(journalPathOf(out)), fall.card).length} in all`)
+    recordGhostLine(journal, 'launch', fallEvent(fall.card, fall.kind))
+    console.log(`card #${fall.card}: fall ${fall.kind} recorded on the bus, ${fallsOf(journalEvents(journalPathOf(out), journal), fall.card).length} in all`)
     return
   }
 
   if (revoke !== null) {
-    recordGhostLine('launch', revokeEvent(revoke.sha256, revoke.card, new Date().toISOString()))
+    recordGhostLine(journal, 'launch', revokeEvent(revoke.sha256, revoke.card, new Date().toISOString()))
     console.log(`card #${revoke.card}: approval ${revoke.sha256.slice(0, 7)} revoked on the bus`)
     return
   }
 
-  const { baseSha, prepared, byMorse, refusals } = await prepareAndPreflight(repo, status, out, matrix, tasks, ownerAllows)
+  const { baseSha, prepared, byMorse, refusals } = await prepareAndPreflight(repo, status, out, matrix, tasks, ownerAllows, journal)
 
   if (refusals.length > 0) {
     for (const refusal of refusals)
@@ -372,9 +373,9 @@ async function main(): Promise<void> {
   const journalPath = journalPathOf(out)
   const ctx: TaskContext = { repo, statusPath: status, journalPath, baseSha, out, matrixPath: matrix }
   for (const event of ownerAllowsEvents(prepared, ownerAllows))
-    recordGhostLine('launch', event)
+    recordGhostLine(journal, 'launch', event)
   for (const task of prepared)
-    recordGhostLine('launch', launchEntryEvent(task, baseSha, byMorse))
+    recordGhostLine(journal, 'launch', launchEntryEvent(task, baseSha, byMorse))
   const results = await superviseBatch({ ctx, tasks: prepared })
   if (results === null)
     return
@@ -388,5 +389,3 @@ async function main(): Promise<void> {
 
   process.exitCode = allOk ? 0 : 1
 }
-
-await main()

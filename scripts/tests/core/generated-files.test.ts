@@ -9,20 +9,22 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isTest, selectRun } from '../../ci/layers.js'
 import { cruise } from '../../ci/select.js'
-import { catalogDocumentReads, catalogModules, catalogTests, writeCatalog } from '../../cli/check-catalog.js'
+import { catalogDocumentReads, catalogModules, catalogTests } from '../../cli/check-catalog.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
-import { GENERATED_FILES as REEXPORTED } from '../../core/factory-paths.js'
-import { APPEND_ONLY_LOGS, commandLine, GENERATED_FILES, GENERATED_PATHS, isRebuiltOnUpdate, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS } from '../../core/generated-files.js'
-import { readLayerMap, recordsOf } from '../../core/layer-map.js'
+import { MAY_USE_KIND, MODULES_KIND } from '../../core/layout/declarations.js'
+import { GENERATED_FILES as REEXPORTED } from '../../core/layout/factory-paths.js'
+import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, isRowRegistry, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, ROW_REGISTRIES, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/layout/generated-files.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
+import { readLayerMap, recordsOf } from '../../core/quality/layer-map.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
+import { catalogIn } from '../ci/catalog-in.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const OWNER = 'scripts/core/generated-files.ts'
+const OWNER = 'scripts/core/layout/generated-files.ts'
 const SLOW = 300_000
 const FACTORY = GENERATED_FILES.factory.path
 const OWN = 'scripts/own.ts'
@@ -103,7 +105,7 @@ const catalog = ((): (() => Catalog) => {
       const text = (test: string): string => readFileSync(path.join(REPO_ROOT, test), 'utf8')
       const tests = catalogTests({ graph, testText: text, cards: [], briefs: [], journal: '' })
       const db = new DatabaseSync(':memory:')
-      writeCatalog(db, { tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
+      catalogIn(db).write({ tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
       built = { db, graph, text }
     }
     return built
@@ -141,7 +143,7 @@ describe('the one list of generated files', () => {
   })
 
   it('the rebuild of the factory contract writes the command surface as well, and nothing else', () => {
-    expect(pathsRebuiltBy(GENERATED_FILES.factory.rebuild).sort()).toEqual([FACTORY, GENERATED_FILES.surface.path])
+    expect(pathsRebuiltBy(GENERATED_FILES.factory.rebuild).sort()).toEqual([FACTORY, `${FACTORY_CONCEPT_FOLDER}/`, GENERATED_FILES.surface.path].sort())
     expect(pathsRebuiltBy(RATCHET_FILE.rebuild)).toEqual([RATCHET_RECORD])
   })
 
@@ -149,7 +151,8 @@ describe('the one list of generated files', () => {
     const manifest = sharedAppendFiles(REPO_ROOT)
     const derived = orderDeclarationsAt(REPO_ROOT).derived
     expect(SHARED_APPEND_PATHS).toEqual([...REBUILT_ON_UPDATE.map(row => row.path), ...APPEND_ONLY_LOGS])
-    expect([...SHARED_APPEND_PATHS, ...GENERATED_PATHS, GENERATED_FILES.knownViolations.path]).toEqual(expect.arrayContaining(manifest))
+    expect(manifest).toEqual(expect.arrayContaining([...ROW_REGISTRIES]))
+    expect([...SHARED_APPEND_PATHS, ...ROW_REGISTRIES, ...GENERATED_PATHS, GENERATED_FILES.knownViolations.path]).toEqual(expect.arrayContaining(manifest))
     expect(SHARED_APPEND_PATHS.filter(file => !manifest.includes(file)).filter(file => !derived.includes(file))).toEqual([])
     expect(derived.every(file => isRebuiltOnUpdate(file))).toBe(true)
   })
@@ -160,6 +163,31 @@ describe('the one list of generated files', () => {
       expect(rebuildsOf([log])).toEqual([])
     }
     expect(isRebuiltOnUpdate(GENERATED_FILES.factory.path)).toBe(true)
+  })
+
+  it('a row registry is one of the two folders of declarations the modules are read from, and is never rebuilt on an update', () => {
+    expect(ROW_REGISTRIES).toEqual([MODULES_KIND, MAY_USE_KIND].map(kind => `declarations/${kind}/**`))
+    expect(isRowRegistry('declarations/modules/ports.json')).toBe(true)
+    expect(isRowRegistry('declarations/may-use/ui.json')).toBe(true)
+    expect(isRowRegistry('declarations/modules-of-old/ports.json')).toBe(false)
+    expect(isRowRegistry('declarations/generated/factory.json')).toBe(false)
+    expect(isRebuiltOnUpdate('declarations/modules/ports.json')).toBe(false)
+  })
+
+  it('every file in the concept folder of the factory contract is rebuilt by contract:update, and a file beside the folder is not', () => {
+    expect(FACTORY_CONCEPT_FOLDER).toBe('contract/factory')
+    expect(isRebuiltOnUpdate(`${FACTORY_CONCEPT_FOLDER}/laws.json`)).toBe(true)
+    expect(rebuildsOf([`${FACTORY_CONCEPT_FOLDER}/bus.events.jsonl`])).toEqual([GENERATED_FILES.factory.rebuild])
+    expect(isRebuiltOnUpdate(`${FACTORY_CONCEPT_FOLDER}.md`)).toBe(false)
+    expect(pathCovers(`${FACTORY_CONCEPT_FOLDER}/`, `${FACTORY_CONCEPT_FOLDER}/card.json`)).toBe(true)
+    expect(pathCovers(FACTORY, `${FACTORY}x`)).toBe(false)
+    expect(REBUILT_FOLDER_PATHS).toEqual([`${FACTORY_CONCEPT_FOLDER}/`])
+  })
+
+  it('a file in the concept folder answers to the factory contract as its twin, and any other file answers for itself', () => {
+    expect(twinOf(`${FACTORY_CONCEPT_FOLDER}/card.json`)).toBe(FACTORY)
+    expect(twinOf(`${FACTORY_CONCEPT_FOLDER}.md`)).toBe(`${FACTORY_CONCEPT_FOLDER}.md`)
+    expect(twinOf(GENERATED_FILES.surface.path)).toBe(GENERATED_FILES.surface.path)
   })
 
   it('two cards sharing only a generated file do not overlap', () => {
@@ -231,6 +259,48 @@ describe('an update on a card that carries a generated file', () => {
     const outcome = mainMergeInCardTree(git, () => tree, rebuilding(FACTORY, []))({ ...card, outsideTheCard: () => [] })
     expect(outcome).toEqual({ kind: 'inside', files: ['scripts/inside.ts'] })
     expect(git(tree, ['rev-parse', 'HEAD'])).toBe(head)
+  })
+
+  it('a conflict on a concept file of the factory contract is settled as a twin, rebuilt and re-added into the merge commit, and never counted as the card\'s own', () => {
+    const concept = `${FACTORY_CONCEPT_FOLDER}/laws.json`
+    const { tree, origin, branch, card } = bench([{ file: concept, card: 'card version\n', main: 'main version\n' }])
+    const calls: (readonly string[])[] = []
+    const outcome = mainMergeInCardTree(git, () => tree, rebuilding(concept, calls))({ ...card, outsideTheCard: () => [] })
+    const merged = git(tree, ['rev-parse', 'HEAD'])
+    expect(outcome).toEqual({ kind: 'merged', to: merged, tookMain: [], rebuilt: [concept] })
+    expect(calls).toEqual([GENERATED_FILES.factory.rebuild])
+    expect(git(tree, ['show', `HEAD:${concept}`])).toBe(REBUILT_TEXT.trim())
+    expect(git(tree, ['status', '--porcelain'])).toBe('')
+    expect(git(origin, ['rev-parse', `refs/heads/${branch}`])).toBe(merged)
+  })
+})
+
+describe('the registry of generated files, their generators and inputs', () => {
+  const REQUIRED = ['scripts/cli/board-page/ui-version.json', 'contract/factory/files.entries~+7e.jsonl', FACTORY, GENERATED_FILES.moduleFiles.path, GENERATED_FILES.surface.path, 'scripts/core/events/events.ts', 'scripts/core/layout/factory-paths.ts', 'scripts/core/quality/layer-map.json']
+
+  it('names a generator with inputs for every twin the law admits by its source', () => {
+    for (const file of REQUIRED) {
+      expect(generatorOf(file), file).not.toBeNull()
+      expect(generatorOf(file)!.inputs.length, file).toBeGreaterThan(0)
+      expect(judgedBySource(file), file).toBe(true)
+    }
+    expect(generatorOf('scripts/core/layout/generated-files.ts')).toBeNull()
+    expect(judgedBySource('architecture/composition/init.yaml')).toBe(false)
+  })
+
+  it('admits a twin when a touch reaches an input of its generator, in either direction', () => {
+    expect(admittedBySource('scripts/core/events/events.ts', ['declarations/events/card.admitted.json'])).toBe(true)
+    expect(admittedBySource(GENERATED_FILES.moduleFiles.path, ['declarations/**'])).toBe(true)
+    expect(admittedBySource(GENERATED_FILES.surface.path, ['src/commands/doctor/'])).toBe(true)
+    expect(admittedBySource(FACTORY, ['docs/cli.md'])).toBe(false)
+    expect(sourceTouched(FACTORY, ['scripts/core/events/events.ts'])).toBe(false)
+  })
+
+  it('admits a twin whose head text is the one on main, and nothing that no generator writes', () => {
+    expect(admittedBySource(FACTORY, ['docs/cli.md'], () => true)).toBe(true)
+    expect(admittedBySource('docs/cli.md', ['docs/**'], () => true)).toBe(false)
+    expect(admittedBySource(GENERATED_FILES.knownViolations.path, ['scripts/**'], () => true)).toBe(false)
+    expect(GENERATORS_OF_FILES.map(entry => entry.twin)).toEqual(expect.arrayContaining([`${FACTORY_CONCEPT_FOLDER}/`]))
   })
 })
 

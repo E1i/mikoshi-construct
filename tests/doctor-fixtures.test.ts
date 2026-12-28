@@ -10,10 +10,11 @@ import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { RUNNER_CONFIG_FILES } from '../src/commands/doctor/runner.js'
 import { buildManifest, writeManifest } from '../src/manifest.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
-import { buildModel, writeModel } from '../src/model/write.js'
+import { buildModel } from '../src/model/write.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { manifestResult } from './doctor-manifest-result.js'
+import { putModel } from './model-record.js'
 
 const FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures/doctor')
 const CONTROL = 'healthy'
@@ -139,9 +140,9 @@ function materializeFixture(name: string, options: FixtureOptions = {}): string 
   writeManifest(root, manifest)
   const carried = options.model ?? 'built'
   if (carried === 'built')
-    writeModel(root, buildModel({ vars: VARS, contracts: false, sample: true }))
+    putModel(root, buildModel({ vars: VARS, contracts: false, sample: true }))
   if (carried === 'no-claim')
-    writeModel(root, { modelVersion: MODEL_VERSION, facts: [], claims: [], hypotheses: [], stages: [], nodes: [], links: [] })
+    putModel(root, { modelVersion: MODEL_VERSION, facts: [], claims: [], hypotheses: [], stages: [], nodes: [], links: [] })
   return root
 }
 

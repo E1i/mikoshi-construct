@@ -1,8 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { FOREIGN_DIVERGENCE, recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { reviewReadingsOnTheFake } from './review-detection.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ACTOR = 'worker:review:node-1'
 const TS = '2026-10-20T11:00:00.000Z'
@@ -17,15 +21,15 @@ function details(db: DatabaseSync, type: string): string[] {
 describe('foreign divergence alarms', () => {
   it('each divergence holds its own alarm, and only the one that is gone is cleared', () => {
     const db = openBus(':memory:')
-    recordForeignDivergences(db, ACTOR, TS, ['replay byte-diff: roles window: live only', 'replay byte-diff: decisions D-1: replay only'])
+    recordForeignDivergences(reviewReadingsOnTheFake(db), ACTOR, TS, ['replay byte-diff: roles window: live only', 'replay byte-diff: decisions D-1: replay only'])
     expect(details(db, BOARD_ALARM)).toEqual(['replay byte-diff: roles window: live only', 'replay byte-diff: decisions D-1: replay only'])
 
-    recordForeignDivergences(db, ACTOR, TS, ['replay byte-diff: decisions D-1: replay only'])
+    recordForeignDivergences(reviewReadingsOnTheFake(db), ACTOR, TS, ['replay byte-diff: decisions D-1: replay only'])
     const cleared = details(db, BOARD_ALARM_CLEARED)
     expect(cleared).toHaveLength(1)
     expect(cleared[0]!.startsWith(`${BOARD_ALARM}:${FOREIGN_DIVERGENCE}:`)).toBe(true)
 
-    recordForeignDivergences(db, ACTOR, TS, [])
+    recordForeignDivergences(reviewReadingsOnTheFake(db), ACTOR, TS, [])
     expect(details(db, BOARD_ALARM_CLEARED)).toHaveLength(2)
     expect(details(db, BOARD_ALARM)).toHaveLength(2)
     db.close()

@@ -1,20 +1,28 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ReleaseRun, RunJob } from '../../ports/ci-reading.js'
-import type { PrHistory } from '../../ports/netwatch.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { NetWatchBusOnFakeStore } from '../bus/bus-fake.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent } from '../../core/db.js'
-import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../../core/events.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { GREEN_CI, RED_CI } from '../../core/order/turn.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { TICK_MS } from '../../core/session/cadence.js'
 import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
-import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { openComposedBus, orderAndShardTermTicks, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
-import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, unreleasedMainShas } from '../../supervisor/release-waits.js'
+import { NetWatch, NETWATCH_ACTOR, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, releaseWaitsTick, unreleasedMainShas } from '../../supervisor/release-waits.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busOnFakeStore, netWatchBusOnFakeStore, releaseWaitsOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
+import { benchOrderTick } from '../bus/merge-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS: NetWatchBusOnFakeStore = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, db)) }
+const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
 
 const RUN_ID = 44616314560
 const RED_MAIN = 'e'.repeat(40)
@@ -54,16 +62,17 @@ interface Bench {
   released: () => Record<string, unknown>[]
 }
 
-function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY): Bench {
+function bench(run: ReleaseRun, jobs: RunJob[], bus: NetWatchBusOnFakeStore = NETWATCH_BUS): Bench {
   const root = mkdtempSync(path.join(tmpdir(), 'release-run-'))
   roots.push(root)
-  const db = openComposedBus(path.join(root, 'bus.db'))
+  const db = openBus(path.join(root, 'bus.db'))
   dbs.push(db)
   const clock = new Clock()
   const releaseRuns: Record<string, ReleaseRun> = { [MAIN_1]: run }
   const ci = new InMemoryCi({ releaseRuns, jobs: { [run.databaseId]: jobs } })
-  const netWatch = new NetWatch(db, new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), history, ci)
-  const order = orderAndShardTermTicks(db, process.cwd())
+  const netWatch = new NetWatch(bus, ...watchedOn(bus, db), new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckOf(readAttachRecord), ci)
+  const order = benchOrderTick(db, clock)
+  const releaseWaits = releaseWaitsTick(releaseWaitsOnFakeStore(Rejection, db), clock.now)
   const payloads = (type: string, actor?: string): Record<string, unknown>[] => (db.prepare(`SELECT payload FROM events WHERE type = ? AND (? IS NULL OR actor = ?) ORDER BY id`).all(type, actor ?? null, actor ?? null)).map(row => JSON.parse(String(row.payload)) as Record<string, unknown>)
   return {
     db,
@@ -71,6 +80,7 @@ function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY)
     tick: () => {
       netWatch.poll()
       order.step()
+      releaseWaits.step()
       clock.advance(TICK_MS)
     },
     waits: () => payloads(OWNER_WAIT_OPENED, RELEASE_WAIT_ACTOR).map(wait => String(wait.text)),
@@ -80,6 +90,17 @@ function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY)
 }
 
 describe('the bus observes the Release run of each main sha', () => {
+  it('the watcher writes under the actor the bus reads its observations by', () => {
+    const closed = NETWATCH_BUS.prClosed('2026-12-17T00:00:00.000Z', { pr: 1, cardId: null, merged: false, commit: null, mergedBy: null, mergedAt: null }, null)
+    expect(closed.actor).toBe(NETWATCH_ACTOR)
+  })
+
+  it('the composition runs the release waits on the supervisor tick and catches up the unreleased main shas, as this bench does', () => {
+    const composition = readFileSync(COMPOSITION, 'utf8')
+    expect(composition).toMatch(/export function orderAndShardTermTicks\([^\n]*\n {2}const ticks = \[busOrderTick\(db, root\),[^\n]* prefixed\(releaseWaitsTick\(releaseWaitsOfTheBus\(db\), \(\) => new Date\(\)\)\)\]\n {2}return \{ step: \(\) => ticks\.flatMap\(tick => tick\.step\(\)\) \}/)
+    expect(composition).toContain('unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOfTheBus(db)),')
+  })
+
   it('a red release run on main is recorded with its failed step and opens one owner wait', () => {
     const made = bench({ databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }, [releaseJob('failure')])
     made.tick()
@@ -115,7 +136,7 @@ describe('the bus observes the Release run of each main sha', () => {
     const made = bench({ databaseId: RUN_ID, status: 'in_progress', conclusion: null }, [releaseJob('failure')])
     made.tick()
     expect(made.released()).toEqual([])
-    expect(unreleasedMainShas(made.db)).toEqual([MAIN_1])
+    expect(unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, made.db))).toEqual([MAIN_1])
 
     made.releaseRuns[MAIN_1] = { databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }
     made.tick()
@@ -123,11 +144,11 @@ describe('the bus observes the Release run of each main sha', () => {
 
     expect(made.released()).toEqual([expect.objectContaining({ sha: MAIN_1, run_id: RUN_ID, conclusion: 'failure', verdict: 'red' })])
     expect(made.waits()).toHaveLength(1)
-    expect(unreleasedMainShas(made.db)).toEqual([])
+    expect(unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, made.db))).toEqual([])
   })
 
   it('a sha re-read on a later tick with the same run and conclusion writes no second release.run', () => {
-    const rereading: PrHistory = { ...PR_HISTORY, unreleasedMainShas: () => [MAIN_1] }
+    const rereading = { ...NETWATCH_BUS, unreleasedMainShas: () => [MAIN_1] }
     const made = bench({ databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }, [releaseJob('failure')], rereading)
     made.tick()
     made.tick()

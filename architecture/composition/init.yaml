@@ -47,7 +47,7 @@ nodes:
     path: src/ui/prompts.ts
     boundary: configure
   - id: preset
-    label: preset groups + vars
+    label: preset groups, frontend rules for a web package, vars
     path: src/presets/index.ts
     boundary: configure
   - id: plan

@@ -1,25 +1,29 @@
-import type { Lease } from '../../core/lease.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PREPUSH_COMMAND } from '../../ci/prepush.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { AnswerExecutor, noGateDecisionLine } from '../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, gateInShellLine, IN_THE_BACKGROUND, RoundTimer } from '../../nodes/answer/answerer.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { noGateDecisionLine } from '../../nodes/answer/answer-executor.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { gateLine } from '../../nodes/answer/duties/index.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { gateInShellLine } from '../../nodes/answer/gate-shell-line.js'
+import { IN_THE_BACKGROUND, RoundTimer } from '../../nodes/answer/round-timer.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1965
 const TYPECHECK = 'pnpm typecheck'
@@ -97,12 +101,13 @@ async function roundWith(runs: readonly GateRun[]): Promise<{ outcome: AnswerOut
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       published += 1
     },
   })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => true, localHead: () => sha('a') })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => true, localHead: () => sha('a') })
   return { outcome: await executor.answer(lease()), published, made }
 }
 

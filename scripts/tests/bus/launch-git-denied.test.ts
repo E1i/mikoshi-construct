@@ -1,21 +1,27 @@
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED } from '../../core/events.js'
-import { idleLoad, MachineSessions } from '../../core/machine-sessions.js'
-import { keyOf } from '../../core/queue.js'
-import { GIT_DENIED, LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { idleLoad, MachineSessions } from '../../core/quality/machine-sessions.js'
+import { GIT_DENIED } from '../../nodes/launch/ended-session.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { busOnFakeStore, keyOf, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REFUSAL = 'fatal: Unable to create \'/repo/.git/worktrees/mc-2199/index.lock\': Operation not permitted'
 const REPORT = `#2199 git-denied\nresult: stopped before the commit: git commit refused\n${REFUSAL}\n`
@@ -51,18 +57,18 @@ function machine(made: MergeBench): MachineSessions {
   return new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16))
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
-async function deniedCard(cardId: number, report: string = REPORT): Promise<{ made: MergeBench, node: LaunchNode }> {
+async function deniedCard(cardId: number, report: string = REPORT): Promise<{ made: MergeBench, node: LaunchNodeOnFakeStore }> {
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   made.tick()
-  const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => report, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), machine: machine(made), thermal: fixedThermal('nominal'), lanes: () => 4 })
+  const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => report, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), machine: machine(made), thermal: fixedThermal('nominal'), lanes: () => 4 })
   await once(node)
   made.tick()
   return { made, node }
@@ -100,8 +106,8 @@ describe('a git refusal is its own stop reason', () => {
     const refuse = (): never => {
       throw new Error('a refused requeue uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: key })
-    expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }).run()).toMatchObject([{ kind: 'refused' }])
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: key })
+    expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'refused' }])
     made.tick()
     expect(launchRows(made, 2200)).toBe(1)
   })

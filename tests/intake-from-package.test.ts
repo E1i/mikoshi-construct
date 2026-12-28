@@ -7,20 +7,22 @@ import path from 'node:path'
 import process from 'node:process'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { busDirOf } from '../scripts/core/bus-path.js'
-import { appendEvent, openBus, openOwnerWait } from '../scripts/core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CHILD_STARTED, WORKER_STARTED } from '../scripts/core/events.js'
-import { machineDir, MachineSessions, setMachineLimit } from '../scripts/core/machine-sessions.js'
+import { appendEvent, openBus } from '../scripts/core/db.js'
+import { CARD_ADMITTED, CARD_CLOSED, CHILD_STARTED, WORKER_STARTED } from '../scripts/core/events/events.js'
+import { busDirOf } from '../scripts/core/layout/bus-path.js'
+import { machineDir, MachineSessions, setMachineLimit } from '../scripts/core/quality/machine-sessions.js'
 import { QUEUE_ACTOR } from '../scripts/core/queue.js'
 import { openDatabase } from '../scripts/core/sqlite.js'
 import { publishedTreePr, taskStartCommand } from '../scripts/nodes/launch/launch-root.js'
-import { PREFIX as ANSWER_PREFIX, answerWord } from '../scripts/owner/answer.js'
+import { PREFIX as ANSWER_PREFIX } from '../scripts/owner/answer-process.js'
 import { ownerChannelOfBus } from '../scripts/owner/channel.js'
 import { DISK_FLOOR_BYTES, DISK_LOW, freeBytes, statfsReader } from '../scripts/ports/disk.js'
 import { TREE_PR_ENTRY } from '../scripts/ports/tree-publish.js'
 import { ADOPTED_KIND } from '../scripts/supervisor/recorded-worker.js'
 import { WORKERS_FILE } from '../scripts/supervisor/workers.js'
+import { openOwnerWaitInWords as openOwnerWait } from '../scripts/tests/bus/worded-wait.js'
 import { waitFor } from '../scripts/tests/wait-for.js'
+import { answerLine } from '../scripts/window/requests/asked-question.js'
 import { copyFactoryAssets, factoryBuild, OUT_DIR, productBuild } from '../tsup.config.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
@@ -29,14 +31,15 @@ const INTAKE_BIN = 'construct-intake'
 const CLI_BIN = 'construct'
 const ANSWER_BIN = 'construct-answer'
 const ANSWER_ENTRY = path.join('scripts', 'owner', 'answer.js')
-const BUS_RUN_ENTRY = path.join('scripts', 'supervisor', 'run.js')
-const REDUCER_ENTRY = path.join('scripts', 'core', 'reducer.js')
-const SUPERVISOR_ENTRY = path.join('scripts', 'supervisor', 'supervisor.js')
+const BUS_RUN_ENTRY = path.join('scripts', 'supervisor', 'run-root.js')
+const REDUCER_ENTRY = path.join('scripts', 'supervisor', 'reduce-root.js')
+const SUPERVISOR_ENTRY = path.join('scripts', 'supervisor', 'supervisor-root.js')
 const NEXT_VERSION_TAG = 'next.1'
 const STOPPED_WITHIN_MS = 10_000
 const LAUNCH_WORKER = 'launch'
 const LANE_FREED_BY = 'an earlier test launched it, and the next restart needs its lane'
 const ANSWER_WORDS = 'go on from the package'
+const STORED_QUESTION = 'window-question-bus'
 const OWNER_DECIDES = 'pnpm decisions:add "[owner] <decision>"'
 const ANSWERED = ['window.request.done', 'window.request.refused']
 const GITHUB_WITH_NO_PULL_REQUESTS = 'case "$*" in *pulls*) body=\'[]\' ;; *) body=\'{}\' ;; esac\nprintf \'HTTP/2.0 200 OK\\ncontent-type: application/json\\n\\n%s\\n\' "$body"'
@@ -58,7 +61,7 @@ const WRITER_HOLDS_LOCK_MS = 500
 const ANOTHER_TESTS_BUS_RUN = 'setInterval(() => {}, 1000)\n'
 const FIXTURE_MACHINE_SESSIONS = 8
 const FIXTURE_LOAD_PER_CORE = 1_000
-const DRAFT = { cards: [{ name: 'open-question', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['architecture/open-questions.md'], task: 'Add one open question to architecture/open-questions.md.', witnesses: ['`grep -q probe architecture/open-questions.md` exits 0'] }] }
+const DRAFT = { choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'open-question', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['architecture/open-questions.md'], task: 'Add one open question to architecture/open-questions.md.', witnesses: ['`grep -q probe architecture/open-questions.md` exits 0'] }] }
 
 interface Foreign {
   root: string
@@ -248,7 +251,7 @@ describe('a factory installed from the packed package', () => {
   describe('the published factory path takes a card from intake to a session', () => {
     it('runs task:start and the pull request step through pnpm in this checkout and through built files from an installed package', () => {
       expect(taskStartCommand(null)).toEqual({ file: 'pnpm', args: ['--silent', 'task:start'] })
-      expect(taskStartCommand(REPOSITORY)).toEqual({ file: process.execPath, args: [path.join(REPOSITORY, OUT_DIR, 'scripts', 'cli', 'task-start.js')] })
+      expect(taskStartCommand(REPOSITORY)).toEqual({ file: process.execPath, args: [path.join(REPOSITORY, OUT_DIR, 'scripts', 'cli', 'task-start-root.js')] })
       expect(publishedTreePr('/repo', null)).toContain('pnpm')
       expect(publishedTreePr('/repo', REPOSITORY)).toBe(`'${process.execPath}' '${path.join(REPOSITORY, OUT_DIR, `${TREE_PR_ENTRY}.js`)}'`)
     })
@@ -266,7 +269,7 @@ describe('a factory installed from the packed package', () => {
 
     it('the published launch path starts a session for an admitted card, or denies it disk_low on a runner under the disk floor', async () => {
       const built = (entry: string): string => path.join(foreign.installed, OUT_DIR, 'scripts', entry)
-      const reduce = boundedSpawn(process.execPath, [built('core/reducer.js')], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      const reduce = boundedSpawn(process.execPath, [built('supervisor/reduce-root.js')], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
       expect(reduce.status, reduce.stderr).toBe(0)
       const underTheFloor = freeBytes(statfsReader(foreign.repo)) < DISK_FLOOR_BYTES
       let worker: ChildProcess | undefined
@@ -307,17 +310,20 @@ describe('a factory installed from the packed package', () => {
       const db = openBus(foreign.bus)
       const wait = openOwnerWait(db, new Date().toISOString(), QUEUE_ACTOR, { need: 'decision', text: 'which option?', command: OWNER_DECIDES })
       db.close()
+      const reduced = boundedSpawn(process.execPath, [path.join(foreign.installed, OUT_DIR, REDUCER_ENTRY)], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      expect(reduced.status, reduced.stderr).toBe(0)
       const before = eventsOf(foreign.bus, ['window.request']).length
 
-      const run = boundedSpawn(path.join(foreign.prefix, 'bin', ANSWER_BIN), [wait, ANSWER_WORDS], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      const run = boundedSpawn(path.join(foreign.prefix, 'bin', ANSWER_BIN), [wait, '1', ANSWER_WORDS], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
 
       expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0)
       expect(run.stdout.startsWith(ANSWER_PREFIX)).toBe(true)
-      expect(wordsIn(ownerChannelOfBus(foreign.home, foreign.bus))).toContain(answerWord(wait, ANSWER_WORDS))
+      const answer = { contract: 1, question: STORED_QUESTION, option: 1, by: 'owner', comment: ANSWER_WORDS } as const
+      expect(wordsIn(ownerChannelOfBus(foreign.home, foreign.bus))).toContain(answerLine(wait, answer))
       const requests = eventsOf(foreign.bus, ['window.request']).slice(before)
       expect(requests).toHaveLength(1)
       const request = requests[0]!
-      expect(JSON.parse(request.payload)).toEqual({ kind: 'owner.answer', id: wait, text: ANSWER_WORDS, from: 'answer' })
+      expect(JSON.parse(request.payload)).toEqual({ kind: 'owner.answer', id: wait, answer, from: 'answer' })
 
       stub(path.join(foreign.root, 'stub-bin'), 'gh', GITHUB_WITH_NO_PULL_REQUESTS)
       const log = path.join(foreign.root, 'bus-run.log')
@@ -362,17 +368,19 @@ describe('a factory installed from the packed package', () => {
       .map(row => ({ type: row.type, ...(JSON.parse(row.payload) as Omit<Start, 'type'>) })))
   }
 
+  function killedPid(pid: number): boolean {
+    try {
+      process.kill(pid, 'SIGKILL')
+      return true
+    }
+    catch {
+      return false
+    }
+  }
+
   function killed(start: Start): boolean {
     const targets = [...start.pgid === start.pid && typeof start.pgid === 'number' ? [-start.pgid] : [], ...typeof start.pid === 'number' ? [start.pid] : []]
-    return targets.map((target) => {
-      try {
-        process.kill(target, 'SIGKILL')
-        return true
-      }
-      catch {
-        return false
-      }
-    }).some(Boolean)
+    return targets.map(killedPid).some(Boolean)
   }
 
   function commandOf(pid: unknown): string {
@@ -390,8 +398,15 @@ describe('a factory installed from the packed package', () => {
     return startsSince(bus, after).filter(ofThisFixture)
   }
 
+  function pidsRunningUnderTheFixtureRoot(): number[] {
+    const listed = boundedSpawn('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8' })
+    expect(listed.status, listed.stderr).toBe(0)
+    return listed.stdout.split('\n').filter(line => line.includes(`${foreign.root}${path.sep}`)).map(line => Number.parseInt(line, 10))
+  }
+
   async function stopEverythingStartedSince(after: number): Promise<void> {
-    await waitFor(() => !fixtureStartsSince(foreign.bus, after).map(killed).some(Boolean), () => `every process this fixture started on ${foreign.bus} since event ${after} gone`, STOPPED_WITHIN_MS)
+    const stoppedNow = (): boolean[] => [...fixtureStartsSince(foreign.bus, after).map(killed), ...pidsRunningUnderTheFixtureRoot().map(killedPid)]
+    await waitFor(() => !stoppedNow().some(Boolean), () => `every process this fixture started on ${foreign.bus} since event ${after}, and every one running under ${foreign.root}, gone`, STOPPED_WITHIN_MS)
   }
 
   function diskLowSince(bus: string, after: number): boolean {
@@ -422,7 +437,7 @@ describe('a factory installed from the packed package', () => {
     reduced()
     const draft = path.join(foreign.root, `${name}.draft.json`)
     const taken = path.join(foreign.root, `${name}.taken.txt`)
-    writeFileSync(draft, JSON.stringify({ cards: DRAFT.cards.map(card => ({ ...card, name, touches: [`${name}.md`], creates: [`${name}.md`] })) }))
+    writeFileSync(draft, JSON.stringify({ choices: DRAFT.choices, choicesChecked: DRAFT.choicesChecked, cards: DRAFT.cards.map(card => ({ ...card, name, touches: [`${name}.md`], creates: [`${name}.md`] })) }))
     writeFileSync(taken, '')
     const admitted = boundedSpawn(path.join(foreign.prefix, 'bin', INTAKE_BIN), ['--draft', draft, '--taken', taken, '--auto-confirm', '--plain'], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
     expect(admitted.status, `${admitted.stdout}\n${admitted.stderr}`).toBe(0)
@@ -513,6 +528,23 @@ describe('a factory installed from the packed package', () => {
       expect(ofThisFixture({ type: WORKER_STARTED, worker: `worker:${LAUNCH_WORKER}:handed`, generation: installedVersion(), pid: outsideTheFixture, pgid: outsideTheFixture })).toBe(true)
       expect(ofThisFixture({ type: WORKER_STARTED, worker: `${adoptedPrefix}${outsideTheFixture}`, generation: installedVersion(), pid: outsideTheFixture, pgid: outsideTheFixture })).toBe(false)
     })
+
+    it('a factory process that has not recorded its start yet does not outlive the fixture\'s stop [needs ps]', async () => {
+      const entry = path.join(foreign.root, `${freshName('still-booting')}.mjs`)
+      writeFileSync(entry, ANOTHER_TESTS_BUS_RUN)
+      const booting = spawn(process.execPath, [entry], { cwd: foreign.root, stdio: 'ignore' })
+      const signalled = new Promise<unknown>(resolve => booting.once('exit', (_code, signal) => resolve(signal)))
+      try {
+        await waitFor(() => commandOf(booting.pid).includes(entry), () => `${entry} listed`, STARTED_WITHIN_MS)
+        const after = lastEventId(foreign.bus)
+        await stopEverythingStartedSince(after)
+        expect(startsSince(foreign.bus, after)).toEqual([])
+        expect(await signalled).toBe('SIGKILL')
+      }
+      finally {
+        booting.kill('SIGKILL')
+      }
+    }, STARTED_WITHIN_MS * 2)
 
     it('a bus:run another test started is never adopted [needs ps]', async () => {
       const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), 'another-test-')))

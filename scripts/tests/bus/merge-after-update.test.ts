@@ -1,13 +1,15 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { cardTransitions, deriveQueuesOfTheBus, updateParts } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { liveBench, mainMovesPastEveryPr } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { cardTransitionsOnTheFake, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
+import { detectUpdate, updateExecutorOf } from './update-detection.js'
+
+const { leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 952
 const PR = 952
@@ -29,7 +31,7 @@ afterEach(() => {
 function updatedPullRequest(): MergeBench {
   const bench = liveBench()
   benches.push(bench)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
   bench.gitHub.open({ number: PR, head: BEHIND_HEAD, review: 'success', mergeable_state: 'behind', files: ['scripts/a.ts'], body: cardBody(CARD) })
   bench.tick()
   mainMovesPastEveryPr(bench)
@@ -45,7 +47,7 @@ describe('the merge after an update', () => {
     const pull = bench.gitHub.pulls.get(PR)!
     pull.required = 'success'
     bench.tick()
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
 
     expect(pull.head).toBe(UPDATED_HEAD)
     expect(bench.db.prepare(`SELECT state FROM tasks WHERE queue = 'merge' AND pr = ? AND head = ?`).all(PR, UPDATED_HEAD)).toEqual([{ state: 'queued' }])

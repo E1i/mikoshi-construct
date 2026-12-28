@@ -2,9 +2,17 @@
   "module": "events",
   "layer": "core",
   "paths": [
-    "scripts/core/events.ts",
-    "scripts/core/stored-event.ts"
+    "scripts/core/events/events.ts",
+    "scripts/core/events/stored-event.ts",
+    "scripts/core/events/entry-line.ts",
+    "scripts/nodes/node-rows.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/events/events.ts",
+    "scripts/core/events/stored-event.ts",
+    "scripts/core/events/entry-line.ts",
+    "scripts/nodes/node-rows.ts"
+  ]
 }

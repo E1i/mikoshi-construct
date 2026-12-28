@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { DECLARED_WORDS, PORT_LANGUAGES, portLanguage, technologyVocabulary } from '../../contract/factory.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { portsSection } from '../../contract/factory/ports.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const RECORDED = path.join(REPO_ROOT, 'contract', 'factory.json')
 const GENERATOR = path.join(REPO_ROOT, 'scripts', 'contract', 'factory.ts')
 const VOCABULARY = new Set(['gh', 'git', 'lsof', 'stdout', 'database'])
 const scratchRoots: string[] = []
@@ -31,7 +31,7 @@ function port(parts: Partial<PortModule>): PortModule {
 
 describe('the language each port speaks in contract/factory.json', () => {
   it('every port in the contract says whether it speaks the factory or a technology', () => {
-    const { modules: ports } = (JSON.parse(readFileSync(RECORDED, 'utf8')) as Factory).ports
+    const { modules: ports } = (recordedFactory(REPO_ROOT) as Factory).ports
     const declared = technologyVocabulary(claudeClient)
 
     expect(Object.keys(ports).length).toBeGreaterThan(0)
@@ -44,7 +44,8 @@ describe('the language each port speaks in contract/factory.json', () => {
     }
     expect(ports['scripts/ports/git.ts']!.language).toBe('technology')
     expect(ports['scripts/ports/git.ts']!.technologyWords).toEqual(expect.arrayContaining(['git', 'porcelain']))
-    expect(ports['scripts/ports/card-tree.ts']!.technologyWords).toContain('database')
+    expect(ports['scripts/ports/netwatch.ts']!.technologyWords).not.toContain('database')
+    expect(ports['scripts/ports/worktree.ts']!.technologyWords).toEqual(['git', 'https', 'pnpm', 'shell'])
   })
 
   it('a new technology word declared only in its adapter marks the port without an edit to factory.ts', () => {
@@ -81,7 +82,7 @@ describe('the language each port speaks in contract/factory.json', () => {
       [{ functions: { rows: '(db: DatabaseSync): number[]' } }, 'database'],
       [{ types: { Reader: 'type Reader = (stdoutPath: string) => string' } }, 'stdout'],
       [{ constants: ['GH_TIMEOUT_SECONDS'] }, 'gh'],
-      [{ reexports: ['execGit'] }, 'git'],
+      [{ reexports: ['gitReader'] }, 'git'],
       [{ functions: { GHClient: '(): void' } }, 'gh'],
     ]
 

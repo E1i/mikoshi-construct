@@ -1,15 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { appendEvent, openBus, openOwnerWait } from '../../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../../core/events.js'
-import { reduce } from '../../../core/reducer.js'
-import { busCardEvents } from '../../../intake/bus-intake.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { ownerMergeQuestion } from '../../../core/ports/bus-questions.js'
 import { OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
-import { busProjections } from '../../../supervisor/composition.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
+import { busCardEvents } from '../../bus/intake-on-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from '../../bus/merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-29T10:00:00.000Z'
 const OLD_HEAD = 'a'.repeat(40)
@@ -48,19 +51,19 @@ class Bench {
 
   waitForOwnerMerge(): this {
     this.append(CARD_STOPPED, null, { reason: 'merge.owner' }, null)
-    openOwnerWait(this.db, TS, 'policy', { need: 'merge', text: `PR #${PR} is an owner-merged kind`, card: CARD, pr: PR })
-    reduce(this.db, 'pending', busProjections())
+    BUS_CONTRACT.openOwnerWait(this.db, [], TS, 'policy', { need: 'merge', question: ownerMergeQuestion(CARD, PR, `PR #${PR} is an owner-merged kind`), card: CARD, pr: PR })
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   stalls(): ReturnType<typeof stalledCards> {
-    return stalledCards(this.db)
+    return stalledCards(LAUNCH_BUS.launches(this.db))
   }
 
   private append(type: string, pr: number | null, payload: Record<string, unknown>, head: string | null): void {
     this.seq += 1
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: CARD, pr, head, dedupeKey: `${type}:${this.seq}`, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
   }
 }
 

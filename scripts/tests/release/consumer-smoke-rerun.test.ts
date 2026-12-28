@@ -1,19 +1,19 @@
 import type { SpawnSyncReturns } from 'node:child_process'
-import type { Invocation, SessionPolicy, SessionSpec } from '../../ports/client/contract.js'
+import type { Invocation, SessionSpec } from '../../ports/client/contract.js'
 import type { ConsumerShell, SmokeCapability, SmokeRole, SmokeSetting } from '../../release/consumer-smoke.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { launchPolicy } from '../../ports/client/role-policy.js'
+import { policyOf } from '../../policy/role-contract.js'
 import {
-  AdapterRoleSession,
   baseBranchOf,
   prepareConsumer,
   SMOKE_ROLES,
   smokePlan,
   smokeRunId,
 } from '../../release/consumer-smoke.js'
+import { AdapterRoleSession, OUTSIDE_SANDBOX } from '../../release/smoke-client.js'
 
 const HEAD = 'd601f94b99f7d601f94b99f7d601f94b99f7d601'
 
@@ -72,7 +72,7 @@ const spawnedWith = (fields: Partial<SpawnSyncReturns<string>>): SpawnSyncReturn
 function sessionEndingWith(ended: SpawnSyncReturns<string>, transcript = ''): AdapterRoleSession {
   return new AdapterRoleSession(role => `/scratch/trees/${role}`, {
     sessionId: () => 'session-1',
-    policyOf: () => ({ profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }),
+    policyOf: role => policyOf(role),
     invocationOf: spec => ({ command: 'client-bin', args: [], env: {}, stdin: spec.prompt }),
     spawn: () => ended,
     transcriptOf: () => transcript,
@@ -109,10 +109,6 @@ describe('a step the session never ran', () => {
   })
 })
 
-const SANDBOXED_ROLES = new Set<SmokeRole>(['launch', 'answer'])
-
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
-
 const PRODUCT_GRANTED_HOST = 'registry.npmjs.org'
 
 function productLikeInvocation(spec: SessionSpec): Invocation {
@@ -134,7 +130,7 @@ describe('sandbox hosts per capability', () => {
     const granted = new Map<SmokeRole, string[]>()
     const session = new AdapterRoleSession(role => `/scratch/trees/${role}`, {
       sessionId: () => 'session-1',
-      policyOf: role => SANDBOXED_ROLES.has(role) ? launchPolicy([]) : CLIENT_DEFAULT,
+      policyOf: role => policyOf(role),
       invocationOf: productLikeInvocation,
       spawn: (_, args, cwd) => {
         granted.set(path.basename(cwd) as SmokeRole, grantedHosts(args))
@@ -151,13 +147,19 @@ describe('sandbox hosts per capability', () => {
       const known = hostsOfCapability.get(step.capability)
       expect(known ?? JSON.stringify(step.hosts), `${step.role} ${step.capability}`).toBe(JSON.stringify(step.hosts))
       hostsOfCapability.set(step.capability, JSON.stringify(step.hosts))
-      for (const host of step.hosts)
-        expect(granted.get(step.role), `${step.role} ${step.capability} ${host}`).toContain(host)
+      for (const host of step.hosts) {
+        if (OUTSIDE_SANDBOX.has(step.capability))
+          expect(granted.get(step.role), `${step.role} ${step.capability} ${host}`).not.toContain(host)
+        else
+          expect(granted.get(step.role), `${step.role} ${step.capability} ${host}`).toContain(host)
+      }
     }
     expect(JSON.parse(hostsOfCapability.get('codex-exec')!)).toEqual(expect.arrayContaining(['auth.openai.com', 'ab.chatgpt.com']))
     expect(JSON.parse(hostsOfCapability.get('gh-read')!)).toEqual(['api.github.com'])
-    for (const role of SMOKE_ROLES)
-      expect(granted.get(role), role).toEqual(expect.arrayContaining(['api.github.com', 'auth.openai.com', 'ab.chatgpt.com', 'example.com']))
+    for (const role of SMOKE_ROLES) {
+      expect(granted.get(role), role).toContain('api.github.com')
+      expect(granted.get(role)!.filter(host => ['auth.openai.com', 'ab.chatgpt.com'].includes(host)), role).toEqual([])
+    }
   })
 
   it('keeps the settings the product passed and adds the hosts to them', () => {
@@ -165,7 +167,7 @@ describe('sandbox hosts per capability', () => {
     const settings: unknown[] = []
     const session = new AdapterRoleSession(role => `/scratch/trees/${role}`, {
       sessionId: () => 'session-1',
-      policyOf: () => launchPolicy([]),
+      policyOf: () => policyOf('launch'),
       invocationOf: productLikeInvocation,
       spawn: (_, args) => {
         granted.push(grantedHosts(args))

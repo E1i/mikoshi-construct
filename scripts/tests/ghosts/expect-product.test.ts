@@ -12,7 +12,7 @@ import * as expectSample from '../../ladder/expect-sample.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const EXPECT_SAMPLE = path.join(REPO_ROOT, 'scripts/ladder/expect-sample.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const SOURCE = '.construct/runs.jsonl'
 
 interface Row {
@@ -213,7 +213,7 @@ describe('the script keeps its inputs and its output', () => {
     const ledger = noisyMedium(24)
     const runs = Array.from({ length: 24 }, (_, index) => `a${index + 1}`)
     const world = fixture(ledger, stepsCache(runs), { 'ghosts.jsonl': journal(runs) })
-    const result = spawnSync(process.execPath, [TSX_CLI, EXPECT_SAMPLE, 'M1', '--effort', 'medium', '--sketch', 'yes', '--journal', path.join(world.root, 'ghosts.jsonl'), '--runs', path.join(world.root, SOURCE)], { cwd: world.root, encoding: 'utf8', env: { ...process.env, HOME: world.home } })
+    const result = spawnSync(process.execPath, ['--import', TSX_LOADER, EXPECT_SAMPLE, 'M1', '--effort', 'medium', '--sketch', 'yes', '--journal', path.join(world.root, 'ghosts.jsonl'), '--runs', path.join(world.root, SOURCE)], { cwd: world.root, encoding: 'utf8', env: { ...process.env, HOME: world.home } })
     expect(result.status).toBe(0)
     expect(result.stdout.split(world.root).join('<root>').trimEnd().split('\n')).toEqual(GOLDEN)
   })

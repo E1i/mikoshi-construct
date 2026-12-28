@@ -1,19 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Card } from '../../src/card/grammar.js'
 import type { ParkedTask } from '../../src/card/parking.js'
-import type { EventRow, ReviewRow } from '../core/events-query.js'
-import type { Queue } from '../core/identifiers.js'
-import type { InForceDecision } from './decisions/index.js'
+import type { ScopedDecision } from '../core/decisions/decision-tables.js'
+import type { RoundReview, RoundRules, RuleEvent } from '../core/decisions/rule-reads.js'
 import type { CleanUpdate } from './decisions/read.js'
-import { cardLine, WITNESSES_HEADING } from '../../src/card/grammar.js'
+import { cardLine, INTAKE_ACTOR_PREFIX, OWNER_WORDS_PREFIX, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { parkingFileText, parseParkingFile } from '../../src/card/parking.js'
 import { RISK_PREFIX, riskReading, SEAM_PREFIX, SLICE_DEPENDS, SLICE_PREFIX } from '../../src/card/risk.js'
 import { witnessesOf } from '../../src/card/witness-fields.js'
-import { AMEND_SOURCE } from '../../src/commands/intake/admit.js'
-import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, EITHER_JOURNAL, ofPr, reviewsOfPr } from '../core/events-query.js'
-import { PR_OBSERVED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, UPDATE_DONE } from '../core/events.js'
-import { REVIEW_ROUNDS } from '../core/identifiers.js'
-import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
+import { AMEND_SOURCE } from '../core/card/card-automaton.js'
+import { CARD_ADMITTED, PR_OBSERVED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, UPDATE_DONE } from '../core/events/events.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { ALLOW_MERGE, continueFixesDecisionOf, decisionUnder, headsOf, headsWithTheSameDiff, observedHeadsOf } from './decisions/read.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from './shards.js'
@@ -30,8 +25,8 @@ export function allowMergeOfPrAtHead(pr: number, head: string): string {
   return `${ALLOW_MERGE} PR #${pr} at ${head}`
 }
 
-export function cleanUpdatesOf(db: DatabaseSync, pr: number): CleanUpdate[] {
-  return ofPr(db, pr, { types: [UPDATE_DONE] })
+export function cleanUpdatesOf(reads: RoundRules, pr: number): CleanUpdate[] {
+  return reads.ofPr(pr, { types: [UPDATE_DONE] })
     .filter(row => JSON_TRUE.includes(row.data?.clean))
     .map(row => ({ from: row.data!.from as string, to: row.data!.to as string }))
 }
@@ -61,17 +56,11 @@ const PLACE = /([\w./-]+\.[a-z]+):([\w$]+)/g
 const COMPLEXITY_SEAMS = ['complexity', 'volume']
 const SLICE_LINE = new RegExp(`^${SLICE_PREFIX}(\\d+) [^—]* — (.+?)(?: ${SLICE_DEPENDS}([\\d, ]+))?$`)
 
-export interface Place {
-  finding: string
-  file: string
-  anchor: string
-}
+export interface Place { finding: string, file: string, anchor: string }
 
-export interface ProposedSlice {
-  index: number
-  touches: string[]
-  depends: number[]
-}
+export interface ProposedSlice { index: number, touches: string[], depends: number[] }
+
+type Cut = { kind: 'narrow', places: Place[] } | { kind: 'slice', slices: ProposedSlice[] }
 
 export type RecutPlan
   = | { kind: 'owner_wait', why: string }
@@ -145,6 +134,14 @@ function sliceOrder(slices: readonly ProposedSlice[]): ProposedSlice[] | null {
   return ordered
 }
 
+export function cutOf(text: string, findings: readonly string[]): Cut | null {
+  const places = narrowPlaces(findings, text)
+  const slices = places === null ? sliceOrder(complexitySlicesOf(text)) : null
+  if (places !== null)
+    return { kind: 'narrow', places }
+  return slices === null || slices.length < 2 ? null : { kind: 'slice', slices }
+}
+
 export function recutPlanOf(cardId: number, text: string, findings: readonly string[]): RecutPlan {
   const parsed = parseParkingFile(`${cardId}.md`, text)
   if (parsed.kind === 'refused')
@@ -156,13 +153,10 @@ export function recutPlanOf(cardId: number, text: string, findings: readonly str
   const risk = riskReading(task.touches, false)
   if (risk.level === OWNER_EVEN_PAST_THE_LIMIT)
     return { kind: 'owner_wait', why: `card #${cardId} is ${risk.level} (${risk.why}), so the owner decides past the round limit` }
-  const places = narrowPlaces(findings, text)
-  if (places !== null)
-    return { kind: 'narrow', parked, places }
-  const slices = sliceOrder(complexitySlicesOf(text))
-  if (slices === null || slices.length < 2)
+  const cut = cutOf(text, findings)
+  if (cut === null)
     return { kind: 'owner_wait', why: `card #${cardId} has open findings that do not narrow it and Shredder proposed no complexity slices of it` }
-  return { kind: 'slice', parked, slices }
+  return { ...cut, parked }
 }
 
 export function recutCardCount(plan: Exclude<RecutPlan, { kind: 'owner_wait' }>): number {
@@ -308,7 +302,7 @@ export function limitRuleOf(reading: LimitReading): LimitRule {
   return { kind: 'extend', findings, previous: [...trimmedSet(reading.previous)] }
 }
 
-export function roundLimitDecisionOf(decisions: readonly InForceDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
+export function roundLimitDecisionOf(decisions: readonly ScopedDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
   return decisionUnder(ALLOW_MERGE, decisions, pr, head, cleanUpdates)
 }
 
@@ -330,7 +324,7 @@ export interface PushHistory {
   changesHeads: ReadonlySet<string>
 }
 
-export function pushedAfterContinueFixes(decisions: readonly InForceDecision[], pr: number, head: string, history: PushHistory): boolean {
+export function pushedAfterContinueFixes(decisions: readonly ScopedDecision[], pr: number, head: string, history: PushHistory): boolean {
   const { observedHeads, cleanUpdates, changesHeads } = history
   const continued = (each: string): boolean => continueFixesDecisionOf(decisions, pr, each, cleanUpdates) !== null
   if (!isFullSha(head) || continued(head))
@@ -341,11 +335,9 @@ export function pushedAfterContinueFixes(decisions: readonly InForceDecision[], 
   return last !== -1 && sinceTheLastContinue.slice(0, last).every(each => !changesHeads.has(each))
 }
 
-export { REVIEWS_OF_A_PR } from '../core/events-query.js'
-
-export type RoundReview = ReviewRow
-
-export const BODIES_OWNER_AMENDED_FOR_A_PR = bodiesAdmittedBySourceForAPr(AMEND_SOURCE)
+export function bodiesOwnerAmendedFor(reads: RoundRules, pr: number): ReadonlySet<string> {
+  return reads.bodiesAdmittedBySource(AMEND_SOURCE, pr)
+}
 
 function bodyThePreviousHeadWasFirstReviewedUnder(reviews: readonly RoundReview[], at: number): unknown {
   const earlier = reviews.slice(0, at).filter(review => review.head !== reviews[at]!.head)
@@ -359,11 +351,18 @@ export function ownerAmendedSinceThePreviousReview(reviews: readonly RoundReview
   return typeof before === 'string' && typeof now === 'string' && before !== now && ownerAmended.has(now)
 }
 
-export function roundsOf(reviews: readonly RoundReview[], ownerAmended: ReadonlySet<string>): number {
+function mergeOnlyUpdatesOf(reads: RoundRules, pr: number): CleanUpdate[] {
+  return reads.ofPr(pr, { types: [REVIEW_RECORDED] }).flatMap(({ head, data }) => {
+    const from = data?.merge_only_since
+    return head !== null && typeof from === 'string' ? [{ from, to: head }] : []
+  })
+}
+
+export function roundsOf(reviews: readonly RoundReview[], ownerAmended: ReadonlySet<string>, mergeOnlyHeads: ReadonlySet<string | null> = new Set()): number {
   const heads = new Set<string | null>()
   let rounds = 0
   for (const [at, review] of reviews.entries()) {
-    if (review.verdict !== 'changes' || heads.has(review.head))
+    if (review.verdict !== 'changes' || heads.has(review.head) || mergeOnlyHeads.has(review.head))
       continue
     heads.add(review.head)
     if (!ownerAmendedSinceThePreviousReview(reviews, at, ownerAmended))
@@ -374,22 +373,22 @@ export function roundsOf(reviews: readonly RoundReview[], ownerAmended: Readonly
 
 export const REPEAT_FINDINGS = 'repeat_findings'
 
-function repeatStopOnHead(db: DatabaseSync, pr: number, head: string | null): boolean {
-  return ofPr(db, pr, { types: [REVIEW_ROUNDS_SPENT] }).some(row => row.head === head && row.data?.state === REPEAT_FINDINGS)
+function repeatStopOnHead(reads: RoundRules, pr: number, head: string | null): boolean {
+  return reads.ofPr(pr, { types: [REVIEW_ROUNDS_SPENT] }).some(row => row.head === head && row.data?.state === REPEAT_FINDINGS)
 }
 
-function shardEnded(ended: EventRow, issued: EventRow, extended: EventRow): boolean {
+function shardEnded(ended: RuleEvent, issued: RuleEvent, extended: RuleEvent): boolean {
   return ended.id < extended.id && (ended.type === SHARD_REVOKED || ended.type === SHARD_EXPIRED) && ended.data?.id === issued.data?.id
 }
 
-function windowDecisionsShardLiveAt(shards: readonly EventRow[], extended: EventRow): boolean {
-  const until = (issued: EventRow): unknown => issued.data?.until
+function windowDecisionsShardLiveAt(shards: readonly RuleEvent[], extended: RuleEvent): boolean {
+  const until = (issued: RuleEvent): unknown => issued.data?.until
   return shards.some(issued => issued.type === SHARD_ISSUED && issued.id < extended.id && JSON_TRUE.includes(issued.data?.window)
     && issued.data?.scope === DECISIONS_SCOPE && typeof until(issued) === 'string' && extended.ts !== null && (until(issued) as string) > extended.ts
     && !shards.some(ended => shardEnded(ended, issued, extended)))
 }
 
-function greenCiOnTheExtendedHead(observed: readonly EventRow[], extended: EventRow): boolean {
+function greenCiOnTheExtendedHead(observed: readonly RuleEvent[], extended: RuleEvent): boolean {
   const seen = observed.filter(row => row.id < extended.id).at(-1)
   return seen !== undefined && extended.head !== null && seen.head === extended.head && seen.data?.ci === 'green'
 }
@@ -398,66 +397,144 @@ function findingsIn(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((finding): finding is string => typeof finding === 'string') : []
 }
 
-function raisesNewFindings(extended: EventRow): boolean {
+function raisesNewFindings(extended: RuleEvent): boolean {
   const findings = findingsIn(extended.data?.findings)
   return findings.length > 0 && !sameFindings(findings, findingsIn(extended.data?.previous))
 }
 
-function extensionsOf(db: DatabaseSync, pr: number): number {
-  const extensions = ofPr(db, pr, { types: [ROUND_EXTENDED] })
+function extensionsOf(reads: RoundRules, pr: number): number {
+  const extensions = reads.ofPr(pr, { types: [ROUND_EXTENDED] })
   if (extensions.length === 0)
     return 0
-  const shards = all(db, [SHARD_ISSUED, SHARD_REVOKED, SHARD_EXPIRED], { legacy: EITHER_JOURNAL })
-  const observed = ofPr(db, pr, { types: [PR_OBSERVED] })
+  const shards = reads.all([SHARD_ISSUED, SHARD_REVOKED, SHARD_EXPIRED], { legacy: 'either' })
+  const observed = reads.ofPr(pr, { types: [PR_OBSERVED] })
   return extensions.filter(extended => windowDecisionsShardLiveAt(shards, extended) && greenCiOnTheExtendedHead(observed, extended) && raisesNewFindings(extended)).length
 }
 
-export function changesRoundsOf(db: DatabaseSync, pr: number, next?: RoundReview): number {
-  const ownerAmended = bodiesAdmittedBySource(db, BODIES_OWNER_AMENDED_FOR_A_PR, pr)
-  const counted = [...reviewsOfPr(db, pr), ...(next === undefined ? [] : [next])]
-  const rounds = roundsOf(counted, ownerAmended) - extensionsOf(db, pr)
-  return repeatStopOnHead(db, pr, counted.at(-1)?.head ?? null) ? Math.max(rounds, REVIEW_ROUNDS) : rounds
+export function changesRoundsOf(reads: RoundRules, pr: number, next?: RoundReview): number {
+  const ownerAmended = bodiesOwnerAmendedFor(reads, pr)
+  const counted = [...reads.reviewsOfPr(pr), ...(next === undefined ? [] : [next])]
+  const mergeOnlyHeads = new Set(mergeOnlyUpdatesOf(reads, pr).map(update => update.to))
+  const rounds = roundsOf(counted, ownerAmended, mergeOnlyHeads) - extensionsOf(reads, pr)
+  return repeatStopOnHead(reads, pr, counted.at(-1)?.head ?? null) ? Math.max(rounds, reads.reviewRounds) : rounds
 }
 
-const ROUND_LIMITED: readonly Queue[] = ['review', 'answer', 'merge']
+const ROUND_LIMITED: readonly string[] = ['review', 'answer', 'merge']
 
-export function outOfRounds(db: DatabaseSync, queue: Queue, pr: number | null): boolean {
-  return ROUND_LIMITED.includes(queue) && pr !== null && changesRoundsOf(db, pr) >= REVIEW_ROUNDS
+export function outOfRounds(reads: RoundRules, queue: string, pr: number | null): boolean {
+  return ROUND_LIMITED.includes(queue) && pr !== null && changesRoundsOf(reads, pr) >= reads.reviewRounds
 }
 
-function mutationParkingsOf(db: DatabaseSync, pr: number): MutationParking[] {
-  return ofPr(db, pr, { types: [ROUND_MUTATIONS_PARKED] }).flatMap(row => row.head === null ? [] : [{ id: row.id, head: row.head }])
+function mutationParkingsOf(reads: RoundRules, pr: number): MutationParking[] {
+  return reads.ofPr(pr, { types: [ROUND_MUTATIONS_PARKED] }).flatMap(row => row.head === null ? [] : [{ id: row.id, head: row.head }])
 }
 
-export function mergeDecidedPastRoundLimit(db: DatabaseSync, ts: string, pr: number | null, head: string | null): number | null {
-  if (pr === null || head === null || !outOfRounds(db, 'merge', pr))
+export function mergeDecidedPastRoundLimit(reads: RoundRules, ts: string, pr: number | null, head: string | null): number | null {
+  if (pr === null || head === null || !outOfRounds(reads, 'merge', pr))
     return null
-  const cleanUpdates = cleanUpdatesOf(db, pr)
-  return roundLimitDecisionOf(decisionsInForceAt(db, new Date(ts)), pr, head, cleanUpdates) ?? mutationsParkedGrantOf(mutationParkingsOf(db, pr), head, cleanUpdates)
+  const cleanUpdates = cleanUpdatesOf(reads, pr)
+  return roundLimitDecisionOf(decisionsInForceAt(reads.decisions, new Date(ts)), pr, head, cleanUpdates) ?? mutationsParkedGrantOf(mutationParkingsOf(reads, pr), head, cleanUpdates)
 }
 
-function changesHeadsOf(db: DatabaseSync, pr: number): Set<string> {
-  return new Set(headsOf(ofPr(db, pr, { types: [REVIEW_RECORDED] }).filter(row => row.data?.verdict === 'changes')))
+function changesHeadsOf(reads: RoundRules, pr: number): Set<string> {
+  return new Set(headsOf(reads.ofPr(pr, { types: [REVIEW_RECORDED] }).filter(row => row.data?.verdict === 'changes')))
 }
 
-function continuedPastRoundLimit(db: DatabaseSync, ts: string, queue: Queue, pr: number, head: string | null): boolean {
+export function observedHeadsOnTheBus(reads: RoundRules, pr: number): string[] {
+  return observedHeadsOf(query => reads.ofPr(pr, query))
+}
+
+function continuedPastRoundLimit(reads: RoundRules, ts: string, queue: string, pr: number, head: string | null): boolean {
   if (head === null)
     return false
-  const decisions = decisionsInForceAt(db, new Date(ts))
-  const cleanUpdates = cleanUpdatesOf(db, pr)
+  const decisions = decisionsInForceAt(reads.decisions, new Date(ts))
+  const cleanUpdates = [...cleanUpdatesOf(reads, pr), ...mergeOnlyUpdatesOf(reads, pr)]
   if (queue === 'answer')
     return continueFixesDecisionOf(decisions, pr, head, cleanUpdates) !== null
-  return pushedAfterContinueFixes(decisions, pr, head, { observedHeads: observedHeadsOf(db, pr), cleanUpdates, changesHeads: changesHeadsOf(db, pr) })
+  return pushedAfterContinueFixes(decisions, pr, head, { observedHeads: observedHeadsOnTheBus(reads, pr), cleanUpdates, changesHeads: changesHeadsOf(reads, pr) })
 }
 
-export function closedByRounds(db: DatabaseSync, ts: string, queue: Queue, pr: number | null, head: string | null): boolean {
-  if (pr === null || !outOfRounds(db, queue, pr))
-    return false
-  if (queue === 'merge' && mergeDecidedPastRoundLimit(db, ts, pr, head) !== null)
-    return false
-  return !continuedPastRoundLimit(db, ts, queue, pr, head)
+function ownerWordsIn(text: string): string[] {
+  return text.split('\n').filter(line => line.startsWith(OWNER_WORDS_PREFIX))
 }
 
-export function mayRequeueUnderTheRounds(db: DatabaseSync, ts: string, task: { queue: Queue, pr: number | null, head: string | null }): boolean {
-  return !closedByRounds(db, ts, task.queue, task.pr, task.head)
+function addsOwnerWords(text: string, before: string): boolean {
+  const known = ownerWordsIn(before)
+  return ownerWordsIn(text).some((line) => {
+    const at = known.indexOf(line)
+    if (at !== -1)
+      known.splice(at, 1)
+    return at === -1
+  })
+}
+
+interface AdmittedText {
+  id: number
+  source: unknown
+  bodySha: unknown
+  text: string
+}
+
+function admittedTextsOf(reads: RoundRules, cardId: number): AdmittedText[] {
+  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text === 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])
+}
+
+interface OwnerAmends {
+  carrying: AdmittedText[]
+  sinceTheLastNewWords: AdmittedText[]
+}
+
+function ownerAmendsSince(reads: RoundRules, review: RuleEvent): OwnerAmends | null {
+  const admitted = review.card_id === null ? [] : admittedTextsOf(reads, review.card_id)
+  const inForce = admitted.filter(admission => admission.id < review.id).at(-1)
+  if (inForce === undefined)
+    return null
+  const amended = admitted.filter(admission => admission.id > review.id && admission.source === AMEND_SOURCE)
+  const carrying = amended.filter(admission => addsOwnerWords(admission.text, inForce.text))
+  const lastNewWords = amended.filter(admission => addsOwnerWords(admission.text, admitted[admitted.indexOf(admission) - 1]!.text)).at(-1)
+  return carrying.length === 0 || lastNewWords === undefined ? null : { carrying, sinceTheLastNewWords: admitted.filter(admission => admission.id >= lastNewWords.id) }
+}
+
+function answeredUnder(reads: RoundRules, pr: number, bodies: readonly AdmittedText[]): boolean {
+  const keyed = new Set(bodies.map(body => `card-body-${String(body.bodySha)}`))
+  return reads.ofPr(pr, { types: [TASK_COMPLETED] })
+    .some(({ data }) => data?.queue === 'answer' && String(data.task_key).split(':').some(part => keyed.has(part)))
+}
+
+function pushedAfterTheHead(observedHeads: readonly string[], reviewed: string, head: string): boolean {
+  const at = observedHeads.lastIndexOf(reviewed)
+  return at !== -1 && observedHeads.lastIndexOf(head) > at
+}
+
+function passedUnderTheOwnerAmends(review: RuleEvent, amends: readonly AdmittedText[], sameDiff: readonly (string | null)[]): boolean {
+  const read = amends.find(amend => amend.bodySha === review.data?.card_body)
+  return review.data?.verdict === 'pass' && sameDiff.includes(review.head) && read !== undefined && !addsOwnerWords(amends.at(-1)!.text, read.text)
+}
+
+function reopenedByTheOwnerAmend(reads: RoundRules, queue: string, pr: number, head: string | null): boolean {
+  const reviews = reads.ofPr(pr, { types: [REVIEW_RECORDED] })
+  const changes = reviews.filter(review => review.data?.verdict === 'changes').at(-1)
+  if (head === null || changes === undefined || changes.head === null)
+    return false
+  const amends = ownerAmendsSince(reads, changes)
+  if (amends === null)
+    return false
+  const sameDiff = headsWithTheSameDiff(head, cleanUpdatesOf(reads, pr))
+  if (queue === 'answer')
+    return sameDiff.includes(changes.head) && !answeredUnder(reads, pr, amends.sinceTheLastNewWords)
+  if (queue === 'review')
+    return !sameDiff.includes(changes.head) && pushedAfterTheHead(observedHeadsOnTheBus(reads, pr), changes.head, head)
+  return passedUnderTheOwnerAmends(reviews.at(-1)!, amends.carrying, sameDiff)
+}
+
+export function closedByRounds(reads: RoundRules, ts: string, queue: string, pr: number | null, head: string | null): boolean {
+  if (pr === null || !outOfRounds(reads, queue, pr))
+    return false
+  if (queue === 'merge' && mergeDecidedPastRoundLimit(reads, ts, pr, head) !== null)
+    return false
+  return !continuedPastRoundLimit(reads, ts, queue, pr, head) && !reopenedByTheOwnerAmend(reads, queue, pr, head)
+}
+
+export function mayRequeueUnderTheRounds(reads: RoundRules, ts: string, task: { queue: string, pr: number | null, head: string | null }): boolean {
+  return !closedByRounds(reads, ts, task.queue, task.pr, task.head)
 }

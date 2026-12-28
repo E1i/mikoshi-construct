@@ -1,16 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { CARD_BODIES } from '../../core/card-bodies.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_MOVED, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busIntakePorts } from '../../intake/intake.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { CARD_BODIES } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, CARD_MOVED, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { busIntakePorts } from './intake-on-fake.js'
+import { projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-11-18T09:00:00.000Z')
 const PARENT = 2201
@@ -79,7 +81,7 @@ describe('lanes leave intake and the card body', () => {
     const w = world()
     try {
       expect(admit(w, park(w, PARENT, 'src/a.ts'))).toBe('admitted')
-      reduce(w.db, 'pending', busProjections())
+      reduce(w.db, 'pending', projectionsOnTheFake())
       expect(w.db.prepare(`SELECT card_id, lane FROM ${CARD_BODIES}`).all()).toEqual([{ card_id: PARENT, lane: null }])
       expect(payloads(w, CARD_ADMITTED).map(payload => 'lane' in payload)).toEqual([false])
     }

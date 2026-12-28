@@ -2,11 +2,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const BROKEN = path.join(import.meta.dirname, 'fixtures/release-notes/pre-242-ladder-witnesses-the-acceptance.md')
-const COPIED = ['package.json', 'CHANGELOG.md', 'docs', 'scripts/docs', 'scripts/release-notes', 'scripts/core/owner-commands.ts', 'scripts/core/built-entry.ts', 'architecture']
+const COPIED = ['package.json', 'CHANGELOG.md', 'docs', 'scripts/docs', 'scripts/release-notes', 'scripts/core/command-registry/owner-commands.ts', 'scripts/core/command-registry/consumer-commands.ts', 'scripts/core/layout/built-entry.ts', 'architecture']
 
 function repositoryWith(changeset: (target: string) => void): string {
   const root = mkdtempSync(path.join(tmpdir(), 'construct-docs-pending-'))
@@ -29,7 +30,7 @@ describe('the pending docs build leaves no copy behind when it fails', () => {
 
   it('fails on the changeset text and leaves the repository as it found it', () => {
     const before = readdirSync(root).sort()
-    const run = spawnSync(path.join(REPO_ROOT, 'node_modules/.bin/tsx'), ['scripts/docs/build-pending.ts'], { cwd: root, encoding: 'utf8' })
+    const run = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), 'scripts/docs/build-pending.ts'], { cwd: root, encoding: 'utf8' })
 
     expect(run.status).toBe(1)
     expect(run.stderr).toContain('Element is missing end tag')
@@ -44,7 +45,7 @@ describe('the pending docs build leaves no copy in the repository when it is kil
 
   it('writes nothing under the root that a SIGKILL during the build could strand', async () => {
     const before = readdirSync(root).sort()
-    const run = spawn(path.join(REPO_ROOT, 'node_modules/.bin/tsx'), ['scripts/docs/build-pending.ts'], { cwd: root })
+    const run = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), 'scripts/docs/build-pending.ts'], { cwd: root })
     await new Promise<void>((resolve, reject) => {
       for (const stream of [run.stdout, run.stderr]) {
         stream.on('data', (chunk: unknown) => {

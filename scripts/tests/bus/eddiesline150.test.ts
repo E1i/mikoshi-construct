@@ -1,7 +1,7 @@
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { CardStart, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from './merge-bench.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,24 +10,29 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard, readEddiesLimits } from '../../cli/board-page.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { eddiesJournalPath } from '../../core/places.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { answerHandoffPath, claudeAnswerer, contextWarnOfEddies } from '../../nodes/answer/answerer.js'
+import { readEddiesLimits } from '../../cli/board-page.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { eddiesJournalPath } from '../../core/session/places.js'
+import { answerHandoffPath } from '../../nodes/answer/answer-prompts.js'
+import { contextWarnOfEddies } from '../../nodes/answer/answer-thresholds.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { reachedContextLine } from '../../nodes/launch/continuation.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { realExitReadings, sessionGauges } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const HOOK = path.resolve(import.meta.dirname, '../../../templates/ai/claude/scripts/construct/eddies.mjs')
 const LIVE_HOOK = path.resolve(import.meta.dirname, '../../../.claude/hooks/eddies.mjs')
@@ -112,15 +117,15 @@ class ContinuingStarter implements SessionContinuer {
   }
 }
 
-async function launchedOver(made: MergeBench, cardId: number, tree: string): Promise<{ node: LaunchNode, starter: ContinuingStarter, published: string[] }> {
+async function launchedOver(made: MergeBench, cardId: number, tree: string): Promise<{ node: LaunchNodeOnFakeStore, starter: ContinuingStarter, published: string[] }> {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   made.tick()
   const starter = new ContinuingStarter()
   const published: string[] = []
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, warned: () => false, atContextLine: card => reachedContextLine(tree, card.session), committed: () => true, publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, warned: () => false, atContextLine: card => reachedContextLine(tree, card.session), committed: () => true, publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   return { node, starter, published }
 }
@@ -129,14 +134,14 @@ function boardOver(root: string, events: { ts: string, type: string, card: numbe
   const file = path.join(root, 'bus.db')
   writeBus(file, {
     cards: [{ id: 1801, state: 'running', lane: 'lane-1', line: '#1801 line', since: minutesAgo(20) }],
-    roles: [{ role: 'operator', status: 'idle', state: 'awake' }],
+    roles: [{ role: 'miko', status: 'idle', state: 'awake' }],
     events: [{ ts: minutesAgo(1), type: 'netwatch.tick', card: null, payload: '{}' }, ...events],
   })
   const db = new DatabaseSync(file)
   db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
   db.close()
   let html = ''
-  expect(printBoard(file, NOW, (text) => {
+  expect(printBoardOnTheFake(file, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFileIn(root))).toBe(0)
   return html
@@ -187,7 +192,7 @@ describe('the 150k line of a launch session', () => {
     writeFileSync(eddiesFileIn(tree), JSON.stringify(without))
     hookOn(tree, 's-old', transcriptAt(tree, 's-old', AT_THE_LINE), '1812')
     expect(reachedContextLine(tree, 's-old')).toBe(false)
-    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '1812' }, tree, tree, path.join(tree, 'bus.db')).contextWarn).toBe(without.contextLimit * without.warnRatio)
+    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '1812' }, tree, tree, path.join(tree, 'bus.db'), () => null).contextWarn).toBe(without.contextLimit * without.warnRatio)
   })
 })
 
@@ -233,13 +238,14 @@ describe('the 150k line of an answer session', () => {
         return 0
       },
       newSession: () => 'fresh-session',
+      now: Date.now,
       publish: () => pushedAfter.push(current),
       context: session => contexts.get(session) ?? null,
-      contextWarn: contextWarnOfEddies,
+      contextWarn: size => contextWarnOfEddies(process.env, size),
       diff: () => 'diff --git a/x b/x',
     })
     const trees: CardTreeTools = { home: root, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null, dirty: () => false })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null, dirty: () => false })
 
     expect(await executor.answer(lease)).toMatchObject({ kind: 'answered', session: 'fresh-session', resumed: false })
 
@@ -250,8 +256,8 @@ describe('the 150k line of an answer session', () => {
 
   it('the coordinating window keeps contextLimit times warnRatio', () => {
     const root = treeWithLimits()
-    const withCard = realExitReadings(claudeClient, { CONSTRUCT_CARD: '1' }, root, root, path.join(root, 'bus.db'))
-    const asWindow = realExitReadings(claudeClient, {}, root, root, path.join(root, 'bus.db'))
+    const withCard = realExitReadings(claudeClient, { CONSTRUCT_CARD: '1' }, root, root, path.join(root, 'bus.db'), () => null)
+    const asWindow = realExitReadings(claudeClient, {}, root, root, path.join(root, 'bus.db'), () => null)
     expect(withCard.contextWarn).toBe(CARD_LINE)
     expect(asWindow.contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
   })

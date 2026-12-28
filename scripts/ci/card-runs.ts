@@ -1,18 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../core/db.js'
-import type { LayerMap } from '../core/layer-map.js'
+import type { CheckCatalogReader, CheckCatalogReads, CheckCatalogRepository, CheckCatalogs } from '../core/quality/check-catalog-tables.js'
+import type { LayerMap } from '../core/quality/layer-map.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import { existsSync } from 'node:fs'
 import { layerMasksOf, runsOf } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
-import { CARD_BODIES, cardBodyText, cardOfBranch } from '../core/card-bodies.js'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
-import { messageOf } from '../core/errors.js'
-import { globalRunReason, layersOfEntry, readLayerMap } from '../core/layer-map.js'
-import { openDatabase } from '../core/sqlite.js'
+import { witnessFieldsOf } from '../../src/card/witness-fields.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
+import { messageOf } from '../core/layout/errors.js'
+import { globalRunReason, layersOfEntry, readLayerMap } from '../core/quality/layer-map.js'
 import { isTest, withinTouches } from '../policy/touch-scope.js'
 import { CHANGESET_READERS, declaredReadersOf, isChangesetNote } from './layers.js'
-
-export const NO_LAYER = 'none'
 
 type LayersByFile = ReadonlyMap<string, readonly string[]>
 
@@ -121,22 +118,8 @@ export function sessionCardRunsOf(source: CardRunsSource, catalog: CheckCatalog,
   return 'full' in reading ? { layers: [], paths: [], tests: [] } : reading
 }
 
-export function hasTable(db: DatabaseSync, name: string): boolean {
-  return db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !== undefined
-}
-
-export function catalogModuleLayers(db: DatabaseSync): Map<string, string[]> {
-  if (!hasTable(db, 'check_modules'))
-    return new Map()
-  const rows = db.prepare('SELECT module, layers FROM check_modules').all() as unknown as { module: string, layers: string }[]
-  return new Map(rows.map(row => [row.module, row.layers.split(',').filter(layer => layer !== '')]))
-}
-
-export function catalogLayersByTest(db: DatabaseSync): Map<string, string[]> {
-  if (!hasTable(db, 'check_tests'))
-    return new Map()
-  const rows = db.prepare('SELECT test, layer FROM check_tests').all() as unknown as { test: string, layer: string }[]
-  return new Map(rows.map(row => [row.test, row.layer.split(',').filter(layer => layer !== NO_LAYER)]))
+export function checkCatalogOf(catalog: CheckCatalogReads): CheckCatalog {
+  return { testLayers: catalog.layersByTest(), moduleLayers: catalog.layersByModule() }
 }
 
 interface CardTextRow { card_id: number, text: string }
@@ -149,14 +132,16 @@ function runsSourceOf(row: CardTextRow): CardRunsSource | null {
   return { touches, runs: runsOf(body), masks: layerMasksOf(body) }
 }
 
-function cardRowOfBranch(db: DatabaseSync, branch: string): CardTextRow | null {
-  const card = hasTable(db, CARD_BODIES) ? cardOfBranch(db, branch) : null
-  const text = card === null ? null : cardBodyText(db, card)
+type BranchCards = Pick<CheckCatalogRepository, 'cardOfBranch' | 'textOf'>
+
+function cardRowOfBranch(cards: BranchCards, branch: string): CardTextRow | null {
+  const card = cards.cardOfBranch(branch)
+  const text = card === null ? null : cards.textOf(card)
   return card === null || text === null ? null : { card_id: card, text }
 }
 
-export function runsSourceOfBranch(db: DatabaseSync, branch: string): CardRunsSource | null {
-  const row = cardRowOfBranch(db, branch)
+export function runsSourceOfBranch(cards: BranchCards, branch: string): CardRunsSource | null {
+  const row = cardRowOfBranch(cards, branch)
   return row === null ? null : runsSourceOf(row)
 }
 
@@ -164,10 +149,12 @@ export interface BusCatalog extends CheckCatalog {
   unreadable?: string
 }
 
-export type BranchCardRuns = { kind: 'no-card' } | { kind: 'unreadable', why: string } | { kind: 'card', card: number, touches: readonly string[], reading: CardLayers, witnesses: string[] }
+export type BranchCardRuns = { kind: 'no-card' } | { kind: 'unreadable', why: string } | { kind: 'card', card: number, touches: readonly string[], reading: CardLayers, witnesses: string[], witnessesUnread?: boolean }
 
 const WHITESPACE = /\s+/
 const WITNESSES_LINE = 'witnesses: ['
+const VITEST_RUN = /^pnpm (?:--silent )?exec vitest run\s+/
+const TEST_NAME_FLAG = /\s(?:-t|--testNamePattern)[=\s](?:'[^']*'|"[^"]*"|[^\s'"]+)(?=\s|$)/g
 
 function listOfJson(json: string): unknown {
   try {
@@ -188,6 +175,16 @@ export function witnessTestsOf(text: string): string[] {
   return sortedUnique(witnessRunsOf(text).flatMap(run => run.split(WHITESPACE).filter(isTest)))
 }
 
+function runsOnlyTests(run: string): boolean {
+  const files = run.trim().replaceAll(TEST_NAME_FLAG, '')
+  return VITEST_RUN.test(files) && files.replace(VITEST_RUN, '').split(WHITESPACE).every(isTest)
+}
+
+export function everyWitnessIsRead(text: string): boolean {
+  const fields = witnessFieldsOf(text)
+  return fields !== null && fields.every(field => runsOnlyTests(field.run))
+}
+
 export interface BranchTests {
   tests: readonly string[]
   folders: readonly (readonly [string, string])[]
@@ -205,25 +202,22 @@ export function withBranchTests<T extends CheckCatalog>(catalog: T, { tests, fol
   return { ...catalog, testLayers }
 }
 
-export function branchCardRuns(branch: string, busPath: string = defaultBusPath(), branchTests: BranchTests = NO_BRANCH_TESTS): BranchCardRuns {
-  if (!existsSync(busPath))
+function cardRunsIn(catalog: BranchCards & CheckCatalogReads, branch: string, branchTests: BranchTests): BranchCardRuns {
+  const row = cardRowOfBranch(catalog, branch)
+  const source = row === null ? null : runsSourceOf(row)
+  if (row === null || source === null)
     return { kind: 'no-card' }
-  let db: DatabaseSync | undefined
+  return { kind: 'card', card: row.card_id, touches: source.touches, reading: sessionCardRunsOf(source, withBranchTests(checkCatalogOf(catalog), branchTests)), witnesses: witnessTestsOf(row.text), ...(everyWitnessIsRead(row.text) ? {} : { witnessesUnread: true }) }
+}
+
+export function branchCardRuns(branch: string, catalogs: CheckCatalogReader, busPath: string = defaultBusPath(), branchTests: BranchTests = NO_BRANCH_TESTS): BranchCardRuns {
   try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-    const row = cardRowOfBranch(db, branch)
-    const source = row === null ? null : runsSourceOf(row)
-    if (row === null || source === null)
-      return { kind: 'no-card' }
-    return { kind: 'card', card: row.card_id, touches: source.touches, reading: sessionCardRunsOf(source, withBranchTests({ testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }, branchTests)), witnesses: witnessTestsOf(row.text) }
+    return catalogs.read<BranchCardRuns>(busPath, { kind: 'no-card' }, catalog => cardRunsIn(catalog, branch, branchTests))
   }
   catch (error) {
     if (error instanceof LayerWithoutTests)
       throw error
     return { kind: 'unreadable', why: messageOf(error) }
-  }
-  finally {
-    db?.close()
   }
 }
 
@@ -235,31 +229,20 @@ export class NoBusFile extends Error {
   }
 }
 
-export function appendBusEvent(event: BusEvent, busPath: string = defaultBusPath()): void {
+export function appendBusEvent(event: BusEvent, catalogs: Pick<CheckCatalogs, 'write'>, busPath: string = defaultBusPath()): void {
   if (!existsSync(busPath))
     throw new NoBusFile(busPath)
-  const db = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
-  try {
-    appendEvent(db, event)
-  }
-  finally {
-    db.close()
-  }
+  catalogs.write(busPath, catalog => catalog.append(event))
 }
 
-export function busCheckCatalog(busPath: string = defaultBusPath()): BusCatalog {
-  if (!existsSync(busPath))
-    return { testLayers: new Map(), moduleLayers: new Map() }
-  let db: DatabaseSync | undefined
+export const EMPTY_CATALOG: BusCatalog = { testLayers: new Map(), moduleLayers: new Map() }
+
+export function busCheckCatalog(catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): BusCatalog {
   try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-    return { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
+    return catalogs.read<BusCatalog>(busPath, EMPTY_CATALOG, checkCatalogOf)
   }
   catch (error) {
-    return { testLayers: new Map(), moduleLayers: new Map(), unreadable: `the check catalog could not be read: ${messageOf(error)}` }
-  }
-  finally {
-    db?.close()
+    return { ...EMPTY_CATALOG, unreadable: `the check catalog could not be read: ${messageOf(error)}` }
   }
 }
 

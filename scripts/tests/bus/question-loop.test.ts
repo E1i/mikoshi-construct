@@ -2,19 +2,25 @@ import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
-import { recordDecision } from '../../policy/decisions/index.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
+import { ownerQuestionPath } from '../../nodes/answer/answer-prompts.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1633
 const CARD_SESSION = 'card-session-1'
@@ -62,13 +68,14 @@ function startedCard(): Card {
       available: () => true,
       remoteHead: () => sha('a'),
       spawn: async () => {
-        writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), `${question}\n`)
+        writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), writtenQuestion(question))
         return 0
       },
       newSession: () => CARD_SESSION,
+      now: Date.now,
       publish: () => {},
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
     const outcome = await executor.answer(lease)
     made.tick()
     return outcome
@@ -81,7 +88,7 @@ describe('a question the answer session repeats', () => {
     const card = startedCard()
     card.stopOnTheAgent(QUESTION)
 
-    expect(await card.asks(`  ${QUESTION}  `)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: QUESTION })
+    expect(await card.asks(QUESTION)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: QUESTION })
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ text: questionAskedTwiceLine(CARD, QUESTION) })])
     expect(eventsOf(card.made.db, CARD_STOPPED).map(stop => stop.reason)).toEqual([QUESTION_AGENT, QUESTION_OWNER])
     expect(leaseNext(card.made.db, pullRequests(card.made.db), card.made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')).toBeNull()
@@ -107,7 +114,7 @@ describe('a question the answer session repeats', () => {
   it('a repeat under a decision bound to the card after the stop goes again without a wait', async () => {
     const card = startedCard()
     card.stopOnTheAgent(QUESTION)
-    recordDecision(card.made.db, { ts: card.made.clock.now().toISOString(), decisionId: 901, text: 'the card means the first reading', cards: [CARD] })
+    recordDecision(card.made.db, { ts: card.made.clock.now().toISOString(), decisionId: 901, text: 'the card means the first reading', cards: [CARD] }, DECISION_EVENT_READS)
     card.made.tick()
 
     expect(await card.asks(QUESTION)).toMatchObject({ kind: 'denied', denial: { reason: 'repeated_stop' } })

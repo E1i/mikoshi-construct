@@ -1,4 +1,4 @@
-import { ANSWER_STEP, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events/events.js'
 
 export interface OverheadEvent {
   type: string
@@ -105,7 +105,8 @@ export interface OverheadWarning {
 
 export const SESSION_OPENS: readonly string[] = [CARD_STARTED, CARD_CONTINUED]
 export const SESSION_ENDS: readonly string[] = [CARD_SESSION_ENDED]
-export const CARD_ENDS: readonly string[] = [MERGE_DONE, CARD_CLOSED, CARD_DROPPED]
+const CARD_END_MARKS: readonly string[] = [MERGE_DONE, CARD_CLOSED, CARD_DROPPED]
+export const CARD_ENDS: readonly string[] = [...CARD_END_MARKS, PR_CLOSED]
 export const WAIT_CLOSES: readonly string[] = [OWNER_WAIT_CLOSED]
 export const CI_READINGS: readonly string[] = [PR_OBSERVED]
 export const OVERHEAD_EVENTS: readonly string[] = [...SESSION_OPENS, ...SESSION_ENDS, ANSWER_STEP, GATE_RUN, REVIEW_RECORDED, OWNER_WAIT_OPENED, ...CARD_ENDS]
@@ -118,7 +119,7 @@ const DAY_CHARS = 10
 const MIDNIGHT = 'T00:00:00.000Z'
 const SHAPE_ON_CARD_LINE = /\[([^\]]+)\]/
 const CI_RUNNING = 'pending'
-export const NORM_MS_BY_SIZE: ReadonlyMap<string, number> = new Map([['XS', 15 * MINUTE_MS], ['S', 30 * MINUTE_MS]])
+export const NORM_MS_BY_SIZE: ReadonlyMap<string, number> = new Map([['XS', 15 * MINUTE_MS], ['S', 30 * MINUTE_MS], ['M', 30 * MINUTE_MS], ['L', 60 * MINUTE_MS]])
 const SHAPE_SEPARATOR = '/'
 
 function positive(value: unknown): number {
@@ -127,6 +128,12 @@ function positive(value: unknown): number {
 
 function secondsOf(event: OverheadEvent): number {
   return positive(event.data?.seconds) * SECOND_MS
+}
+
+const MERGED_FLAGS: readonly unknown[] = [true, 1]
+
+function endsCard(event: OverheadEvent): boolean {
+  return CARD_END_MARKS.includes(event.type) || (event.type === PR_CLOSED && MERGED_FLAGS.includes(event.data?.merged))
 }
 
 function timeOf(event: OverheadEvent): number {
@@ -168,7 +175,7 @@ function tallyFrom(events: readonly OverheadEvent[], startMs: number): Tally {
     const at = timeOf(event)
     if (Number.isNaN(at) || at < startMs)
       continue
-    if (CARD_ENDS.includes(event.type)) {
+    if (endsCard(event)) {
       tally.end = event
       return tally
     }
@@ -194,11 +201,16 @@ function ownerWaitsMs(events: readonly OverheadEvent[], span: Span): number {
     if (WAIT_CLOSES.includes(event.type) && !closedAt.has(event.data?.id))
       closedAt.set(event.data?.id, timeOf(event))
   }
-  return events.filter(event => event.type === OWNER_WAIT_OPENED && !Number.isNaN(timeOf(event))).reduce((sum, opened) => {
+  let countedTo = span.startMs
+  let sum = 0
+  for (const opened of events.filter(event => event.type === OWNER_WAIT_OPENED && !Number.isNaN(timeOf(event)))) {
     const openedAt = timeOf(opened)
     const closed = closedAt.get(opened.data?.id)
-    return sum + clippedMs(openedAt, closed === undefined || closed < openedAt ? span.endMs : closed, span)
-  }, 0)
+    const endedAt = closed === undefined || closed < openedAt ? span.endMs : closed
+    sum += clippedMs(Math.max(openedAt, countedTo), endedAt, span)
+    countedTo = Math.max(countedTo, endedAt)
+  }
+  return sum
 }
 
 function ciMs(events: readonly OverheadEvent[], span: Span): number {
@@ -221,7 +233,7 @@ function latestRun(events: readonly OverheadEvent[]): readonly OverheadEvent[] {
   let runFrom = 0
   let ended = false
   events.forEach((event, index) => {
-    if (CARD_ENDS.includes(event.type)) {
+    if (endsCard(event)) {
       ended = true
     }
     else if (event.type === CARD_STARTED && ended) {
@@ -318,6 +330,7 @@ const CARD_OWN_EVENTS: readonly string[] = [...OVERHEAD_EVENTS, PR_OPENED, CARD_
 const HEARTBEATS: readonly string[] = [SESSION_HEARTBEAT, WINDOW_HEARTBEAT]
 const CLIENT_UNREAD_GAUGE = 'unread'
 const STEP_SEPARATOR = ' '
+const SESSION_STEP = 'session'
 
 function waitMentionsOf(own: readonly LedgerEvent[]): string[] {
   const ids = own.filter(event => event.type === OWNER_WAIT_OPENED).flatMap(event => typeof event.data?.id === 'string' || typeof event.data?.id === 'number' ? [JSON.stringify(event.data.id)] : [])
@@ -426,7 +439,7 @@ export class InFlightOverheads {
   }
 }
 
-interface SessionTally {
+export interface SessionTally {
   session: string
   role: LedgerRole
   card: number | null
@@ -435,10 +448,23 @@ interface SessionTally {
   lastTs: string
 }
 
-function roleOfBeat(beat: LedgerEvent): LedgerRole | null {
+function stepOfBeat(beat: LedgerEvent): string | undefined {
+  return typeof beat.data?.step === 'string' ? beat.data.step.split(STEP_SEPARATOR, 1)[0] : undefined
+}
+
+function startedRoleOf(tallies: ReadonlyMap<string, SessionTally>, beat: LedgerEvent): CardRole | null {
+  const session = beat.data?.session
+  if (typeof session !== 'string' || session === '')
+    return null
+  return CARD_ROLES.find(role => tallies.has(`${role} ${session}`)) ?? null
+}
+
+function roleOfBeat(tallies: ReadonlyMap<string, SessionTally>, beat: LedgerEvent): LedgerRole | null {
   if (beat.type === WINDOW_HEARTBEAT)
     return WINDOW_ROLE
-  const step = typeof beat.data?.step === 'string' ? beat.data.step.split(STEP_SEPARATOR, 1)[0] : undefined
+  const step = stepOfBeat(beat)
+  if (step === SESSION_STEP)
+    return startedRoleOf(tallies, beat)
   return CARD_ROLES.find(role => role === step) ?? null
 }
 
@@ -465,9 +491,9 @@ function merged(was: SessionTally | undefined, next: SessionTally): SessionTally
   return was === undefined ? next : { ...next, card: next.card ?? was.card, model: next.model ?? was.model, spent: higher(was.spent, next.spent) }
 }
 
-function foldBeats(tallies: Map<string, SessionTally>, beats: readonly LedgerEvent[]): Map<string, SessionTally> {
+export function foldBeats(tallies: Map<string, SessionTally>, beats: readonly LedgerEvent[]): Map<string, SessionTally> {
   for (const beat of beats) {
-    const role = roleOfBeat(beat)
+    const role = roleOfBeat(tallies, beat)
     const session = role === null ? null : sessionOfBeat(beat, role)
     if (role === null || session === null)
       continue
@@ -538,7 +564,7 @@ export class DayLedger {
   }
 
   private closedOn(dayStart: string, nowMs: number): (CardOverheadRow & { endedAt: string })[] {
-    const cards = [...new Set(this.read({ types: CARD_ENDS, from: dayStart, withCard: true }).flatMap(row => row.card_id ?? []))].sort((a, b) => a - b)
+    const cards = [...new Set(this.read({ types: CARD_ENDS, from: dayStart, withCard: true }).filter(endsCard).flatMap(row => row.card_id ?? []))].sort((a, b) => a - b)
     return cards.flatMap((card) => {
       const row = cardOverheadRowOf(this.read, card, nowMs)
       return row !== null && row.endedAt !== null && row.endedAt >= dayStart ? [{ ...row, endedAt: row.endedAt }] : []

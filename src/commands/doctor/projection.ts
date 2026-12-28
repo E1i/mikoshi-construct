@@ -3,6 +3,7 @@ import type { SelectedPath } from '../../model/path.js'
 import type { Claim, Hypothesis, RepositoryModel } from '../../model/schema.js'
 import type { ClaimStages, ModelEvidence, ModelStateReport, StageFinding } from '../../model/state.js'
 import type { CheckVerdict } from './verdict.js'
+import { repositoryFilesAt } from '../../detect/repository-files.js'
 import { authoredByOwner } from '../../model/ownership.js'
 import { selectPath } from '../../model/path.js'
 import { deriveModelState, WITHHELD_EVIDENCE } from '../../model/state.js'
@@ -61,7 +62,7 @@ function placeClaim(model: RepositoryModel, derived: ModelStateReport): ClaimPla
 export function projectKnowledge(model: RepositoryModel | null, root: string, owner: OwnerReader = authoredByOwner, evidence: ModelEvidence = WITHHELD_EVIDENCE): KnowledgeProjection {
   if (model == null)
     return { checks: [], hypotheses: [], youAreHere: { at: 'no-model' }, stages: {} }
-  const derived = deriveModelState(model, root, evidence)
+  const derived = deriveModelState(model, repositoryFilesAt(root), evidence)
   const checks = model.claims.map(claim => verdict(claim, derived.claims[claim.id]?.enforcement ?? NOTHING_NAMED, owner))
   const hypotheses = model.hypotheses.map(hypothesis => reading(hypothesis, derived.hypotheses[hypothesis.id] ?? NOTHING_NAMED))
   return { checks, hypotheses, youAreHere: placeClaim(model, derived), stages: derived.claims }

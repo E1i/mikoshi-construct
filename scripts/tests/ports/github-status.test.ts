@@ -1,4 +1,4 @@
-import type { GhSpawned } from '../../ports/gh.js'
+import type { GhSpawned } from '../../ports/gh-account.js'
 import { describe, expect, it } from 'vitest'
 import { GhBudgetWindow, GhFailed, ghPort } from '../../ports/gh.js'
 import { ghStatusPublisher, REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'

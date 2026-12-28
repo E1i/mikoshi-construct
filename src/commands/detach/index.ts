@@ -1,5 +1,5 @@
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
 import type { IndexUnreadable } from './index-reader.js'
 import type { DetachPreview } from './preview.js'
@@ -178,6 +178,8 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
       ui.line(`  ${ui.lore.detachAlreadyAbsent(target)}`)
     if (entry === 'absent')
       ui.line(`  ${ui.lore.detachAlreadyAbsent(entryLabel)}`)
+    for (const target of ofKind(classified, 'edited'))
+      ui.line(`  ${ui.lore.detachEditedStays(target)}`)
     for (const target of leftBehind)
       ui.line(`  ${ui.lore.detachLeftBehind(target)}`)
     ui.line(ui.theme.dim(`  ${ui.lore.detachBookkeeping}`))

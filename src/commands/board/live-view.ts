@@ -1,4 +1,4 @@
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 
 export const LIVE_STATES = ['queued', 'running', 'changes', 'in_review', 'ready', 'stopped']
 export const CARD_STAGES = ['planned', 'queue', 'in work', 'review', 'answer/changes', 'ready', 'merged', 'stopped', 'dropped'] as const
@@ -30,6 +30,14 @@ export function isLive(card: LiveViewCard): boolean {
 
 export function isRunning(card: LiveViewCard): boolean {
   return isLive(card) && RUNNING_STAGES.includes(card.stage)
+}
+
+export type LaneMark = 'runs' | 'waits' | 'stopped'
+
+export function laneMark(card: Pick<LiveViewCard, 'stage'>): LaneMark {
+  if (card.stage === 'stopped')
+    return 'stopped'
+  return RUNNING_STAGES.includes(card.stage) ? 'runs' : 'waits'
 }
 
 export function isUnsettled(card: LiveViewCard): boolean {

@@ -44,14 +44,31 @@ value you chose and why in the reason:
   explicit milestone from the list and mark `milestone` unclear.
 - A number the person names for a card is not used: `construct intake` assigns every number.
 
-A card with any unclear field is written with `who: window`, so the shift does not take it until a person settles it.
+A card with an unclear field is not admitted: it holds the whole draft until the field is settled in the draft.
+
+### Declare every choice
+
+A draft carries `choices`, the list of every choice it makes, each `{ "question", "options", "answer", "by" }`:
+the question, at least two options, the answer, and who gave it. `answer` and `by` come together; leave both out
+while the choice is open. Never answer for the person. The field is required, and an empty list needs
+`choicesChecked`, a sentence saying what was checked.
+
+For each new write or call the task names between two modules, read `ALLOWED_INTERNAL_IMPORTS` in
+`eslint.config.mjs` and the declared module boundaries first. A route they forbid is a choice, not a fact: put it in
+`choices` with the routes that are allowed as its options.
+
+A choice with no answer holds the whole draft, as an unclear field does. Ask the person all the open points at once,
+write each answer into the draft and run the command again. Intake cannot prove that an empty list is true.
+
+A card of size `L` needs `whole`, the reason it cannot be cut.
 
 ## 3. Write the draft and run intake
 
 Write the draft outside the repository, for example `~/.construct/intake/<date>-<slug>.json`:
 
 ```json
-{ "cards": [ { "name": "…", "kind": "implement", "milestone": "…", "size": "S", "touches": ["src/…/**"],
+{ "choices": [ { "question": "…", "options": ["…", "…"], "answer": "…", "by": "…" } ],
+  "cards": [ { "name": "…", "kind": "implement", "milestone": "…", "size": "S", "touches": ["src/…/**"],
   "depends": [], "who": "shift", "task": "…",
   "witnesses": [ { "id": "W1", "run": "…", "test": null, "head": "pass", "base": "fail", "proves": "…" } ],
   "runs": ["tests/…/**"], "unclear": [] } ] }
@@ -82,10 +99,12 @@ not parked until a person has seen it:
   `--confirm <token>`; a token for a different list of corrections is refused as stale and parks nothing.
 - `--auto-confirm` accepts corrections in advance and parks at once. It is off by default; use it only when the
   person asked for it.
+- With an open choice or an unclear field, nothing is admitted: every open point is printed with its options, exit `3`,
+  and a bus-wired run opens one owner wait that lists them all.
 
 Every parked card is recorded in the bus as one `card.admitted`, with its confirmation (`none`, `person` or
 `auto`) and its corrections. A confirmed card keeps the `who` of the draft: confirmation, not `who: window`, is
-what holds a corrected card back. Only an unclear field sets `who: window`.
+what holds a corrected card back.
 
 To amend an admitted card where the bus is wired, use `construct-intake --amend <#N>` or `pnpm bus:request amend --card <N>`:
 `docs/cli.md`, "Amending an admitted card" and "Amending by request", says what each edits. For an edit they do not cover,
@@ -95,7 +114,8 @@ outside the repository and hand it in with `pnpm intake --admit <draft>`; the dr
 ## 4. Report
 
 Report each card line `construct intake` printed and every `corrected:` and `unclear:` line under it. On exit `2`,
-report the held cards, their corrections and the token, and wait for the person before running `--confirm`. If it
+report the held cards, their corrections and the token, and wait for the person before running `--confirm`. On
+exit `3`, report every open point with its options and wait for the person's answers. If it
 refused, report its reasons and fix the draft; never edit a written card to get past the grammar.
 
 This skill slices and hands over; `construct intake` checks and holds. It does not start a task.

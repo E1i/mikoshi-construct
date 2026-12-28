@@ -26,7 +26,7 @@ function world(files: Record<string, string>, touches: string[]): World {
     writeFileSync(path.join(repo, file), text)
   }
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [{ name: 'covered-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Change the code.', witnesses: ['`pnpm run quality` is green'] }] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'covered-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Change the code.', witnesses: ['`pnpm run quality` is green'] }] }))
   return { repo, parking: path.join(root, 'parking'), draft }
 }
 
@@ -55,9 +55,9 @@ describe('intake puts the tests that cover the touched files into runs, not touc
 
   it('a card that changes the fields of the card.answered event runs scripts/tests/bus/answer-queue.test.ts', () => {
     const w = world({
-      'scripts/core/inbox.ts': 'export const CARD_ANSWERED = \'card.answered\'\n',
-      'scripts/nodes/answer/answer-executor.ts': 'import { CARD_ANSWERED } from \'../../core/inbox.js\'\n\nexport const answered = { type: CARD_ANSWERED }\n',
-      'scripts/tests/bus/answer-queue.test.ts': 'import { AnswerExecutor } from \'../../nodes/answer/answer-executor.js\'\nimport { CARD_ANSWERED } from \'../../core/inbox.js\'\n',
+      'scripts/core/decisions/inbox.ts': 'export const CARD_ANSWERED = \'card.answered\'\n',
+      'scripts/nodes/answer/answer-executor.ts': 'import { CARD_ANSWERED } from \'../../core/decisions/inbox.js\'\n\nexport const answered = { type: CARD_ANSWERED }\n',
+      'scripts/tests/bus/answer-queue.test.ts': 'import { AnswerExecutor } from \'../../nodes/answer/answer-executor.js\'\nimport { CARD_ANSWERED } from \'../../core/decisions/inbox.js\'\n',
     }, ['scripts/nodes/answer/answer-executor.ts'])
     expect(intake(w).status).toBe('written')
     expect(parked(w)).toEqual({ touches: ['scripts/nodes/answer/answer-executor.ts'], runs: ['scripts/tests/bus/answer-queue.test.ts'] })

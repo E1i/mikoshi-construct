@@ -6,18 +6,18 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
-  [COMPOSITION]: ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/bus-version.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts', 'scripts/core/reducer.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts', 'scripts/ports/bus-read.ts', 'scripts/ports/worktree-home.ts'],
-  'scripts/supervisor/dead-ends.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/supervisor/derive-queues.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/queue.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/supervisor/wait-lifts.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts'],
+  [COMPOSITION]: ['scripts/core/bus-adapter.ts', 'scripts/core/bus-read/index.ts', 'scripts/core/bus-readings.ts', 'scripts/core/bus-version.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts', 'scripts/core/reducer.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts', 'scripts/ports/worktree-home.ts'],
+  'scripts/supervisor/dead-ends.ts': [],
+  'scripts/supervisor/derive-queues.ts': [],
+  'scripts/supervisor/wait-lifts.ts': [],
   'scripts/supervisor/run.ts': [],
 }
 const SUPERVISOR_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
-  'scripts/core/cards-nobody-holds.ts': ['cardsNobodyHolds'],
-  'scripts/core/pr-folds.ts': ['linkRefusal', 'prRow'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
+  'scripts/core/pr/cards-nobody-holds.ts': ['cardsNobodyHolds'],
+  'scripts/core/pr/pr-folds.ts': ['linkRefusal', 'prRow'],
+  'scripts/core/decisions/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
   'scripts/supervisor/card-waits.ts': ['standingStopOf', 'closeWaitsOfEndedCards', 'closeWaitsOfAnEndedCard'],
 }
 const PARTNERS = Object.keys(DB_FORMS)
@@ -28,10 +28,10 @@ const IMPORT = /\bimport\s+(type\s+)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g
 const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g
 const JS_SUFFIX = /\.js$/
 const BARE_DB = /^\s*(?:this\.)?db\s*[,)]/
-const PORT_BOUND_AT_THE_ROOT = /export function cardBusOfTheBus\(db: DatabaseSync\): CardBus<OwnerWaitNeed> \{\s*const reads = busCardReads\(db\)\s*return \{\s*\.\.\.cardReadsOf<OwnerWaitNeed>\(db, reads\),\s*\.\.\.reads,/
+const PORT_BOUND_AT_THE_ROOT = /export function cardBusOfTheBus\(db: BusConnection\): CardBus<OwnerWaitNeed> \{\s*const reads = busCardReads\(db\)\s*return \{\s*\.\.\.cardReadsOf<OwnerWaitNeed>\(db, reads\),\s*\.\.\.reads,/
 
 const DECISIONS_READ = 'decidedOnTheCardAfter'
-const DECISIONS_READ_BOUND_AT_THE_ROOT = /decidedOnTheCardAfter: \(eventId, cardId\) => decidedOnTheCardAfter\(db, eventId, cardId\)/g
+const DECISIONS_READ_BOUND_AT_THE_ROOT = /decidedOnTheCardAfter: decisionsOfTheBus\(db\)\.decidedOnTheCardAfter,/g
 
 interface PartnerCall {
   name: string
@@ -80,8 +80,8 @@ function dbFormsImported(file: string, source: string): string[] {
 describe('the supervisor importers pass the bus port composition binds into the card partners', () => {
   it('the readers see a db form, a port call on a bare db and a port call on the port', () => {
     const sample = [
-      `import { holdLayersOf, holdLayersOn } from '../core/card-hold.js'`,
-      `import type { HoldBus } from '../core/card-hold.js'`,
+      `import { holdLayersOf, holdLayersOn } from '../core/card/card-hold.js'`,
+      `import type { HoldBus } from '../core/card/card-hold.js'`,
       `import { closeWaitsOfEndedCardsOn } from './card-waits.js'`,
       `holdLayersOn(this.db, card)`,
       `holdLayersOn(this.parts.holds, card)`,

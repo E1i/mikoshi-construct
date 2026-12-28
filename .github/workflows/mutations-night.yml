@@ -1,0 +1,89 @@
+# mutations-night — finishes on main the mutations that the mutations job of a pull request (ci.yml) left
+#              unchecked. scripts/ci/mutants/night-run.ts takes them from the mutation-survivors artifacts of
+#              the merged pull requests and from the mutations-night artifact of the last night, finds each one
+#              on main by the text of its lines, runs the tests that load its file and writes the outcome:
+#              killed, survived, gone or still unchecked, which goes to the next night with its reason.
+#              No merge waits for it. It reads GitHub and writes nothing but its own artifact.
+#
+# By hand it also takes a range of pull requests, 2612-2644: for each merged one the mutations of its merge
+# commit are generated again, all of them, and judged like the rest. An artifact of contract 1 carries only the
+# number of its unchecked mutations, so the schedule prints such a pull request and leaves it to this range.
+#
+# One run at a time: each reads the artifact the one before it wrote. A run that cannot read that artifact is
+# red and uploads none, so the next one starts from the same place and nothing is lost.
+#
+# pnpm, Node and the install keep the retry shape of ci.yml, held by scripts/tests/ci/pnpm-setup-resilient.test.ts
+# and scripts/tests/ci/pnpm-install-resilient.test.ts.
+
+name: Mutations at night
+
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+    inputs:
+      range:
+        description: 'Merged pull requests whose mutations are generated again, as first-last. Empty: a usual night'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: mutations-night
+  cancel-in-progress: false
+
+jobs:
+  night:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RANGE: ${{ inputs.range }}
+        run: pnpm exec tsx scripts/ci/mutants/night-run.ts "$RUNNER_TEMP/mutations" "$RANGE"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mutations-night
+          path: ${{ runner.temp }}/mutations/mutations-night.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90

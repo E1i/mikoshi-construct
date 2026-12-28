@@ -1,11 +1,11 @@
-import type { ChainRow, ChainState } from '../../core/chain.js'
-import type { ProcessTable as ProcessTablePort, StoredProcesses } from '../../ports/process-table.js'
+import type { ChainRow, ChainState } from '../../core/session/chain.js'
+import type { ProcessTable, StoredProcessTable } from '../../ports/process-table.js'
 import process from 'node:process'
-import { OsProcessTable, rowOf, StoredProcessTable } from '../../ports/process-table.js'
+import { rowOf } from '../../ports/process-table.js'
 
 export type ChainProcess = 'gone' | 'foreign' | 'live' | 'unknown'
 
-export interface ProcessTable {
+export interface ProcessControl {
   commandLine: (pid: number) => string | null
   signalGroup: (leader: number) => void
 }
@@ -18,7 +18,7 @@ export function namesTheRecord(commandLine: string, token: string): boolean {
 
 export class NotListedYet extends Error {}
 
-function readCommandLine(table: ProcessTable, pid: number): string | null | NotListedYet {
+function readCommandLine(table: ProcessControl, pid: number): string | null | NotListedYet {
   try {
     return table.commandLine(pid)
   }
@@ -29,7 +29,7 @@ function readCommandLine(table: ProcessTable, pid: number): string | null | NotL
   }
 }
 
-function processOf(table: ProcessTable, pid: number, token: string): ChainProcess {
+function processOf(table: ProcessControl, pid: number, token: string): ChainProcess {
   const commandLine = readCommandLine(table, pid)
   if (commandLine instanceof NotListedYet)
     return 'unknown'
@@ -38,7 +38,7 @@ function processOf(table: ProcessTable, pid: number, token: string): ChainProces
   return namesTheRecord(commandLine, token) ? 'live' : 'foreign'
 }
 
-export function chainProcess(chain: ChainRow, table: ProcessTable): ChainProcess {
+export function chainProcess(chain: ChainRow, table: ProcessControl): ChainProcess {
   if (chain.leader !== null)
     return processOf(table, chain.leader, chain.dir)
   const commandLine = readCommandLine(table, chain.pid)
@@ -47,11 +47,11 @@ export function chainProcess(chain: ChainRow, table: ProcessTable): ChainProcess
   return commandLine === null ? 'gone' : 'foreign'
 }
 
-export function launchProcess(launch: { pgid: number, session: string }, table: ProcessTable): ChainProcess {
+export function launchProcess(launch: { pgid: number, session: string }, table: ProcessControl): ChainProcess {
   return processOf(table, launch.pgid, launch.session)
 }
 
-export function stopChain(chain: ChainRow, table: ProcessTable): void {
+export function stopChain(chain: ChainRow, table: ProcessControl): void {
   if (!LIVE_STATES.has(chain.state))
     return
   const found = chainProcess(chain, table)
@@ -67,7 +67,7 @@ export function stopChain(chain: ChainRow, table: ProcessTable): void {
   table.signalGroup(chain.leader!)
 }
 
-export function commandLineOf(pid: number, table: ProcessTablePort = new OsProcessTable()): string | null {
+export function commandLineOf(pid: number, table: ProcessTable): string | null {
   const line = rowOf(table.snapshot(), pid)?.command ?? ''
   return line === '' ? null : line
 }
@@ -76,10 +76,18 @@ function signalGroup(leader: number): void {
   process.kill(-leader, 'SIGTERM')
 }
 
-export const REAL_PROCESSES: ProcessTable = { commandLine: commandLineOf, signalGroup }
+export function realProcesses(table: ProcessTable): ProcessControl {
+  return { commandLine: pid => commandLineOf(pid, table), signalGroup }
+}
 
-export function snapshotProcesses(stored: StoredProcesses, now: () => number = Date.now): ProcessTable {
-  const table = new StoredProcessTable(stored, undefined, now)
+export const PROCESSES_NOT_GIVEN: ProcessControl = {
+  commandLine: (pid) => {
+    throw new NotListedYet(`this node was built with no process table, so pid ${pid} is not known`)
+  },
+  signalGroup,
+}
+
+export function snapshotProcesses(table: StoredProcessTable, now: () => number): ProcessControl {
   const firstMissed = new Map<number, number>()
   return {
     commandLine: (pid) => {
@@ -102,7 +110,7 @@ export function snapshotProcesses(stored: StoredProcesses, now: () => number = D
   }
 }
 
-export function launchStillRuns(launch: { pgid: number, session: string }, table: ProcessTable): boolean {
+export function launchStillRuns(launch: { pgid: number, session: string }, table: ProcessControl): boolean {
   const found = launchProcess(launch, table)
   return found === 'live' || found === 'unknown'
 }

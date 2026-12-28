@@ -1,8 +1,9 @@
-import type { CiState, RollupCheck } from '../../ports/ci-reading.js'
-import type { GhSpawned, PullRequest } from '../../ports/gh.js'
+import type { ReleaseRun, RollupCheck, RollupState } from '../../ports/ci-reading.js'
+import type { GhSpawned } from '../../ports/gh-account.js'
+import type { PullRequest } from '../../ports/gh.js'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { annotationTitles, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciWord, GhCiRuns, GitHubCommitCi, InMemoryCi } from '../../ports/ci-reading.js'
+import { annotationTitles, CI_LOG_CEILING, CI_WORKFLOW, ciFieldsOfObservation, ciLogForPrompt, ciWord, GhCiRuns, GitHubCommitCi, InMemoryCi, MUTATIONS_WORKFLOW } from '../../ports/ci-reading.js'
 import { GhBudgetWindow, ghPort, REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { Meter } from '../../ports/meter.js'
 
@@ -35,7 +36,7 @@ function meterAnswering(body: unknown): { meter: Meter, endpoints: string[] } {
   return { meter, endpoints }
 }
 
-const ROLLUPS: readonly [string, RollupCheck[], CiState][] = [
+const ROLLUPS: readonly [string, RollupCheck[], RollupState][] = [
   ['no checks', [], 'none'],
   ['the required check not reported', [{ name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' }], 'pending'],
   ['the required check in progress', [{ name: REQUIRED_CHECK, status: 'IN_PROGRESS', conclusion: '' }], 'pending'],
@@ -98,6 +99,66 @@ describe('the two adapters of the CI reading', () => {
       ['run', 'list', '--workflow', 'CI', '--branch', 'main', '--event', 'push', '--status', 'success', '--limit', '60', '--json', 'databaseId,headSha'],
       ['run', 'view', '1', '--json', 'jobs'],
     ])
+  })
+
+  it('the CI and the Mutations run of a pull request on a head read the same over both, and no other workflow or event stands for them', () => {
+    const listed = { id: 7, name: 'CI', event: 'pull_request', status: 'in_progress', conclusion: null }
+    const others = [{ ...listed, id: 4, name: 'Mutations', event: 'schedule' }, { ...listed, id: 5, event: 'push' }, { ...listed, id: 6, name: 'Release' }]
+    const answering = (runs: object[]): GhCiRuns => new GhCiRuns(ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: runs }), stderr: '' }).port)
+    const runOf = (databaseId: number): ReleaseRun => ({ databaseId, status: 'in_progress', conclusion: null })
+    const inMemory = new InMemoryCi({ pullRequestRuns: { [CI_WORKFLOW]: { [HEAD]: runOf(7) }, [MUTATIONS_WORKFLOW]: { [HEAD]: runOf(8) } } })
+
+    for (const [workflow, id] of [[CI_WORKFLOW, 7], [MUTATIONS_WORKFLOW, 8]] as const) {
+      expect(inMemory.pullRequestRunOn(HEAD, workflow)).toEqual({ kind: 'read', value: runOf(id) })
+      expect(answering([...others, listed, { ...listed, id: 8, name: 'Mutations' }]).pullRequestRunOn(HEAD, workflow)).toEqual(inMemory.pullRequestRunOn(HEAD, workflow))
+      expect(answering(others).pullRequestRunOn(HEAD, workflow)).toEqual(inMemory.pullRequestRunOn('other', workflow))
+    }
+  })
+
+  it('the stored artifacts are read page by page, newest first, without the expired ones, and read the same over both', () => {
+    const run = { id: 42, head_sha: HEAD, head_branch: 'main', repository_id: 1, head_repository_id: 1 }
+    const answered = { id: 1, expired: false, created_at: 'a', workflow_run: run }
+    const first = Array.from({ length: 100 }, () => ({ ...answered, expired: true }))
+    const second = [answered, { ...answered, id: 3, workflow_run: { ...run, head_repository_id: 2 } }, { ...answered, id: 2, workflow_run: { ...run, head_branch: 'feat/x' } }, { ...answered, id: 4, workflow_run: null }]
+    const { port, calls } = ghAnswering({ status: 0, stdout: JSON.stringify({ artifacts: first }), stderr: '' }, { status: 0, stdout: JSON.stringify({ artifacts: second }), stderr: '' })
+    const artifact = { id: 1, run: 42, head: HEAD, createdAt: 'a', fromMain: true }
+    const inMemory = new InMemoryCi({ stored: { night: [artifact, { ...artifact, id: 3, fromMain: false }, { ...artifact, id: 2, fromMain: false }] } })
+
+    expect(new GhCiRuns(port).artifactsStored('night')).toEqual(inMemory.artifactsStored('night'))
+    expect(calls).toEqual([1, 2].map(page => ['api', `repos/{owner}/{repo}/actions/artifacts?name=night&per_page=100&page=${page}`]))
+    expect(new GhCiRuns(ghAnswering({ status: 1, stdout: '', stderr: 'boom' }).port).artifactsStored('night')).toMatchObject({ kind: 'failed' })
+  })
+
+  it('the closed pull requests are read up to the page that ends with the last one asked for', () => {
+    const answered = (number: number): object => ({ number, updated_at: 'u', merged_at: number % 2 === 0 ? 'm' : null, merge_commit_sha: HEAD, head: { sha: HEAD } })
+    const page = (from: number): GhSpawned => ({ status: 0, stdout: JSON.stringify(Array.from({ length: 100 }, (_, at) => answered(from - at))), stderr: '' })
+    const { port, calls } = ghAnswering(page(400), page(300), page(200))
+    const read = new GhCiRuns(port).closedPulls('created', ({ number }) => number <= 250)
+
+    expect(read.kind === 'read' && [read.value.length, read.value[0], read.value[1]]).toEqual([200, { number: 400, head: HEAD, merge: HEAD, updatedAt: 'u' }, { number: 399, head: HEAD, merge: null, updatedAt: 'u' }])
+    expect(calls).toEqual([1, 2].map(at => ['api', `repos/{owner}/{repo}/pulls?state=closed&base=main&sort=created&direction=desc&per_page=100&page=${at}`]))
+  })
+
+  it('a repository whose default branch is not main is read by that branch', () => {
+    const artifact = (id: number, branch: string): object => ({ id, expired: false, created_at: 'c', workflow_run: { id, head_sha: HEAD, head_branch: branch, repository_id: 1, head_repository_id: 1 } })
+    const answer = (stdout: object): GhSpawned => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' })
+    const { port, calls } = ghAnswering(answer({ default_branch: 'release/next' }), answer({ artifacts: [artifact(2, 'release/next'), artifact(1, 'main')] }), answer([]))
+    const branch = new GhCiRuns(port).defaultBranch()
+    const ci = new GhCiRuns(port, branch.kind === 'read' ? branch.value : undefined)
+    const stored = ci.artifactsStored('night')
+    ci.closedPulls('updated', () => true)
+
+    expect(branch).toEqual({ kind: 'read', value: 'release/next' })
+    expect(stored.kind === 'read' && stored.value.map(({ id, fromMain }) => [id, fromMain])).toEqual([[2, true], [1, false]])
+    expect(calls[0]).toEqual(['api', 'repos/{owner}/{repo}'])
+    expect(calls.at(-1)![1]).toContain('&base=release%2Fnext&')
+    expect(new GhCiRuns(ghAnswering({ status: 1, stdout: '', stderr: 'boom' }).port).defaultBranch()).toMatchObject({ kind: 'failed' })
+  })
+
+  it('a download that failed says by which cause', () => {
+    const { port } = ghAnswering({ status: 1, stdout: '', stderr: 'no artifact matches any of the names' })
+
+    expect(new GhCiRuns(port).downloadArtifact(42, { name: 'absent', dir: 'out' })).toMatchObject({ done: false, cause: 'failed' })
   })
 
   it('an artifact and a cancellation read the same over both', () => {

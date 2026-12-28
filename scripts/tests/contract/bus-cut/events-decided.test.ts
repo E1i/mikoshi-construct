@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { MODULE_GRAPH } from '../../../contract/factory/modules.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import * as cardHold from '../../../core/card-hold.js'
-import * as events from '../../../core/events.js'
+import * as cardHold from '../../../core/card/card-hold.js'
+import * as events from '../../../core/events/events.js'
 
 const REPO_RUN_TIMEOUT = 180_000
 
-const EVENTS = 'scripts/core/events.ts'
-const STORED_EVENT = 'scripts/core/stored-event.ts'
+const EVENTS = 'scripts/core/events/events.ts'
+const STORED_EVENT = 'scripts/core/events/stored-event.ts'
+const ENTRY_LINE = 'scripts/core/events/entry-line.ts'
+const NODE_ROWS = 'scripts/nodes/node-rows.ts'
 
 const DECIDED_IMPORTERS = [
-  ['scripts/supervisor/run.ts', EVENTS],
-  ['scripts/core/card-automaton.ts', EVENTS],
+  ['scripts/supervisor/run-process.ts', EVENTS],
+  ['scripts/core/card/card-automaton.ts', EVENTS],
+  ['scripts/nodes/answer/answer-root.ts', NODE_ROWS],
 ] as const
 
 const SESSION_STOP_EXPORTS = ['sessionStopOf', 'SESSION_STOP_CODES'] as const
@@ -37,7 +40,7 @@ describe('events is a decided module (D-502)', () => {
   })
 
   it('events is decided with its whole files as contract and every decided importer is granted it', () => {
-    expect(MODULE_GRAPH.modules.events).toEqual({ owns: [EVENTS, STORED_EVENT], contract: [EVENTS, STORED_EVENT], may_use: ['layout', 'command-registry', 'ui', 'ports'], status: 'decided' })
+    expect(MODULE_GRAPH.modules.events).toEqual({ owns: [EVENTS, STORED_EVENT, ENTRY_LINE, NODE_ROWS], contract: [EVENTS, STORED_EVENT, ENTRY_LINE, NODE_ROWS], may_use: ['ui'], status: 'decided' })
 
     const granted = Object.entries(MODULE_GRAPH.modules).filter(([, spec]) => spec.may_use.includes('events')).map(([id]) => id)
     expect(granted).toEqual(expect.arrayContaining(['bus', 'card', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'plan', 'pr', 'session']))

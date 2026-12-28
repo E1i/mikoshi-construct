@@ -1,24 +1,36 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { UpdateNodeParts } from '../../nodes/update/update-worker.js'
+import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import type { UpdatePartsOnTheFake } from './update-detection.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_ALLOWED, POLICY_DENIED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { NODE_CURSORS } from '../../core/node.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf } from '../../core/queue.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
+import { DROPPED_LANE } from '../../core/card/card-automaton.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_ALLOWED, POLICY_DENIED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { UPDATE_NODE } from '../../nodes/node-rows.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { MAIN_2, sha } from './github-fake.js'
-import { eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { cardTransitionsOnTheFake, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, taskState } from './merge-bench.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf, updateRepositoriesOnTheFake } from './update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const UPDATE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: UPDATE_NODE,
+  scopeOf: updateScopeOf,
+  candidates: updateCandidatesOf,
+  executor: UpdateExecutor,
+  repositoriesOf: updateRepositoriesOnTheFake,
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  lineOf: updateStepLine,
+}
 
 const UPDATE_DONE = 'update.done'
 const benches: MergeBench[] = []
@@ -33,15 +45,15 @@ afterEach(() => {
     bench.close()
 })
 
-class ProbedUpdateNode extends UpdateNode {
+class ProbedUpdateNode extends UpdateNodeOnFakeStore {
   failOnCall: number | null = null
   private calls = 0
 
-  found(scope?: Scope): string[] {
+  found(scope?: DetectionScope): string[] {
     return this.candidates(scope).map(keyOf)
   }
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -61,11 +73,11 @@ function bench(): MergeBench {
 }
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow', env: NodeJS.ProcessEnv = {}): ProbedUpdateNode {
-  const parts: UpdateNodeParts = { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-1', mode, env }
-  return new ProbedUpdateNode(parts)
+  const parts: UpdateNodeParts<DatabaseSync> = { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-1', mode, env }
+  return new ProbedUpdateNode(UPDATE_WIRING, parts)
 }
 
-async function once(node: UpdateNode): Promise<void> {
+async function once(node: UpdateNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -74,7 +86,7 @@ function lawOf(made: MergeBench): Record<string, unknown>[] {
   return made.db.prepare(`SELECT type, payload FROM events WHERE type IN (?, ?, ?) ORDER BY id`).all(POLICY_ALLOWED, COMMAND_EXECUTED, UPDATE_DONE).map(row => ({ type: row.type, ...(JSON.parse(String(row.payload)) as Record<string, unknown>) }))
 }
 
-function behindAndLeased(parts: Partial<ConstructorParameters<typeof UpdateExecutor>[0]> = {}, updateStatus = 202) {
+function behindAndLeased(parts: Partial<UpdatePartsOnTheFake> = {}, updateStatus = 202) {
   const made = liveBench()
   benches.push(made)
   made.gitHub.updateStatus = updateStatus
@@ -82,7 +94,7 @@ function behindAndLeased(parts: Partial<ConstructorParameters<typeof UpdateExecu
   made.tick()
   mainMovesPastEveryPr(made)
   detectUpdate(made)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, ...parts })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, ...parts })
   return { made, outcome: executor.update(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1')!) }
 }
 
@@ -91,7 +103,7 @@ function updateKey(pr: number, head = sha('a')): string {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return updateCandidates(made.db, made.clock.now().toISOString(), updateParts()).map(keyOf)
+  return updateCandidatesOf(made.db, made.clock.now().toISOString()).map(keyOf)
 }
 
 function deniedByAuthority(made: MergeBench, pr: number): number {
@@ -108,7 +120,7 @@ function byEvent(made: MergeBench): Record<string, unknown>[] {
   return eventsOf(made.db, NODE_DETECTED).filter(each => each.via === 'event')
 }
 
-function detectedKeysBy(made: MergeBench, node: UpdateNode): unknown[] {
+function detectedKeysBy(made: MergeBench, node: UpdateNodeOnFakeStore): unknown[] {
   return made.db.prepare('SELECT payload FROM events WHERE type = ? AND actor = ? ORDER BY id').all(NODE_DETECTED, node.actor).map(row => (JSON.parse(String(row.payload)) as Record<string, unknown>).key)
 }
 

@@ -1,38 +1,113 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PastCard } from '../../src/card/complexity.js'
 import type { CardEvent } from '../../src/card/grammar.js'
-import type { CardAdmissionsPort, CardEventPort, RecordedIntake } from '../../src/commands/intake/index.js'
+import type { CardAdmissionsPort, CardEventPort, EverAdmitted, RecordedIntake } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
-import type { CardReads } from '../core/card-reads.js'
-import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/declarations.js'
-import type { EventSlice } from '../ports/bus-read.js'
-import { existsSync } from 'node:fs'
+import type { CardReads } from '../core/card/card-reads.js'
+import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/layout/declarations.js'
+import type { BusEventDraft, BusEventRow, BusEventsQuery, BusWaitAsk } from '../core/ports/bus-contract.js'
 import { pastCardOf } from '../../src/card/complexity.js'
+import { INTAKE_ACTOR_PREFIX } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
-import { appendEvent, BUSY_TIMEOUT_MS, inTransaction } from '../core/db.js'
-import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
-import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
-import { OWNER } from '../core/inbox.js'
-import { pnpmCommand } from '../core/owner-commands.js'
-import { openDatabase } from '../core/sqlite.js'
+import { OWNER_ANSWER_START } from '../core/command-registry/consumer-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { OWNER } from '../core/decisions/inbox.js'
+import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, PLAN_OPENED } from '../core/events/events.js'
+import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/layout/declarations.js'
+import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/layout/generated-files.js'
+import { intakeChoicesQuestion } from '../core/ports/bus-questions.js'
 import { createdPaths, withinTouches } from '../policy/touch-scope.js'
-import { ANY, BusRead } from '../ports/bus-read.js'
 import { withWitnessRecords, witnessRecordsOf } from '../quality/witness-records.js'
-import { INTAKE_ACTOR_PREFIX } from './admissions.js'
+import { admittedWithClosure, repositoryAt, RepositoryIndex } from './card-closure.js'
+
+export type { AnswerScope, CardClosure } from './card-closure.js'
+export { pathsOutsideTheClosure, recordedClosureOf } from './card-closure.js'
 
 const SESSION_BY_HAND = 'by-hand'
 export const RELEASE_FLAG = '--release'
 export const OPEN_A_RELEASE = pnpmCommand('bus:request', 'plan --op open')
 
 const HELD_WITHOUT_STATE = 'held'
+const ARCHIVED_WITHOUT_STATE = 'archived'
 
-const ADMISSION_FIELDS = ['card', 'bodySha', 'confirmation', 'source', 'corrections'] as const
+export interface IntakeSlice<K extends string> {
+  id: number
+  ts: string | null
+  card: number | null
+  pr: number | null
+  fields: { readonly [P in K]?: unknown }
+}
 
-type AdmissionSlice = EventSlice<typeof CARD_ADMITTED, typeof ADMISSION_FIELDS[number]>
+export type AdmissionField = 'card' | 'bodySha' | 'confirmation' | 'source' | 'corrections'
+export type AdmissionSlice = IntakeSlice<AdmissionField>
+
+export interface AdmittedText {
+  id: number
+  card: string
+  text: string
+}
+
+export type HeldCards = Pick<CardReads, 'cardsWithTheirLines'>
+
+export interface IntakeWrites {
+  append: (event: BusEventDraft) => boolean
+  inTransaction: <T>(work: () => T) => T
+}
+
+export interface OpenedIntake extends IntakeWrites {
+  close: () => void
+}
+
+export type OpenIntake = (busPath: string) => OpenedIntake
+
+export interface IntakeWritePort<Bus> {
+  appendEvent: (bus: Bus, event: BusEventDraft) => boolean
+  inTransaction: <T>(bus: Bus, work: () => T) => T
+}
+
+export interface IntakeOpenPort<Bus extends { close: () => void }> extends IntakeWritePort<Bus> {
+  open: (busPath: string) => Bus
+}
+
+export function intakeWritesOf<Bus>(bus: Bus, port: IntakeWritePort<Bus>): IntakeWrites {
+  return {
+    append: event => port.appendEvent(bus, event),
+    inTransaction: work => port.inTransaction(bus, work),
+  }
+}
+
+export function intakeOpenedBy<Bus extends { close: () => void }>(port: IntakeOpenPort<Bus>): OpenIntake {
+  return (busPath) => {
+    const bus = port.open(busPath)
+    return { ...intakeWritesOf(bus, port), close: () => bus.close() }
+  }
+}
+
+export interface IntakeRepository extends IntakeWrites {
+  appendCard: (actor: string, event: CardEvent) => boolean
+  witnessesRecorded: (query: BusEventsQuery) => BusEventRow[]
+  admissionsBy: (actorPrefix: string) => AdmissionSlice[]
+  hasAnAdmission: (cardId: number) => boolean
+  admittedText: (cardId: number) => string | null
+  latestTexts: () => AdmittedText[]
+  archivedTexts: () => (AdmittedText & { state: string | null })[]
+  archivedCards: () => number[]
+  foreignNumbers: () => Set<number>
+  planOpened: (release: string) => boolean
+  planClosed: (release: string) => boolean
+  plannedRelease: (cardId: number) => unknown
+  cardsWithTheirLines: HeldCards['cardsWithTheirLines']
+  cardIdsInEvents: () => readonly number[]
+  calibrations: () => unknown[]
+  latestPr: () => number
+  alarmsBy: (actorPrefix: string) => { reason?: unknown, ref?: unknown }[]
+  waitsOpenedBy: (actorPrefix: string) => { id?: unknown, text?: unknown }[]
+  openChoiceWait: (ts: string, actor: string, ask: Omit<BusWaitAsk, 'lift'>) => string
+}
+
+export interface IntakeBusFile {
+  read: <T>(absent: T, read: (intake: IntakeRepository) => T) => T
+}
 
 export interface IntakeAdmission extends RecordedIntake {
   task: string
@@ -46,47 +121,33 @@ function admissionOf({ id, ts, card, fields }: AdmissionSlice): IntakeAdmission 
   return { task: String(card), card: fields.card, bodySha: fields.bodySha, ts, confirmation: fields.confirmation, source: fields.source, corrections: fields.corrections, event: id }
 }
 
-export function intakeAdmissions(db: DatabaseSync): IntakeAdmission[] {
-  return new BusRead(db).where({ card: ANY, actor: INTAKE_ACTOR_PREFIX }).slice(CARD_ADMITTED, ADMISSION_FIELDS).flatMap(slice => admissionOf(slice) ?? [])
+export function intakeAdmissions(intake: Pick<IntakeRepository, 'admissionsBy'>): IntakeAdmission[] {
+  return intake.admissionsBy(INTAKE_ACTOR_PREFIX).flatMap(slice => admissionOf(slice) ?? [])
 }
 
-function hasAnAdmission(db: DatabaseSync, cardId: number): boolean {
-  return new BusRead(db).where({ card: cardId, legacy: true }).slice(CARD_ADMITTED, [], 'last').length > 0
+export function busIntakeAdmissions(file: IntakeBusFile): IntakeAdmission[] {
+  return file.read([], intakeAdmissions)
 }
 
-function foreignNumbers(db: DatabaseSync): Set<number> {
-  const listed = new BusRead(db).slice(NUMBERS_FOREIGN, ['ids']).flatMap(slice => Array.isArray(slice.fields.ids) ? slice.fields.ids as number[] : [])
-  return new Set(listed)
+function everAdmittedAs({ id, card, text }: AdmittedText, archived: string | null): [number, EverAdmitted] {
+  return [id, { id, card, text, archived }]
 }
 
-export function busIntakeAdmissions(busPath: string): IntakeAdmission[] {
-  if (!existsSync(busPath))
-    return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return intakeAdmissions(db)
-  }
-  finally {
-    db.close()
-  }
-}
+export type CardAdmissionReads = Pick<IntakeRepository, 'admissionsBy' | 'admittedText' | 'archivedCards' | 'archivedTexts' | 'latestTexts' | 'witnessesRecorded'>
 
-export function busCardAdmissions(db: DatabaseSync): CardAdmissionsPort {
-  return (cardId) => {
-    const admission = intakeAdmissions(db).filter(entry => entry.task === String(cardId)).at(-1)
+export function busCardAdmissions(intake: CardAdmissionReads): CardAdmissionsPort {
+  const lookup = (cardId: number): RecordedIntake | null => {
+    const admission = intakeAdmissions(intake).filter(entry => entry.task === String(cardId)).at(-1)
     if (admission === undefined)
       return null
-    const text = admittedBodyText(BUS_CONTRACT, db, cardId)
-    return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(db, cardId))
+    const text = intake.admittedText(cardId)
+    return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(intake.witnessesRecorded, cardId))
   }
-}
-
-function planOpenedBefore(db: DatabaseSync, release: string): boolean {
-  return new BusRead(db).slice(PLAN_OPENED, ['id']).some(opened => opened.fields.id === release)
-}
-
-function planClosedBefore(db: DatabaseSync, release: string): boolean {
-  return new BusRead(db).slice(PLAN_CLOSED, ['plan']).some(closed => closed.fields.plan === release)
+  const everAdmitted = (): EverAdmitted[] => [...new Map([
+    ...intake.archivedTexts().map(admitted => everAdmittedAs(admitted, admitted.state ?? ARCHIVED_WITHOUT_STATE)),
+    ...intake.latestTexts().map(admitted => everAdmittedAs(admitted, null)),
+  ]).values()]
+  return Object.assign(lookup, { everAdmitted, archivedCards: () => intake.archivedCards() })
 }
 
 interface AdmittedPlan { id: string, title: string, goal: string, file: string }
@@ -97,15 +158,8 @@ function admittedPlan(value: unknown): AdmittedPlan | null {
   return fields.every(field => typeof field === 'string' && field !== '') ? plan as AdmittedPlan : null
 }
 
-export function isOpenRelease(db: DatabaseSync, release: string): boolean {
-  return planOpenedBefore(db, release) && !planClosedBefore(db, release)
-}
-
-function plannedRelease(db: DatabaseSync, cardId: number): unknown {
-  const ofCard = new BusRead(db).where({ card: cardId })
-  const planned = ofCard.slice(CARD_PLANNED, ['release'], 'last')[0]
-  const unplanned = ofCard.slice(CARD_UNPLANNED, [], 'last')[0]
-  return planned !== undefined && planned.id > (unplanned?.id ?? 0) ? planned.fields.release ?? null : null
+export function isOpenRelease(intake: Pick<IntakeRepository, 'planOpened' | 'planClosed'>, release: string): boolean {
+  return intake.planOpened(release) && !intake.planClosed(release)
 }
 
 function releaseInBody(event: CardEvent): string | null {
@@ -116,29 +170,31 @@ function releaseInBody(event: CardEvent): string | null {
   return parsed.kind === 'parked' ? parsed.parked.release : null
 }
 
-function releaseToEnter(db: DatabaseSync, event: CardEvent, flagged: string | undefined, planned: string | undefined): string | undefined {
+export type CardEventWrites = Pick<IntakeRepository, 'append' | 'appendCard' | 'hasAnAdmission' | 'inTransaction' | 'planClosed' | 'plannedRelease' | 'planOpened'>
+
+function releaseToEnter(intake: CardEventWrites, event: CardEvent, flagged: string | undefined, planned: string | undefined): string | undefined {
   const named = releaseInBody(event)
   if (named === null)
     return flagged ?? planned
   if (flagged !== undefined && flagged !== named)
     throw new Error(`Refused: #${event.cardId} names release ${named} in its body and ${RELEASE_FLAG} names ${flagged}; keep one of them. Nothing was admitted.`)
-  if (plannedRelease(db, event.cardId) === named)
+  if (intake.plannedRelease(event.cardId) === named)
     return undefined
-  if (!isOpenRelease(db, named))
+  if (!isOpenRelease(intake, named))
     throw new Error(`Refused: #${event.cardId} names release ${named} in its body, and that is no open release in the bus; open it with ${OPEN_A_RELEASE} first, or take the line out. Nothing was admitted.`)
   return named
 }
 
-function registerPlan(db: DatabaseSync, event: CardEvent, release: string | undefined): void {
+function registerPlan(intake: CardEventWrites, event: CardEvent, release: string | undefined): void {
   if (event.type !== CARD_ADMITTED)
     return
   const plan = admittedPlan(event.payload[PLAN_FIELD])
   const recorded = { ts: event.ts, actor: OWNER, pr: null, head: null, legacy: false }
-  if (plan !== null && !planOpenedBefore(db, plan.id))
-    appendEvent(db, { ...recorded, type: PLAN_OPENED, cardId: null, dedupeKey: `${PLAN_OPENED}:intake:${plan.id}`, payload: { id: plan.id, title: plan.title, goal: plan.goal, plan_file: plan.file } })
-  const into = releaseToEnter(db, event, release, plan?.id)
+  if (plan !== null && !intake.planOpened(plan.id))
+    intake.append({ ...recorded, type: PLAN_OPENED, cardId: null, dedupeKey: `${PLAN_OPENED}:intake:${plan.id}`, payload: { id: plan.id, title: plan.title, goal: plan.goal, plan_file: plan.file } })
+  const into = releaseToEnter(intake, event, release, plan?.id)
   if (into !== undefined)
-    appendEvent(db, { ...recorded, type: CARD_PLANNED, cardId: event.cardId, dedupeKey: `${CARD_PLANNED}:${event.dedupeKey}:${into}`, payload: { release: into, card: event.cardId } })
+    intake.append({ ...recorded, type: CARD_PLANNED, cardId: event.cardId, dedupeKey: `${CARD_PLANNED}:${event.dedupeKey}:${into}`, payload: { release: into, card: event.cardId } })
 }
 
 function needsAnAdmission(event: CardEvent): boolean {
@@ -172,9 +228,15 @@ function declaredModules(root: string | undefined): readonly ModuleDeclaration[]
   return root === undefined ? [] : readDeclarations(root).modules
 }
 
-export function busCardEvents(db: DatabaseSync, session: string = SESSION_BY_HAND, release?: string, declarationsRoot?: string): CardEventPort {
+export function busCardEvents(intake: CardEventWrites, session: string = SESSION_BY_HAND, release?: string, declarationsRoot?: string): CardEventPort {
   const actor = `${INTAKE_ACTOR_PREFIX}${session}`
   const modules = (): readonly ModuleDeclaration[] => declaredModules(declarationsRoot)
+  let index: RepositoryIndex | undefined
+  const repository = (root: string) => (): RepositoryIndex => {
+    index ??= new RepositoryIndex(repositoryAt(root))
+    return index
+  }
+  const withClosure = (event: CardEvent): CardEvent => declarationsRoot === undefined ? event : admittedWithClosure(event, repository(declarationsRoot))
   const refuseUnowned = (events: readonly CardEvent[], declared: readonly ModuleDeclaration[]): void => {
     for (const event of events) {
       const unowned = createsOwnerRefusalOf(declared, event)
@@ -183,46 +245,47 @@ export function busCardEvents(db: DatabaseSync, session: string = SESSION_BY_HAN
     }
   }
   const record = (event: CardEvent): void => {
-    if (needsAnAdmission(event) && !hasAnAdmission(db, event.cardId))
+    if (needsAnAdmission(event) && !intake.hasAnAdmission(event.cardId))
       throw new Error(`Refused: #${event.cardId} has no card.admitted in the bus, so the bus cannot hold its move; admit it first. Nothing was moved.`)
-    appendCardEvent(BUS_CONTRACT, db, actor, laid(db, event))
-    registerPlan(db, event, release)
+    intake.appendCard(actor, withClosure(event))
+    registerPlan(intake, event, release)
   }
   const recordAll = (events: readonly CardEvent[]): void => {
     if (events.some(event => event.type === CARD_ADMITTED))
       refuseUnowned(events, modules())
-    inTransaction(db, () => events.forEach(record))
+    intake.inTransaction(() => events.forEach(record))
   }
   return Object.assign((event: CardEvent) => recordAll([event]), { allOrNothing: recordAll })
 }
 
-export interface HeldCardReads {
-  cards: Pick<CardReads, 'cardsWithTheirLines'>
-  cardIdsInEvents: () => readonly number[]
+export function openChoicesWait(intake: Pick<IntakeRepository, 'inTransaction' | 'openChoiceWait' | 'waitsOpenedBy'>, text: string, at: Date, session: string = SESSION_BY_HAND): string {
+  return intake.inTransaction(() => {
+    const asked = intake.waitsOpenedBy(INTAKE_ACTOR_PREFIX).find(opened => opened.text === text)
+    return typeof asked?.id === 'string' ? asked.id : intake.openChoiceWait(at.toISOString(), `${INTAKE_ACTOR_PREFIX}${session}`, { need: 'decision', question: intakeChoicesQuestion(text), command: OWNER_ANSWER_START })
+  })
 }
 
-function heldCardStates(reads: HeldCardReads): Map<string, string> {
+export type HeldCardReads = Pick<IntakeRepository, 'cardIdsInEvents' | 'cardsWithTheirLines' | 'foreignNumbers'>
+
+function heldCardStates(intake: HeldCardReads): Map<string, string> {
   const held = new Map<string, string>()
-  for (const card of reads.cards.cardsWithTheirLines()) {
+  for (const card of intake.cardsWithTheirLines()) {
     if (card.state !== null)
       held.set(String(card.id), card.state)
   }
-  for (const card of reads.cardIdsInEvents()) {
+  for (const card of intake.cardIdsInEvents()) {
     if (!held.has(String(card)))
       held.set(String(card), HELD_WITHOUT_STATE)
   }
   return held
 }
 
-export function busHeldCards(db: DatabaseSync, reads: HeldCardReads): CardsOfTheBus {
-  const held = heldCardStates(reads)
-  const foreign = foreignNumbers(db)
+export function busHeldCards(intake: HeldCardReads): CardsOfTheBus {
+  const held = heldCardStates(intake)
+  const foreign = intake.foreignNumbers()
   return foreign.size === 0 ? held : Object.assign(held, { foreign })
 }
 
-export function busCardHistory(db: DatabaseSync): PastCard[] {
-  return new BusRead(db).slice(CARD_CLOSED, ['calibration']).flatMap((slice) => {
-    const past = pastCardOf(slice.fields.calibration)
-    return past === null ? [] : [past]
-  })
+export function busCardHistory(intake: Pick<IntakeRepository, 'calibrations'>): PastCard[] {
+  return intake.calibrations().flatMap(calibration => pastCardOf(calibration) ?? [])
 }

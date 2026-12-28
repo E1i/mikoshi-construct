@@ -1,15 +1,23 @@
+import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
+import type { GhAccountToken } from '../../ports/gh-account.js'
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { headlessInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
+import { GH_ACCOUNT_VARIABLE } from '../../core/layout/bus-path.js'
+import { MACHINE_DIR_VARIABLE } from '../../core/quality/machine-sessions.js'
+import { policyOf } from '../../policy/role-contract.js'
+import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { clientCommand, clientInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withAccountToken, withoutCard } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config', '--session-id']
 
+const GHOST = { role: 'ghost' as const, policy: policyOf('ghost') }
+
 function headlessArgv(session: string, prompt: string, addDirs: string[] = [], model: string | undefined = undefined): string[] {
-  return headlessInvocation(claudeClient, { session, prompt, addDirs, pick: { model: model ?? null } }).args
+  return clientInvocation(claudeClient, { kind: 'start', ...GHOST, session, cwd: '', prompt, addDirs, pick: { model: model ?? null } }).args
 }
 
 function stubBinDir(script: string): string {
@@ -39,9 +47,20 @@ describe('the review model of CONSTRUCT_REVIEW_MODEL', () => {
     expect(argv).toEqual(['--add-dir', '/reviews', '--model', 'claude-sonnet-5-5', ...HEADLESS_FLAGS, 'sess-1', 'review it'])
   })
 
-  it('with CONSTRUCT_REVIEW_MODEL unset or empty, argv holds no --model', () => {
-    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({}))).not.toContain('--model')
-    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ CONSTRUCT_REVIEW_MODEL: ' ' }))).not.toContain('--model')
+  it('with CONSTRUCT_REVIEW_MODEL unset or empty and no model in limit.json, argv holds no --model', () => {
+    const empty = mkdtempSync(path.join(tmpdir(), 'review-model-none-'))
+    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
+    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ CONSTRUCT_REVIEW_MODEL: ' ', [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
+  })
+})
+
+describe('withAccountToken', () => {
+  const tokens = (account: string): GhAccountToken => account === 'repo-account' ? { kind: 'token', token: 'token-of-repo-account' } : { kind: 'failed', reason: `gh holds no token of the account ${account}`, stderr: '' }
+
+  it('answer and review sessions read GitHub as the account the factory records, as launch does', () => {
+    expect(withAccountToken({ PATH: '/bin', GH_TOKEN: 'token-of-the-active-account' }, { [GH_ACCOUNT_VARIABLE]: 'repo-account' }, tokens)).toEqual({ PATH: '/bin', GH_TOKEN: 'token-of-repo-account' })
+    expect(withAccountToken({ PATH: '/bin' }, {}, tokens)).toEqual({ PATH: '/bin' })
+    expect(() => withAccountToken({ PATH: '/bin' }, { [GH_ACCOUNT_VARIABLE]: 'gone-account' }, tokens)).toThrow(/gone-account/)
   })
 })
 
@@ -76,6 +95,7 @@ describe('sessionEnv', () => {
     const bin = stubBinDir('test -z "$OTHER" && test -n "$CONSTRUCT_MARK"')
     const work = mkdtempSync(path.join(tmpdir(), 'ghosts-session-list-'))
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-list',
       prompt: 'review it',
@@ -114,6 +134,7 @@ describe('spawnSession', () => {
     const argvFile = path.join(work, 'argv')
 
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-1',
       prompt: 'review it',
@@ -137,6 +158,7 @@ describe('spawnSession', () => {
     const stderrFile = path.join(work, 'out.stderr')
 
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-1',
       prompt: '/implement do it',
@@ -157,6 +179,7 @@ describe('spawnSession', () => {
     const work = mkdtempSync(path.join(tmpdir(), 'ghosts-session-work-'))
 
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-2',
       prompt: '/implement do it',
@@ -166,6 +189,48 @@ describe('spawnSession', () => {
     })
 
     expect(code).toBe(3)
+  })
+})
+
+describe('a session takes its role and its policy from its caller', () => {
+  it('the spec the adapter gets holds the role and the policy of the params', () => {
+    const specs: SessionSpec[] = []
+    const refusing: ClientAdapter = {
+      ...claudeClient,
+      invocation: (spec) => {
+        specs.push(spec)
+        return { kind: 'refused', reason: 'recorded' }
+      },
+    }
+    const policy = { ...policyOf('review'), mcpOff: false }
+    const params = { sessionId: 's', cwd: '/tree', prompt: 'p', stdoutPath: '/out', stderrPath: '/err' }
+
+    expect(() => spawnSession(refusing, { ...params, role: 'review', policy })).toThrow('recorded')
+    expect(() => spawnSession(refusing, { ...params, ...GHOST })).toThrow('recorded')
+
+    expect(specs.map(({ role, policy }) => ({ role, policy }))).toEqual([{ role: 'review', policy }, GHOST])
+  })
+
+  it('the command and the environment of a client are read with no session and ask for no right', () => {
+    const asked: SessionSpec[] = []
+    const reading: ClientAdapter = {
+      ...claudeClient,
+      invocation: (spec) => {
+        asked.push(spec)
+        return claudeClient.invocation(spec)
+      },
+    }
+
+    expect(clientCommand(reading)).toBe('claude')
+    expect(sessionEnv(reading, {})).toHaveProperty('CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS', '0')
+
+    expect(asked.map(spec => spec.session)).toEqual(['', ''])
+    for (const spec of asked)
+      expect(spec.policy).toEqual({ form: 'headless', profile: 'client-default', writesTree: false, gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false })
+  })
+
+  it('a client that runs only a read-only review names its command too', () => {
+    expect(clientCommand(codexAdapter)).toBe('codex')
   })
 })
 

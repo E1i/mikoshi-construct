@@ -1,4 +1,5 @@
 import type { CheckRunner } from '../../ladder/regenerated.js'
+import type { GitRead } from '../../ports/git.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,7 +42,7 @@ function approvedThenMainMoved(): Sketches {
   return { repo, approved, main }
 }
 
-function runner(repo: string): (args: string[]) => string {
+function runner(repo: string): GitRead {
   return args => git(repo, ...args)
 }
 
@@ -81,8 +82,8 @@ describe('rangeDiffVerdict over a generated file', () => {
 })
 
 describe('regeneratedCheckFailures', () => {
-  it('registers earlier-carriers.json with its --check through pnpm exec tsx', () => {
-    expect(REGENERATED).toEqual([{ path: GENERATED, check: ['exec', 'tsx', 'scripts/attach/earlier-carriers.ts', '--check'] }])
+  it('registers earlier-carriers.json with its --check through pnpm exec node --import tsx', () => {
+    expect(REGENERATED).toEqual([{ path: GENERATED, check: ['exec', 'node', '--import', 'tsx', 'scripts/attach/earlier-carriers.ts', '--check'] }])
   })
 
   it('runs the check of every named path in the worktree and is empty when each exits 0', () => {
@@ -92,7 +93,7 @@ describe('regeneratedCheckFailures', () => {
       return { status: 0, stderr: '' }
     }
     expect(regeneratedCheckFailures('/wt', [GENERATED], run)).toEqual([])
-    expect(calls).toEqual([{ cwd: '/wt', args: ['exec', 'tsx', 'scripts/attach/earlier-carriers.ts', '--check'] }])
+    expect(calls).toEqual([{ cwd: '/wt', args: ['exec', 'node', '--import', 'tsx', 'scripts/attach/earlier-carriers.ts', '--check'] }])
   })
 
   it('runs nothing for a path the range did not touch', () => {
@@ -104,7 +105,7 @@ describe('regeneratedCheckFailures', () => {
 
   it('names the path, the command, the exit and the first stderr line of a red check', () => {
     const run: CheckRunner = () => ({ status: 1, stderr: '\nmissing from the file: x 1\nmore\n' })
-    expect(regeneratedCheckFailures('/wt', [GENERATED], run)).toEqual([`${GENERATED}: pnpm exec tsx scripts/attach/earlier-carriers.ts --check exited 1: missing from the file: x 1`])
+    expect(regeneratedCheckFailures('/wt', [GENERATED], run)).toEqual([`${GENERATED}: pnpm exec node --import tsx scripts/attach/earlier-carriers.ts --check exited 1: missing from the file: x 1`])
   })
 
   it('says no session started and what to do next', () => {

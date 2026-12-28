@@ -1,7 +1,8 @@
-import type { CommandJournal as SessionJournal } from '../../ports/client/claude/adapter.js'
+import type { CommandJournal as SessionJournal } from '../../ports/client/claude/session-journal.js'
 import type { JournalChange } from '../../ports/client/contract.js'
 
-export { parseSessionJournal, transcriptFile } from '../../ports/client/claude/adapter.js'
+export { parseSessionJournal } from '../../ports/client/claude/session-journal.js'
+export { transcriptFile } from '../../ports/client/claude/transcript.js'
 export type { SessionJournal }
 
 export interface TreeFile {

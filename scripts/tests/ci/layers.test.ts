@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { selectRun } from '../../ci/layers.js'
 import { cruise } from '../../ci/select.js'
-import { layerIn, layerOf, readLayerMap } from '../../core/layer-map.js'
+import { layerIn, layerOf, readLayerMap } from '../../core/quality/layer-map.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const DEPCRUISE = path.join(REPO_ROOT, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs')
@@ -161,14 +161,18 @@ describe('the layer rules hold over scripts and src', () => {
 
   it('lets the process roots the module spec lists import the composition module, and refuses every other importer', () => {
     const result = violationsOf([
+      ['scripts/supervisor/reduce-root.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/owner/inbox-root.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/core/reducer.ts', 'scripts/supervisor/composition.ts'],
-      ['scripts/nodes/review/review-worker.ts', 'scripts/supervisor/composition.ts'],
-      ['scripts/core/events.ts', 'scripts/supervisor/composition.ts'],
-      ['scripts/supervisor/heartbeat.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/nodes/review/review-root.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/core/events/events.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/supervisor/heartbeat-root.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/supervisor/scheduler.ts', 'scripts/supervisor/composition.ts'],
     ], 'scripts')
     expect(result.violations.sort()).toEqual([
-      'composition-module-only-from-its-listed-roots scripts/core/events.ts -> scripts/supervisor/composition.ts',
-      'composition-module-only-from-its-listed-roots scripts/supervisor/heartbeat.ts -> scripts/supervisor/composition.ts',
+      'composition-module-only-from-its-listed-roots scripts/core/events/events.ts -> scripts/supervisor/composition.ts',
+      'composition-module-only-from-its-listed-roots scripts/core/reducer.ts -> scripts/supervisor/composition.ts',
+      'composition-module-only-from-its-listed-roots scripts/supervisor/scheduler.ts -> scripts/supervisor/composition.ts',
     ])
   }, CRUISE_TIMEOUT_MS)
 
@@ -189,7 +193,7 @@ describe('the layer rules hold over scripts and src', () => {
   }, CRUISE_TIMEOUT_MS)
 
   it('lets the product import the named core files and the owner channel', () => {
-    expect(violationsOf([['src/cli.ts', 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/owner/channel.ts']], 'src', 'scripts')).toEqual({ status: 0, violations: [] })
+    expect(violationsOf([['src/cli.ts', 'scripts/core/events/events.ts', 'scripts/core/layout/factory-paths.ts', 'scripts/owner/channel.ts']], 'src', 'scripts')).toEqual({ status: 0, violations: [] })
   }, CRUISE_TIMEOUT_MS)
 
   it('the script files the product may import are exactly the ones it imports', async () => {
@@ -202,10 +206,10 @@ describe('the layer rules hold over scripts and src', () => {
   }, CRUISE_TIMEOUT_MS)
 
   it('refuses an import from the core contour into the owner scripts or the commands', () => {
-    const result = violationsOf([['scripts/core/events.ts', 'scripts/owner/channel.ts', 'src/commands/doctor/index.ts']], 'scripts', 'src')
+    const result = violationsOf([['scripts/core/events/events.ts', 'scripts/owner/channel.ts', 'src/commands/doctor/index.ts']], 'scripts', 'src')
     expect(result.violations.sort()).toEqual([
-      'core-imports-no-factory scripts/core/events.ts -> scripts/owner/channel.ts',
-      'core-imports-no-factory scripts/core/events.ts -> src/commands/doctor/index.ts',
+      'core-imports-no-factory scripts/core/events/events.ts -> scripts/owner/channel.ts',
+      'core-imports-no-factory scripts/core/events/events.ts -> src/commands/doctor/index.ts',
     ])
   }, CRUISE_TIMEOUT_MS)
 

@@ -15,7 +15,7 @@ whoever changes the thing they describe.
 `mikoshi-construct` is a CLI (`construct`, `miko`, `npx mikoshi-construct`) that materializes a
 construct — architecture policy, an optional OpenAPI contract, a quality harness and agent
 instructions — into a new or existing repository, hands the repository to the agent for discovery,
-and afterwards reads back what that repository has become. The commands `src/program.ts` lists:
+and afterwards reads back what that repository has become. Its commands:
 `init`, `attach` (alias `jack-in`), `detach` (alias `jack-out`), `soulkill` (aliases `inspect`,
 `capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`. Pitch and lifecycle:
 [README.md § What it does](README.md#what-it-does); every command, its flags and its output:
@@ -101,9 +101,9 @@ here. Before proposing an architecture, answer the questions and name the catego
 
 - *Composition roots.*
   <!-- construct:discover:composition-roots -->
-  `src/program.ts` wires each command and alias — `init`, `attach`/`jack-in`,
+  `program` binds the bus; `src/command-tree.ts` wires each command — `init`, `attach`/`jack-in`,
   `detach`/`jack-out`, `soulkill`/`inspect`/`capture`, `doctor`, `sync`, `cost`, `board`, `graph`,
-  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` straight to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
+  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
   clack `Prompter`, and is the only place that reads `process.stdout` / `process.stdin` for a TTY or
   picks `stderrWriter` over `stdoutWriter` so a `--json` run keeps stdout machine-readable.
 
@@ -123,9 +123,9 @@ here. Before proposing an architecture, answer the questions and name the catego
   ([doctor.yaml](architecture/composition/doctor.yaml)) reads `construct.json` and
   `construct.model.json` and writes nothing, including the manifest it just normalised. `soulkill` is a `detect` call followed by a print.
 
-  Adding a command: define it in `src/program.ts`; put the logic in `src/commands/<name>.ts`, or
+  Adding a command: define it in `src/command-tree.ts`; put the logic in `src/commands/<name>.ts`, or
   `<name>/index.ts` once it needs more than one file, as `run<Name>(...)` plus `print<Name>(ui, ...)`
-  taking a `Ui`; add every string to `src/ui/lore.ts` with its `PLAIN_LORE` counterpart; give the module
+  taking a `Ui`; add every string under `src/ui/lore/` with its `PLAIN_LORE` counterpart; give the module
   its row in `ALLOWED_INTERNAL_IMPORTS` in `eslint.config.mjs`; model the flow as
   `architecture/composition/<name>.yaml` with a doc carrying the `<!-- composition:<name> -->` block and
   run `pnpm composition:render`; and test it in `tests/<name>.test.ts` with
@@ -133,15 +133,15 @@ here. Before proposing an architecture, answer the questions and name the catego
   <!-- /construct:discover:composition-roots -->
 - *Dependency policy.*
   <!-- construct:discover:dependency-policy -->
-  Inside `src/`, dependencies point one way, and `ALLOWED_INTERNAL_IMPORTS` in `eslint.config.mjs` is
-  the declaration: `detect` (facts only), `card`, `client-record`, `known-flags` and `record-ahead` import no other
+  Inside `src/`, dependencies point one way, as `ALLOWED_INTERNAL_IMPORTS` in `eslint.config.mjs`
+  declares: `detect` (facts only), `card`, `ci-state`, `client-record`, `known-flags` and `record-ahead` import no other
   module, and only the two readers of a versioned record and `failure` import `record-ahead`;
   `presets` imports `detect`; `model` `detect`, `presets`, `record-ahead`; `atlas` `detect`, `model`,
   `ui`; `materialize` and `ui` `presets`; `manifest` `client-record`, `detect`, `materialize`, `presets`,
   `record-ahead`; `sync` `manifest`, `materialize`, `presets`; `failure` `record-ahead`, `ui`;
-  `commands` `card`, `detect`, `manifest`, `materialize`, `model`, `presets`, `sync`, `ui`, `version`;
-  `program` `atlas`, `commands`, `detect`, `failure`, `known-flags`, `presets`, `ui`, `version`; `cli`
-  only `program`. Three further blocks narrow it. `doctorReadsThroughOneReader` forbids `readFileSync`
+  `commands` `card`, `ci-state`, `detect`, `manifest`, `materialize`, `model`, `presets`, `sync`, `ui`, `version`;
+  `program` `command-tree` and, like it, `atlas`, `commands`, `detect`, `failure`, `known-flags`, `presets`, `ui`, `version`; `cli`
+  only `program`. Three blocks narrow it. `doctorReadsThroughOneReader` forbids `readFileSync`
   and `readdirSync` anywhere under `src/commands/doctor/` except `readings.ts`, so every read of an
   inspected repository goes through one reader that reports a path it could not read. `spawnPolicy` forbids importing `node:child_process` under `src/`, and
   `import()`, `require`, `require.*`, `node:module` and `createRequire` outright, so the CLI
@@ -150,7 +150,7 @@ here. Before proposing an architecture, answer the questions and name the catego
   `sync` one. `theRecordItselfMayReadBothHalves` restores the second of those for `src/manifest.ts`,
   the module that owns both branches.
 
-  `src/detect/package-manager.ts` and `git.ts` carry the spawns, and their own block gives each the whole `spawnPolicy` set minus the `node:child_process` selector — never an `ignores`,
+  `src/detect/package-manager.ts` and `git.ts` carry the spawns, and their own block gives each the `spawnPolicy` set minus the `node:child_process` selector — never an `ignores`,
   because ESLint's `ignores` drops the whole config object, not one selector.
   Code loading, `createRequire` and the antfu base restrictions stay forbidden in both, as
   `tests/dependency-policy.test.ts` proves per form.
@@ -214,8 +214,7 @@ Treat as real defects:
 <!-- construct:discover:defects-vs-variance -->
 - A change under `templates/` or `src/materialize` reported done without the acceptance run
   (empty directory → `init` → `pnpm install` → `pnpm run quality`).
-- A user-facing string outside `src/ui/lore.ts` or `src/ui/expect-lore.ts`, or a lore string without
-  its `PLAIN_LORE` twin.
+- A user-facing string outside `src/ui/lore/` or `src/ui/*-lore.ts`, or one without its `PLAIN_LORE` twin.
 - A template version range that only matches a release published this week.
 - A hand edit to a generated artifact: a rendered composition block in `architecture/*.md`, the model
   picture in `architecture/model.md`, `src/contracts/openapi.ts`, a rendered release note under

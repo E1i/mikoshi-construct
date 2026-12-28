@@ -1,7 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
-const FACTORY_CONTRACT = new URL('./contract/factory.json', import.meta.url)
-const GRAPH = JSON.parse(readFileSync(FACTORY_CONTRACT, 'utf8')).modules
+const MODULES_CONCEPT = new URL('./contract/factory/modules.json', import.meta.url)
+
+function modulesPart(key) {
+  const own = new URL(`./modules.${key}.json`, MODULES_CONCEPT)
+  return existsSync(own) ? JSON.parse(readFileSync(own, 'utf8')) : JSON.parse(readFileSync(MODULES_CONCEPT, 'utf8'))[key]
+}
+
+const GRAPH = { exclusions: modulesPart('exclusions'), composition_imports: modulesPart('composition_imports') }
 
 function exactly(file) {
   return `^${file.replaceAll('.', '\\.')}$`
@@ -16,9 +22,9 @@ const COMPOSITION = Object.entries(GRAPH.composition_imports).map(([module, impo
 const COMPOSITION_MODULES = COMPOSITION.map(({ module }) => module)
 
 const BUS_CORE = '^scripts/core/(db|reducer|sqlite|stored|identifiers)\\.ts$'
-const BUS_SERVICE = '^scripts/(?:nodes/[a-z]+|ladder)/([a-z]+)-(worker|executor|starter)\\.ts$'
-const CORE_FILES_SRC_MAY_IMPORT = ['bus-path', 'bus-readings', 'card-reads', 'events', 'factory-paths', 'handoff-dir', 'merge-event', 'owner-commands', 'pr-readings', 'plan-readings', 'process-listing']
-const SRC_MAY_IMPORT = [`^scripts/core/(${CORE_FILES_SRC_MAY_IMPORT.join('|')})\\.ts$`, '^scripts/owner/channel\\.ts$', '^scripts/policy/decisions/decisions\\.ts$', '^scripts/policy/live-decision\\.ts$', '^scripts/policy/touch-scope\\.ts$', '^scripts/nodes/restart/role-readings\\.ts$']
+const BUS_SERVICE = '^scripts/(?:nodes/[a-z]+|ladder)/([a-z]+)-(worker|executor|starter|root)\\.ts$'
+const CORE_FILES_SRC_MAY_IMPORT = ['layout/bus-path', 'bus-readings', 'card/card-reads', 'events/events', 'layout/factory-paths', 'layout/handoff-dir', 'session/handoff-status', 'pr/merge-event', 'command-registry/owner-commands', 'pr/pr-readings', 'plan/plan-readings', 'ports/process-listing', 'ports/read-only-bus', 'session/roles']
+const SRC_MAY_IMPORT = ['^scripts/cli/board-page/question-options\\.ts$', `^scripts/core/(${CORE_FILES_SRC_MAY_IMPORT.join('|')})\\.ts$`, '^scripts/owner/channel\\.ts$', '^scripts/policy/decisions/decisions\\.ts$', '^scripts/policy/live-decision\\.ts$', '^scripts/policy/touch-scope\\.ts$']
 const COMMANDS = '^(scripts/owner/|src/commands/)'
 const FORMER_EVENT_HOMES = '^src/commands/intake/(index|move)\\.ts$'
 const FACTORY_SCRIPTS = ['^scripts/core/', '^scripts/ports/', '^scripts/policy/', '^scripts/nodes/', '^scripts/supervisor/', '^scripts/window/', '^scripts/intake/', '^scripts/cli/', '^scripts/morse/cli\\.ts$']

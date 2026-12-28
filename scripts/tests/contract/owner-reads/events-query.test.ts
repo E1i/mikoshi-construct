@@ -2,21 +2,24 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Lease } from '../../../core/lease.js'
 import { DatabaseSync as Sqlite } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { waitClosedBefore } from '../../../core/bus-readings.js'
+import { waitClosedBefore } from '../../../core/card/card-wait-rows.js'
 import { appendEvent, openBus } from '../../../core/db.js'
-import { all, byId, countOf, EITHER_JOURNAL, eventLog, events, firstOfTypesOrNewHeadSince, lastTsPerActor, latest, latestOfCardWhere, latestTs, ofCard, ofPr, perCard, unanswered, unspentShardRows } from '../../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, OWNER_WAIT_CLOSED, PR_OBSERVED, QUESTION_AGENT, REQUEST_DONE, REVIEW_RECORDED, SHARD_ISSUED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, WINDOW_REQUEST } from '../../../core/events.js'
+import { all, byId, countOf, EITHER_JOURNAL, eventLog, events, lastTsPerActor, latest, latestOfCardWhere, latestTs, ofCard, ofPr, perCard, unanswered, unspentShardRows } from '../../../core/events-query.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, OWNER_WAIT_CLOSED, PR_OBSERVED, QUESTION_AGENT, REQUEST_DONE, REVIEW_RECORDED, SHARD_ISSUED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, WINDOW_REQUEST } from '../../../core/events/events.js'
 import { TREE_CARRIER_QUEUE } from '../../../core/lease.js'
 import { NETWATCH } from '../../../core/observations.js'
-import { plans } from '../../../core/plan-readings.js'
-import * as prs from '../../../core/pr-readings.js'
+import { plans } from '../../../core/plan/plan-readings.js'
+import * as prs from '../../../core/pr/pr-readings.js'
 import { reduce } from '../../../core/reducer.js'
+import { answerPullReadsOf } from '../../../core/repositories/answer-repository.js'
+import { decisionRepositoryOf } from '../../../core/repositories/decision-repository.js'
 import * as tasks from '../../../core/tasks-query.js'
 import { lastEventId } from '../../../core/watermark.js'
 import { answerSourceOf, cardSessionOf, carriedTreeOf, failedChecksOn, openPrOfCard, ownerHoldOf } from '../../../nodes/answer/answer-source.js'
-import { decisionRows, recordDecision } from '../../../policy/decisions/index.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
+import { decisionRows } from '../../../policy/decisions/index.js'
+import { ANSWER_BUS, busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
 import { liveTaskOf } from '../../../window/requests/request.js'
+import { recordDecision } from '../../bus/decisions-on.js'
 
 const TS = '2026-11-20T08:00:00.000Z'
 const LATER = '2026-11-20T09:00:00.000Z'
@@ -288,8 +291,8 @@ describe('the answer source reads the newest of what stands on the card and its 
     const event = written(db, { type: CARD_STARTED, payload: { session: 's', worktree: '/trees/a', branch: 'feat/a' } })
     for (const pr of [PR, NEWER_PR])
       db.prepare(`INSERT INTO prs (pr, card_id, base, head, state, ci, draft, event_id) VALUES (?, ?, 'main', ?, 'open', 'green', 1, ?)`).run(pr, CARD, LEASE_HEAD, event)
-    expect(openPrOfCard(db, CARD)).toBe(NEWER_PR)
-    expect(ownerHoldOf(db, cardBusOfTheBus(db), CARD)).toContain(`#${NEWER_PR},`)
+    expect(openPrOfCard(answerPullReadsOf(db), CARD)).toBe(NEWER_PR)
+    expect(ownerHoldOf(answerPullReadsOf(db), cardBusOfTheBus(db), CARD)).toContain(`#${NEWER_PR},`)
   })
 
   it('takes the findings of the newest changes review at the lease head, past a later pass and a review of another head', () => {
@@ -300,7 +303,7 @@ describe('the answer source reads the newest of what stands on the card and its 
     reviewed(db, LEASE_HEAD, 'changes', ['the newer finding'])
     reviewed(db, LEASE_HEAD, 'pass', ['a pass is no finding'])
     reviewed(db, OTHER_HEAD, 'changes', ['a finding of another head'])
-    expect(answerSourceOf(db, leaseAt(LEASE_HEAD), NOW)).toMatchObject({ kind: 'changes', findings: ['the newer finding'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(db), leaseAt(LEASE_HEAD), NOW)).toMatchObject({ kind: 'changes', findings: ['the newer finding'] })
   })
 
   it('takes the failed checks of the newest red observation at the lease head', () => {
@@ -308,21 +311,21 @@ describe('the answer source reads the newest of what stands on the card and its 
     observed(db, PR, { ci: 'red', failed_checks: ['the older check'] })
     observed(db, PR, { ci: 'red', failed_checks: ['the newer check'] })
     projected(db)
-    expect(failedChecksOn(db, leaseAt(LEASE_HEAD))).toEqual(['the newer check'])
+    expect(failedChecksOn(ANSWER_BUS.answers(db), leaseAt(LEASE_HEAD))).toEqual(['the newer check'])
   })
 
   it('reads nothing for a lease whose head is not the head the pull request stands at', () => {
     const db = bus()
     observed(db, PR, { ci: 'red', verdict_on_head: 'changes', failed_checks: ['a check'] })
     projected(db)
-    expect(answerSourceOf(db, leaseAt(UNOBSERVED_HEAD), NOW)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(db), leaseAt(UNOBSERVED_HEAD), NOW)).toBeNull()
   })
 
   it('hands the latest events of the card oldest first', () => {
     const db = bus()
     written(db, { type: CARD_STARTED, payload: { session: 's', worktree: '/trees/a', branch: 'feat/a' } })
     written(db, { type: CARD_STOPPED, payload: { reason: QUESTION_AGENT, detail: 'which?' } })
-    const ids = answerSourceOf(db, cardLease(), NOW)!.events.map(event => event.id)
+    const ids = answerSourceOf(ANSWER_BUS.answers(db), cardLease(), NOW)!.events.map(event => event.id)
     expect(ids).toHaveLength(2)
     expect(ids).toEqual([...ids].sort((a, b) => a - b))
   })
@@ -330,9 +333,9 @@ describe('the answer source reads the newest of what stands on the card and its 
   it('an answered stop is no longer the standing question', () => {
     const db = bus()
     written(db, { type: CARD_STOPPED, payload: { reason: QUESTION_AGENT, detail: 'which?' } })
-    expect(answerSourceOf(db, cardLease(), NOW)).toMatchObject({ kind: 'question' })
+    expect(answerSourceOf(ANSWER_BUS.answers(db), cardLease(), NOW)).toMatchObject({ kind: 'question' })
     written(db, { type: CARD_ANSWERED, actor: 'worker:answer:worker-1', payload: { session: 's' } })
-    expect(answerSourceOf(db, cardLease(), NOW)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(db), cardLease(), NOW)).toBeNull()
   })
 
   it('a release that carries no tree does not hide the tree an older end carried', () => {
@@ -340,14 +343,14 @@ describe('the answer source reads the newest of what stands on the card and its 
     const tree = { path: '/trees/a', head: LEASE_HEAD, localCommits: [], dirty: false }
     written(db, { type: TASK_COMPLETED, actor: 'worker:answer:worker-1', payload: { queue: TREE_CARRIER_QUEUE, task_key: `answer:${CARD}`, lease_gen: 1, tree } })
     written(db, { type: TASK_RELEASED, actor: 'worker:answer:worker-1', payload: { queue: TREE_CARRIER_QUEUE, task_key: `answer:${CARD}`, lease_gen: 2, reason: 'released' } })
-    expect(carriedTreeOf(db, CARD)).toEqual(tree)
+    expect(carriedTreeOf(ANSWER_BUS.answers(db), CARD)).toEqual(tree)
   })
 
   it('a legacy path line naming no tree does not hide an older one that names it', () => {
     const db = bus()
     written(db, { type: 'path', actor: null, legacy: true, payload: { worktree: '/trees/a', branch: 'feat/a' } })
     written(db, { type: 'path', actor: null, legacy: true, payload: { path: 'cheap' } })
-    expect(cardSessionOf(db, CARD)).toMatchObject({ worktree: '/trees/a', branch: 'feat/a' })
+    expect(cardSessionOf(ANSWER_BUS.answers(db), CARD)).toMatchObject({ worktree: '/trees/a', branch: 'feat/a' })
   })
 })
 
@@ -369,10 +372,10 @@ describe('the decision and shard readings keep their order and their drops', () 
 
   it('a decision row whose event cannot be read is dropped', () => {
     const db = bus()
-    recordDecision(db, { ts: TS, decisionId: 9001, text: 'a decision', cards: [CARD] })
+    recordDecision(db, { ts: TS, decisionId: 9001, text: 'a decision', cards: [CARD] }, DECISION_EVENT_READS)
     projected(db)
-    expect(decisionRows(db, DECISION_EVENT_READS)).toHaveLength(1)
-    expect(decisionRows(db, { ...DECISION_EVENT_READS, tsOf: () => new Map() })).toEqual([])
+    expect(decisionRows(decisionRepositoryOf(db, DECISION_EVENT_READS))).toHaveLength(1)
+    expect(decisionRows(decisionRepositoryOf(db, { ...DECISION_EVENT_READS, tsOf: () => new Map() }))).toEqual([])
   })
 })
 
@@ -493,25 +496,6 @@ describe('the readings the window board takes from bus and card', () => {
   })
 })
 
-describe('the first event of given types, or the first new head of an observed pull request, since a cursor', () => {
-  it('skips a repeated observation of the same head and stops at the first new head', () => {
-    const db = bus()
-    const first = append(db, { type: PR_OBSERVED, pr: PR, head: 'a'.repeat(40), key: 'o1' })
-    append(db, { type: PR_OBSERVED, pr: PR, head: 'a'.repeat(40), key: 'o2' })
-    const moved = append(db, { type: PR_OBSERVED, pr: PR, head: 'b'.repeat(40), key: 'o3' })
-    expect(firstOfTypesOrNewHeadSince(db, first, [REVIEW_RECORDED], PR_OBSERVED)).toBe(moved)
-  })
-
-  it('stops at an event of the given types before a later new head', () => {
-    const db = bus()
-    const first = append(db, { type: PR_OBSERVED, pr: PR, head: 'a'.repeat(40), key: 'o1' })
-    const reviewed = append(db, { type: REVIEW_RECORDED, card: CARD, pr: PR, key: 'r1' })
-    append(db, { type: PR_OBSERVED, pr: PR, head: 'b'.repeat(40), key: 'o2' })
-    expect(firstOfTypesOrNewHeadSince(db, first, [REVIEW_RECORDED], PR_OBSERVED)).toBe(reviewed)
-    expect(firstOfTypesOrNewHeadSince(db, reviewed + 1, [REVIEW_RECORDED], PR_OBSERVED)).toBeNull()
-  })
-})
-
 describe('the readings the window requests take from bus, card and plan', () => {
   it('bus answers the live window requests no answer names yet, oldest first', () => {
     const db = bus()
@@ -536,8 +520,8 @@ describe('the readings the window requests take from bus, card and plan', () => 
     const db = bus()
     const event = append(db, { type: WINDOW_REQUEST, key: 't0' })
     db.prepare(`INSERT INTO tasks (task_key, queue, card_id, state, event_id) VALUES ('answer:old', 'answer', ?, 'queued', ?), ('launch:new', 'launch', ?, 'leased', ?), ('review:done', 'review', ?, 'done', ?), ('answer:other', 'answer', ?, 'done', ?)`).run(CARD, event, CARD, event, CARD, event, OTHER_CARD, event)
-    expect(liveTaskOf(db, CARD)).toMatchObject({ task_key: 'launch:new', queue: 'launch', state: 'leased' })
-    expect(liveTaskOf(db, OTHER_CARD)).toBeNull()
+    expect(liveTaskOf(tasks.ofCard(db, CARD))).toMatchObject({ task_key: 'launch:new', queue: 'launch', state: 'leased' })
+    expect(liveTaskOf(tasks.ofCard(db, OTHER_CARD))).toBeNull()
   })
 
   it('card answers a wait by its id and the open waits of a card in the order they opened', () => {

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const OWNED = JSON.parse(readFileSync(path.join(ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
 const BUS_FILES = new Set(OWNED.bus)
-const BUS_CONTRACT = 'scripts/core/bus-contract.ts'
+const BUS_CONTRACT = 'scripts/core/ports/bus-contract.ts'
 const BUS_ADAPTER = 'scripts/core/bus-adapter.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const LEASE = 'scripts/core/lease.ts'
@@ -14,7 +14,7 @@ const MERGE_EXECUTOR = 'scripts/nodes/merge/merge-executor.ts'
 const ORDER = 'scripts/core/order/turn.ts'
 const BUS_TICK = 'scripts/supervisor/run.ts'
 const TAKE_THE_CONTRACT_TYPE = [MERGE_EXECUTOR, ORDER]
-const LEASE_OPERATIONS = ['assertHeld', 'completeTask', 'waitTask', 'failTask', 'releaseTask', 'StaleLease']
+const LEASE_OPERATIONS = ['assertHeld', 'completeTask', 'delayTask', 'failTask', 'releaseTask', 'StaleLease']
 
 function relativeImportsOf(file: string): string[] {
   const { importedFiles } = ts.preProcessFile(readFileSync(path.join(ROOT, file), 'utf8'), true, true)

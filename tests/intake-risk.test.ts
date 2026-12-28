@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { CARD_ADMITTED } from '../scripts/core/events/events.js'
 import { OWNER_MERGES } from '../scripts/policy/touch-scope.js'
 import { splitSignal } from '../src/card/complexity.js'
 import { parkingFileText, WINDOW_WHO } from '../src/card/parking.js'
@@ -92,7 +92,7 @@ function intake(touches: readonly string[], unclear: number = 0, confirm?: strin
       writeFileSync(target, '')
   }
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [draftCard('risk-card', touches, unclear)] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [draftCard('risk-card', touches, unclear)] }))
   return runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, confirm, readStdin: () => '600', events })
 }
 
@@ -120,7 +120,7 @@ describe('a path AGENTS.md names always high or a publish reads R1, never R3 or 
   })
 })
 
-it.each(['scripts/core/queue.ts', 'scripts/intake/admissions.ts', 'scripts/nodes/close/close-executor.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts'])('the bus core files read as core, not R4 through the scripts root: %s', (touch) => {
+it.each(['scripts/core/queue.ts', 'scripts/nodes/close/close-executor.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts'])('the bus core files read as core, not R4 through the scripts root: %s', (touch) => {
   expect(riskOf(touch)).toMatchObject({ level: 'R1', why: expect.stringContaining('the factory mechanism') })
 })
 

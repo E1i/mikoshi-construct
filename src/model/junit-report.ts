@@ -1,5 +1,4 @@
 import type { ReportedFile, ReportUnreadable, TestReport } from './test-report.js'
-import { readFileSync } from 'node:fs'
 
 const UNMAPPED_FILE = '/junit-testcase-with-no-file-attribute'
 const TESTSUITE_PATTERN = /<testsuite\b([^>]*)>/g
@@ -47,21 +46,12 @@ function startTimeOf(markup: string): number | null {
   return times.length === 0 ? null : Math.min(...times)
 }
 
-export function parseJunitReport(text: string): TestReport | ReportUnreadable {
+export function parseJunitReport(text: string | null): TestReport | ReportUnreadable {
+  if (text == null)
+    return { unreadable: 'the report cannot be read' }
   const markup = text.replace(CHARACTER_DATA_AND_COMMENTS, '')
   const files = [...markup.matchAll(TESTCASE_PATTERN)].map(match => reportedFileFrom(match[1], match[2]))
   if (files.length === 0)
     return { unreadable: 'the report carries no <testcase> element' }
   return { startTime: startTimeOf(markup), files }
-}
-
-export function readJunitReport(reportPath: string): TestReport | ReportUnreadable {
-  let text: string
-  try {
-    text = readFileSync(reportPath, 'utf8')
-  }
-  catch {
-    return { unreadable: 'the report cannot be read' }
-  }
-  return parseJunitReport(text)
 }

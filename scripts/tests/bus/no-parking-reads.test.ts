@@ -1,37 +1,46 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runMove } from '../../../src/commands/intake/move.js'
 import { realDeps } from '../../cli/task-start.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { busAdmittedBodies } from '../../core/card-bodies.js'
-import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
-import { CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busIntakePorts } from '../../intake/intake.js'
+import { busAdmittedBodies } from '../../core/card/card-bodies.js'
+import { CARD_STARTED, CARD_STOPPED, writtenBeforeHistoryEnds } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
+import * as intake from '../../intake/bus-intake.js'
 import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
-import { realAnswererTools } from '../../nodes/answer/answerer.js'
+import { realAnswererTools } from '../../nodes/answer/answerer-tools.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
-import { gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { busProjections, cardBodiesAt } from '../../supervisor/composition.js'
+import { catalogOfTheBus, gitDepthSources } from '../../nodes/review/depth-sources.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answererBusOnFakeStore, busOnFakeStore, cardTreeOf, intakeOnFakeStore, intakePortsOnFakeStore, readOnlyPortOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+const TASK_START_BUS = { ...taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds }), cardTree: cardTreeOf }
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const RUNTIME_ROOTS = ['scripts', 'src']
 const TESTS_ROOT = 'scripts/tests'
 
 const INTAKE_SIDE = new Set([
-  'src/program.ts',
+  'src/command-tree.ts',
   'src/commands/intake/index.ts',
   'src/commands/intake/admit.ts',
+  'src/commands/intake/admit-text.ts',
   'src/commands/intake/move.ts',
   'scripts/intake/intake.ts',
-  'scripts/intake/admissions.ts',
   'scripts/intake/card-archive.ts',
   'scripts/nodes/close/close-worker.ts',
   'scripts/intake/import.ts',
@@ -123,8 +132,8 @@ function unreadable(file: string): void {
 function tasksDump(bus: string): string {
   const db = openBus(bus)
   try {
-    for (const task of launchTasks(db))
-      queueTask(db, MOVED_AT.toISOString(), task)
+    for (const task of launchTasks(LAUNCH_BUS.launches(db), Date.now))
+      queueTask(db, MOVED_AT.toISOString(), { ...task, queue: 'launch' })
     reduce(db, 'pending', busProjections())
     return JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY task_key').all())
   }
@@ -168,10 +177,10 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     })
     unreadable(path.join(w.parking, '90.md'))
 
-    expect(cardBodyReaderOf(readOnlyBusPortAt(w.bus))(90)).toBe(TEXT)
-    expect(realAnswererTools(claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(readOnlyBusPortAt(w.bus))).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
-    expect(parkedDependsOf(readOnlyBusPortAt(w.bus)).get(90)).toEqual([])
+    expect(cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus)))(90)).toBe(TEXT)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus))), {}, new InMemoryProcessTable({}), () => new Date()).cardText(90)).toBe(TEXT)
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus))), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(parkedDependsOf(cardBodiesOn(busPortAt(w.bus))).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {
       expect(db.prepare('SELECT COUNT(*) AS stops FROM events WHERE type = ? AND card_id = 90').get(CARD_STOPPED)).toEqual({ stops: 0 })
@@ -199,7 +208,7 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     writeFileSync(parked, TEXT.replace('Do the thing.', 'A parking body nobody admitted.'))
     unreadable(parked)
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
-    const body = realDeps(claudeClient).cardBody!(90)
+    const body = realDeps(TASK_START_BUS, TASK_START_FLAGS, claudeClient).cardBody!(90)
     expect(body).toContain(AMENDED_NOTE)
     expect(body).not.toContain('A parking body nobody admitted.')
     expect(body).toBe(busAdmittedBodies(BUS_CONTRACT, w.bus)(90))

@@ -1,0 +1,13 @@
+{
+  "id": "ui-version",
+  "module": "board",
+  "path": "scripts/cli/board-page/ui-version.json",
+  "rebuild": null,
+  "check": null,
+  "rebuiltOnUpdate": false,
+  "seamSources": null,
+  "followSources": [
+    "scripts/cli/board-page",
+    "scripts/cli/board-page.ts"
+  ]
+}

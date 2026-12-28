@@ -1,25 +1,44 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { BoundReadOnlyBus } from './bus-readings.js'
-import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './stored-event.js'
+import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './events/stored-event.js'
+import type { BusOpener } from './layout/bus-path.js'
+import type { BusWaitAsk } from './ports/bus-contract.js'
+import type { WordedAsk } from './ports/bus-questions.js'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
-import { events } from './events-query.js'
-import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, REJECTED, REVIEW_RECORDED, WITNESS_RECORDED } from './events.js'
+import { events, lastStartedTree } from './events-query.js'
+import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, REJECTED, REVIEW_RECORDED, WITNESS_RECORDED } from './events/events.js'
+import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './events/stored-event.js'
 import { isActor, prOf } from './identifiers.js'
+import { schemaIsLeftToMain } from './layout/bus-path.js'
+import { Slot } from './layout/slot.js'
+import { wordedAsk } from './ports/bus-questions.js'
 import { openDatabase } from './sqlite.js'
-import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './stored-event.js'
 
-export { BUS_DB_VARIABLE, defaultBusPath } from './bus-path.js'
-export const BUSY_TIMEOUT_MS = 30_000
+export { BUS_DB_VARIABLE, defaultBusPath, schemaIsLeftToMain } from './layout/bus-path.js'
+export { BUSY_TIMEOUT_MS }
+export type { BusEvent }
 
 export function readOnlyBusPortAt(busPath: string): BoundReadOnlyBus {
   return readOnlyBusAt(busPath, file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }))
 }
-export const DECISION_IN_FORCE = 'in-force'
-export const DECISION_ARCHIVED = 'archived'
+
+export function busStartedTree(busPath: string, id: string): string | null {
+  if (!existsSync(busPath))
+    return null
+  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  try {
+    return lastStartedTree(db, Number(id))
+  }
+  finally {
+    db.close()
+  }
+}
 
 const IN_MEMORY = ':memory:'
 export const CACHE_KIB = 262_144
@@ -115,7 +134,8 @@ CREATE TABLE IF NOT EXISTS decisions (
   event_id INTEGER NOT NULL REFERENCES events(id),
   until TEXT,
   supersedes TEXT,
-  state TEXT NOT NULL DEFAULT '${DECISION_IN_FORCE}'
+  release TEXT,
+  standing INTEGER
 );
 CREATE TABLE IF NOT EXISTS owner_waits (
   id TEXT PRIMARY KEY,
@@ -167,6 +187,22 @@ CREATE TABLE IF NOT EXISTS plan_items (
   event_id INTEGER NOT NULL REFERENCES events(id),
   PRIMARY KEY (plan_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS mutation_records (
+  id TEXT PRIMARY KEY,
+  file TEXT NOT NULL,
+  line INTEGER NOT NULL,
+  operator TEXT NOT NULL,
+  source TEXT NOT NULL,
+  replacement TEXT NOT NULL,
+  card_id INTEGER NOT NULL,
+  pr INTEGER NOT NULL,
+  release TEXT,
+  module TEXT,
+  state TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  reason TEXT,
+  run INTEGER
+);
 CREATE TABLE IF NOT EXISTS projection_watermarks (
   projection TEXT PRIMARY KEY,
   through_event_id INTEGER NOT NULL
@@ -193,28 +229,39 @@ export interface Beat {
   payload: unknown
 }
 
-export function recordBeat(db: DatabaseSync, beat: Beat): boolean {
-  const result = db.prepare(`
-    INSERT INTO ${HEARTBEATS} (process, type, ts, payload) VALUES (?, ?, ?, ?)
-    ON CONFLICT (process, type) DO UPDATE SET ts = excluded.ts, payload = excluded.payload WHERE excluded.ts >= ${HEARTBEATS}.ts
-  `).run(beat.process, beat.type, beat.ts, JSON.stringify(beat.payload))
+const LATEST_BEAT = `
+  INSERT INTO ${HEARTBEATS} (process, type, ts, payload) VALUES (?, ?, ?, ?)
+  ON CONFLICT (process, type) DO UPDATE SET ts = excluded.ts, payload = excluded.payload WHERE excluded.ts >= ${HEARTBEATS}.ts
+`
+
+function writeBeat(db: DatabaseSync, statement: string, beat: Beat): boolean {
+  const result = db.prepare(statement).run(beat.process, beat.type, beat.ts, JSON.stringify(beat.payload))
   return Number(result.changes) === 1
+}
+
+export function recordBeat(db: DatabaseSync, beat: Beat): boolean {
+  return writeBeat(db, LATEST_BEAT, beat)
 }
 
 export const BOARD_TIMER_PROCESS = 'bus:board-timer'
 export const BOARD_TIMER_PERIOD_MS = 10_000
 export const BOARD_STALE_TICKS = 3
 
-export function recordBoardBeat(db: DatabaseSync, ts: string): boolean {
-  return recordBeat(db, { process: BOARD_TIMER_PROCESS, type: PROCESS_HEARTBEAT, ts, payload: { process: BOARD_TIMER_PROCESS } })
+const BUILDING_FIELD = 'building'
+const FIRST_UNENDED_START = `${LATEST_BEAT} AND json_extract(${HEARTBEATS}.payload, '$.${BUILDING_FIELD}') IS NULL`
+
+export function recordBoardBeat(db: DatabaseSync, ts: string, building = false): boolean {
+  const beat = { process: BOARD_TIMER_PROCESS, type: PROCESS_HEARTBEAT, ts, payload: { process: BOARD_TIMER_PROCESS } }
+  return building ? writeBeat(db, FIRST_UNENDED_START, { ...beat, payload: { ...beat.payload, [BUILDING_FIELD]: true } }) : recordBeat(db, beat)
 }
 
 export function openBoardBeatWriter(file: string): DatabaseSync {
   return openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
 }
 
-export function lastBoardBeat(db: DatabaseSync): string | undefined {
-  return (db.prepare(`SELECT ts FROM ${HEARTBEATS} WHERE process = ? AND type = ?`).get(BOARD_TIMER_PROCESS, PROCESS_HEARTBEAT) as { ts: string } | undefined)?.ts
+export function lastBoardBeat(db: DatabaseSync): { ts: string, building: boolean } | undefined {
+  const last = db.prepare(`SELECT ts, json_extract(payload, '$.${BUILDING_FIELD}') IS NOT NULL AS building FROM ${HEARTBEATS} WHERE process = ? AND type = ?`).get(BOARD_TIMER_PROCESS, PROCESS_HEARTBEAT) as { ts: string, building: number } | undefined
+  return last && { ts: last.ts, building: last.building === 1 }
 }
 
 export const RETIRED_FIELD = 'retired'
@@ -250,7 +297,7 @@ export function retirePreviousGeneration(db: DatabaseSync, generationStart: stri
   })
 }
 
-const ADDED_COLUMNS: readonly (readonly [string, string, string])[] = [['prs', 'body_sha', 'TEXT'], ['plans', 'gate', 'TEXT'], ['decisions', 'until', 'TEXT'], ['decisions', 'supersedes', 'TEXT'], ['decisions', 'state', `TEXT NOT NULL DEFAULT '${DECISION_IN_FORCE}'`]]
+const ADDED_COLUMNS: readonly (readonly [string, string, string])[] = [['prs', 'body_sha', 'TEXT'], ['plans', 'gate', 'TEXT'], ['decisions', 'until', 'TEXT'], ['decisions', 'supersedes', 'TEXT'], ['decisions', 'release', 'TEXT'], ['decisions', 'standing', 'INTEGER'], ['mutation_records', 'reason', 'TEXT'], ['mutation_records', 'run', 'INTEGER']]
 
 function addMissingColumns(db: DatabaseSync): void {
   for (const [table, column, type] of ADDED_COLUMNS) {
@@ -260,27 +307,59 @@ function addMissingColumns(db: DatabaseSync): void {
   }
 }
 
-export interface BusEvent {
-  ts: string | null
-  type: string
-  actor: string | null
-  cardId: number | null
-  pr: number | null
-  head: string | null
-  dedupeKey: string
-  payload: unknown
-  legacy: boolean
+const COLUMNS_BY_TABLE = `
+  SELECT tables.name AS tbl, columns.name AS col FROM sqlite_master AS tables JOIN pragma_table_info(tables.name) AS columns
+  WHERE tables.type = 'table' AND tables.name NOT LIKE 'sqlite_%'
+  ORDER BY tables.name, columns.cid
+`
+
+function columnsByTable(db: DatabaseSync): Map<string, string[]> {
+  const tables = new Map<string, string[]>()
+  for (const { tbl, col } of db.prepare(COLUMNS_BY_TABLE).all() as { tbl: string, col: string }[])
+    tables.set(tbl, [...tables.get(tbl) ?? [], col])
+  return tables
 }
 
-export function openBus(file: string): DatabaseSync {
+function schemaOfThisCode(): Map<string, string[]> {
+  const db = openDatabase(IN_MEMORY, { timeout: BUSY_TIMEOUT_MS })
+  try {
+    db.exec(SCHEMA)
+    return columnsByTable(db)
+  }
+  finally {
+    db.close()
+  }
+}
+
+function missingFromSchema(db: DatabaseSync): string[] {
+  const standing = columnsByTable(db)
+  return [...schemaOfThisCode()].flatMap(([table, columns]) => {
+    const present = standing.get(table)
+    return present === undefined ? [`table ${table}`] : columns.filter(column => !present.includes(column)).map(column => `column ${table}.${column}`)
+  })
+}
+
+function nameWhatIsMissing(db: DatabaseSync, file: string): void {
+  const missing = missingFromSchema(db)
+  if (missing.length > 0)
+    console.error(`the live bus ${file} is opened as it is by the code of a linked worktree; missing: ${missing.join(', ')}; the bus of main adds them once the card has merged`)
+}
+
+export function openBus(file: string, opener: Partial<BusOpener> = {}): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true })
   const reclaimableFromBirth = !existsSync(file)
+  const openedAsItIs = schemaIsLeftToMain(file, opener)
   const db = openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
   if (reclaimableFromBirth)
     db.exec('PRAGMA auto_vacuum = INCREMENTAL;')
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
-  db.exec(SCHEMA)
-  addMissingColumns(db)
+  if (openedAsItIs) {
+    nameWhatIsMissing(db, file)
+  }
+  else {
+    db.exec(SCHEMA)
+    addMissingColumns(db)
+  }
   if (file !== IN_MEMORY)
     watchLocks(db, { now: () => performance.now(), observe: lockLogger(locksLogOf(file)) })
   return db
@@ -328,16 +407,7 @@ export const OWNER_ANSWER_LIFT: WaitLift = { on: ['owner-answer'] }
 
 const HELD_AT_OPEN: readonly WaitLiftKind[] = ['passed-on-head', 'pr-merged']
 
-export interface OwnerWaitAsk {
-  need: OwnerWaitNeed
-  text: string
-  lift?: WaitLift
-  command?: string
-  card?: number
-  pr?: number
-  request?: number
-  decision?: string
-}
+export type OwnerWaitAsk = BusWaitAsk
 
 const UNCLOSED_WAIT_OF = `
   SELECT json_extract(opened.payload, '$.id') AS id FROM events AS opened
@@ -352,10 +422,6 @@ const PASSED_REVIEW = 'pass'
 
 function refusedByTheReducer(db: DatabaseSync, id: string): boolean {
   return events(db, { types: [REJECTED], keys: [`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`], limit: 1 }).length > 0
-}
-
-function closedByAnEvent(db: DatabaseSync, id: string): boolean {
-  return events(db, { types: [OWNER_WAIT_CLOSED] }).some(closed => closed.data?.id === id)
 }
 
 export function currentHeadOf(db: DatabaseSync, pr: number): string | null {
@@ -394,16 +460,20 @@ function nextWaitId(db: DatabaseSync): string {
   return `Q${Math.max(0, ...numbers) + 1}`
 }
 
-function openForTheSameReason(db: DatabaseSync, ask: OwnerWaitAsk, closedWaits: readonly string[] | null): string | null {
+function openForTheSameReason(db: DatabaseSync, ask: WordedAsk, closedWaits: readonly string[] | null): string | null {
   if (ask.card === undefined || closedWaits === null)
     return null
   const sameReason = events(db, { types: [OWNER_WAIT_OPENED], card: ask.card })
     .filter(opened => opened.data?.need === ask.need && (opened.data?.command ?? null) === (ask.command ?? null) && opened.data?.text === ask.text)
     .map(opened => String(opened.data?.id))
-  return sameReason.find(id => !closedWaits.includes(id) && !closedByAnEvent(db, id) && !refusedByTheReducer(db, id)) ?? null
+  return sameReason.find(id => !closedWaits.includes(id) && !events(db, { types: [OWNER_WAIT_CLOSED] }).some(closed => closed.data?.id === id) && !refusedByTheReducer(db, id)) ?? null
 }
 
 export function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: OwnerWaitAsk, closedWaits: readonly string[] | null = null): string {
+  return openedWait(db, ts, actor, wordedAsk(ask), closedWaits)
+}
+
+function openedWait(db: DatabaseSync, ts: string, actor: string, ask: WordedAsk, closedWaits: readonly string[] | null): string {
   if (ask.lift !== undefined && !isWaitLift(ask.lift))
     throw new Error(`an owner wait names a lift that is not one of ${WAIT_LIFT_KINDS.join(' | ')}: ${JSON.stringify(ask.lift)}; nothing written`)
   const standing = openForTheSameReason(db, ask, closedWaits)
@@ -416,8 +486,12 @@ export function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: 
 }
 
 export function openBusWait(db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: OwnerWaitAsk): string {
+  return openWordedWait(db, closedWaits, ts, actor, wordedAsk(ask))
+}
+
+export function openWordedWait(db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: WordedAsk): string {
   const unclosed = db.prepare(UNCLOSED_WAIT_OF).all(ask.need, ask.command ?? null, ask.pr ?? null) as { id: string }[]
-  return unclosed.find(wait => !closedWaits.includes(wait.id) && !refusedByTheReducer(db, wait.id))?.id ?? openOwnerWait(db, ts, actor, ask, closedWaits)
+  return unclosed.find(wait => !closedWaits.includes(wait.id) && !refusedByTheReducer(db, wait.id))?.id ?? openedWait(db, ts, actor, ask, closedWaits)
 }
 
 const UNREDUCED_CLOSE_OF = `
@@ -455,7 +529,7 @@ export interface LockHolder {
 }
 
 const UNWATCHED: LockWatch = { now: () => 0, observe: () => {} }
-const watches = new WeakMap<DatabaseSync, LockWatch>()
+const watches = new Slot<LockWatch>(Symbol('lock watch'))
 
 export function watchLocks(db: DatabaseSync, watch: LockWatch): void {
   watches.set(db, watch)

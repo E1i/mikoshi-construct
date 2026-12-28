@@ -1,22 +1,27 @@
-import type { Lease } from '../../core/lease.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext, leaseQueued, RENEW_MS, StaleLease } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, LAUNCH_STOP_WITH_NO_PULL_REQUEST, queueTask } from '../../core/queue.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { stoppedCardQuestion } from '../../core/ports/bus-questions.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { RateLimited } from '../../ports/meter.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { recordHeartbeatOn } from './bound-supervisor.js'
+import { answererBusOnFakeStore, busOnFakeStore, LEASE_MS, RENEW_MS, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectMerge } from './merge-detection.js'
 import { detectReview } from './review-detection.js'
+
+const { appendEvent, completeTask, expireLeases, failTask, leaseNext, leaseQueued } = busOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
+const { LAUNCH_STOP_WITH_NO_PULL_REQUEST, ownerWait: openOwnerWait, StaleLease } = LAUNCH_BUS
+const { failuresToStop: FAILURES_TO_STOP, ownerWaits: { closeOwnerWait }, queueTask } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const benches: MergeBench[] = []
 
@@ -73,11 +78,11 @@ function queuedAnswer(made: MergeBench): string {
 }
 
 function beat(made: MergeBench, lease: Lease): void {
-  recordHeartbeat(made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'answer', session: 'session-1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }, measureCardSession(claudeClient))
+  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'answer', session: 'session-1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }, measureCardSession(claudeClient, {}))
 }
 
 function cardBeat(made: MergeBench): void {
-  recordHeartbeat(made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'launch', session: 'session-1', lease: null }, measureCardSession(claudeClient))
+  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'launch', session: 'session-1', lease: null }, measureCardSession(claudeClient, {}))
 }
 
 function failUntilTheLast(made: MergeBench): void {
@@ -221,7 +226,7 @@ describe('a launch stop with no pull request is lifted by the queue', () => {
   }
 
   function asked(made: MergeBench, cardId: number): string {
-    return openOwnerWait(made.db, at(made), 'worker:launch:launch-1', { need: 'decision', text: `card #${cardId} asks`, command: `pnpm decide ${cardId}`, card: cardId })
+    return openOwnerWait(made.db, at(made), 'worker:launch:launch-1', { need: 'decision', question: stoppedCardQuestion(cardId, `card #${cardId} asks`), command: `pnpm decide ${cardId}`, card: cardId })
   }
 
   function bench(): MergeBench {

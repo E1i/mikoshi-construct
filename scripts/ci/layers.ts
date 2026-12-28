@@ -1,13 +1,15 @@
-import type { LayerMap } from '../core/layer-map.js'
+import type { LayerMap } from '../core/quality/layer-map.js'
 import path from 'node:path'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, NAMED_READERS, PACKAGE_MANIFEST, PACKAGE_SCRIPT_READERS, SCANNED_TREES } from '../../src/card/covering-tests.js'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
-import { MODULES_KIND } from '../core/declarations.js'
-import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
-import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
-import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../core/layout/built-entry.js'
+import { MODULES_KIND } from '../core/layout/declarations.js'
+import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/layout/factory-paths.js'
+import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/layout/generated-files.js'
+import { Slot } from '../core/layout/slot.js'
+import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/quality/layer-map.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
-import { scansATree } from './tree-scanners.js'
+import { EVERYTHING, meets } from './repository-paths.js'
+import { RepositoryReaders, scansATree } from './tree-scanners.js'
 
 export { BUS_CORE, BUS_SERVICE, isTest }
 
@@ -344,8 +346,64 @@ export function sessionRun(given: readonly string[], graph: Graph, testText: (te
 
 export const REGISTRY_TIER_FOLDERS: readonly string[] = [CONTRACT_RECORD_TESTS, 'scripts/tests/contract/', 'scripts/tests/policy/', 'scripts/tests/bus/conveyor/']
 export const REGISTRY_TIER_NAMED: readonly string[] = ['tests/changesets-one-line.test.ts', 'scripts/tests/cli/board-ui-v4.test.ts', 'scripts/tests/core/dead-code-cleanup.test.ts']
+export const SEAL_TESTS: readonly string[] = [
+  'scripts/tests/contract/bus-cut/reducer-takes-projections.test.ts',
+  'scripts/tests/contract/bus-cut/events-decided.test.ts',
+]
+
+export function isSeal(test: string): boolean {
+  return SEAL_TESTS.includes(test)
+}
+
+export function sealsIn(graph: Graph): string[] {
+  return SEAL_TESTS.filter(test => graph.has(test))
+}
+
+const OWN_FIXTURES = /(?:^|\/)fixtures\//
+
+type TestText = (test: string) => string
+
+export type Judges = ReadonlyMap<string, readonly string[]>
+
+export const NO_JUDGES: Judges = new Map()
+
+const JUDGED = new Slot<WeakMap<TestText, Judges>>(Symbol('judged'))
+
+function judgedIn(graph: Graph, testText: TestText): Judges {
+  const readers = new RepositoryReaders(file => readable(testText, file))
+  const candidates = [...graph.keys()].filter(test => isTest(test) && !OWN_FIXTURES.test(test) && !isSeal(test)).sort()
+  return new Map(candidates.map((test): [string, readonly string[]] => [test, readers.pathsReadBy(test)]).filter(([, reads]) => reads.length > 0))
+}
+
+export function repositoryTests(graph: Graph, testText: TestText): Judges {
+  const ofGraph = JUDGED.get(graph) ?? new WeakMap<TestText, Judges>()
+  JUDGED.set(graph, ofGraph)
+  const found = ofGraph.get(testText) ?? judgedIn(graph, testText)
+  ofGraph.set(testText, found)
+  return found
+}
+
+export function readsEverything(judges: Judges, test: string): boolean {
+  return judges.get(test)?.includes(EVERYTHING) ?? false
+}
+
+export function judgesMet(judges: Judges, changed: readonly string[]): string[] {
+  return [...judges].filter(([, reads]) => meets(changed, reads)).map(([test]) => test)
+}
+
+export function importingTests(changed: readonly string[], graph: Graph): string[] {
+  return [...dependents(changed, reverseGraph(graph))].filter(isTest)
+}
+
+export function withJudgesMet(run: LayeredRun, judges: Judges, changed: readonly string[], graph: Graph, held: readonly string[]): LayeredRun {
+  const met = judgesMet(judges, changed)
+  const stays = new Set([...met, ...held])
+  const tests = [...run.tests.filter(test => !judges.has(test) || stays.has(test)), ...met].filter(test => graph.has(test))
+  return { ...run, tests: [...new Set(tests)].sort() }
+}
+
 const SHARED_FOLDERS: readonly string[] = ['contract/', `${DECLARATIONS_FOLDER}/`]
-const LAYER_MAP_MODULE = 'scripts/core/layer-map.ts'
+const LAYER_MAP_MODULE = 'scripts/core/quality/layer-map.ts'
 const SHARED_FILES: ReadonlySet<string> = new Set([...BUS_SHARED, RATCHET_FILE.path, LAYER_MAP, LAYER_MAP_MODULE])
 
 export const NARROW_WHY = 'the direct importers of the changed paths and the registry tier'

@@ -39,4 +39,10 @@ describe('the Scripts table in CONTRIBUTING.md describes exactly the scripts pac
   it('has one row per script', () => {
     expect(described.filter((name, at) => described.indexOf(name) !== at)).toEqual([])
   })
+
+  it('describes owner:answer in the words of its package.json reason', () => {
+    const { scriptsOutsideTheHarness } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { scriptsOutsideTheHarness: Record<string, string> }
+    const row = scriptsSection(CONTRIBUTING).split('\n').find(line => line.startsWith('| `pnpm owner:answer` |'))
+    expect(row).toContain(`| ${scriptsOutsideTheHarness['owner:answer']} |`)
+  })
 })

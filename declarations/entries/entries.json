@@ -3,12 +3,10 @@
   "group": "folders",
   "paths": [
     "cli",
-    "core",
     "intake",
     "ladder",
     "nodes",
     "owner",
-    "policy",
     "supervisor",
     "window"
   ],

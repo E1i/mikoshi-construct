@@ -1,27 +1,42 @@
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList } from '../../supervisor/bg.js'
+import type { KeptDaemon, KeptProcess } from '../../supervisor/start-process.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { agentLabel, BUS_DB_VARIABLE, LAUNCH_AGENTS } from '../../core/bus-path.js'
-import { openBus } from '../../core/db.js'
-import { machineProcesses, machineProcessesWriter } from '../../core/machine-sessions.js'
-import { GENERATION_VARIABLE, UNHANDED } from '../../core/node.js'
-import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
-import { startDetached } from '../../supervisor/bg.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
-import { renderAgent } from '../../supervisor/launchd/install.js'
-import { startTable } from '../../supervisor/recorded-worker.js'
-import { BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, START_BIN, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
-import { startBus, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
+import { KEPT_BOARD_VARIABLE } from '../../../src/commands/board/opener.js'
+import { factoryGraph } from '../../../tsup.config.js'
+import { START_BIN } from '../../core/command-registry/owner-commands.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { builtEntry } from '../../core/layout/built-entry.js'
+import { agentLabel, BUS_DB_VARIABLE, defaultBusPath, LAUNCH_AGENTS } from '../../core/layout/bus-path.js'
+import { FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
+import { MACHINE_DIR_VARIABLE, machineProcesses, machineProcessesWriter } from '../../core/quality/machine-sessions.js'
+import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../ports/bus-process-flags.js'
+import { OsProcessTable, StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
+import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
+import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install-process.js'
+import { liveThenStored } from '../../supervisor/recorded-worker.js'
+import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, boardServerProgram, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
+import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
+import { startBusOn } from '../bus/bound-supervisor.js'
+import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, defaultBusPath)
 
 const SCRIPTS = path.resolve(import.meta.dirname, '..', '..')
 const TESTS = path.join(SCRIPTS, 'tests')
-const START_SOURCE = path.join(SCRIPTS, 'supervisor', 'start.ts')
+const SECURITY_INVARIANTS = path.join(SCRIPTS, '..', 'architecture', 'security-invariants.md')
+const START_SOURCES = ['start-root.ts', 'start.ts'].map(name => path.join(SCRIPTS, 'supervisor', name))
+const START_HANDS_THE_SNAPSHOT_TABLE = /startBusOn\(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, liveThenStoredMachineTable\(\), process\.env\)/
+const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'supervisor', 'launchd', 'install-process.ts')
 const OWNER_TEMPLATE = path.join(SCRIPTS, 'supervisor', 'launchd', 'dev.mikoshi.bus.plist')
 const MIKO_SOURCE = path.join(SCRIPTS, 'window', 'miko.ts')
 const BUS_DIR = '/factory/home/.construct/bus'
@@ -35,7 +50,7 @@ afterEach(() => {
 })
 
 const RENDERERS: Record<string, () => string> = {
-  [START_SOURCE]: () => keepAlivePlist({ label: 'dev.mikoshi.factory.shop-0', repository: '/work/shop', path: '/usr/bin:/bin', busDb: '/factory/home/.construct/bus.db', log: '/factory/home/.construct/bus/launchd.log', account: null, startedMark: startedMarkOf(BUS_DIR) }),
+  [KEEP_ALIVE_SOURCE]: () => keepAlivePlist({ label: 'dev.mikoshi.factory.shop-0', repository: '/work/shop', path: '/usr/bin:/bin', busDb: '/factory/home/.construct/bus.db', log: '/factory/home/.construct/bus/launchd.log', account: null, startedMark: startedMarkOf(BUS_DIR) }),
   [OWNER_TEMPLATE]: () => renderAgent(readFileSync(OWNER_TEMPLATE, 'utf8'), { factoryDir: '/work/factory', tokenSource: 'echo token', startedMark: startedMarkOf(BUS_DIR) }),
 }
 
@@ -67,15 +82,17 @@ describe('the factory starts only through Miko', () => {
 
   it('miko starts the factory bus', async () => {
     const route = mikoRoute([FACTORY_START_WORD], MIKO_SOURCE)
-    expect(route).toEqual({ script: START_SOURCE, args: [FACTORY_STARTER_FLAG] })
+    expect(START_SOURCES).toContain(route.script)
+    expect(existsSync(route.script)).toBe(true)
+    expect(route.args).toEqual([FACTORY_STARTER_FLAG])
     expect(FACTORY_STARTER_FLAG).toBe(MIKO_FLAG)
     expect(startCommandOf(route.args)).toEqual({ kind: 'start', hold: false })
     expect(startCommandOf([])).toBeNull()
 
     const busDir = path.join(mkdtempSync(path.join(tmpdir(), 'miko-start-')), 'bus')
     roots.push(path.dirname(busDir))
-    expect(restartRefusal(busDir)?.exitCode).toBe(0)
-    expect(restartRefusal(busDir)?.stdout.join('\n')).toContain('miko start')
+    expect(restartRefusal(busDir, () => bootTime(Date.now))?.exitCode).toBe(0)
+    expect(restartRefusal(busDir, () => bootTime(Date.now))?.stdout.join('\n')).toContain('miko start')
 
     const started: boolean[] = []
     const result = await startThroughMiko(busDir, new Date('2026-11-20T00:00:00.000Z'), async () => {
@@ -168,7 +185,7 @@ describe('the start mark is bound to the boot of the machine', () => {
   })
 
   it('the boot time is read before now, or is unknown where the system refuses it', () => {
-    const booted = bootTime()
+    const booted = bootTime(Date.now)
     if (booted !== null)
       expect(booted.getTime()).toBeLessThanOrEqual(Date.now())
     expect(markOfThisBoot(`${new Date(BOOTED.getTime() - BOOT_READ_SLACK_MS / 2).toISOString()}\n`, BOOTED)).toBe(true)
@@ -205,7 +222,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     spawn: (command: string, args: string[], ...rest: unknown[]) => {
       if (command === FAKE_WORKER) {
         calls.spawned.push([command, ...args])
-        return { pid: SPAWNED_PID, on: () => undefined, unref: () => undefined }
+        return { pid: SPAWNED_PID, on: () => undefined, once: () => undefined, unref: () => undefined }
       }
       return (actual.spawn as (...args: unknown[]) => unknown)(command, args, ...rest)
     },
@@ -237,32 +254,35 @@ function factory(): { busDir: string, busDb: string, machine: string } {
   const busDb = path.join(root, 'bus.db')
   openBus(busDb).close()
   vi.stubEnv(BUS_DB_VARIABLE, busDb)
+  vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
   vi.stubEnv(GENERATION_VARIABLE, UNHANDED)
+  for (const variable of AGENT_ENV)
+    vi.stubEnv(variable, undefined)
   return { busDir, busDb, machine }
 }
 
 function fakeStart(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  return startDetached(launch, busDir, env, processes, { argv: [FAKE_WORKER, launch.script] })
+  return startDetached(launch, busDir, env, processes, { now: Date.now, argv: [FAKE_WORKER, launch.script] })
 }
 
 function busRows(busDb: string): ProcessRow[] {
-  return [SUPERVISOR_LAUNCH, ...busLaunches(reviewLaunch(() => []))].map((launch, index) => ({ pid: 70_000 + index, ppid: 1, pgid: 70_000 + index, started: STARTED_AT, command: `${launch.markers[0]} --bus ${busDb}` }))
+  return [SUPERVISOR_LAUNCH, ...busLaunches(REVIEW_LAUNCH)].map((launch, index) => ({ pid: 70_000 + index, ppid: 1, pgid: 70_000 + index, started: STARTED_AT, command: `${launch.markers[0]} --bus ${busDb}` }))
 }
 
-function storedIn(machine: string): StoredProcessTable {
-  return new StoredProcessTable(machineProcesses(() => machine))
-}
-
-async function startFromSnapshot(busDir: string, machine: string): Promise<BgResult> {
-  return startBus(busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)))
+async function startFromSnapshot(busDir: string): Promise<BgResult> {
+  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, liveThenStored(new OsProcessTable(), new StoredProcessTable(machineProcesses())), process.env)
 }
 
 describe('miko start reads the process table through the snapshot, not through ps', () => {
+  it('the start root hands startBusOn the table these tests start with', () => {
+    expect(readFileSync(path.join(SCRIPTS, 'supervisor', 'start-root.ts'), 'utf8')).toMatch(START_HANDS_THE_SNAPSHOT_TABLE)
+  })
+
   it('miko start completes when ps fails with EPERM and a fresh processes.json lists the running workers', async () => {
     const { busDir, busDb, machine } = factory()
     machineProcessesWriter(() => machine)(new Date(), storedRowsOf(busRows(busDb)))
 
-    const result = await startThroughMiko(busDir, new Date(), async () => startFromSnapshot(busDir, machine))
+    const result = await startThroughMiko(busDir, new Date(), async () => startFromSnapshot(busDir))
     const said = [...result.stdout, ...result.stderr].join('\n')
 
     expect(result.exitCode, said).toBe(0)
@@ -274,17 +294,17 @@ describe('miko start reads the process table through the snapshot, not through p
   })
 
   it('miko start with ps refused and no fresh snapshot starts under the start lock and says no running instance could be read', async () => {
-    const { busDir, machine } = factory()
+    const { busDir } = factory()
     writeFileSync(path.join(busDir, SUPERVISOR_LAUNCH.startLock), `${process.ppid}\n`)
 
-    const held = await startFromSnapshot(busDir, machine)
+    const held = await startFromSnapshot(busDir)
     const heldSaid = [...held.stdout, ...held.stderr].join('\n')
     expect(heldSaid).toContain('no running instance could be read')
     expect(heldSaid).toContain(`is being started by another start, pid ${process.ppid}`)
     expect(calls.spawned).toEqual([])
 
     rmSync(path.join(busDir, SUPERVISOR_LAUNCH.startLock))
-    const started = await startFromSnapshot(busDir, machine)
+    const started = await startFromSnapshot(busDir)
     const said = [...started.stdout, ...started.stderr].join('\n')
     expect(started.exitCode, said).toBe(0)
     expect(said).toContain('no running instance could be read (no process snapshot')
@@ -296,7 +316,7 @@ describe('miko start reads the process table through the snapshot, not through p
     const { busDir, busDb, machine } = factory()
     machineProcessesWriter(() => machine)(new Date(Date.now() - 10 * 60_000), storedRowsOf(busRows(busDb)))
 
-    const result = await startFromSnapshot(busDir, machine)
+    const result = await startFromSnapshot(busDir)
 
     expect([...result.stdout, ...result.stderr].join('\n')).toContain('past the 120s of two ticks')
     expect(calls.spawned).toEqual([[FAKE_WORKER, SUPERVISOR_LAUNCH.script]])
@@ -332,5 +352,121 @@ describe('miko start inside a sandbox leaves the start to the keep-alive', () =>
     expect(left.exitCode).toBe(0)
     expect(left.stdout.join('\n')).toContain(`the start is left to the keep-alive ${plist}`)
     expect(calls.spawned).toEqual([])
+  })
+})
+
+class FakeServer implements KeptProcess {
+  killed = false
+  private ended: ((code: number | null) => void) | null = null
+
+  once(_event: 'exit', listener: (code: number | null) => void): void {
+    this.ended = listener
+  }
+
+  kill(): void {
+    this.killed = true
+  }
+
+  exit(code: number | null): void {
+    this.ended?.(code)
+  }
+}
+
+function keptBoard(): { keeper: BoardServerKeeper, spawned: FakeServer[], waits: number[], said: string[], settle: () => Promise<void> } {
+  const spawned: FakeServer[] = []
+  const waits: number[] = []
+  const said: string[] = []
+  const keeper = new BoardServerKeeper(() => {
+    const server = new FakeServer()
+    spawned.push(server)
+    return server
+  }, async (ms) => {
+    waits.push(ms)
+  }, line => said.push(line))
+  return { keeper, spawned, waits, said, settle: () => new Promise(resolve => setImmediate(resolve)) }
+}
+
+describe('the keep-alive keeps the live board server up as a daemon', () => {
+  it('the keep-alive starts the built board-server-root of the installed package, and security-invariants names that command', () => {
+    const built = 'file:///opt/lib/mikoshi-construct/dist/scripts/supervisor/start-process.js'
+    expect(boardServerProgram(builtEntry(new URL('../cli/board-server-root.ts', built), built))).toEqual([process.execPath, '/opt/lib/mikoshi-construct/dist/scripts/cli/board-server-root.js'])
+    expect(BOARD_SERVER_PROGRAM).toEqual([process.execPath, '--import', 'tsx', path.join(SCRIPTS, 'cli', 'board-server-root.ts')])
+    expect(existsSync(BOARD_SERVER_PROGRAM.at(-1)!)).toBe(true)
+    expect(factoryGraph()).toContain('scripts/cli/board-server-root.ts')
+    const row = readFileSync(SECURITY_INVARIANTS, 'utf8').split('\n').find(line => line.includes('`BoardServerKeeper`'))
+    expect(row).toContain('`node dist/scripts/cli/board-server-root.js`')
+    expect(row).not.toContain('/usr/bin/env construct board')
+    expect(BOARD_SERVER_RAISED_MS).toBe(RAISED_WITHIN_S * 1000)
+  })
+
+  it('starts the server, and starts it again after the keep-alive interval each time it exits', async () => {
+    const board = keptBoard()
+    board.keeper.start()
+    expect(board.spawned).toHaveLength(1)
+    board.spawned[0]!.exit(1)
+    await board.settle()
+    expect(board.waits).toEqual([BOARD_SERVER_RAISED_MS])
+    expect(board.spawned).toHaveLength(2)
+    expect(board.said).toEqual([`${START_PREFIX}the live board server exited (code 1); it is started again in ${RAISED_WITHIN_S} s`])
+    board.spawned[1]!.exit(null)
+    await board.settle()
+    expect(board.spawned).toHaveLength(3)
+    expect(board.said[1]).toContain('exited (by a signal)')
+  })
+
+  it('stops the server with the hold and raises nothing after it, and an exit reported twice raises one server', async () => {
+    const board = keptBoard()
+    board.keeper.start()
+    board.spawned[0]!.exit(1)
+    board.spawned[0]!.exit(1)
+    await board.settle()
+    expect(board.spawned).toHaveLength(2)
+    board.keeper.stop()
+    expect(board.spawned[1]!.killed).toBe(true)
+    board.spawned[1]!.exit(1)
+    await board.settle()
+    expect(board.spawned).toHaveLength(2)
+    expect(board.waits).toHaveLength(1)
+  })
+
+  it('a server that exits 0 because a live board already answers is started again after the longer recheck, so it takes over once that board stops', async () => {
+    const board = keptBoard()
+    board.keeper.start()
+    board.spawned[0]!.exit(0)
+    await board.settle()
+    expect(board.waits).toEqual([BOARD_SERVER_RECHECK_MS])
+    expect(BOARD_SERVER_RECHECK_MS).toBeGreaterThan(BOARD_SERVER_RAISED_MS)
+    expect(board.spawned).toHaveLength(2)
+    expect(board.said).toEqual([`${START_PREFIX}the live board server exited with code 0: a live board already answers at /alive; it is started again in ${BOARD_SERVER_RECHECK_MS / 1000} s, and exits 0 again while that board answers`])
+    board.keeper.stop()
+    board.spawned[1]!.exit(0)
+    await board.settle()
+    expect(board.spawned).toHaveLength(2)
+  })
+
+  it('spawns the server marked as kept, so it opens no browser, with its output sent nowhere, and reports a spawn error as an exit by a signal', () => {
+    const calls: Array<{ program: string, args: string[], stdio: string, kept: string | undefined, home: string | undefined }> = []
+    const listeners = new Map<string, (code: number | null) => void>()
+    const kept = spawnBoardServer('/repo', { HOME: '/home/owner' }, KEPT_BOARD_VARIABLE, (program, args, options) => {
+      calls.push({ program, args, stdio: options.stdio, kept: options.env[KEPT_BOARD_VARIABLE], home: options.env.HOME })
+      return { once: (event, listener) => listeners.set(event, listener), kill: () => {} }
+    })
+    expect(calls).toEqual([{ program: BOARD_SERVER_PROGRAM[0], args: BOARD_SERVER_PROGRAM.slice(1), stdio: 'ignore', kept: '1', home: '/home/owner' }])
+    const exits: Array<number | null> = []
+    kept.once('exit', code => exits.push(code))
+    listeners.get('error')!(7)
+    listeners.get('exit')!(3)
+    expect(exits).toEqual([null, 3])
+  })
+
+  it('holds the daemon only while the started factory is held, and starts none when the start failed', async () => {
+    const busDir = freshBusDir()
+    const events: string[] = []
+    const daemon: KeptDaemon = { start: () => events.push('start'), stop: () => events.push('stop') }
+    const hold = { busDb: path.join(busDir, 'bus.db'), processes: () => [], wait: async () => {}, say: () => {} }
+    await startAndHold(async () => ({ stdout: [], stderr: [], exitCode: 0 }), hold, () => {}, daemon)
+    expect(events).toEqual(['start', 'stop'])
+    await startAndHold(async () => ({ stdout: [], stderr: ['refused'], exitCode: 1 }), hold, () => {}, daemon)
+    expect(events).toEqual(['start', 'stop'])
   })
 })

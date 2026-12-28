@@ -1,64 +1,157 @@
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
+import type { LaunchStep } from '../../nodes/launch/launch-duty-contract.js'
+import type { CardStart, CardStarter, ChildExit, QueuedCard, QueuedLaunch, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { DetachedSpawn, SessionContinuer, StarterPorts } from '../../nodes/launch/launch-starter.js'
-import type { LaunchNodeParts, LaunchStep } from '../../nodes/launch/launch-worker.js'
 import type { NextCardDecision } from '../../nodes/launch/overlap.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Lease } from './bus-fake.js'
+import type { LaunchNodeParts } from './fake/launch.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { COVERING_REASON } from '../../../src/card/grammar.js'
-import { parkingFileText } from '../../../src/card/parking.js'
+import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { TICK_MS } from '../../core/cadence.js'
-import { DROPPED_CARD, DROPPED_LANE, STOPPED_CARD } from '../../core/card-automaton.js'
-import { cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, OPEN_WAIT, OWNER_WAITS } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_MOVED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OPENED, TASK_ENQUEUED, TASK_FAILED, TASK_RELEASED } from '../../core/events.js'
-import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { recordGhostLine } from '../../core/journal.js'
-import { leaseNext } from '../../core/lease.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { NODE_CURSORS } from '../../core/node.js'
-import { treeReportPath } from '../../core/places.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busIntakePorts } from '../../intake/intake.js'
+import { DROPPED_CARD, DROPPED_LANE, STOPPED_CARD } from '../../core/card/card-automaton.js'
+import { cardBodyText } from '../../core/card/card-bodies.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_MOVED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OPENED, TASK_ENQUEUED, TASK_FAILED, TASK_RELEASED } from '../../core/events/events.js'
+import { OPEN_WAIT, Rejection } from '../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE, machineBusPath } from '../../core/layout/bus-path.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
+import { TICK_MS } from '../../core/session/cadence.js'
+import { HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
+import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/session/places.js'
+import * as intake from '../../intake/bus-intake.js'
 import { approvalSha256, canonicalImplementText } from '../../ladder/approval.js'
+import { ghostJournalAt, recordGhostLine } from '../../ladder/journal.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
-import { CONTINUE_PROMPT, MAX_RESTARTS } from '../../nodes/launch/continuation.js'
+import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import { reviewOf } from '../../ladder/verdict.js'
+import { splitByRepository } from '../../nodes/launch/asked-paths.js'
+import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, MAX_RESTARTS, stoppedOnSpend } from '../../nodes/launch/continuation.js'
+import { noPullRequestDetail, SESSION_DEATH_CAP } from '../../nodes/launch/ended-session.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, launchNodeBuilder, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
 import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, LaunchNode, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
-import { sayToOwnerChannel } from '../../owner/channel.js'
+import { BODY_NOT_FOLDED, LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
+import { AMENDED_AFTER_START, PULSE_MINUTES } from '../../nodes/launch/running-sessions.js'
+import { HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED } from '../../nodes/launch/session-stops.js'
+import { LAUNCH_NODE } from '../../nodes/node-rows.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { transcriptFile } from '../../ports/client/claude/adapter.js'
+import { cardIsolationCommand as launchIsolationCommand } from '../../ports/client/claude/adapter.js'
+import { carryTranscript, clientLastSteps, transcriptFile } from '../../ports/client/claude/transcript.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { processGit } from '../../ports/git.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardTransitions, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { promptsDirOf } from '../../ports/prompt-store.js'
+import { factoryText } from '../../ports/repository-text.js'
+import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
+import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
+import { heartbeatEnv, measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { blockOf, questionBlock, questionRecord } from '../nodes/question-report.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
+import { recordHeartbeatOn } from './bound-supervisor.js'
+import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedOnCardTextOnFake, handoffBuilderOnFakeStore, handoffLadderStepsOnFakeStore, heartbeatBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, launchNodeBuilderOnFakeStore, LaunchNodeOnFakeStore, launchPlacesOnFake, nodeSupplyOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, reportCollectorOnFakeStore, reportSinceOnFakeStore, sessionResultsOnFake, shiftLaunchRunOnFake as shiftLaunchRun, starterPortsOnFakeStore, takingPartsOnFake, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
+
+const { ghostLinesText } = BUS_CONTRACT
+const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NODE_CURSORS = 'node_cursors'
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty, declared: LAUNCH_NODE }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions(), pullRequests)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
+
+const REPORTS = {
+  reportPath,
+  treeFile: (file: string) => existsSync(file) ? { content: readFileSync(file, 'utf8'), mtimeMs: statSync(file).mtimeMs } : null,
+}
+const TREE_READS = {
+  commitsAhead: (worktree: string, base: string) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]),
+  changedPaths: gitChangedPaths,
+}
+const reportSince = reportSinceOnFakeStore(REPORTS)
+const { eddiesWarned, handoffWrittenSince, hasCommitsAhead, reportResultLine, reportWrittenSince } = sessionResultsOnFake({
+  ...REPORTS,
+  refusal: continuationRefusal,
+  ...TREE_READS,
+  eddiesJournalPath,
+  evidence: eddiesEvidence,
+})
+
+function writtenWithItsDirectory(file: string, text: string): void {
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, text)
+}
+
+const handoffLadderSteps = handoffLadderStepsOnFakeStore({
+  briefPathOf,
+  tasksFilePathOf,
+  tasksFileText,
+  read: file => REPORTS.treeFile(file)?.content ?? null,
+  write: writtenWithItsDirectory,
+  ghostLinesText,
+  exists: existsSync,
+  step: ladderStep,
+  briefBody,
+  reviewBody,
+  reviewOf,
+})
+const launchPlaces = launchPlacesOnFake({ launchDirOf, machineBusPath, treePr: treePrCommand })
+const takingParts = takingPartsOnFake(SessionTaking)
+const reportCollector = reportCollectorOnFakeStore({ ...REPORTS, collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved), missing: missingReportDetail, exitCode: recordedExitCode })
+const handoffBuilder = handoffBuilderOnFakeStore({
+  ...REPORTS,
+  built: builtHandoff,
+  write: writtenWithItsDirectory,
+  ...TREE_READS,
+  diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
+  lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
+})
+const launchNodeBuilder = launchNodeBuilderOnFakeStore({
+  wiring: LAUNCH_ON_THE_FAKE,
+  taking: SessionTaking,
+  silentMs: SILENT_MS,
+  partsOf: run => ({
+    endedWith: reportResultLine(run.launchDir),
+    reportOf: reportSince(run.launchDir),
+    collected: reportCollector(run.launchDir),
+    warned: eddiesWarned,
+    spendStopped: card => stoppedOnSpend(card.worktree, card.session),
+    buildHandoff: handoffBuilder(run.launchDir),
+    prompts: promptsDirOf(run.busPath),
+  }),
+})
+
+class LaunchNode extends LaunchNodeOnFakeStore {
+  constructor(parts: LaunchNodeParts) {
+    super(LAUNCH_ON_THE_FAKE, parts)
+  }
+}
+
+type DetectionMode = 'shadow' | 'live'
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
@@ -111,7 +204,7 @@ class ProbedLaunchNode extends LaunchNode {
     return this.candidates().map(keyOf)
   }
 
-  protected override candidates(): QueuedTask[] {
+  override candidates(): QueuedLaunch[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -140,9 +233,9 @@ function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow', starter: CardS
   return new DetectingLaunchNode(parts)
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 function launchKey(cardId: number): string {
@@ -179,7 +272,7 @@ function byEvent(made: MergeBench): Record<string, unknown>[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return launchTasks(made.db).map(keyOf)
+  return launchTasks(LAUNCH_BUS.launches(made.db), Date.now).map(keyOf)
 }
 
 function launchRows(made: MergeBench, cardId: number): number {
@@ -360,14 +453,14 @@ describe('the launch node', () => {
     roots.push(root)
     const prompt = 'Shift task 970\n\nthe card body'
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt, stamp: roleStampOf('launch', factoryText) } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED) as { prompt_sha: string, prompt_path: string, input?: unknown }[]
@@ -385,14 +478,14 @@ describe('the launch node', () => {
     const blocker = path.join(root, 'a-file')
     writeFileSync(blocker, '')
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt' } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt', stamp: roleStampOf('launch', factoryText) } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED)
@@ -427,7 +520,7 @@ describe('the launch node', () => {
     admit(made, 976, 'lane-a')
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-976' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-976' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
 
     await once(node)
@@ -452,7 +545,7 @@ describe('the launch node', () => {
     admit(made, 978, 'lane-a')
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-978' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-978' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
 
     for (let death = 1; death <= SESSION_DEATH_CAP; death++) {
@@ -478,7 +571,7 @@ describe('the launch node', () => {
     const starter = new FakeStarter()
     admit(made, 977, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
 
     await once(node)
@@ -493,7 +586,7 @@ describe('the launch node', () => {
     made.tick()
     let alive979 = true
     const signalled: number[] = []
-    const processes: ProcessTable = { commandLine: pid => pid === 979 ? (alive979 ? 'sh -c claude -p --session-id s-979' : null) : 'sh -c claude -p --session-id s-980', signalGroup: pgid => signalled.push(pgid) }
+    const processes: ProcessControl = { commandLine: pid => pid === 979 ? (alive979 ? 'sh -c claude -p --session-id s-979' : null) : 'sh -c claude -p --session-id s-980', signalGroup: pgid => signalled.push(pgid) }
     const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: card.cardId, pgid: card.cardId } }), stop: card => signalled.push(card.pgid) }
     const live = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(live)
@@ -514,7 +607,7 @@ describe('the launch node', () => {
       const made = bench()
       admit(made, 981, 'lane-a')
       made.tick()
-      const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+      const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
       const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: (_card, start) => left === 'pull-request' && start.cardId === 981, disk: roomy, isolation: sandboxed })
       await once(node)
       made.tick()
@@ -533,7 +626,7 @@ describe('the launch node', () => {
     admit(made, 1077, 'lane-a')
     made.tick()
     const result = 'result: stopped at the gate — witnesses green; quality red outside the touches'
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, endedWith: start => start.cardId === 1077 ? result : null, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -550,7 +643,7 @@ describe('the launch node', () => {
     const made = bench()
     admit(made, 1302, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -561,9 +654,9 @@ describe('the launch node', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1302) })
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1302) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'done' }])
     made.tick()
     expect(taskState(made.db, launchKey(1302))).toMatchObject({ state: 'queued' })
   })
@@ -573,7 +666,7 @@ describe('the launch node', () => {
     admit(made, 1304, 'lane-a')
     made.tick()
     const starter = new FakeStarter()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -582,9 +675,9 @@ describe('the launch node', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1304) })
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1304) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'done' }])
     made.tick()
 
     await once(node)
@@ -607,9 +700,9 @@ describe('the launch node', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1303) })
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1303) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'refused', detail: `${launchKey(1303)} stays completed: the bus rejected its task.requeued` }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'refused', detail: `${launchKey(1303)} stays completed: the bus rejected its task.requeued` }])
     made.tick()
     expect(taskState(made.db, launchKey(1303))).toMatchObject({ state: 'completed' })
   })
@@ -618,35 +711,38 @@ describe('the launch node', () => {
     const made = bench()
     admit(made, cardId, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: start => start.cardId === cardId ? report : null, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
     return { made, node }
   }
 
-  it('a session that ends with question lines in its shift report opens an owner wait per question', async () => {
-    const report = '#1225 a-card\nresult: stopped before PR\nno PR\nquestion: may the card widen its touches to src/card?\nquestion:   which lane takes the follow-up?\n'
+  it('a session that ends with question records in its shift report opens an owner wait per question', async () => {
+    const asked = [questionRecord('may the card widen its touches to src/card?'), questionRecord('which lane takes the follow-up?')]
+    const report = `#1225 a-card\nresult: stopped before PR\nno PR\n${asked.map(record => blockOf(JSON.stringify(record))).join('\n')}\n`
     const { made, node } = await endedWithReport(1225, report)
+    const [first, second] = asked.map(record => ({ ...record, id: expect.any(String) as unknown, card: 1225, text: `card #1225 session s-1225 asks: ${record.text}` }))
 
     expect(node.stopOverdue()).toEqual([1225])
     expect(node.stopOverdue()).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toHaveLength(1)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([
-      { id: 'Q1', need: 'decision', text: 'card #1225 session s-1225 asks: may the card widen its touches to src/card?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] } },
-      { id: 'Q2', need: 'decision', text: 'card #1225 session s-1225 asks: which lane takes the follow-up?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] } },
+      { id: 'Q1', need: 'decision', text: 'card #1225 session s-1225 asks: may the card widen its touches to src/card?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] }, question: first },
+      { id: 'Q2', need: 'decision', text: 'card #1225 session s-1225 asks: which lane takes the follow-up?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] }, question: second },
     ])
     made.tick()
     expect(made.db.prepare(`SELECT count(*) AS n FROM ${OWNER_WAITS} WHERE card_id = 1225 AND state = '${OPEN_WAIT}'`).get()).toEqual({ n: 2 })
   })
 
-  it('a question followed by its options opens one wait that carries them', async () => {
-    const report = '#1226 a-card\nresult: stopped before PR\nno PR\nquestion: decide one of these three:\n(a) widen the touches\n(b) split the card\n(c) drop the card\n\nverification: code-reading\n'
+  it('a question with its options opens one wait that carries them', async () => {
+    const options = ['widen the touches', 'split the card', 'drop the card'].map(label => ({ label, effect: 'the card goes on' }))
+    const report = `#1226 a-card\nresult: stopped before PR\nno PR\n${questionBlock('which of these three?', { options })}\n\nverification: code-reading\n`
     const { made, node } = await endedWithReport(1226, report)
 
     expect(node.stopOverdue()).toEqual([1226])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([
-      { id: 'Q1', need: 'decision', text: 'card #1226 session s-1226 asks: decide one of these three:\n(a) widen the touches\n(b) split the card\n(c) drop the card', command: cardDecisionCommand(1226), card: 1226, lift: { on: ['decision', 'amend'] } },
+      { id: 'Q1', need: 'decision', text: 'card #1226 session s-1226 asks: which of these three?', command: cardDecisionCommand(1226), card: 1226, lift: { on: ['decision', 'amend'] }, question: expect.objectContaining({ options }) as unknown },
     ])
   })
 
@@ -666,7 +762,7 @@ describe('the launch node', () => {
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${textSha(text)}`, payload: { card: `#${cardId}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}-${touches.length}`, text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
   }
 
-  async function stoppedOnAQuestion(cardId: number, question: string, files: readonly string[], creates: readonly string[] = []): Promise<{ made: MergeBench, node: ProbedLaunchNode, starter: TreeStarter }> {
+  async function stoppedOnAQuestion(cardId: number, question: string, paths: string[], files: readonly string[], creates: readonly string[] = []): Promise<{ made: MergeBench, node: ProbedLaunchNode, starter: TreeStarter }> {
     const made = bench()
     const tree = mkdtempSync(path.join(tmpdir(), 'launch-question-'))
     roots.push(tree)
@@ -677,8 +773,8 @@ describe('the launch node', () => {
     admitTouching(made, cardId, ['src/a.ts'], creates)
     made.tick()
     const starter = new TreeStarter(tree)
-    const report = `#${cardId} card-${cardId}\nresult: stopped before PR\nno PR\nquestion: ${question}\n`
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const report = `#${cardId} card-${cardId}\nresult: stopped before PR\nno PR\n${questionBlock(question, paths.length === 0 ? {} : { kind: 'outside-touches', paths })}\n`
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => report, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -692,16 +788,15 @@ describe('the launch node', () => {
     return Number((made.db.prepare(`SELECT count(*) AS n FROM tasks WHERE queue = 'answer' AND card_id = ?`).get(cardId) as { n: number }).n)
   }
 
-  function ownerCloses(made: MergeBench, wait: string): void {
+  function ownerCloses(made: MergeBench, wait: string, option = '1'): void {
     const refuse = (): never => {
       throw new Error('not this request')
     }
     const root = mkdtempSync(path.join(tmpdir(), 'bus-launch-owner-word-'))
     try {
       const channel = path.join(root, 'owner-answers')
-      sayToOwnerChannel(channel, `${wait}: go on without them`, made.clock.now())
-      requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer: 'go on without them', from: ANSWER_SOURCE })
-      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+      expect(runOwnerAnswer([wait, option, 'go on without them'], made.db, channel, made.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
+      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {
       rmSync(root, { recursive: true, force: true })
@@ -709,16 +804,16 @@ describe('the launch node', () => {
   }
 
   it('a question.agent no-PR stop whose widen holds only non-paths names them dropped and starts again once the owner closes its question, with no window', async () => {
-    const { made, node, starter } = await stoppedOnAQuestion(1484, 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', [])
+    const { made, node, starter } = await stoppedOnAQuestion(1484, 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', ['@types/express', 'registry.npmjs.org', '/', '/health'], [])
 
-    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', paths: [], detail: expect.stringContaining('not a repository path, dropped from the widen: @types/express, registry.npmjs.org, /, /health') as unknown, widen: [], dropped: ['@types/express', 'registry.npmjs.org', '/', '/health'] }])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', paths: [], detail: expect.stringContaining('not a repository path, dropped from the widen: @types/express, registry.npmjs.org, /, /health') as unknown, widen: [], dropped: ['@types/express', 'registry.npmjs.org', '/', '/health'], questions: [expect.objectContaining({ kind: 'outside-touches' }) as unknown] }])
     const waits = eventsOf(made.db, OWNER_WAIT_OPENED) as { id: string, need: string }[]
     expect(waits.map(wait => wait.need)).toEqual(['decision'])
     expect(answerTasksOf(made, 1484)).toBe(0)
     await once(node)
     expect(starter.starts).toHaveLength(1)
 
-    ownerCloses(made, waits[0]!.id)
+    ownerCloses(made, waits[0]!.id, '2')
     made.tick()
     made.tick()
     await once(node)
@@ -729,9 +824,9 @@ describe('the launch node', () => {
   })
 
   it('a launch stop with a question naming no path is question.agent and closing the question admits the card again', async () => {
-    const { made, node, starter } = await stoppedOnAQuestion(1534, 'which port does the service answer on?', [])
+    const { made, node, starter } = await stoppedOnAQuestion(1534, 'which port does the service answer on?', [], [])
 
-    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'which port does the service answer on?', paths: [], detail: expect.stringContaining('asks: which port does the service answer on?') as unknown, widen: [] }])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'which port does the service answer on?', paths: [], detail: expect.stringContaining('asks: which port does the service answer on?') as unknown, widen: [], questions: [expect.objectContaining({ kind: 'agent-question' }) as unknown] }])
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
     const waits = eventsOf(made.db, OWNER_WAIT_OPENED) as { id: string }[]
     expect(waits).toHaveLength(1)
@@ -748,9 +843,9 @@ describe('the launch node', () => {
   })
 
   it('a question.agent no-PR stop whose widen names a real path outside touches stays stopped until an amend, and the amend starts it again', async () => {
-    const { made, node, starter } = await stoppedOnAQuestion(1485, 'the fix needs src/b.ts and @types/express, outside the touches', ['src/b.ts'])
+    const { made, node, starter } = await stoppedOnAQuestion(1485, 'the fix needs src/b.ts, outside the touches', ['src/b.ts'], ['src/b.ts'])
 
-    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent', widen: ['src/b.ts'], dropped: ['@types/express'] })])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent', widen: ['src/b.ts'] })])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'command', card: 1485, text: expect.stringContaining('card #1485 asks to widen its touches') as unknown })])
     await once(node)
     made.tick()
@@ -774,19 +869,19 @@ describe('the launch node', () => {
     writeFileSync(path.join(path.dirname(tree), `${path.basename(tree)}-outside.ts`), '')
     roots.push(path.join(path.dirname(tree), `${path.basename(tree)}-outside.ts`))
 
-    expect(splitByRepository(tree, ['src/b.ts', 'src/missing.ts', '@types/express', `../${path.basename(tree)}-outside.ts`, '/', '.'])).toEqual({
-      widen: ['src/b.ts'],
+    expect(splitByRepository(tree, ['src/b.ts', 'src/', 'src/missing.ts', '@types/express', `../${path.basename(tree)}-outside.ts`, '/', '.'])).toEqual({
+      widen: ['src/b.ts', 'src/'],
       dropped: ['src/missing.ts', '@types/express', `../${path.basename(tree)}-outside.ts`, '/', '.'],
     })
   })
 
   it('a question.agent no-PR stop naming a path the card creates keeps it out of the widen and out of the dropped list', async () => {
-    const { made } = await stoppedOnAQuestion(1486, 'the fix writes src/new.ts and needs @types/express', [], ['src/new.ts'])
+    const { made } = await stoppedOnAQuestion(1486, 'the fix writes src/new.ts and needs @types/express', ['src/new.ts', '@types/express'], [], ['src/new.ts'])
 
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent', widen: [], dropped: ['@types/express'] })])
   })
 
-  it('a session that ends with no question line is a fault and opens no owner wait', async () => {
+  it('a session that ends with no question is a fault and opens no owner wait', async () => {
     const { made, node } = await endedWithReport(1226, '#1226 a-card\nresult: stopped before PR\nno PR\nverification: run\n')
 
     expect(node.stopOverdue()).toEqual([1226])
@@ -799,7 +894,7 @@ describe('the launch node', () => {
     admit(made, cardId, 'lane-a')
     made.tick()
     const published: string[] = []
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, warned: () => warned, publish: (card) => {
       published.push(card.worktree)
       publish(made)
@@ -850,7 +945,7 @@ describe('the launch node', () => {
     admitTouching(1102, 'lane-a', ['tests/**', 'src/atlas/**', 'src/ui/lore.ts', 'CONTRIBUTING.md', '.changeset/**'])
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-1102' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-1102' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     admitTouching(1103, 'lane-b', ['src/ui/lore.ts', 'tests/lore.test.ts'])
@@ -877,7 +972,7 @@ describe('the launch node', () => {
     }
     admitRunning(1104, 'lane-a', ['scripts/bus/a.ts', shared], `Do the card.\n\ncorrected: touches — (absent) → ${shared} — ${COVERING_REASON}`)
     made.tick()
-    const processes: ProcessTable = { commandLine: () => 'sh -c claude -p --session-id s-1104', signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => 'sh -c claude -p --session-id s-1104', signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     admitRunning(1105, 'lane-b', ['scripts/bus/b.ts', shared], `Do the card.\n\n${runsLine([shared])}`)
@@ -891,7 +986,7 @@ describe('the launch node', () => {
     admit(made, 982, 'lane-a')
     made.tick()
     let alive = true
-    const processes: ProcessTable = { commandLine: () => alive ? 'sh -c claude -p --session-id s-982' : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? 'sh -c claude -p --session-id s-982' : null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -929,7 +1024,7 @@ describe('the launch node', () => {
     const made = bench()
     admit(made, 985, 'lane-a')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -943,8 +1038,8 @@ describe('the launch node', () => {
     admit(made, cardId, 'lane-a')
     made.tick()
     const starter = new ContinuingStarter()
-    const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-    const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: start => start.cardId === cardId, disk: roomy, isolation: sandboxed })
+    const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
+    const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: (_card, start) => start.cardId === cardId, disk: roomy, isolation: sandboxed })
     return { node, starter }
   }
 
@@ -975,7 +1070,7 @@ describe('the launch node', () => {
     const live = new Set<string>()
     let sessions = 0
     const bodyOf = (id: number): string | null => cardBodyText(made.db, id)
-    const real = realStarterPorts(claudeClient, root, {}, 'Shift task {{task}}\n\n', () => 'unused', bodyOf)
+    const real = starterPortsOnFakeStore({ client: claudeClient, bodyOf, header: { text: 'Shift task {{task}}\n\n', render: renderPrompt, decided: continuedOnCardTextOnFake({ continuePrompt: CONTINUE_PROMPT, parse: parseParkingFile }, bodyOf) } })
     const ports: StarterPorts = {
       ...real,
       cut: () => `/trees/mc-${cardId}`,
@@ -985,6 +1080,7 @@ describe('the launch node', () => {
         return 5150 + spawned.length
       },
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => {
         sessions += 1
@@ -998,8 +1094,8 @@ describe('the launch node', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports)
-    const processes: ProcessTable = { commandLine: () => live.size === 0 ? null : `sh -c claude -p --session-id ${[...live].at(-1)}`, signalGroup: () => {} }
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
+    const processes: ProcessControl = { commandLine: () => live.size === 0 ? null : `sh -c claude -p --session-id ${[...live].at(-1)}`, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
     return { node, spawned, live }
   }
@@ -1071,7 +1167,7 @@ describe('the launch node', () => {
     live.clear()
     expect(node.stopOverdue()).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
-    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1 }])
+    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1, ...roleStampOf('launch', factoryText) }])
     expect(spawned.map(run => run.cwd)).toEqual(['/trees/mc-1129', '/trees/mc-1129'])
     expect(spawned[1]!.input).toContain(CONTINUE_PROMPT)
     expect(spawned[1]!.input).toContain(`${CARD_TEXT_HEADING}\n\nDo the amended text.`)
@@ -1132,8 +1228,8 @@ describe('the launch node', () => {
     admit(made, cardId, 'lane-a')
     made.tick()
     const starter = new TreeContinuingStarter(tree)
-    const report = `#${cardId} a-card\nresult: stopped before PR\nno PR\nquestion: the sandbox cannot reinstall node_modules; may the owner restore it?\n`
-    const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const report = `#${cardId} a-card\nresult: stopped before PR\nno PR\n${questionBlock('the sandbox cannot reinstall node_modules; may the owner restore it?')}\n`
+    const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, atContextLine: () => true, reportOf: start => start.cardId === cardId ? report : null, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1185,7 +1281,7 @@ describe('the launch node', () => {
     admit(made, 1125, 'lane-a')
     made.tick()
     const starter = new ContinuingStarter()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1200,7 +1296,7 @@ describe('the launch node', () => {
     admit(made, 1126, 'lane-a')
     made.tick()
     const signalled: number[] = []
-    const processes: ProcessTable = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: pgid => signalled.push(pgid) }
+    const processes: ProcessControl = { commandLine: () => 'sh -c claude -p --session-id someone-else', signalGroup: pgid => signalled.push(pgid) }
     const starter = new FakeStarter()
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
     await once(node)
@@ -1222,12 +1318,12 @@ describe('the launch node', () => {
       starter.stop(card)
       alive = false
     } }
-    const processes: ProcessTable = { commandLine: () => alive ? `sh -c claude -p --session-id s-${cardId}` : null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => alive ? `sh -c claude -p --session-id s-${cardId}` : null, signalGroup: () => {} }
     return { node: new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: stopping, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed }), starter }
   }
 
   function beat(made: MergeBench, cardId: number): void {
-    recordHeartbeat(made.db, made.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(HEARTBEAT_BUS, made.db, made.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient, process.env))
   }
 
   it('a card.started with no pull request and no heartbeat for 20 minutes is warned once and keeps running', async () => {
@@ -1374,7 +1470,7 @@ function ladderWorld(made: MergeBench, handoffState: { brief: string, approved: 
     mkdirSync(tree, { recursive: true })
     writeFileSync(briefFile, handoffState.brief)
     const sha256 = approvalSha256(canonicalImplementText(handoffState.approved)!)
-    recordGhostLine('test', { event: 'approval', by: 'morse', card: LADDER_CARD, sha256 }, made.busPath)
+    recordGhostLine(ghostJournalAt(made.busPath, BUS_CONTRACT, ghostLinesText), 'test', { event: 'approval', by: 'morse', card: LADDER_CARD, sha256 })
   }
   const spawned: DetachedSpawn[] = []
   const ports: StarterPorts = {
@@ -1390,6 +1486,7 @@ function ladderWorld(made: MergeBench, handoffState: { brief: string, approved: 
       return 4242
     },
     pgidOf: () => 4242,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => `sess-${LADDER_CARD}`,
     envOf: () => ({}),
@@ -1439,7 +1536,7 @@ describe('the launch node in ladder mode', () => {
   })
 
   it('a ladder session that ends with no result gives card.stopped and the card is queued again; the sessionless launch step does not', async () => {
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     for (const [approved, step, stops] of [[false, 'brief', 1], [true, 'launch', 0]] as const) {
       const made = bench()
       const world = approved ? approvedWorld(made) : ladderWorld(made, null)
@@ -1462,7 +1559,7 @@ describe('the launch node in ladder mode', () => {
     const world = ladderWorld(made, null)
     admit(made, LADDER_CARD, 'lane-x', [], 'ladder')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), ladder: world.starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     expect(eventsOf(made.db, CARD_STARTED)).toMatchObject([{ step: 'brief', contour: 'ladder' }])
@@ -1477,7 +1574,7 @@ describe('the launch node in ladder mode', () => {
     const world = ladderWorld(made, null)
     admit(made, LADDER_CARD, 'lane-x', [], 'ladder')
     made.tick()
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), ladder: world.starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
@@ -1627,7 +1724,7 @@ describe('where a launched session works', () => {
     execFileSync('git', ['-C', tree, 'init', '-q'])
     execFileSync('git', ['-C', tree, 'remote', 'add', 'origin', 'git@github.com:o/r.git'])
     execFileSync('git', ['-C', tree, 'remote', 'add', 'upstream', 'ssh://git@github.com/o/u.git'])
-    const env = { ...process.env, ...realStarterPorts(claudeClient, tree, {}, '', () => 'u').envOf(1114) }
+    const env = { ...process.env, ...starterPortsOnFakeStore({ client: claudeClient, session: { repo: tree, env: {}, originEnv: HTTPS_ORIGIN_ENV, sizeIn: cardSizeIn, overlay: cardSessionOverlay, sessionEnv, heartbeatEnv } }).envOf(1114) }
     const url = (remote: string, ...args: string[]): string => execFileSync('git', ['-C', tree, 'remote', 'get-url', ...args, remote], { encoding: 'utf8', env }).trim()
 
     expect({ fetch: url('origin'), push: url('origin', '--push') }).toEqual({ fetch: 'https://github.com/o/r.git', push: 'https://github.com/o/r.git' })
@@ -1703,7 +1800,8 @@ describe('what a launched session left behind', () => {
   it('a shift report written since the start that carries every handoff field is a handoff, a plain or older one is not', () => {
     const launchDir = scratch()
     const start = { cardId: 1123, ts: '2026-10-19T12:00:00.000Z' }
-    const handedOff = handoffWrittenSince(launchDir)
+    const card: StartedCard = { session: 's-1123', worktree: path.join(launchDir, 'no-tree'), branch: 'feat/a-card', base: 'b'.repeat(40), pid: 1, pgid: 1, contour: 'cheap' }
+    const handedOff = (since: typeof start): boolean => handoffWrittenSince(launchDir)(card, since)
     expect(handedOff(start)).toBe(false)
 
     const report = path.join(launchDir, 'report-1123.md')
@@ -1735,6 +1833,7 @@ describe('what a launched session left behind', () => {
         return 5151
       },
       pgidOf: () => 5151,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => 'sess-next',
       envOf: () => ({}),
@@ -1745,7 +1844,7 @@ describe('what a launched session left behind', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports)
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
     const from: StartedCard = { session: 'sess-first', worktree: '/trees/mc-1123', branch: 'feat/a-card', base: 'b'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }
 
     const begun = starter.continueFrom({ cardId: 1123, lane: 'lane-a' }, from)
@@ -1810,7 +1909,7 @@ describe('a session that ends on the account usage limit', () => {
 
   function limitedBench(made: MergeBench, limited: readonly number[]): { node: ProbedLaunchNode, starter: ContinuingStarter, reset: string } {
     const starter = new ContinuingStarter()
-    const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const reset = new Date(Math.ceil((made.clock.now().getTime() + RESET_AFTER_MS) / 1000) * 1000).toISOString()
     const machineDir = mkdtempSync(path.join(tmpdir(), 'usage-limit-machine-'))
     roots.push(machineDir)
@@ -1914,7 +2013,7 @@ describe('the launch node picks the next card when one ends', () => {
   }
 
   function nodeOn(made: MergeBench): LaunchNode {
-    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const processes: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, atContextLine: card => card.session === 'at-the-line', disk: roomy, isolation: sandboxed, lanes: () => 4 })
   }
 
@@ -1996,6 +2095,7 @@ describe('the launch node picks the next card when one ends', () => {
         return 4000 + spawned.length
       },
       pgidOf: pid => pid,
+      identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
       kill: () => {},
       uuid: () => `fresh-${++uuids}`,
       envOf: () => ({}),
@@ -2011,7 +2111,7 @@ describe('the launch node picks the next card when one ends', () => {
         return carries
       },
     }
-    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports), spawned, carried }
+    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports, process.env), spawned, carried }
   }
 
   function startedOf(start: CardStart): StartedCard {
@@ -2051,7 +2151,7 @@ describe('the launch node picks the next card when one ends', () => {
   it('a session that ended with its pull request resumes into the card the node picks, and a colliding card starts fresh', () => {
     const node = nodeOn(queuedBehindTheEndingCard())
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, (endingCard, endingCardId) => node.nextCard(endingCard, endingCardId))
+    const taking = new SessionTaking(starter, (endingCard, endingCardId) => node.nextCard(endingCard, endingCardId), Date.now)
     const first = startedOf(taking.start({ cardId: ENDING, lane: null }))
     spawned[0]!.exit(0, null)
     expect(startedOf(taking.start({ cardId: COLLIDING, lane: null })).session).not.toBe(first.session)
@@ -2066,7 +2166,7 @@ describe('the launch node picks the next card when one ends', () => {
     const taking = new SessionTaking(starter, (_ending, endingCardId) => {
       asked.push(endingCardId)
       return endingCardId === ENDING ? continueInto(COMPATIBLE) : endingCardId === COMPATIBLE ? continueInto(SECOND_COMPATIBLE) : { kind: 'exit', reason: 'context-line' }
-    })
+    }, Date.now)
     const first = startedOf(taking.start({ cardId: ENDING, lane: null }))
     spawned[0]!.exit(0, null)
     const second = startedOf(taking.start({ cardId: COMPATIBLE, lane: null }))
@@ -2082,7 +2182,7 @@ describe('the launch node picks the next card when one ends', () => {
 
   it('a freed session is taken once: the next card the decision names starts fresh', () => {
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE))
+    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE), Date.now)
     const first = startedOf(taking.start({ cardId: ENDING, lane: null }))
     spawned[0]!.exit(0, null)
     expect(startedOf(taking.start({ cardId: COMPATIBLE, lane: null })).session).toBe(first.session)
@@ -2117,7 +2217,7 @@ describe('the launch node picks the next card when one ends', () => {
 
   it('a continuation of the same card goes through the wrapped starter and frees its session too', () => {
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, (_ending, endingCardId) => endingCardId === ENDING ? continueInto(COMPATIBLE) : null)
+    const taking = new SessionTaking(starter, (_ending, endingCardId) => endingCardId === ENDING ? continueInto(COMPATIBLE) : null, Date.now)
     const continued = startedOf(taking.continueFrom({ cardId: ENDING, lane: null }, { ...ending, worktree: treeOf(ENDING) }))
     expect(spawned[0]!.cwd).toBe(treeOf(ENDING))
     spawned[0]!.exit(0, null)
@@ -2138,12 +2238,12 @@ describe('the launch node picks the next card when one ends', () => {
     return spawn.args[1]!.includes(`tree-pr ${cardId} ${shellWord(treeOf(cardId))}`)
   }
 
-  async function realNodeTaking(atContextLine: (card: StartedCard) => boolean = () => false): Promise<{ made: MergeBench, node: LaunchNode, spawned: Spawned[] }> {
+  async function realNodeTaking(atContextLine: (card: StartedCard) => boolean = () => false): Promise<{ made: MergeBench, node: LaunchNodeOnFakeStore, spawned: Spawned[] }> {
     const made = bench()
     admitTouching(made, ENDING, [LAUNCH_WORKER])
     made.tick()
     const { starter: shift, spawned } = takingRig()
-    const gone: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const gone: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
     const busDir = mkdtempSync(path.join(tmpdir(), 'taking-bus-'))
     roots.push(busDir)
     const run = shiftLaunchRun(shift, { busPath: path.join(busDir, 'bus.db'), session: 'node-1', pause: async () => {}, isolation: sandboxed, launchDir: path.join(busDir, 'launch') })
@@ -2208,14 +2308,14 @@ describe('the launch node picks the next card when one ends', () => {
     const source = transcriptFile(home, treeOf(ENDING), session)!
     mkdirSync(path.dirname(source), { recursive: true })
     writeFileSync(source, 'the ended conversation\n')
-    const ports = realStarterPorts(claudeClient, home, env, 'header', () => 'unused')
+    const ports = starterPortsOnFakeStore({ client: claudeClient, carry: (ended, from, to) => carryTranscript(env, ended, from, to) })
     expect(ports.carry!(session, treeOf(ENDING), treeOf(COMPATIBLE))).toBe(true)
     expect(readFileSync(transcriptFile(home, treeOf(COMPATIBLE), session)!, 'utf8')).toBe('the ended conversation\n')
   })
 
   it('of two freed sessions that both fit the next card, the most recently freed one is taken', () => {
     const { starter, spawned } = takingRig()
-    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE))
+    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE), Date.now)
     startedOf(taking.start({ cardId: ENDING, lane: null }))
     const later = startedOf(taking.start({ cardId: HOLDER, lane: null }))
     spawned[0]!.exit(0, null)

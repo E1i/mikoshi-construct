@@ -1,14 +1,14 @@
-import type { Lease } from '../../core/lease.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { TreeCard, TreePrPorts } from '../../nodes/launch/tree-pr.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { gitTwins } from '../../nodes/answer/answer-executor.js'
+import { cardBodyText } from '../../core/card/card-bodies.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { gitTwins } from '../../nodes/answer/carried-tree.js'
 import { ownCarriedTree, unselectedInTree, WitnessUnselected } from '../../nodes/answer/duties/tree.js'
 import { refusalOf, treePr } from '../../nodes/launch/tree-pr.js'
 import { declaredTestNames, unselectedWitnessesOf } from '../../ports/witnesses.js'
@@ -18,6 +18,9 @@ const WITNESS_FILE = 'scripts/tests/nodes/card.test.ts'
 const CARD_TITLE = 'the card names this test'
 const BRANCH = 'feat/card'
 const CARD_ID = 7
+
+type TwinReads = Parameters<typeof gitTwins>[0]
+type TwinLease = Parameters<ReturnType<typeof gitTwins>['commit']>[1]
 
 const roots: string[] = []
 
@@ -90,7 +93,7 @@ function busWithBody(body: string): DatabaseSync {
 function twinPush(tree: string, body: string): string | null {
   const db = busWithBody(body)
   try {
-    return gitTwins(db, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as Lease)
+    return gitTwins({ bodyOf: cardId => cardBodyText(db, cardId) } as TwinReads, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as TwinLease, [])
   }
   finally {
     db.close()
@@ -122,6 +125,7 @@ function sessionAnswer(tree: string, onResume: () => void = () => {}): SessionAn
       return 0
     },
     newSession: () => 's1',
+    now: Date.now,
     publish: card => published.push(card.branch),
     unselected: (card, body) => unselectedInTree(card.worktree, body),
     pushPolicy: () => 'bus',
@@ -136,11 +140,11 @@ interface CarriedTree {
   origin: string
 }
 
-function carriedTree(witness: string | null = null): CarriedTree {
+function carriedTree(test: string, file: string = WITNESS_FILE): CarriedTree {
   const { tree, origin } = answerTree()
   git(tree, ['push', '-q', 'origin', 'main'])
   git(tree, ['checkout', '-q', '-b', BRANCH])
-  write(tree, witness === null ? 'scripts/tests/nodes/other.test.ts' : WITNESS_FILE, witness ?? testFile(CARD_TITLE))
+  write(tree, file, test)
   git(tree, ['add', '-A'])
   git(tree, ['commit', '-q', '-m', 'card'])
   const prHead = git(tree, ['rev-parse', 'HEAD']).trim()
@@ -216,13 +220,30 @@ describe('a card witness selects a test in the head tree before the push', () =>
   })
 
   it('a carried tree of main merges is not pushed while a witness selects nothing, and is once it does', () => {
-    const missing = carriedTree()
+    const missing = carriedTree(testFile('another title'), 'scripts/tests/nodes/other.test.ts')
     const refused = ownCarriedTree(missing.card, missing.prHead, 'bus', cardBody(CARD_TITLE))
     expect(refused).toMatchObject({ kind: 'unselected', unselected: [{ id: 'W1', test: CARD_TITLE, file: WITNESS_FILE, declared: null }] })
     expect(branchOnOrigin(missing.origin)).toBe('')
     const present = carriedTree(testFile(CARD_TITLE))
     expect(ownCarriedTree(present.card, present.prHead, 'bus', cardBody(CARD_TITLE))).toMatchObject({ kind: 'pushed' })
     expect(branchOnOrigin(present.origin)).toBe(BRANCH)
+  })
+
+  it('a witness whose exact title is new in one other test file is moved, and its tree is pushed', () => {
+    const moved = carriedTree(testFile(CARD_TITLE), 'scripts/tests/nodes/other.test.ts')
+    expect(unselectedInTree(moved.card.worktree, cardBody(CARD_TITLE))).toEqual([])
+    expect(ownCarriedTree(moved.card, moved.prHead, 'bus', cardBody(CARD_TITLE))).toMatchObject({ kind: 'pushed' })
+    expect(branchOnOrigin(moved.origin)).toBe(BRANCH)
+  })
+
+  it('a title that is new in two files, longer than the one of the witness, or not in a test file is no move', () => {
+    const { card } = carriedTree(testFile(CARD_TITLE), 'scripts/tests/nodes/other.test.ts')
+    write(card.worktree, 'scripts/tests/nodes/third.test.ts', testFile(CARD_TITLE))
+    expect(unselectedInTree(card.worktree, cardBody(CARD_TITLE))).toMatchObject([{ id: 'W1' }])
+    for (const [title, file] of [[`${CARD_TITLE} twice`, 'scripts/tests/nodes/other.test.ts'], [CARD_TITLE, 'scripts/tests/nodes/helper.ts']] as const) {
+      const other = carriedTree(testFile(title), file)
+      expect(unselectedInTree(other.card.worktree, cardBody(CARD_TITLE)), `${title} in ${file}`).toMatchObject([{ id: 'W1' }])
+    }
   })
 })
 

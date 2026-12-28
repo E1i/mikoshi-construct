@@ -7,15 +7,15 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import config from '../../vitest.config.js'
-import { repositoryRoot } from '../core/built-entry.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { FILE_WEIGHTS_NAME } from './file-weights-reporter.js'
 import { CI_REPORT_ARTIFACT, driftFigures, JSON_REPORT_PATH, MAX_DRIFTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, recomputedTable, WEIGHTS_PATH } from './weights-law.js'
 
 export type { RunJob } from '../ports/ci-reading.js'
-export { CI_REPORT_ARTIFACT, CI_SHARDS, JSON_REPORT_PATH, MAX_DRIFTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, RECOMPUTE_DRIFTED_SHARE, recomputedTable, WEIGHTS_PATH } from './weights-law.js'
+export { CI_REPORT_ARTIFACT, CI_SHARDS, JSON_REPORT_PATH, MAX_DRIFTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, RECOMPUTE_DRIFTED_SHARE, RECOMPUTE_UNWEIGHTED_SHARE, recomputedTable, WEIGHTS_PATH } from './weights-law.js'
 
 export type SpreadVerdict
   = | { kind: 'not-proven', before: number[], after: number[], needed: number }
@@ -27,6 +27,7 @@ export const FILE_WEIGHTS_PATH = path.join(path.dirname(JSON_REPORT_PATH), FILE_
 export const MAX_UNWEIGHTED_SHARE = 0.1
 export const MAX_SHARD_IMBALANCE = 0.2
 export const RECOMPUTE_COMMAND = pnpmCommand('test:weights', '--from', 'main')
+export const WHO_RECOMPUTES = `the bus recomputes the table through a card of its own (D-600), and any other card leaves ${WEIGHTS_PATH} as main has it; ${RECOMPUTE_COMMAND} is for a person, not for a card`
 const RUNS_LISTED = 60
 const SHARD_JOB = /^vitest (\d+)\/(\d+)$/
 const TEST_STEP = `Run ${pnpmCommand('test')}`
@@ -66,7 +67,7 @@ export function weightsFreshness(files: readonly string[], weights: TestWeights,
   const stale = share > threshold
   const counted = `${unweighted.length} of ${tests.length} test files (${(share * 100).toFixed(1)}%) have no weight in ${WEIGHTS_PATH}`
   const line = stale
-    ? `${counted}, above the ${(threshold * 100).toFixed(0)}% threshold; recompute the table with ${RECOMPUTE_COMMAND}`
+    ? `${counted}, above the ${(threshold * 100).toFixed(0)}% threshold; ${WHO_RECOMPUTES}`
     : `${counted}, within the ${(threshold * 100).toFixed(0)}% threshold`
   return { tests: tests.length, unweighted, stale, line }
 }
@@ -77,7 +78,7 @@ export function weightsDrift(measured: TestWeights, weights: TestWeights, thresh
   const figures = driftFigures(measured, weights, threshold)
   const counted = `${figures.drifted.length} measured test files with no weight or a weight more than ${MAX_WEIGHT_RATIO}x off in ${WEIGHTS_PATH} carry ${figures.driftedSeconds.toFixed(1)} s, ${(figures.share * 100).toFixed(1)}% of the longest shard's ${figures.longestShardSeconds.toFixed(1)} s`
   const line = figures.stale
-    ? `${counted}, above the ${(threshold * 100).toFixed(0)}% threshold; recompute the table with ${RECOMPUTE_COMMAND}`
+    ? `${counted}, above the ${(threshold * 100).toFixed(0)}% threshold; ${WHO_RECOMPUTES}`
     : `${counted}, within the ${(threshold * 100).toFixed(0)}% threshold`
   return { ...figures, line }
 }

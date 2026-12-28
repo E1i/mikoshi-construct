@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { carvedOut, FACTORY_CONTRACT, MODULE_GRAPH } from '../../contract/factory/modules.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
+import { carvedOut, MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { BOUNDARY_PREFIX, boundaryKey, boundaryNumbers, boundaryReport, exportedNames, identifiedViolations, movedRows, renderBoundaryReport, violationLine } from '../../contract/module-graph/boundary.js'
 import { buildImportGraph } from '../../contract/module-graph/imports.js'
 import { checkRatchet, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
@@ -138,7 +139,7 @@ describe('module graph boundary (law 3)', () => {
 })
 
 describe('module graph boundary (law 3) holds the edges the unranked core and ports contours left to it', () => {
-  const LOWEST_LAYER = ['scripts/core/built-entry.ts', 'scripts/ports/git.ts']
+  const LOWEST_LAYER = ['scripts/core/layout/built-entry.ts', 'scripts/ports/git.ts']
   const RANKED_CONTOURS = ['scripts/policy/policy.ts', 'scripts/nodes/review/review-worker.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/window/loop.ts']
 
   it('an import from a core or ports file of the lowest layer into policy, nodes, supervisor or window is not in may_use', () => {
@@ -175,12 +176,12 @@ describe('module graph boundary: composition_imports', () => {
 
   it('the repository spec admits importers only into the supervisor composition module and the window door', () => {
     expect(Object.keys(MODULE_GRAPH.composition_imports)).toEqual(['scripts/supervisor/composition.ts', 'scripts/window/window-door.ts'])
-    expect(MODULE_GRAPH.composition_imports['scripts/window/window-door.ts']).toEqual(['scripts/policy/decisions/add.ts', 'scripts/owner/answer.ts'])
+    expect(MODULE_GRAPH.composition_imports['scripts/window/window-door.ts']).toEqual(['scripts/cli/board-server-root.ts', 'scripts/cli/decisions-add-root.ts', 'scripts/cli/decisions-drop-root.ts', 'scripts/owner/answer.ts'])
   })
 
   it('the dependency-cruiser config takes composition_imports from contract/factory.json and spawns no process', async () => {
     const config = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
-    const { modules: published } = JSON.parse(readFileSync(path.join(REPO_ROOT, FACTORY_CONTRACT), 'utf8')) as { modules: ModuleGraphSpec }
+    const { modules: published } = recordedFactory(REPO_ROOT) as { modules: ModuleGraphSpec }
     const { default: { forbidden } } = await import(pathToFileURL(config).href) as { default: { forbidden: CruiserRule[] } }
     const guards = forbidden.filter(rule => rule.name === 'composition-module-only-from-its-listed-roots')
 
@@ -336,8 +337,8 @@ describe('module graph boundary: the status of each side of an edge', () => {
   })
 
   it('an owner-commands reader imports the command-registry contract with no violation', () => {
-    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore.ts']
-    const registry = 'scripts/core/owner-commands.ts'
+    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore/lore.ts']
+    const registry = 'scripts/core/command-registry/owner-commands.ts'
     const root = treeOf({
       [registry]: 'export const commands = 1\n',
       ...Object.fromEntries(readers.map(reader => [reader, `import '${path.relative(path.dirname(reader), registry).replace(/\.ts$/, '.js')}'\n`])),

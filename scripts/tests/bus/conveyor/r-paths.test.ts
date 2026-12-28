@@ -1,31 +1,35 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { EventType } from '../../../core/events.js'
+import type { EventType } from '../../../core/events/events.js'
 import type { OverlapDeclarations } from '../../../core/order/overlap.js'
 import type { OrderEventSource } from '../../../core/order/turn.js'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_SHARED, CHANGESET_READERS } from '../../../ci/layers.js'
-import { BUS_CONTRACT } from '../../../core/bus-adapter.js'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { ASSEMBLED_LAYER_MAP, COMPOSITION_ROOTS_RECORD, FACTORY_PATHS, INTERNAL_MODULES_FILE, layerMapOf, MODULE_FILES, moduleFilesOf, readDeclarations, renderFactoryPaths, renderLayerMap, renderModuleFiles, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
-import { OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events.js'
-import { FACTORY_LISTS, FACTORY_NAMED, FACTORY_RUNTIME, FACTORY_WORKERS } from '../../../core/factory-paths.js'
-import { GENERATED_PATHS, isRebuiltOnUpdate } from '../../../core/generated-files.js'
+import { cardReadsOf } from '../../../core/card/card-reads.js'
+import { OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { ASSEMBLED_LAYER_MAP, COMPOSITION_ROOTS_RECORD, FACTORY_PATHS, INTERNAL_MODULES_FILE, layerMapOf, MODULE_FILES, moduleFilesOf, readDeclarations, renderFactoryPaths, renderLayerMap, renderModuleFiles, trackedFrom, validateDeclarations } from '../../../core/layout/declarations.js'
+import { FACTORY_LISTS, FACTORY_NAMED, FACTORY_RUNTIME, FACTORY_WORKERS } from '../../../core/layout/factory-paths.js'
+import { GENERATED_PATHS, isRebuiltOnUpdate } from '../../../core/layout/generated-files.js'
 import { overlapDeclarationsOf } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, readOrder } from '../../../core/order/turn.js'
 import { LAW_NODES } from '../../../nodes/laws.js'
-import { BusRead } from '../../../ports/bus-read.js'
-import { cardReadsOfTheBus } from '../../../supervisor/composition.js'
-import { SHARED_BUS_CODE } from '../../../supervisor/supervisor.js'
+import { SHARED_BUS_CODE } from '../../../supervisor/supervisor-process.js'
+import { busOnFakeStore, slicesOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
+import { contract, journalOf } from '../merge-detection.js'
 import { benchNetWatch } from '../net-watch-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const DECLARATIONS = 'declarations'
 const ENTRIES = path.join(DECLARATIONS, 'entries')
+const LAYER_NAMES = '  layers: ['
 const DERIVED = [FACTORY_PATHS, ASSEMBLED_LAYER_MAP, MODULE_FILES]
 
 const roots: string[] = []
@@ -79,9 +83,10 @@ function rebuild(cards: readonly Card[]): Registries {
   const declarations = readDeclarations(checkout(cards))
   const tracked = trackedWith(cards)
   expect(validateDeclarations(declarations, tracked)).toEqual([])
+  const layerMap = layerMapOf(declarations.workers, declarations.entries, tracked)
   return {
-    factoryPaths: renderFactoryPaths(declarations.workers, declarations.entries, declarations.generated),
-    layerMap: renderLayerMap(layerMapOf(declarations.workers, declarations.entries, tracked)),
+    factoryPaths: renderFactoryPaths(declarations.workers, declarations.entries, declarations.generated, layerMap),
+    layerMap: renderLayerMap(layerMap),
     moduleFiles: renderModuleFiles(moduleFilesOf(declarations.modules, tracked)),
   }
 }
@@ -91,12 +96,20 @@ function onMain(): Registries {
   return { factoryPaths: read(FACTORY_PATHS), layerMap: read(ASSEMBLED_LAYER_MAP), moduleFiles: read(MODULE_FILES) }
 }
 
+function layerNamesLine(factoryPaths: string): string {
+  return factoryPaths.split('\n').find(line => line.startsWith(LAYER_NAMES))!
+}
+
+function withoutLayerNames(factoryPaths: string): string {
+  return factoryPaths.replace(layerNamesLine(factoryPaths), LAYER_NAMES)
+}
+
 function changedPaths(card: Card): string[] {
   return [...card.files, ...declarationFiles(card), ...DERIVED]
 }
 
 function busEvents(db: DatabaseSync): OrderEventSource {
-  return orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never))
+  return orderEventsFrom((type, fields, after) => slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
 }
 
 function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDeclarations } {
@@ -113,7 +126,7 @@ function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDe
 
 function groupsOf(cards: readonly Card[]): { prs: number[], owners: number } {
   const { db, declarations } = observedBus(cards)
-  new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-15T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
+  new PrOrderTick(contract, db, busEvents(db), () => '2026-11-15T00:00:30Z', () => declarations, '', () => cardReadsOf(db, journalOf(db)).openOwnerWaits()).step()
   const groups = orderGroups(readOrder(busEvents(db), declarations), declarations)
   const owners = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(OWNER_WAIT_OPENED) as { n: number }).n)
   db.close()
@@ -143,8 +156,11 @@ describe('conveyor R-paths: factory-paths, the layer lists and layer-map are ass
   it('assembles the same output whatever order the entries arrive in', () => {
     const { workers, entries, generated } = readDeclarations()
     const tracked = repositoryFiles()
-    expect(renderFactoryPaths([...workers].reverse(), [...entries].reverse(), generated)).toBe(renderFactoryPaths(workers, entries, generated))
-    expect(renderLayerMap(layerMapOf([...workers].reverse(), [...entries].reverse(), [...tracked].reverse()))).toBe(renderLayerMap(layerMapOf(workers, entries, tracked)))
+    const layerMap = layerMapOf(workers, entries, tracked)
+    const reversed = layerMapOf([...workers].reverse(), [...entries].reverse(), [...tracked].reverse())
+    const unsorted = { files: Object.fromEntries(Object.entries(layerMap.files).reverse()), folders: Object.fromEntries(Object.entries(layerMap.folders).reverse()) }
+    expect(renderFactoryPaths([...workers].reverse(), [...entries].reverse(), generated, unsorted)).toBe(renderFactoryPaths(workers, entries, generated, layerMap))
+    expect(renderLayerMap(reversed)).toBe(renderLayerMap(layerMap))
   })
 
   it('refuses an entry placed twice, a layer on a path the worker files place, a layer on an entry of a list group, and an entry or worker path that is not tracked', () => {
@@ -213,7 +229,8 @@ describe('conveyor R-paths: the witnesses', () => {
 
     const merged = rebuild([alpha, beta])
     expect(rebuild([beta, alpha])).toEqual(merged)
-    expect(merged.factoryPaths).toBe(onMain().factoryPaths)
+    expect(withoutLayerNames(merged.factoryPaths)).toBe(withoutLayerNames(onMain().factoryPaths))
+    expect(layerNamesLine(merged.factoryPaths)).toMatch(/'bus:alpha'.*'bus:beta'/)
     expect(merged.moduleFiles).not.toBe(rebuild([alpha]).moduleFiles)
     expect((JSON.parse(merged.moduleFiles) as Record<string, string[]>).ladder).toEqual(expect.arrayContaining(['scripts/ladder/alpha-starter.ts', 'scripts/ladder/beta-starter.ts']))
     const layers = JSON.parse(merged.layerMap) as { files: Record<string, string> }

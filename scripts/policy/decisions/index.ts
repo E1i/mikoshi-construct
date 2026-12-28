@@ -1,37 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Reading } from '../../core/bus-readings.js'
-import type { EventPayload } from '../../core/events.js'
-import type { Fold, StoredEvent } from '../../core/stored.js'
+import type { CardStates, DecisionEnd, DecisionReads, DecisionRepository, InForceRow, OwnerDecision, ScopedDecision } from '../../core/decisions/decision-tables.js'
+import type { StoredEvent } from '../../core/events/stored-event.js'
 import type { DecisionRow, DecisionsPort, OwnerWords } from './decisions.js'
-import { DECISIONS_FILE } from '../../core/bus-path.js'
-import { busCardReads, DECISIONS, readCurrent } from '../../core/bus-readings.js'
-import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../../core/db.js'
-import { DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED } from '../../core/events.js'
-import { OWNER } from '../../core/inbox.js'
-import { NETWATCH } from '../../core/observations.js'
-import { payloadOf, reject, Rejection } from '../../core/stored.js'
-import { termOf, withoutSource } from './decisions.js'
+import { OWNER } from '../../core/decisions/inbox.js'
+import { DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED } from '../../core/events/events.js'
+import { payloadOf, reject, Rejection } from '../../core/events/stored-event.js'
+import { DECISIONS_FILE, termOf, withoutSource } from './decisions.js'
 
-export interface InForceDecision {
-  decisionId: number
-  text: string
-  cards: number[]
-}
-
-export interface OwnerDecision {
-  ts: string
-  decisionId: number
-  text: string
-  cards: number[]
-  supersedes?: number[]
-}
+export const DROPPED_BY_THE_OWNER = 'dropped'
 
 interface RecordedWords {
   decisionId: number
   text: string
   cards: number[]
   supersedes: number[]
+  release: string | null
+  standing: boolean
 }
 
 export interface RecordedDecision extends RecordedWords {
@@ -43,37 +26,15 @@ function isPositiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-export function recordDecision(db: DatabaseSync, decision: OwnerDecision): void {
-  const dedupeKey = `${DECISION_RECORDED}:${decision.decisionId}`
-  const written = appendEvent(db, {
-    ts: decision.ts,
-    type: DECISION_RECORDED,
-    actor: OWNER,
-    cardId: null,
-    pr: null,
-    head: null,
-    dedupeKey,
-    payload: { decision_id: decision.decisionId, text: decision.text, scope: decision.cards, source: OWNER, ...(decision.supersedes === undefined || decision.supersedes.length === 0 ? {} : { supersedes: decision.supersedes }) },
-    legacy: false,
-  })
-  if (!written)
-    throw new Error(`${dedupeKey} is already in the bus`)
+export function recordDecision(decisions: Pick<DecisionRepository, 'record'>, decision: OwnerDecision): void {
+  if (!decisions.record(decision))
+    throw new Error(`${DECISION_RECORDED}:${decision.decisionId} is already in the bus`)
 }
 
-export interface DecisionEventReads {
-  actorOf: (db: DatabaseSync, eventId: number) => string | null
-  projectedBefore: (db: DatabaseSync, eventId?: number) => boolean
-  expiredDecisionIds: (db: DatabaseSync) => unknown[]
-  recordedByTheOwner: (db: DatabaseSync) => StoredEvent[]
-  tsOf: (db: DatabaseSync, eventIds: readonly number[]) => Map<number, string>
-  cardEnded: (state: string | null) => boolean
-  waitIdsAmong: (db: DatabaseSync, ids: readonly string[]) => string[]
-}
+const WAIT_ID_IN_TEXT = /\b(?:Q\d+|W\d+(?:\.\d+)?)\b/g
 
-const WAIT_ID_IN_TEXT = /\b[QW]\d+\b/g
-
-export function waitsTheDecisionNames(db: DatabaseSync, text: string, reads: Pick<DecisionEventReads, 'waitIdsAmong'>): string[] {
-  return reads.waitIdsAmong(db, text.match(WAIT_ID_IN_TEXT) ?? [])
+export function waitsTheDecisionNames(decisions: Pick<DecisionRepository, 'waitIdsAmong'>, text: string): string[] {
+  return decisions.waitIdsAmong(text.match(WAIT_ID_IN_TEXT) ?? [])
 }
 
 function numbersOf(payload: Record<string, unknown>, field: string): number[] {
@@ -85,41 +46,34 @@ function scopeOf(payload: Record<string, unknown>): number[] {
   return numbersOf(payload, 'scope')
 }
 
-function archive(db: DatabaseSync, decisionId: number): void {
-  db.prepare(`UPDATE decisions SET state = '${DECISION_ARCHIVED}' WHERE decision_id = ?`).run(decisionId)
-}
-
 const CARD_NUMBER_IN_TEXT = /#(\d+)\b/g
 
-type CardStates = ReadonlyMap<number, string | null>
-
-function cardStatesOf(db: DatabaseSync): CardStates {
-  return new Map(cardReadsOf(db, busCardReads(db)).cardsWithTheirLines().map(card => [card.id, card.state] as const))
+function cardsTheTextNames(text: string): number[] {
+  return [...text.matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1]))
 }
 
-function aCardTheTextNamesHasNotEnded(states: CardStates, text: string, reads: DecisionEventReads): boolean {
-  const named = new Set([...text.matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1])))
-  return [...named].some(cardId => states.has(cardId) && !reads.cardEnded(states.get(cardId) ?? null))
+type EndedCards = Pick<DecisionRepository, 'cardEnded'>
+
+function aCardTheTextNamesHasNotEnded(states: CardStates, named: readonly number[], decisions: EndedCards): boolean {
+  return named.some(cardId => states.has(cardId) && !decisions.cardEnded(states.get(cardId) ?? null))
 }
 
-function everyCardEnded(states: CardStates, cardIds: readonly number[], reads: DecisionEventReads): boolean {
-  return cardIds.every(cardId => states.has(cardId) && reads.cardEnded(states.get(cardId) ?? null))
+function everyCardEnded(states: CardStates, cardIds: readonly number[], decisions: EndedCards): boolean {
+  return cardIds.every(cardId => states.has(cardId) && decisions.cardEnded(states.get(cardId) ?? null))
 }
 
-const SCOPED_IN_FORCE = `
-  SELECT decision_id, text, scope FROM decisions
-  WHERE state = '${DECISION_IN_FORCE}' AND json_array_length(coalesce(scope, '[]')) > 0
-`
+type CardEndReads = Pick<DecisionRepository, 'cardStates' | 'cardEnded'>
 
-export function archiveSpentDecisions(db: DatabaseSync, reads: DecisionEventReads): void {
-  const scoped = db.prepare(SCOPED_IN_FORCE).all() as { decision_id: number, text: string, scope: string }[]
-  if (scoped.length === 0)
-    return
-  const states = cardStatesOf(db)
-  for (const decision of scoped) {
-    if (everyCardEnded(states, JSON.parse(decision.scope) as number[], reads) && !aCardTheTextNamesHasNotEnded(states, decision.text, reads))
-      archive(db, Number(decision.decision_id))
-  }
+function statesOf(decisions: CardEndReads, cardIds: readonly number[]): CardStates {
+  return cardIds.length === 0 ? new Map() : decisions.cardStates([...new Set(cardIds)])
+}
+
+function spentByTheirCards(decisions: CardEndReads, rows: readonly InForceRow[]): ReadonlySet<number> {
+  const scoped = rows.filter(row => row.cards.length > 0)
+  const states = statesOf(decisions, scoped.flatMap(row => row.cards))
+  const ended = scoped.filter(row => everyCardEnded(states, row.cards, decisions)).map(row => ({ decisionId: row.decisionId, named: cardsTheTextNames(row.text) }))
+  const statesOfTheNamed = statesOf(decisions, ended.flatMap(row => row.named))
+  return new Set(ended.filter(row => !aCardTheTextNamesHasNotEnded(statesOfTheNamed, row.named, decisions)).map(row => row.decisionId))
 }
 
 function recordedWordsOf(payload: Record<string, unknown>): RecordedWords {
@@ -130,24 +84,32 @@ function recordedWordsOf(payload: Record<string, unknown>): RecordedWords {
     text: typeof payload.text === 'string' && payload.text.trim() !== '' ? payload.text : reject('text is empty'),
     cards: scopeOf(payload),
     supersedes: payload.supersedes === undefined ? [] : numbersOf(payload, 'supersedes'),
+    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),
+    standing: payload.standing === true,
   }
 }
 
-function foldDecisionRecorded(db: DatabaseSync, event: StoredEvent, reads: DecisionEventReads): void {
-  const actor = reads.actorOf(db, event.id)
-  if (actor !== OWNER)
-    reject(`${DECISION_RECORDED} is the owner's, not ${actor}'s`)
-  const { decisionId, text, cards, supersedes } = recordedWordsOf(payloadOf(event))
-  if (db.prepare('SELECT 1 FROM decisions WHERE decision_id = ?').get(decisionId) !== undefined)
-    reject(`D-${decisionId} is already recorded`)
-  db.prepare('INSERT INTO decisions (decision_id, text, scope, source, event_id, until, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(decisionId, text, JSON.stringify(cards), OWNER, event.id, termOf(text).until, JSON.stringify(supersedes))
-  for (const target of supersedes)
-    archive(db, target)
-  archiveSpentDecisions(db, reads)
+function recordedBefore(decisions: Pick<DecisionRepository, 'recordedByTheOwner'>, decisionId: number, eventId: number): boolean {
+  return decisions.recordedByTheOwner({ before: eventId, mentions: `"decision_id":${decisionId}` }).flatMap(recordedDecisionOf).some(decision => decision.decisionId === decisionId)
 }
 
-function importedOf(entry: unknown): InForceDecision {
+function foldDecisionRecorded(decisions: DecisionRepository, event: StoredEvent): void {
+  const actor = decisions.actorOf(event.id)
+  if (actor !== OWNER)
+    reject(`${DECISION_RECORDED} is the owner's, not ${actor}'s`)
+  const { decisionId, text, cards, supersedes, release, standing } = recordedWordsOf(payloadOf(event))
+  if (decisions.holds(decisionId) || recordedBefore(decisions, decisionId, event.id))
+    reject(`D-${decisionId} is already recorded`)
+  decisions.insert({ decisionId, text, cards, source: OWNER, eventId: event.id, until: termOf(text).until, supersedes, release, standing })
+  for (const target of supersedes)
+    decisions.remove(target)
+}
+
+function supersededBefore(decisions: Pick<DecisionRepository, 'recordedByTheOwner'>, eventId: number): number[] {
+  return firstEventOfEachDecision(decisions.recordedByTheOwner({ before: eventId }).flatMap(recordedDecisionOf)).flatMap(decision => decision.supersedes)
+}
+
+function importedOf(entry: unknown): ScopedDecision {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry))
     reject('a decision is not an object')
   const fields = entry as Record<string, unknown>
@@ -158,79 +120,67 @@ function importedOf(entry: unknown): InForceDecision {
   }
 }
 
-function sameDecision(held: InForceDecision | undefined, imported: InForceDecision): boolean {
+function sameDecision(held: ScopedDecision | undefined, imported: ScopedDecision): boolean {
   return held !== undefined && held.text === imported.text && JSON.stringify(held.cards) === JSON.stringify(imported.cards)
 }
 
-const SUPERSEDED = `SELECT named.value AS decision_id FROM decisions, json_each(coalesce(decisions.supersedes, '[]')) AS named`
-
-function retiredByTheBus(db: DatabaseSync, reads: DecisionEventReads): Set<number> {
-  const superseded = (db.prepare(SUPERSEDED).all() as { decision_id: number }[]).map(row => row.decision_id)
-  const expired = reads.expiredDecisionIds(db)
-  return new Set([...superseded, ...expired].map(Number))
-}
-
-function foldDecisionsImported(db: DatabaseSync, event: StoredEvent, reads: DecisionEventReads): void {
-  const actor = reads.actorOf(db, event.id)
-  if (actor !== NETWATCH)
-    reject(`${DECISIONS_IMPORTED} is ${NETWATCH}'s, not ${actor}'s`)
-  if (reads.projectedBefore(db, event.id))
+function foldDecisionsImported(decisions: DecisionRepository, event: StoredEvent): void {
+  const actor = decisions.actorOf(event.id)
+  if (actor !== decisions.netwatch)
+    reject(`${DECISIONS_IMPORTED} is ${decisions.netwatch}'s, not ${actor}'s`)
+  if (decisions.projectedBefore(event.id))
     return
   const listed = payloadOf(event).decisions
   const imported = Array.isArray(listed) ? listed.map(importedOf) : reject('decisions is not a list')
   if (new Set(imported.map(decision => decision.decisionId)).size !== imported.length)
     reject('a decision_id is listed twice')
-  const held = new Map(inForceDecisions(db).map(decision => [decision.decisionId, decision]))
+  const held = new Map(inForceDecisions(decisions).map(decision => [decision.decisionId, decision]))
   const kept = new Set(imported.filter(decision => sameDecision(held.get(decision.decisionId), decision)).map(decision => decision.decisionId))
-  const retired = retiredByTheBus(db, reads)
+  const retired = new Set([...supersededBefore(decisions, event.id), ...decisions.expiredNumbers(event.id)])
   for (const decisionId of held.keys()) {
     if (!kept.has(decisionId))
-      archive(db, decisionId)
+      decisions.remove(decisionId)
   }
-  for (const decision of imported.filter(entry => !kept.has(entry.decisionId) && !retired.has(entry.decisionId))) {
-    db.prepare(`
-      INSERT INTO decisions (decision_id, text, scope, source, event_id, until, state) VALUES (?, ?, ?, ?, ?, ?, '${DECISION_IN_FORCE}')
-      ON CONFLICT (decision_id) DO UPDATE SET text = excluded.text, scope = excluded.scope, source = excluded.source, event_id = excluded.event_id, until = excluded.until, state = excluded.state
-    `).run(decision.decisionId, decision.text, JSON.stringify(decision.cards), DECISIONS_FILE, event.id, termOf(decision.text).until)
-  }
-  archiveSpentDecisions(db, reads)
+  for (const { decisionId, text, cards } of imported.filter(entry => !kept.has(entry.decisionId) && !retired.has(entry.decisionId)))
+    decisions.putInForce({ decisionId, text, cards, source: DECISIONS_FILE, eventId: event.id, until: termOf(text).until })
 }
 
-function foldDecisionExpired(db: DatabaseSync, event: StoredEvent, reads: DecisionEventReads): void {
-  const actor = reads.actorOf(db, event.id)
-  if (actor !== NETWATCH)
-    reject(`${DECISION_EXPIRED} is ${NETWATCH}'s, not ${actor}'s`)
-  const decisionId = payloadOf(event).decision_id
+function foldDecisionExpired(decisions: DecisionRepository, event: StoredEvent): void {
+  const actor = decisions.actorOf(event.id)
+  const { decision_id: decisionId, reason } = payloadOf(event)
+  const writer = reason === DROPPED_BY_THE_OWNER ? OWNER : decisions.netwatch
+  if (actor !== writer)
+    reject(`${DECISION_EXPIRED} is ${writer}'s, not ${actor}'s`)
   if (!isPositiveInteger(decisionId))
     reject('decision_id is not a positive integer')
-  archive(db, decisionId)
+  decisions.remove(decisionId)
 }
 
-export function inForceDecisions(db: DatabaseSync): InForceDecision[] {
-  return inForceRows(db).map(({ decisionId, text, cards }) => ({ decisionId, text, cards }))
+export function inForceDecisions(decisions: Pick<DecisionReads, 'inForce'>): ScopedDecision[] {
+  return decisions.inForce().map(({ decisionId, text, cards }) => ({ decisionId, text, cards }))
 }
 
-export function currentDecisions(db: DatabaseSync): Reading<InForceDecision[]> {
-  return readCurrent(db, [DECISIONS], () => inForceDecisions(db))
+function termHasPassed(row: InForceRow, now: Date): boolean {
+  const until = row.until ?? termOf(row.text).until
+  return until !== null && Date.parse(until) <= now.getTime()
 }
 
-export function expireDecisions(db: DatabaseSync, now: Date): void {
-  const inForce = db.prepare(`SELECT decision_id, text, until FROM decisions WHERE state = '${DECISION_IN_FORCE}'`).all() as { decision_id: number, text: string, until: string | null }[]
-  for (const row of inForce) {
-    const until = row.until ?? termOf(row.text).until
-    if (until !== null && Date.parse(until) <= now.getTime()) {
-      const decisionId = Number(row.decision_id)
-      appendEvent(db, { ts: now.toISOString(), type: DECISION_EXPIRED, actor: NETWATCH, cardId: null, pr: null, head: null, dedupeKey: `${DECISION_EXPIRED}:${decisionId}:${until}`, payload: { decision_id: decisionId, until } satisfies EventPayload<typeof DECISION_EXPIRED>, legacy: false })
-    }
+export function expireDecisions(decisions: Pick<DecisionRepository, 'inForce' | 'expire' | 'closedReleases' | 'cardStates' | 'cardEnded'>, now: Date): void {
+  const rows = decisions.inForce()
+  const released = new Set(rows.some(row => row.release !== undefined) ? decisions.closedReleases() : [])
+  const spent = spentByTheirCards(decisions, rows)
+  const endOf = (row: InForceRow): DecisionEnd | null => {
+    if (termHasPassed(row, now))
+      return 'until'
+    if (row.release !== undefined && released.has(row.release))
+      return 'release'
+    return spent.has(row.decisionId) ? 'cards' : null
   }
-}
-
-export function busProjectsDecisions(db: DatabaseSync, reads: DecisionEventReads): boolean {
-  return reads.projectedBefore(db)
-}
-
-export function startProjectingDecisions(db: DatabaseSync, now: Date): void {
-  appendEvent(db, { ts: now.toISOString(), type: DECISIONS_PROJECTED, actor: NETWATCH, cardId: null, pr: null, head: null, dedupeKey: DECISIONS_PROJECTED, payload: {}, legacy: false })
+  for (const row of rows) {
+    const end = endOf(row)
+    if (end !== null)
+      decisions.expire(now.toISOString(), row.decisionId, end)
+  }
 }
 
 function recordedDecisionOf(event: StoredEvent): RecordedDecision[] {
@@ -254,82 +204,38 @@ function firstEventOfEachDecision(decisions: RecordedDecision[]): RecordedDecisi
   })
 }
 
-export function decisionHistory(db: DatabaseSync, reads: DecisionEventReads): RecordedDecision[] {
-  return firstEventOfEachDecision(reads.recordedByTheOwner(db).flatMap(recordedDecisionOf))
+export function decisionHistory(decisions: Pick<DecisionRepository, 'recordedByTheOwner'>): RecordedDecision[] {
+  return firstEventOfEachDecision(decisions.recordedByTheOwner().flatMap(recordedDecisionOf))
 }
 
-export function recordedNumbers(db: DatabaseSync, reads: DecisionEventReads): number[] {
-  const inTheTable = (db.prepare('SELECT decision_id FROM decisions').all() as { decision_id: number }[]).map(row => Number(row.decision_id))
-  return [...new Set([...inTheTable, ...decisionHistory(db, reads).map(decision => decision.decisionId)])]
+export function recordedNumbers(decisions: Pick<DecisionRepository, 'numbers' | 'recordedByTheOwner' | 'importedNumbers'>): number[] {
+  return [...new Set([...decisions.numbers(), ...decisionHistory(decisions).map(decision => decision.decisionId), ...decisions.importedNumbers().filter(isPositiveInteger)])]
 }
 
-const DECISION_ROWS = 'SELECT decision_id, text, scope, until, state, source, supersedes, event_id FROM decisions ORDER BY decision_id'
-
-interface DecisionTableRow {
-  decision_id: number
-  text: string
-  scope: string | null
-  until: string | null
-  state: string
-  source: string
-  supersedes: string | null
-  event_id: number
-  ts: string
-}
-
-export function decisionRecordedAfter(db: DatabaseSync, decisionId: number, eventId: number): boolean {
-  return db.prepare('SELECT 1 FROM decisions WHERE decision_id = ? AND event_id > ?').get(decisionId, eventId) !== undefined
-}
-
-export function decisionRows(db: DatabaseSync, reads: DecisionEventReads): DecisionRow[] {
-  const ownDate = new Map(decisionHistory(db, reads).map(decision => [decision.decisionId, decision.recordedAt]))
-  const stored = db.prepare(DECISION_ROWS).all() as Omit<DecisionTableRow, 'ts'>[]
-  const tsOf = reads.tsOf(db, stored.map(row => Number(row.event_id)))
-  const rows = stored.flatMap((row) => {
-    const ts = tsOf.get(Number(row.event_id))
-    return ts === undefined ? [] : [{ ...row, ts }]
-  })
-  const successor = new Map<number, number>()
-  for (const row of rows) {
-    for (const target of JSON.parse(row.supersedes ?? '[]') as number[])
-      successor.set(target, Number(row.decision_id))
-  }
-  return rows.map(row => ({
-    number: Number(row.decision_id),
+export function decisionRows(decisions: Pick<DecisionRepository, 'rows' | 'recordedByTheOwner'>): DecisionRow[] {
+  const ownDate = new Map(decisionHistory(decisions).map(decision => [decision.decisionId, decision.recordedAt]))
+  return decisions.rows().map(row => ({
+    number: row.decisionId,
     text: row.text,
-    cards: JSON.parse(row.scope ?? '[]') as number[],
+    cards: row.cards,
+    release: row.release,
+    standing: row.standing,
     until: row.until,
-    inForce: row.state === DECISION_IN_FORCE,
     written: row.source === OWNER,
-    recordedAt: ownDate.get(Number(row.decision_id)) ?? row.ts,
-    supersededBy: successor.get(Number(row.decision_id)) ?? null,
+    recordedAt: ownDate.get(row.decisionId) ?? row.ts,
   }))
 }
 
-export function decisionFolds(reads: DecisionEventReads): Record<string, Fold> {
-  return {
-    [DECISION_RECORDED]: (db, event) => foldDecisionRecorded(db, event, reads),
-    [DECISIONS_IMPORTED]: (db, event) => foldDecisionsImported(db, event, reads),
-    [DECISION_EXPIRED]: (db, event) => foldDecisionExpired(db, event, reads),
-  }
-}
-
-interface InForceRow {
-  decisionId: number
-  text: string
-  cards: number[]
-  source: string | undefined
-}
-
-function inForceRows(db: DatabaseSync): InForceRow[] {
-  return (db.prepare('SELECT * FROM decisions WHERE state = ? ORDER BY decision_id').all(DECISION_IN_FORCE) as { decision_id: number, text: string, scope: string | null, source?: string }[])
-    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: JSON.parse(row.scope ?? '[]') as number[], source: row.source }))
+export const DECISION_FOLDS: Readonly<Record<string, (decisions: DecisionRepository, event: StoredEvent) => void>> = {
+  [DECISION_RECORDED]: foldDecisionRecorded,
+  [DECISIONS_IMPORTED]: foldDecisionsImported,
+  [DECISION_EXPIRED]: foldDecisionExpired,
 }
 
 export class BusDecisions implements DecisionsPort {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly decisions: Pick<DecisionReads, 'inForce'>) {}
 
   inForce(): readonly OwnerWords[] {
-    return inForceRows(this.db).map(row => ({ decisionId: row.decisionId, words: withoutSource(row.text), cards: row.cards, written: row.source === OWNER }))
+    return this.decisions.inForce().map(row => ({ decisionId: row.decisionId, words: withoutSource(row.text), cards: row.cards, written: row.source === OWNER }))
   }
 }

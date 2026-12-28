@@ -5,8 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../core/session-marks.js'
+import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
+import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../core/layout/session-marks.js'
 import { OWNER_CHANNEL_HOME, OWNER_ITSELF, ownerIdentityRefusal } from '../../owner/channel.js'
 import { invokerOf, REFUSED_EXIT, runOwnerSay } from '../../owner/say.js'
 import { SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
@@ -19,7 +19,7 @@ const SESSION_MARKS = [SESSION_VARIABLE, CARD_VARIABLE, WINDOW_VARIABLE, LOOP_PI
 const ENTRY_POINTS: Record<string, { file: string, args: string[] }> = {
   'owner:say': { file: 'scripts/owner/say.ts', args: [RELAYED] },
   'owner:answer': { file: 'scripts/owner/answer.ts', args: ['#2395', RELAYED] },
-  'decisions:add': { file: 'scripts/policy/decisions/add.ts', args: [`[owner] ${RELAYED}`] },
+  'decisions:add': { file: 'scripts/cli/decisions-add-root.ts', args: [`[owner] ${RELAYED}`] },
 }
 
 const SESSIONS: Record<string, { env: NodeJS.ProcessEnv, session: string | null, invoker: Invoker }> = {

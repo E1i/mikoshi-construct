@@ -5,5 +5,10 @@
     "scripts/nodes/update/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/update/update-worker.ts",
+    "scripts/nodes/update/update-executor.ts",
+    "scripts/nodes/update/update-candidates.ts"
+  ]
 }

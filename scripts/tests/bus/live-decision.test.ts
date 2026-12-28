@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { decisionCommand } from '../../policy/decisions/decisions.js'
-import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { detectionCommand } from '../../supervisor/supervisor.js'
+import { allowLiveCommand, allowLiveCommandsEverPrinted, liveDecisionOf } from '../../policy/live-decision.js'
+import { detectionCommand } from '../../supervisor/supervisor-process.js'
 import { liveWorkers } from '../../supervisor/workers.js'
 
 const roots: string[] = []
@@ -30,7 +30,7 @@ describe('live decision', () => {
     const result = detectionCommand(dir, 'merge', true, [])
     expect(result.exitCode).toBe(1)
     expect(result.stderr.join('\n')).toContain('merge')
-    expect(result.stderr.join('\n')).toContain('pnpm decisions:add "[owner] allow-live merge"')
+    expect(result.stderr.join('\n')).toContain('construct-answer decide --standing "allow-live merge"')
     expect(liveWorkers(dir)).toEqual([])
   })
 
@@ -55,10 +55,18 @@ describe('live decision', () => {
   })
 })
 
-describe('the decisions:add command the owner is handed', () => {
+describe('the decision command the owner is handed', () => {
   it('names each card before the owner\'s words, and allow-live names none', () => {
-    expect(decisionCommand('разрешить понижение свидетеля #7 W1', [7])).toBe('pnpm decisions:add --card #7 "[owner] разрешить понижение свидетеля #7 W1"')
-    expect(decisionCommand('one rule', [3, 4])).toBe('pnpm decisions:add --card #3 --card #4 "[owner] one rule"')
-    expect(allowLiveCommand('merge')).toBe('pnpm decisions:add "[owner] allow-live merge"')
+    expect(decisionCommand('разрешить понижение свидетеля #7 W1', [7])).toBe('construct-answer decide #7 "разрешить понижение свидетеля #7 W1"')
+    expect(decisionCommand('one rule', [3, 4])).toBe('construct-answer decide #3 "one rule" && construct-answer decide #4 "one rule"')
+    expect(allowLiveCommand('merge')).toBe('construct-answer decide --standing "allow-live merge"')
+  })
+
+  it('a wait opened with any form of the allow-live command ever printed is still answered by the decision', () => {
+    expect(allowLiveCommandsEverPrinted('merge')).toEqual([
+      'construct-answer decide --standing "allow-live merge"',
+      'construct-answer decide "allow-live merge"',
+      'pnpm decisions:add "[owner] allow-live merge"',
+    ])
   })
 })

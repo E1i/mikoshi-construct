@@ -1,33 +1,37 @@
-import type { Lease } from '../../core/lease.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CLOSED_CARD } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
-import { failTask, leaseNext } from '../../core/lease.js'
-import { prClosed } from '../../core/observations.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { CLOSED_CARD } from '../../core/card/card-automaton.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SESSION_HEARTBEAT, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { closedPrOf } from '../../ports/snapshot.js'
-import { busProjections, cardBusOfTheBus, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
+import { requestOf, TAKEOVER_AFTER_MINUTES } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent, failTask, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { cardBodyShaOfCard, closedPrEvent } = WINDOW_REQUEST_BUS
 
 const CARD = 905
 const PR_OF_THE_CARD = CARD - 100
@@ -79,6 +83,10 @@ function stopped(made: MergeBench, reason: string, dedupe = 'first'): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:${dedupe}`, payload: { reason, detail: `a question on card #${CARD}` }, legacy: false })
 }
 
+function sessionSign(made: MergeBench, type: typeof CARD_CONTINUED | typeof SESSION_HEARTBEAT): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${CARD}`, payload: { session: 'card-session-1' }, legacy: false })
+}
+
 function sessionEnded(made: MergeBench): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_SESSION_ENDED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${CARD}`, payload: { session: 'card-session-1', pgid: 1, stopped: false, detail: 'ended' }, legacy: false })
 }
@@ -95,8 +103,8 @@ function ownerStoppedCard(): Card {
 }
 
 function request(made: MergeBench, argv: string[]): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run()[0]!
 }
 
 function takeover(made: MergeBench): RequestOutcome {
@@ -133,12 +141,13 @@ function answerExecutor({ made, trees }: Card): AnswerExecutor {
     remoteHead: () => head,
     spawn: async (_run: AnswerRun) => 0,
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       head = sha('e')
     },
     pending: () => [TOUCHED],
   })
-  return new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
+  return new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
 }
 
 describe('a window takeover of a card the bus has no route for', () => {
@@ -151,7 +160,7 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(eventsOf(made.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ reason: REASON, ground: expect.stringContaining('owner stop') as unknown })])
     const actors = made.db.prepare(`SELECT actor FROM events WHERE type IN ('${CARD_HELD}', '${CARD_TAKEOVER}')`).all() as { actor: string }[]
     expect(actors.map(row => row.actor)).toEqual(['worker:window:window-1', 'worker:window:window-1'])
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
+    expect(ownerHoldOf(answerPullReadsOf(made.db), cardBusOnTheFake(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
   })
 
   it('takeover refused while the bus has a route: a live answer task', () => {
@@ -161,7 +170,7 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('the answer task') as unknown })
 
     expect(heldOrTakenOver(made)).toEqual([])
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBeNull()
+    expect(ownerHoldOf(answerPullReadsOf(made.db), cardBusOnTheFake(made.db), CARD)).toBeNull()
   })
 
   it('takeover refused while the bus has a route: an open pull request in review', () => {
@@ -188,7 +197,7 @@ describe('a window takeover of a card the bus has no route for', () => {
     prOpened(made)
     made.gitHub.open({ number: PR_OF_THE_CARD, required: 'failure', failed: ['required'] })
     made.tick()
-    failTask(made.db, cardTransitions(), made.clock.now().toISOString(), leaseAnswer(made), { reason: 'held_for_owner', withdraw: true }, SILENT_MS)
+    failTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), leaseAnswer(made), { reason: 'held_for_owner', withdraw: true }, SILENT_MS)
     expect(answerStatesOf(made)).toEqual(['withdrawn'])
 
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
@@ -221,14 +230,14 @@ describe('a window takeover of a card the bus has no route for', () => {
 
     expect(request(made, ['release', '--card', String(CARD)])).toMatchObject({ kind: 'done', detail: expect.stringContaining('queued again') as unknown })
     expect(eventsOf(made.db, CARD_RELEASED)).toHaveLength(1)
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBeNull()
+    expect(ownerHoldOf(answerPullReadsOf(made.db), cardBusOnTheFake(made.db), CARD)).toBeNull()
     await expect(answerExecutor(card).answer(leaseAnswer(made))).resolves.toMatchObject({ kind: 'answered' })
   })
 
   it('a takeover release leaves an answer withdrawn before the takeover opened withdrawn', () => {
     const { made } = agentStoppedCard()
     made.tick()
-    failTask(made.db, cardTransitions(), made.clock.now().toISOString(), leaseAnswer(made), { reason: 'held_for_owner', withdraw: true }, SILENT_MS)
+    failTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), leaseAnswer(made), { reason: 'held_for_owner', withdraw: true }, SILENT_MS)
     made.clock.advance(TAKEOVER_AFTER_MINUTES * MINUTE)
     expect(takeover(made)).toMatchObject({ kind: 'done' })
 
@@ -242,7 +251,7 @@ describe('a window takeover of a card the bus has no route for', () => {
     made.clock.advance(TAKEOVER_AFTER_MINUTES * MINUTE)
     expect(takeover(made)).toMatchObject({ kind: 'done' })
     made.tick()
-    failTask(made.db, cardTransitions(), made.clock.now().toISOString(), leaseAnswer(made), { reason: 'nothing_to_answer', withdraw: true }, SILENT_MS)
+    failTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), leaseAnswer(made), { reason: 'nothing_to_answer', withdraw: true }, SILENT_MS)
 
     expect(request(made, ['release', '--card', String(CARD)]).detail).not.toContain('queued again')
 
@@ -265,7 +274,7 @@ describe('a window takeover of a card the bus has no route for', () => {
 
   it('a stop that needs a task waits the named minutes, measured from the last move of the card', () => {
     const { made } = startedCard()
-    stopped(made, 'fault')
+    stopped(made, QUESTION_AGENT)
     made.clock.advance((TAKEOVER_AFTER_MINUTES - 1) * MINUTE)
 
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
@@ -281,10 +290,48 @@ describe('a window takeover of a card the bus has no route for', () => {
     const started = Number((made.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
     made.db.prepare(`INSERT INTO tasks (task_key, queue, card_id, state, event_id) VALUES (?, 'launch', ?, 'done', ?)`).run(`launch:${CARD}:old`, CARD, started)
     made.clock.advance(TAKEOVER_AFTER_MINUTES * MINUTE)
-    stopped(made, 'fault')
+    stopped(made, QUESTION_AGENT)
     made.clock.advance((TAKEOVER_AFTER_MINUTES - 1) * MINUTE)
 
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
+  it('a card stopped on a fault with no live session and no leased task is taken over at once', () => {
+    const { made } = startedCard()
+    sessionSign(made, SESSION_HEARTBEAT)
+    stopped(made, 'fault')
+    const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
+
+    expect(takeover(made)).toMatchObject({ kind: 'done' })
+    expect(eventsOf(made.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ ground: `the fault stop ${stop} is its latest turn and no session of the card is live after it` })])
+  })
+
+  it('a card stopped on a fault with a live session is refused a takeover inside the minutes', () => {
+    const { made } = startedCard()
+    stopped(made, 'fault')
+    sessionSign(made, SESSION_HEARTBEAT)
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
+  it('a card stopped on a fault and continued after it is refused a takeover', () => {
+    const { made } = startedCard()
+    stopped(made, 'fault')
+    sessionSign(made, CARD_CONTINUED)
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused' })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
+  it('a card stopped on a fault with a leased task is refused a takeover', () => {
+    const { made } = startedCard()
+    stopped(made, 'fault')
+    queueTask(made.db, made.clock.now().toISOString(), { queue: 'answer', cardId: CARD, stop: 1 })
+    leaseAnswer(made)
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('is leased') as unknown })
     expect(heldOrTakenOver(made)).toEqual([])
   })
 
@@ -387,9 +434,9 @@ describe('a close-delivered request answered end to end by the bus', () => {
   }
 
   function deliveredBy(made: MergeBench): RequestOutcome {
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])!)
-    const outcome = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, path.join(tmpdir(), 'unused-owner-channel'), () => null, tmpdir(), made.gitHub.client, windowRequestBus()).run()[0]!
-    reduce(made.db, 'pending', busProjections())
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])!)
+    const outcome = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS, path.join(tmpdir(), 'unused-owner-channel'), () => null, tmpdir(), made.gitHub.client).run()[0]!
+    reduce(made.db, 'pending', projectionsOnTheFake())
     return outcome
   }
 
@@ -444,7 +491,7 @@ describe('a close-delivered request answered end to end by the bus', () => {
     const made = unobservedCard('merged')
     deliveredBy(made)
 
-    const observedByNetwatch = prClosed(made.clock.now().toISOString(), closedPrOf(made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Parameters<typeof closedPrOf>[0]))
+    const observedByNetwatch = closedPrEvent(made.db, made.clock.now().toISOString(), closedPrOf(made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Parameters<typeof closedPrOf>[0]))
     expect(appendEvent(made.db, observedByNetwatch)).toBe(false)
     expect(eventsOf(made.db, PR_CLOSED)).toHaveLength(1)
   })
@@ -618,7 +665,7 @@ describe('an amend against a decision on an admitted card', () => {
     const made = redCardOnTheAdmittedBody()
     expect(liveAnswers(made)).toEqual([expect.stringMatching(new RegExp(`:card-body-${ADMITTED_BODY}$`))])
 
-    recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 905, text: 'keep the body as admitted', cards: [CARD] })
+    recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 905, text: 'keep the body as admitted', cards: [CARD] }, DECISION_EVENT_READS)
     made.tick()
     expect(cardBodyShaOfCard(made.db, CARD)).toBe(ADMITTED_BODY)
 

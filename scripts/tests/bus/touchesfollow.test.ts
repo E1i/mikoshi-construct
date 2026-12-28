@@ -1,4 +1,4 @@
-import type { AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { AnswerRequest } from '../../nodes/answer/answerer-contract.js'
 import type { TreeCard, TreePrPorts } from '../../nodes/launch/tree-pr.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,10 +8,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runsLine, TestCoverage } from '../../../src/card/covering-tests.js'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { riskOf } from '../../../src/card/risk.js'
-import { TOUCHES_FOLLOWED } from '../../core/events.js'
-import { AnswerOutsideTouches, claudeAnswerer, followedEvent } from '../../nodes/answer/answerer.js'
-import { runTreePr } from '../../nodes/launch/tree-pr-cli.js'
-import { touchesFollowed, treePr } from '../../nodes/launch/tree-pr.js'
+import { TOUCHES_FOLLOWED } from '../../core/events/events.js'
+import { AnswerOutsideTouches, followedEvent } from '../../nodes/answer/answer-tree-scope.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { runTreePr } from '../../nodes/launch/tree-pr-process.js'
+import { touchesFollowed } from '../../nodes/launch/tree-pr-widening.js'
+import { treePr } from '../../nodes/launch/tree-pr.js'
 import { followsTouches, neverFollows, pathsOutside, rootCopyOf } from '../../policy/touch-scope.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ranTheGreenGate } from './gate-stream.js'
@@ -124,6 +126,7 @@ function answerChanging(changed: string[], touches: string[], answerCase: Answer
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: (card) => {
       if (answerCase.pushFails === true)
         throw new Error('the push was rejected')
@@ -313,7 +316,7 @@ describe('a composition record follows the code it describes', () => {
     const bodies: string[] = []
     const worktree = shiftTree({ [INTAKE_RECORD]: CHANGED_RECORD, [INTAKE_DOC]: 'the changed flow\n' })
 
-    expect(treePr(shiftPorts(bodies), SHIFT_CARD, worktree, null)).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [INTAKE_RECORD, INTAKE_DOC] }] })
+    expect(treePr(shiftPorts(bodies), SHIFT_CARD, worktree, null)).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [INTAKE_RECORD] }] })
     expect(bodies).toEqual([])
     expect(followsTouches(INTAKE_RECORD, INTAKE_REACH)).toBe(true)
     expect(followsTouches(INTAKE_DOC, INTAKE_REACH)).toBe(true)
@@ -360,13 +363,13 @@ describe('a registry test in an application layout follows the touches only by i
     expect(bodies[0]).toContain(`Touches followed: ${REGISTRY_TEST}`)
   })
 
-  it('does not follow an app test helper that is no test file', () => {
+  it('does not follow an app test helper that is no test file, and widens it by name', () => {
     const bodies: string[] = []
     const helper = 'apps/api/tests/storage/helper.ts'
     const worktree = shiftTree({ [SCHEMA]: 'export const MIGRATIONS = []\n', [helper]: 'export const about = 1\n' })
 
-    expect(treePr(shiftPorts(bodies), SCHEMA_CARD, worktree, null)).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [helper] }] })
-    expect(bodies).toEqual([])
+    expect(treePr(shiftPorts(bodies), SCHEMA_CARD, worktree, null)).toEqual({ kind: 'pr', number: String(OPENED_PR), followed: [], widened: [helper] })
+    expect(bodies[0]).toContain(`- widened \`${helper}\` — `)
   })
 })
 

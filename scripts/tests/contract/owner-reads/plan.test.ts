@@ -12,7 +12,7 @@ describe('the plan domain takes the pull requests of a card from its caller', ()
   it('card-chain takes the pull requests of the card from its caller and imports no file of pr', () => {
     const source = readFileSync(path.join(REPO_ROOT, CARD_CHAIN), 'utf8')
     const imported = [...source.matchAll(RELATIVE_IMPORT)].map(([, specifier]) => path.posix.join(path.posix.dirname(CARD_CHAIN), specifier!).replace(/\.js$/, '.ts'))
-    expect(imported.length).toBeGreaterThan(0)
+    expect(source).toMatch(/export function cardChain\([^)]*\bprs: readonly number\[\]/)
     expect(imported.filter(file => MODULE_FILES.pr!.includes(file))).toEqual([])
   })
 })

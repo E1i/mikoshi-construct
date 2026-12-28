@@ -1,34 +1,35 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusCatalog } from '../../ci/card-runs.js'
-import type { Lease } from '../../core/lease.js'
+import type { BusEventDraft, BusLease } from '../../core/ports/bus-contract.js'
+import type { ReviewReader, ReviewReadings } from '../../core/repositories/review-repository.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
-import type { Backoff } from '../../ports/git.js'
+import type { Backoff, GitCommand } from '../../ports/git.js'
+import type { reviewCandidates } from '../../supervisor/derive-queues.js'
 import type { CardDiffSource } from './carried-verdict.js'
-import type { CardScope, DepthSources, ReviewPlanner } from './review-depth.js'
+import type { CardScope, DepthSources, ReviewedTask, ReviewPlanner, VisualSources } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
-import type { UnstartedTail, UnstartedTails } from './tail-card.js'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
+import { geometryWitnessOf } from '../../../src/card/visual-only.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { CAPABILITIES, declaredCapabilities } from '../../ci/sandbox-failing.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, MERGE_DONE, PR_OPENED, SCOPE_WIDENED, WITNESS_RECORDED } from '../../core/events.js'
-import { reviewInputOfKey } from '../../core/identifiers.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { SCOPE_WIDENED } from '../../core/events/events.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
-import { ANY, BusRead } from '../../ports/bus-read.js'
-import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
-import { planReview } from './review-depth.js'
-import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
+import { retriedGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
+import { diskPredictionJournal } from '../../ports/prediction-journal.js'
+import { CONCEPT_WIDENING_REASON } from '../launch/tree-pr-widening.js'
+import { gitVisualSources, planReview } from './review-depth.js'
 
 const MAIN = 'origin/main'
 
-export type GitRun = (repo: string, args: string[]) => string
+export type ReviewTask = ReturnType<typeof reviewCandidates>[number]
 
-function fetchPr(run: GitRun, repo: string, pr: number, backoff: Backoff): void {
+export type Lease = BusLease<ReviewTask['queue']>
+
+function fetchPr(run: GitCommand, repo: string, pr: number, backoff: Backoff): void {
   syncThroughPort(run, repo, ['fetch', '--quiet', 'origin', 'main', `pull/${pr}/head`], backoff)
 }
 
@@ -36,27 +37,14 @@ export type WidenedReader = (cardId: number) => string[]
 
 export const NOTHING_WIDENED: WidenedReader = () => []
 
-function pathsOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((file): file is string => typeof file === 'string') : []
-}
-
-function latestAdmissionWithBody(read: BusRead): number | null {
-  const admissions = read.slice(CARD_ADMITTED, ['text', 'textSha'])
-  const withBody = admissions.filter(({ fields }) => typeof fields.text === 'string' && typeof fields.textSha === 'string')
-  return withBody.at(-1)?.id ?? null
-}
-
-export function widenedOnTheLatestAdmission(db: DatabaseSync, cardId: number): string[] {
-  const read = new BusRead(db).where({ card: cardId })
-  const admission = latestAdmissionWithBody(read)
-  if (admission === null)
+export function widenedByTheReview(reviews: Pick<ReviewReadings, 'latestAdmissionWithBody'>, ts: string, { cardId, pr, head, actor }: ReviewedTask, paths: readonly string[]): BusEventDraft[] {
+  const admission = reviews.latestAdmissionWithBody(cardId)
+  if (admission === null || paths.length === 0)
     return []
-  return read.slice(SCOPE_WIDENED, ['paths', 'admission']).filter(event => event.fields.admission === admission).flatMap(event => pathsOf(event.fields.paths))
+  return [{ ts, type: SCOPE_WIDENED, actor, cardId, pr, head, dedupeKey: `${SCOPE_WIDENED}:review:${pr}:${head}:${admission}`, payload: { paths: [...paths], admission, detail: CONCEPT_WIDENING_REASON }, legacy: false }]
 }
 
 const [, PROCESS_TABLE] = CAPABILITIES
-
-const WITNESS_GREEN = 'green'
 
 const WITNESSES_LINE = 'witnesses: '
 
@@ -79,26 +67,18 @@ function cardWitnesses(card: string | null): ProvenWitness[] {
   }
 }
 
-function witnessGreenOnHead(db: DatabaseSync, lease: Lease): boolean {
-  if (lease.head === null)
-    return false
-  const latest = new BusRead(db).where({ card: lease.cardId }).slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === lease.head).at(-1)
-  if (latest?.fields.verdict !== WITNESS_GREEN)
-    return false
-  const cardBody = reviewInputOfKey(lease.taskKey)?.cardBody ?? null
-  return cardBody === null || latest.fields.cardBody === cardBody
-}
+type GreenWitnesses = Pick<ReviewReadings, 'witnessGreenOnHead'>
 
 export type TestSource = (head: string, file: string) => string | null
 
-export function gitCardDiff(repo: string, run: GitRun = git): CardDiffSource {
+export function gitCardDiff(repo: string, run: GitCommand = git): CardDiffSource {
   return (head) => {
     const base = run(repo, ['merge-base', MAIN, head]).trim()
     return createHash('sha256').update(run(repo, ['diff', '--no-renames', '--raw', '--no-abbrev', '-z', base, head])).digest('hex')
   }
 }
 
-export function gitTestSource(repo: string, run: GitRun = git): TestSource {
+export function gitTestSource(repo: string, run: GitCommand = git): TestSource {
   return (head, file) => {
     try {
       return run(repo, ['show', `${head}:${file}`])
@@ -200,29 +180,32 @@ function declaresProcessTable(witness: ProvenWitness, head: string, source: Test
   return declaredCapabilities(witness.test).includes(PROCESS_TABLE) || namedTestsDeclare(witness, head, source)
 }
 
-export function provenWitnesses(db: DatabaseSync, lease: Lease, card: string | null, source: TestSource): ProvenWitness[] {
+export function provenWitnesses(reviews: GreenWitnesses, lease: BusLease, card: string | null, source: TestSource): ProvenWitness[] {
   const witnesses = cardWitnesses(card)
-  if (witnesses.length === 0 || lease.head === null || !witnessGreenOnHead(db, lease))
+  if (witnesses.length === 0 || lease.head === null || !reviews.witnessGreenOnHead(lease))
     return []
   const { head } = lease
   return witnesses.filter(witness => declaresProcessTable(witness, head, source))
 }
 
-export function busWidenedPaths(busPath: string): WidenedReader {
-  return (cardId) => {
-    if (!existsSync(busPath))
-      return []
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-    try {
-      return widenedOnTheLatestAdmission(db, cardId)
-    }
-    finally {
-      db.close()
-    }
-  }
+export function busWidenedPaths(read: ReviewReader): WidenedReader {
+  return cardId => read<string[]>([], reviews => reviews.widenedOnTheLatestAdmission(cardId))
 }
 
-function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: number, catalog: () => BusCatalog): CardScope | null {
+export type CatalogReader = () => BusCatalog
+
+export type CatalogBus = Parameters<typeof checkCatalogsOf>[0]
+
+export function catalogOfTheBus(bus: CatalogBus): CatalogReader {
+  const catalogs = checkCatalogsOf(bus)
+  return () => busCheckCatalog(catalogs)
+}
+
+export function gitChangedFiles(repo: string, run: GitCommand = git): DepthSources['changed'] {
+  return (from, to) => run(repo, ['diff', '--no-renames', '--name-only', '-z', from, to]).split('\0').filter(file => file !== '')
+}
+
+function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: number, catalog: CatalogReader): CardScope | null {
   const text = bodyOf(cardId)
   if (text === null)
     return null
@@ -234,45 +217,31 @@ function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: num
   return { touches, creates: createdPaths(parsed.parked.creates), ...cardReadingOf(touches, runsOf(body), layerMasksOf(body), catalog()) }
 }
 
-export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, catalog: () => BusCatalog = busCheckCatalog, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
+export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, run: GitCommand = git, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
   return {
     base: head => run(repo, ['merge-base', MAIN, head]).trim(),
-    changed: (from, to) => run(repo, ['diff', '--no-renames', '--name-only', '-z', from, to]).split('\0').filter(file => file !== ''),
+    changed: gitChangedFiles(repo, run),
     predict: (task, base, head) => {
-      const { line, files } = predict({ task, base, head, journal, repo })
+      const { line, files } = predict({ task, base, head, journal, repo, journalPort: diskPredictionJournal })
       return { prediction: line, files: files.map(file => file.path), added: files.filter(file => file.status === 'A').map(file => file.path) }
     },
     scope: cardId => cardScope(bodyOf, widenedOf, cardId, catalog),
   }
 }
 
-export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, widenedOf: WidenedReader = busWidenedPaths(defaultBusPath()), backoff: Backoff = GIT_BACKOFF): ReviewPlanner {
-  const sources = gitDepthSources(repo, journal, bodyOf, run, busCheckCatalog, widenedOf)
+export function geometryGreenOn(reviews: GreenWitnesses, lease: ReviewedTask, card: string | null): boolean {
+  return card !== null && geometryWitnessOf(witnessesOf(card)) !== null && reviews.witnessGreenOnHead(lease)
+}
+
+export function busVisualSources(read: ReviewReader, treeOf: (cardId: number) => string, repo: string, bodyOf: CardBodyReader, run: GitCommand = git): VisualSources {
+  return gitVisualSources(repo, lease => read<boolean>(false, reviews => geometryGreenOn(reviews, lease, bodyOf(lease.cardId))), treeOf, run)
+}
+
+export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, widenedOf: WidenedReader, run: GitCommand = git, backoff: Backoff = GIT_BACKOFF, visual?: VisualSources): ReviewPlanner {
+  const sources = { ...gitDepthSources(repo, journal, bodyOf, catalog, run, widenedOf), ...(visual === undefined ? {} : { visual }) }
   return (lease, earlier) => {
     if (lease.pr !== null)
       fetchPr(run, repo, lease.pr, backoff)
     return planReview(lease, earlier, sources)
-  }
-}
-
-const LEFT_THE_QUEUE = [CARD_STARTED, CARD_CONTINUED, CARD_ANSWERED, PR_OPENED, CARD_STOPPED, CARD_FELL, CARD_DROPPED, CARD_CLOSED, MERGE_DONE] as const
-
-function hasLeftTheQueue(read: BusRead, card: number): boolean {
-  const ofTheCard = read.where({ card })
-  return LEFT_THE_QUEUE.some(type => ofTheCard.slice(type, [], 'last').length > 0)
-}
-
-export function busUnstartedTails(db: DatabaseSync): UnstartedTails {
-  return (parent) => {
-    const read = new BusRead(db)
-    const admissions = read.where({ card: ANY, actor: TAIL_ACTOR }).slice(CARD_ADMITTED, ['source', 'depends', 'bodySha'])
-    const tails = new Map<number, UnstartedTail>()
-    for (const { card, fields } of admissions) {
-      const depends = Array.isArray(fields.depends) ? fields.depends : []
-      if (card === null || fields.source !== TAIL_SOURCE || depends[0] !== parent)
-        continue
-      tails.set(card, { card, bodySha: typeof fields.bodySha === 'string' ? fields.bodySha : null })
-    }
-    return [...tails.values()].filter(tail => !hasLeftTheQueue(read, tail.card)).sort((a, b) => a.card - b.card)
   }
 }

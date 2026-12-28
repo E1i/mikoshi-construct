@@ -1,41 +1,66 @@
-import type { CheckTest } from '../../cli/check-catalog.js'
-import type { DetectionMode, Scope } from '../../core/node.js'
+import type { CheckTest } from '../../core/repositories/check-catalog-repository.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { GitHub } from '../../ports/github.js'
+import type { DetectionMode, DetectionScope } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import type { MergeExecutorParts, MergePartition, MergeRules } from './merge-detection.js'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
-import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
-import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
-import { NODE_CURSORS } from '../../core/node.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf, mergeCandidateRows, NEEDS_UPDATE, queueTask } from '../../core/queue.js'
-import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
-import { FAST_LANE_STATUS, MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { recordDecision } from '../../policy/decisions/index.js'
+import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
+import { DROPPED_LANE } from '../../core/card/card-automaton.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, PR_OBSERVED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { MACHINE_SMOKE_FILE } from '../../core/quality/machine-sessions.js'
+import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busContract, candidateRules, cardTransitions, deriveQueuesOfTheBus, requiredCheckAt } from '../../supervisor/composition.js'
-import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
+import { catalogIn } from '../ci/catalog-in.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, MergeNodeOnFakeStore, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
+import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
-import { benchOverlaps, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
-import { detectMerge } from './merge-detection.js'
+import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
+import { detectMerge, FAST_LANE_STATUS, MERGE_NODE_WIRING, MERGE_QUEUE, mergeCandidatesOf, mergeExecutorOf, mergeSkipsOf, NO_FAST_LANE, raiseReadyUnmergedOf, READY_UNMERGED_AFTER_MS, RULES } from './merge-detection.js'
+import { reviewCandidatesOf } from './review-detection.js'
+import { UPDATE_NODE_WIRING } from './update-detection.js'
+
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { latest, needsUpdate: NEEDS_UPDATE } = BUS_CONTRACT
+const { rowsWithAPass: mergeCandidateRows } = RULES.bus
+const CARDS = cardTransitionsOnTheFake()
+const VERDICT = { read: firstLiveVerdict, absent: noLiveVerdictLine }
+const SUPPLY = nodeSupplyOnFakeStore(CARDS, pullRequests)
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: SUPPLY,
+  verdict: VERDICT,
+  ...MERGE_NODE_WIRING,
+  cards: CARDS,
+  overlaps: benchOverlaps,
+  versionHeads: { watch: VersionHeadWatch, duty: VERSION_SMOKE_DUTY },
+}
+const UPDATE_WIRING = {
+  rejection: Rejection,
+  supply: SUPPLY,
+  ...UPDATE_NODE_WIRING,
+  verdict: VERDICT,
+}
+
+function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
+  recordDecisionWith(db, decision, decisionEventReadsOnFakeStore(DatabaseSync, Rejection))
+}
 
 const benches: MergeBench[] = []
 
@@ -49,8 +74,8 @@ afterEach(() => {
     bench.close()
 })
 
-class ProbedMergeNode extends MergeNode {
-  found(scope?: Scope): string[] {
+class ProbedMergeNode extends MergeNodeOnFakeStore {
+  found(scope?: DetectionScope): string[] {
     return this.candidates(scope).map(keyOf)
   }
 }
@@ -64,11 +89,11 @@ function bench(): MergeBench {
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow', env: NodeJS.ProcessEnv = {}): ProbedMergeNode {
   const parts: MergeNodeParts = { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode, env }
-  return new ProbedMergeNode(parts)
+  return new ProbedMergeNode(MERGE_WIRING, parts)
 }
 
-function updateNodeOf(made: MergeBench, env: NodeJS.ProcessEnv): UpdateNode {
-  return new UpdateNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env })
+function updateNodeOf(made: MergeBench, env: NodeJS.ProcessEnv): UpdateNodeOnFakeStore {
+  return new UpdateNodeOnFakeStore(UPDATE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-2', mode: 'live', env })
 }
 
 const BY_LAYERS = { [RERUN_VARIABLE]: 'by-layers' }
@@ -95,7 +120,7 @@ const PR_FILES = ['scripts/nodes/merge/merge-worker.ts', 'scripts/tests/bus/merg
 const A_MATRIX_COUNT_LINE = '■ 4 □ 1 · 1'
 
 function mainMovedUnder(made: MergeBench, moved: Moved): void {
-  writeCatalog(made.db, { tests: CATALOG, mutations: [] })
+  catalogIn(made.db).write({ tests: CATALOG, mutations: [] })
   made.gitHub.upToDateRequired = moved.upToDateRequired ?? false
   made.gitHub.main = MAIN_2
   made.gitHub.mainFiles = { [MAIN_2]: moved.mainFiles }
@@ -120,7 +145,7 @@ const UPDATED_THE_LEASED_HEAD = `update ${sha('a')}`
 const MERGED_THE_LEASED_HEAD = `merge ${sha('a')}`
 const MERGED_THE_UPDATED_HEAD = `merge ${sha('d')}`
 
-async function once(node: MergeNode | UpdateNode): Promise<void> {
+async function once(node: MergeNodeOnFakeStore | UpdateNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -129,8 +154,8 @@ function lawOf(made: MergeBench): Record<string, unknown>[] {
   return made.db.prepare(`SELECT type, payload FROM events WHERE type IN (?, ?, ?) ORDER BY id`).all(POLICY_ALLOWED, COMMAND_EXECUTED, MERGE_DONE).map(row => ({ type: row.type, ...(JSON.parse(String(row.payload)) as Record<string, unknown>) }))
 }
 
-function executorOf(made: MergeBench, parts: Partial<ConstructorParameters<typeof MergeExecutor>[0]>): MergeExecutor {
-  return new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: null, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt(), ...parts })
+function executorOf(made: MergeBench, parts: Partial<MergeExecutorParts>): ReturnType<typeof mergeExecutorOf> {
+  return mergeExecutorOf({ cards: CARDS, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: null, overlaps: benchOverlaps, ...parts })
 }
 
 function ownerDecided(made: MergeBench, pr: number): void {
@@ -145,7 +170,7 @@ function mergeKey(pr: number, head = sha('a')): string {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return mergeCandidates(made.db, made.clock.now().toISOString(), candidateRules()).map(keyOf)
+  return mergeCandidatesOf(made.db, made.clock.now().toISOString()).map(keyOf)
 }
 
 function dependsOn(made: MergeBench, cardId: number, dependency: number): void {
@@ -235,7 +260,7 @@ describe('the merge node', () => {
     expect(nodeOf(made).found()).toEqual([])
 
     const ts = made.clock.now().toISOString()
-    completeTask(made.db, cardTransitions(), ts, leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-0')!, [])
+    completeTask(made.db, CARDS, ts, leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-0')!, [])
     made.tick()
     expect(nodeOf(made).found()).toEqual([mergeKey(970)])
   })
@@ -326,7 +351,7 @@ describe('the merge node', () => {
     expect(mergeTasks(made, 970)).toBe(0)
 
     const ts = made.clock.now().toISOString()
-    completeTask(made.db, cardTransitions(), ts, leaseNext(made.db, pullRequests(made.db), ts, 'review', 'worker:review:reviewer-1')!, [])
+    completeTask(made.db, CARDS, ts, leaseNext(made.db, pullRequests(made.db), ts, 'review', 'worker:review:reviewer-1')!, [])
     appendEvent(made.db, { ts, type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1070, pr: 970, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:in-flight`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
     const recorded = Number((made.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
     await once(node)
@@ -392,7 +417,7 @@ describe('the merge node', () => {
     expect(taskState(made.db, mergeKey(970, sha('b'))).state).toBe('withdrawn')
 
     witnessGreen(made, 1070, 970, sha('b'), cardBody)
-    deriveQueuesOfTheBus(made.db, made.clock.now().toISOString())
+    made.tick()
     await once(node)
 
     expect(eventsOf(made.db, MERGE_DONE)).toEqual([expect.objectContaining({ rule: 'auto' })])
@@ -414,7 +439,7 @@ describe('the merge node', () => {
     expect(taskState(made.db, mergeKey(970)).state).toBe('withdrawn')
 
     witnessGreen(made, 1070, 970, sha('a'), cardBody)
-    deriveQueuesOfTheBus(made.db, made.clock.now().toISOString())
+    made.tick()
     await once(node)
 
     expect(eventsOf(made.db, MERGE_DONE)).toEqual([expect.objectContaining({ rule: 'auto', witnessBase: MAIN_1 })])
@@ -434,7 +459,7 @@ describe('the merge node', () => {
     expect(made.gitHub.puts.map(each => each.endpoint)).toEqual(['repos/{owner}/{repo}/pulls/970/merge'])
   })
 
-  it('a merge without allow-live opens an owner wait naming the decisions:add command', async () => {
+  it('a merge without allow-live opens an owner wait naming the decision command', async () => {
     const made = bench()
     made.gitHub.open({ number: 970, review: 'success' })
     made.tick()
@@ -444,7 +469,7 @@ describe('the merge node', () => {
     await once(node)
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ id: 'Q1', need: 'command', command: allowLiveCommand(MERGE_QUEUE) })])
-    expect(allowLiveCommand(MERGE_QUEUE)).toBe('pnpm decisions:add "[owner] allow-live merge"')
+    expect(allowLiveCommand(MERGE_QUEUE)).toBe('construct-answer decide --standing "allow-live merge"')
   })
 
   it('a merge under an allow-live decision opens no owner wait', async () => {
@@ -605,7 +630,7 @@ describe('a denial that names a cure', () => {
   function theUpdateKeySpent(made: MergeBench): void {
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'update', cardId: 1070, pr: 970, head: sha('a') })
-    completeTask(made.db, cardTransitions(), ts, leaseNext(made.db, pullRequests(made.db), ts, 'update', 'worker:update:worker-0')!, [])
+    completeTask(made.db, CARDS, ts, leaseNext(made.db, pullRequests(made.db), ts, 'update', 'worker:update:worker-0')!, [])
   }
 
   function theUpdateDueCase(made: MergeBench): void {
@@ -731,8 +756,8 @@ describe('the fast lane at the merge candidates', () => {
     return made
   }
 
-  function merges(made: MergeBench, fastLane = fastLaneOnTheBus): { pr: number | null | undefined, head: string | undefined }[] {
-    return mergeCandidates(made.db, made.clock.now().toISOString(), { ...candidateRules(), fastLane }).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
+  function merges(made: MergeBench, fastLane = fastLaneOnTheBus(latest)): { pr: number | null | undefined, head: string | undefined }[] {
+    return mergeCandidatesOf(made.db, made.clock.now().toISOString(), { ...RULES, fastLane }).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
   }
 
   function turnHeldBy(made: MergeBench, turn: number): void {
@@ -751,7 +776,7 @@ describe('the fast lane at the merge candidates', () => {
     expect(merges(aGreenPrWithNoReview(LOW_RISK_DIFF, 'worker:launch:shift-session'))).toEqual([])
     expect(merges(aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`, { required: 'failure', mergeable_state: 'blocked' }))).toEqual([])
     const asked = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`, { review: 'failure' })
-    expect(candidateRules().prs(asked.db).find(pr => pr.pr === PR)?.verdict_on_head).toBe('changes')
+    expect(RULES.prs(asked.db).find(pr => pr.pr === PR)?.verdict_on_head).toBe('changes')
     expect(merges(asked)).toEqual([])
   })
 
@@ -767,17 +792,18 @@ describe('the fast lane at the merge candidates', () => {
   it('the composed rules carry the fast lane, so a low-risk window pull request is a merge candidate and no review candidate', () => {
     const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
     const ts = made.clock.now().toISOString()
-    const reviewed = (rules: ReturnType<typeof candidateRules>): (number | undefined)[] => reviewCandidates(made.db, ts, rules).filter(task => task.cardId === CARD).map(task => task.pr)
+    const reviewed = (rules: typeof RULES): (number | undefined)[] => reviewCandidatesOf(made.db, ts, rules).filter(task => task.cardId === CARD).map(task => task.pr)
 
-    expect(candidateRules().fastLane).toBe(fastLaneOnTheBus)
-    expect(mergeCandidates(made.db, ts, candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
-    expect(reviewed(candidateRules())).toEqual([])
-    expect(reviewed({ ...candidateRules(), fastLane: undefined })).toEqual([PR])
+    expect(mergeCandidatesOf(made.db, ts).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
+    expect(reviewed(RULES)).toEqual([])
+    expect(reviewed({ ...RULES, fastLane: undefined })).toEqual([PR])
+    const composed = readFileSync(path.join(ROOT, 'scripts/supervisor/composition.ts'), 'utf8')
+    expect(composed).toContain('return { ...rules, fastLane: fastLaneOnTheBus(latest), bus: mergeReadsUnder(rules) }')
   })
 
   it('a pull request whose diff reaches the bus core, or a card a shift started, stays a review candidate', () => {
     for (const made of [aGreenPrWithNoReview([...LOW_RISK_DIFF, 'scripts/core/reducer.ts'], `${STARTER_ACTOR}window-session`), aGreenPrWithNoReview(LOW_RISK_DIFF, 'worker:launch:shift-session')])
-      expect(reviewCandidates(made.db, made.clock.now().toISOString(), candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
+      expect(reviewCandidatesOf(made.db, made.clock.now().toISOString()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
   })
 
   it('the merge executor merges a fast-lane pull request on green CI with no review pass, and marks the review status as the fast lane', () => {
@@ -795,10 +821,249 @@ describe('the fast lane at the merge candidates', () => {
     const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
     detectMerge(made)
     const lease = made.lease()!
-    const ordinary = new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: { ...candidateRules(), fastLane: NO_FAST_LANE }, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: null, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt() })
+    const ordinary = executorOf(made, { rules: { ...RULES, fastLane: NO_FAST_LANE } })
 
     expect(ordinary.merge(lease)).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'no_pass_on_head' } })
     expect(made.gitHub.puts).toEqual([])
+  })
+})
+
+describe('a ready pull request names why it is not merged', () => {
+  const HEAD = sha('a')
+
+  function groupsAre(made: MergeBench, groups: { prs: number[], turn: number | null }[], needUpdate: number[] = []): void {
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_GROUPS, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${PR_GROUPS}:${JSON.stringify({ groups, needUpdate })}`, payload: { groups, needUpdate }, legacy: false })
+  }
+
+  function skipsOf(made: MergeBench, rules: MergeRules = RULES): MergePartition {
+    return mergeSkipsOf(made.db, made.clock.now().toISOString(), rules)
+  }
+
+  function reasonsOf(partition: MergePartition): Record<number, string> {
+    return Object.fromEntries(partition.skips.map(skip => [skip.pr, skip.reason]))
+  }
+
+  function alarmsRaised(made: MergeBench, rules: MergeRules = RULES): { alarms: Record<string, unknown>[], logged: string[] } {
+    const logged: string[] = []
+    raiseReadyUnmergedOf(made.db, made.clock.now().toISOString(), { actor: 'worker:merge:node-1', append: event => appendEvent(made.db, event as Parameters<typeof appendEvent>[1]), log: line => logged.push(line) }, rules)
+    const alarms = made.db.prepare('SELECT card_id, pr, head, dedupe_key, payload FROM events WHERE type = ? ORDER BY id').all(BOARD_ALARM).map(row => ({ ...row, payload: JSON.parse(String(row.payload)) as unknown }))
+    return { alarms, logged }
+  }
+
+  function clockAt(made: MergeBench, ms: number): void {
+    made.clock.advance(ms - made.clock.now().getTime())
+  }
+
+  function twoReadyWithTheTurnAt971(): { made: MergeBench, passedAt: number } {
+    const made = bench()
+    made.gitHub.open({ number: 970, review: 'success' })
+    made.gitHub.open({ number: 971, review: 'success' })
+    made.tick()
+    groupsAre(made, [{ prs: [970, 971], turn: 971 }])
+    const { ts } = made.db.prepare('SELECT ts FROM events WHERE type = ? AND pr = 970').get(REVIEW_RECORDED) as { ts: string }
+    return { made, passedAt: Date.parse(ts) }
+  }
+
+  it('a ready pull request unmerged past the limit raises one ready_unmerged alarm that names why it was skipped', () => {
+    const { made, passedAt } = twoReadyWithTheTurnAt971()
+    clockAt(made, passedAt + READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual([])
+
+    made.clock.advance(1)
+    const raised = [{
+      card_id: 1070,
+      pr: 970,
+      head: HEAD,
+      dedupe_key: `${BOARD_ALARM}:ready_unmerged:970:${HEAD}:turn_held_by_#971`,
+      payload: { reason: 'ready_unmerged', detail: expect.stringContaining('turn_held_by_#971') },
+    }]
+    expect(alarmsRaised(made)).toEqual({ alarms: raised, logged: [] })
+
+    made.clock.advance(READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual(raised)
+
+    groupsAre(made, [{ prs: [970], turn: 970 }, { prs: [971], turn: 971 }], [970])
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.dedupe_key)).toEqual([raised[0]!.dedupe_key, `${BOARD_ALARM}:ready_unmerged:970:${HEAD}:needs_update`])
+  })
+
+  it('every open pull request with a pass on its head is a merge candidate or a skip with a reason', () => {
+    const made = bench()
+    for (const number of [970, 971, 972, 973, 975])
+      made.gitHub.open({ number, review: 'success' })
+    made.gitHub.open({ number: 974, review: 'success', mergeable_state: 'dirty' })
+    made.gitHub.open({ number: 976, head: sha('b'), review: 'success', required: 'failure' })
+    made.gitHub.open({ number: 977, head: sha('c'), review: 'failure' })
+    made.tick()
+    recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 121, text: '[owner] keep the old name', cards: [1073] })
+    made.tick()
+    groupsAre(made, [{ prs: [970, 971], turn: 970 }, ...[972, 973, 974, 975, 976].map(pr => ({ prs: [pr], turn: pr }))], [972])
+    detectMerge(made, { pr: 975 })
+    expect(made.lease()?.pr).toBe(975)
+
+    const partition = skipsOf(made)
+    expect(partition.candidates.map(merge => merge.pr)).toEqual([970])
+    expect(reasonsOf(partition)).toEqual({
+      971: 'turn_held_by_#970',
+      972: 'needs_update',
+      973: 'not_reviewed_under_card_decision',
+      974: 'merge_state_dirty',
+      975: 'merge_task_leased',
+      976: 'unexplained',
+    })
+    expect(partition.skips.find(skip => skip.pr === 976)?.detail).toContain('ci red')
+    const ready = pullRequests(made.db).filter(pr => pr.state === 'open' && pr.verdict_on_head === 'pass').map(pr => pr.pr)
+    expect([...partition.candidates, ...partition.skips].map(each => each.pr).sort()).toEqual(ready.sort())
+  })
+
+  it('a filter that names no reason leaves its pull request unexplained, not missing', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    const silent: MergeRules = { ...RULES, bus: { ...RULES.bus, openMerges: (db, ts, rows) => RULES.bus.openMerges(db, ts, rows.filter(row => row.pr !== 971)) } }
+
+    expect(skipsOf(made).candidates.map(merge => merge.pr)).toEqual([971])
+    expect(skipsOf(made, silent)).toMatchObject({ candidates: [], skips: [{ pr: 970, reason: 'turn_held_by_#971' }, { pr: 971, reason: 'unexplained' }] })
+  })
+
+  it('a turn nobody holds is unexplained, and a merge sent to update on the head needs an update', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    groupsAre(made, [{ prs: [970, 971], turn: null }])
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'unexplained', 971: 'unexplained' })
+
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: POLICY_DENIED, actor: 'worker:merge:worker-0', cardId: 1070, pr: 970, head: HEAD, dedupeKey: `${POLICY_DENIED}:970`, payload: { command: 'merge', reason: NEEDS_UPDATE }, legacy: false })
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'needs_update', 971: 'unexplained' })
+  })
+
+  it('a pass seen only on the pull request ages from the first observation of it on the head', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    groupsAre(made, [{ prs: [970, 971], turn: 970 }])
+    const observed = made.db.prepare(`SELECT ts FROM events WHERE type = ? AND pr = 971 AND json_extract(payload, '$.verdict_on_head') = 'pass' ORDER BY id LIMIT 1`).get(PR_OBSERVED) as { ts: string }
+
+    clockAt(made, Date.parse(observed.ts) + READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual([])
+    made.clock.advance(1)
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([971])
+  })
+
+  it('a merge done on the head is no skip and no alarm while the pull request still reads open with a pass', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    groupsAre(made, [{ prs: [970, 971], turn: 970 }])
+    detectMerge(made, { pr: 970 })
+    made.merge(made.lease()!)
+    expect(eventsOf(made.db, MERGE_DONE)).toHaveLength(1)
+    expect(taskState(made.db, mergeKey(970))).toMatchObject({ state: 'completed' })
+    expect(pullRequests(made.db).find(pr => pr.pr === 970)).toMatchObject({ state: 'open', verdict_on_head: 'pass' })
+
+    made.clock.advance(2 * READY_UNMERGED_AFTER_MS)
+    const partition = skipsOf(made)
+    expect([...partition.candidates, ...partition.skips].map(each => each.pr)).toEqual([971])
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([971])
+  })
+
+  it('a merge task that ended with no merge is a skip that names its state', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    detectMerge(made, { pr: 971 })
+    completeTask(made.db, CARDS, made.clock.now().toISOString(), made.lease()!, [])
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'turn_held_by_#971', 971: 'merge_task_completed' })
+  })
+
+  it('a closed pull request with a pass on its head is neither a candidate nor a skip', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    made.gitHub.close(970, false)
+    made.tick()
+    expect(pullRequests(made.db).find(pr => pr.pr === 970)).toMatchObject({ state: 'closed', verdict_on_head: 'pass' })
+
+    const partition = skipsOf(made)
+    expect([...partition.candidates, ...partition.skips].map(each => each.pr)).toEqual([971])
+  })
+
+  it('a candidate whose merge task is queued on its head stays a candidate', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    detectMerge(made, { pr: 971 })
+    expect(taskState(made.db, mergeKey(971))).toMatchObject({ state: 'queued' })
+    expect(skipsOf(made)).toMatchObject({ candidates: [{ pr: 971 }], skips: [{ pr: 970 }] })
+  })
+
+  it('a merge task that ended on an earlier head does not skip the new head', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    detectMerge(made, { pr: 971 })
+    completeTask(made.db, CARDS, made.clock.now().toISOString(), made.lease()!, [])
+    made.gitHub.open({ number: 971, head: sha('d'), review: 'success' })
+    made.tick()
+    groupsAre(made, [{ prs: [971], turn: 971 }])
+    expect(taskState(made.db, mergeKey(971))).toMatchObject({ state: 'completed' })
+    expect(skipsOf(made).candidates).toMatchObject([{ pr: 971, head: sha('d') }])
+  })
+
+  it('a merge denied for another reason than an update stays unexplained', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    groupsAre(made, [{ prs: [970, 971], turn: null }])
+    made.gitHub.open({ number: 970, review: 'success', required: 'failure' })
+    made.gitHub.open({ number: 971, review: 'success', required: 'failure' })
+    made.tick()
+    for (const [pr, reason] of [[970, NEEDS_UPDATE], [971, 'no_pass_on_head']] as const)
+      appendEvent(made.db, { ts: made.clock.now().toISOString(), type: POLICY_DENIED, actor: 'worker:merge:worker-0', cardId: pr + 100, pr, head: HEAD, dedupeKey: `${POLICY_DENIED}:${pr}`, payload: { command: 'merge', reason }, legacy: false })
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'needs_update', 971: 'unexplained' })
+  })
+
+  it('a merge state that is not mergeable is named beside a red check and on a draft', () => {
+    const made = bench()
+    made.gitHub.open({ number: 970, head: sha('b'), review: 'success', mergeable_state: 'dirty', required: 'failure' })
+    made.gitHub.open({ number: 971, head: sha('c'), review: 'success', mergeable_state: 'dirty', draft: true })
+    made.tick()
+    expect(pullRequests(made.db).map(pr => [pr.pr, pr.ci, pr.draft])).toEqual([[970, 'red', 0], [971, 'green', 1]])
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'merge_state_dirty', 971: 'merge_state_dirty' })
+  })
+
+  it('two passing reviews on one head age from the later one', () => {
+    const { made, passedAt } = twoReadyWithTheTurnAt971()
+    const again = passedAt + READY_UNMERGED_AFTER_MS / 2
+    clockAt(made, again)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-2', cardId: 1070, pr: 970, head: HEAD, dedupeKey: `${REVIEW_RECORDED}:again`, payload: { head: HEAD, verdict: 'pass', reviewer_session: 'reviewer-2', findings: [] }, legacy: false })
+
+    clockAt(made, again + READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual([])
+    made.clock.advance(1)
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([970])
+  })
+
+  it('an observation of the head before its pass does not start the age', () => {
+    const made = bench()
+    made.gitHub.open({ number: 971, head: sha('b') })
+    made.tick()
+    made.clock.advance(READY_UNMERGED_AFTER_MS)
+    made.gitHub.open({ number: 971, head: sha('b'), review: 'success', mergeable_state: 'dirty' })
+    made.tick()
+    const observed = made.db.prepare('SELECT ts, payload FROM events WHERE type = ? AND pr = 971 ORDER BY id').all(PR_OBSERVED).map(row => ({ ts: String(row.ts), verdict: (JSON.parse(String(row.payload)) as { verdict_on_head: unknown }).verdict_on_head }))
+    expect(observed.map(each => each.verdict === 'pass')).toEqual([false, true])
+
+    clockAt(made, Date.parse(observed[1]!.ts) + READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual([])
+    made.clock.advance(1)
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([971])
+  })
+
+  it('a skip whose pass no event records is raised at once', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    const passUnrecorded: MergeRules = { ...RULES, bus: { ...RULES.bus, events: (db, query) => query.types.some(type => type === REVIEW_RECORDED || type === PR_OBSERVED) ? [] : RULES.bus.events(db, query) } }
+
+    expect(alarmsRaised(made).alarms).toEqual([])
+    expect(alarmsRaised(made, passUnrecorded).alarms.map(alarm => alarm.pr)).toEqual([970])
+  })
+
+  it('a reading that fails is logged and stops no merge', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    const tasksOfQueue = (): never => {
+      throw new Error('the bus is locked')
+    }
+    const failing: MergeRules = { ...RULES, bus: { ...RULES.bus, tasksOfQueue } }
+
+    expect(alarmsRaised(made, failing)).toEqual({ alarms: [], logged: ['ready pull requests: not read: the bus is locked'] })
+    expect(mergeCandidatesOf(made.db, made.clock.now().toISOString(), failing).map(merge => merge.pr)).toEqual([971])
+  })
+
+  it('the merge node raises the alarms on its tick beside the candidates it derives', () => {
+    const derived = /derivedCandidates\(ts: string\).*?\n {2}\}/s.exec(readFileSync(path.join(ROOT, 'scripts/nodes/merge/merge-root.ts'), 'utf8'))?.[0]
+    expect(derived).toContain('raiseReadyUnmerged(this.merges, ts, {')
+    expect(derived).toContain('return mergeCandidates(this.merges, ts)')
   })
 })
 
@@ -842,6 +1107,7 @@ class Factory {
         throw new Error('spawn node ENOENT')
       this.started.push({ head, setting })
     },
+    rerun: () => {},
     now: () => this.nowMs,
   })
 
@@ -850,13 +1116,13 @@ class Factory {
   }
 }
 
-function nodeOver(made: MergeBench, factory: Factory | null): MergeNode {
+function nodeOver(made: MergeBench, factory: Factory | null): MergeNodeOnFakeStore {
   const client: GitHub = (endpoint) => {
     if (endpoint === statusesPath(REPOSITORY_OF_THE_CHECKOUT, VERSION_HEAD))
       return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: factory?.statusesOf(VERSION_HEAD) ?? [] }
     return made.gitHub.client(endpoint)
   }
-  return new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, ...(factory === null ? {} : { versionSmoke: factory.duty }) })
+  return new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, ...(factory === null ? {} : { versionSmoke: factory.duty }) })
 }
 
 async function aNodePassWithAVersionPrOpen(factory: Factory | null, beside: { number: number, head: string, ref: string }[] = []): Promise<MergeBench> {
@@ -896,12 +1162,14 @@ describe('the merge node starts the consumer smoke on the head of the version pu
 
   it('the live merge run wires the duty that starts the smoke on this machine', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'version-smoke-live-'))
-    expect(liveMergeRun(root, path.join(root, 'bus.db')).versionSmoke).toBeInstanceOf(VersionSmoke)
+    expect(versionSmokeOnTheMachine(root, {}, Date.now)).toBeInstanceOf(VersionSmoke)
+    const liveRun = /export function liveMergeRun\(.*?\n\}/s.exec(readFileSync(path.join(ROOT, 'scripts/nodes/merge/merge-root.ts'), 'utf8'))?.[0]
+    expect(liveRun).toContain('versionSmoke: versionSmokeOnTheMachine(cwd, process.env, Date.now)')
   })
 
   it('a started smoke raises no alarm, and only a head that was not started does', () => {
     const factory = new Factory()
-    expect(versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))).toEqual([])
+    expect(versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], { statusesOf: head => factory.statusesOf(head), runsOf: () => ({ workflow_runs: [] }) })).toEqual([])
     expect(factory.started).toHaveLength(1)
   })
 
@@ -915,15 +1183,15 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD, VERSION_HEAD])
   })
 
-  it('a head that already carries construct/consumer-smoke is not smoked again', () => {
+  it('a head whose construct/consumer-smoke is running or final is not smoked again', () => {
     const factory = new Factory()
     expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'started', head: VERSION_HEAD })
     expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'carried', head: VERSION_HEAD, state: 'pending' })
 
-    for (const state of ['pending', 'success', 'failure', 'error']) {
+    for (const [state, outcome] of [['pending', { kind: 'carried', state: 'pending' }], ['failure', { kind: 'carried', state: 'failure' }], ['success', { kind: 'green', postedAt: null }]] as const) {
       const carried = new Factory()
       carried.statuses.set(VERSION_HEAD, [{ context: 'review', state: 'success' }, { context: CONSUMER_SMOKE_CONTEXT, state }])
-      expect(carried.duty.onHead(VERSION_HEAD, () => carried.statusesOf(VERSION_HEAD)), state).toEqual({ kind: 'carried', head: VERSION_HEAD, state })
+      expect(carried.duty.onHead(VERSION_HEAD, () => carried.statusesOf(VERSION_HEAD)), state).toEqual({ head: VERSION_HEAD, ...outcome })
       expect(carried.started, state).toEqual([])
       expect(carried.posted, state).toEqual([])
     }
@@ -954,7 +1222,7 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     const factory = new Factory()
     factory.startFails = true
 
-    const alarms = versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))
+    const alarms = versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], { statusesOf: head => factory.statusesOf(head), runsOf: () => ({ workflow_runs: [] }) })
 
     expect(factory.posted.map(post => post.state)).toEqual(['pending', 'error'])
     expect(factory.posted[1]!.description).toContain('spawn node ENOENT')
@@ -983,7 +1251,7 @@ async function aNodePassOnTheHead(made: MergeBench, duty: VersionSmoke, head: st
       return made.gitHub.client(endpoint)
     return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: statuses }
   }
-  const node = new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, versionSmoke: duty })
+  const node = new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, versionSmoke: duty })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -999,11 +1267,22 @@ const REBUILT_HEAD = sha('e')
 const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
 
 function dutyOver(dir: () => string, start: () => void = () => {}): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, now: Date.now })
+  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, rerun: () => {}, now: Date.now })
 }
 
 describe('the merge node raises one smoke alarm per cause of an unset setting and one per unread head', () => {
   const detailsOf = (made: MergeBench): string[] => eventsOf(made.db, BOARD_ALARM).map(alarm => (alarm as { detail: string }).detail)
+
+  it('three error statuses on a head raise one alarm across two passes, naming the last description', async () => {
+    const made = aReviewedBench()
+    const errors = ['the last cause', 'the second cause', 'the first cause'].map(description => ({ context: CONSUMER_SMOKE_CONTEXT, state: 'error', description }))
+    const duty = dutyOver(() => machineDirWith(FROM_THE_FILE))
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, errors)
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, errors)
+
+    expect(detailsOf(made)).toEqual([expect.stringContaining('the last says: the last cause')])
+  })
 
   it('a missing smoke.json raises one alarm across two version heads, and names no smoke variable', async () => {
     const made = aReviewedBench()

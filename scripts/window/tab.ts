@@ -1,14 +1,15 @@
-import type { Status } from '../core/handoff-status.js'
+import type { Status } from '../core/session/handoff-status.js'
 import type { SessionOwner, WindowSession } from './window-heartbeat.js'
-import { readFileSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { isTabWindowIn, tabCandidate, worktreeHomesOf } from '../../.claude/hooks/tab-window.mjs'
-import { isOwnerCheckout, REPO_ID_SEPARATOR, repoIdOf } from '../core/bus-path.js'
-import { statusOfFile } from '../core/handoff-status.js'
+import { builtEntry } from '../core/layout/built-entry.js'
+import { isOwnerCheckout, REPO_ID_SEPARATOR, repoIdOf } from '../core/layout/bus-path.js'
+import { statusOfFile } from '../core/session/handoff-status.js'
 import { windowModeOf } from '../ports/session.js'
-import { busWorktreeHome } from '../ports/worktree-home.js'
 import { PREFIX } from './loop.js'
+import { handToRoot } from './root-handover.js'
 import { windowOf } from './window-heartbeat.js'
 
 export { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../.claude/hooks/tab-window.mjs'
@@ -23,8 +24,8 @@ export function tabWindowOf(client: SessionOwner, env: NodeJS.ProcessEnv): Windo
   return tabCandidate(env) ? windowOf(client, env) : null
 }
 
-export function cardTreeHomes(env: NodeJS.ProcessEnv, busPath: string): string[] {
-  return [...worktreeHomesOf(env), busWorktreeHome(busPath)]
+export function cardTreeHomes(env: NodeJS.ProcessEnv, busTrees: string): string[] {
+  return [...worktreeHomesOf(env), busTrees]
 }
 
 export function tabWindowIn(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string, treeHomes: readonly string[]): WindowSession | null {
@@ -59,10 +60,5 @@ export function misaddressedPromptRefusal(prompt: string, env: NodeJS.ProcessEnv
   return `${PREFIX}this prompt is addressed to the window of ${windowNameOf(addressed)}, and this session runs in ${windowNameOf(inOwnerCheckout ? null : own)} (${dir}): nothing was done here. Send it to the window of ${windowNameOf(addressed)}, started in that repository with miko`
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const refusal = misaddressedPromptRefusal(readFileSync(0, 'utf8'), process.env, process.cwd())
-  if (refusal !== null) {
-    console.error(refusal)
-    process.exitCode = PROMPT_REFUSED_EXIT
-  }
-}
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  void handToRoot(builtEntry(new URL('./tab-root.ts', import.meta.url), import.meta.url).url)

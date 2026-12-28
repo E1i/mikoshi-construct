@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const WORLD = path.join(REPO_ROOT, 'scripts/tests/ghosts/watch-fixtures/world.sh')
-const WATCH = path.join(REPO_ROOT, 'scripts/ladder/watch.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const WATCH = path.join(REPO_ROOT, 'scripts/ladder/watch-entry.ts')
+const WATCH_MODULE = path.join(REPO_ROOT, 'scripts/ladder/watch.ts')
+const TSX_LOADER = import.meta.resolve('tsx')
 
 const createdWorlds: string[] = []
 
@@ -27,7 +28,7 @@ function newWorld(kind: string): string {
 }
 
 function runFor(w: string, seconds: number, extraArgs: string[]): void {
-  world('run-for', w, String(seconds), process.execPath, TSX_CLI, WATCH, ...extraArgs)
+  world('run-for', w, String(seconds), process.execPath, '--import', TSX_LOADER, WATCH, ...extraArgs)
 }
 
 afterEach(() => {
@@ -88,7 +89,7 @@ describe('ghosts watch, end to end through the stub', () => {
   })
 
   it('reads the tasks file through readTasksFile, refusing an unknown key by name', () => {
-    expect(spawnSync('grep', ['-q', 'readTasksFile', WATCH]).status).toBe(0)
+    expect(spawnSync('grep', ['-q', 'readTasksFile', WATCH_MODULE]).status).toBe(0)
     const w = newWorld('base')
     runFor(w, 30, ['--tasks', path.join(w, 'tasks-bogus.json')])
     world('check-refused', w, 'bogus')

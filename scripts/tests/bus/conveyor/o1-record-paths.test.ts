@@ -1,15 +1,23 @@
 import type { GitHub } from '../../../ports/github.js'
-import type { NetWatch } from '../../../ports/netwatch.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TICK_MS } from '../../../core/cadence.js'
-import { openBus } from '../../../core/db.js'
-import { EVENT_PAYLOADS, MAIN_ADVANCED, PR_OBSERVED } from '../../../core/events.js'
-import { MAIN_FILES_CAP, PULL_FILES_PAGE, PULL_FILES_PAGES } from '../../../ports/snapshot.js'
+import { readAttachRecord } from '../../../../src/commands/attach/record.js'
+import { EVENT_PAYLOADS, MAIN_ADVANCED, PR_OBSERVED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
+import { TICK_MS } from '../../../core/session/cadence.js'
+import { NetWatch } from '../../../ports/netwatch.js'
+import { MAIN_FILES_CAP, PULL_FILES_PAGE, PULL_FILES_PAGES, requiredCheckOf } from '../../../ports/snapshot.js'
+import { RUN_SCRIPT } from '../../../supervisor/bg.js'
+import { watchedOn } from '../bound-netwatch.js'
+import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, REPO, sha } from '../github-fake.js'
-import { benchNetWatch } from '../net-watch-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -26,7 +34,7 @@ function setUp(client?: (gitHub: FakeGitHub) => GitHub): { db: Bus, gitHub: Fake
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  const netWatch = benchNetWatch(db, client === undefined ? gitHub.client : client(gitHub), clock.now)
+  const netWatch = new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), client === undefined ? gitHub.client : client(gitHub), clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord))
   netWatch.poll()
   return { db, gitHub, clock, netWatch, tick: () => {
     clock.advance(TICK_MS)
@@ -42,11 +50,11 @@ const EVENT_CONSUMERS = [
   'scripts/core/bus-readings.ts',
   'scripts/core/queue.ts',
   'scripts/core/reducer.ts',
-  'scripts/core/report.ts',
+  'scripts/core/session/report.ts',
   'scripts/nodes/answer/answer-source.ts',
   'scripts/nodes/answer/answer-worker.ts',
   'scripts/nodes/answer/duties/publishing.ts',
-  'scripts/nodes/launch/launch-candidates.ts',
+  'scripts/nodes/launch/card-lives.ts',
   'scripts/nodes/launch/launch-worker.ts',
   'scripts/nodes/merge/merge-worker.ts',
   'scripts/nodes/review/review-worker.ts',
@@ -56,7 +64,6 @@ const EVENT_CONSUMERS = [
   'scripts/supervisor/stalled-sessions.ts',
   'scripts/supervisor/supervisor.ts',
   'scripts/window/board.ts',
-  'scripts/window/operator-work.ts',
   'scripts/window/requests/context.ts',
   'scripts/window/requests/reach.ts',
   'scripts/window/watch.ts',
@@ -67,20 +74,20 @@ const filesOf = (pr: number): RegExp => new RegExp(`^repos/\\{owner\\}/\\{repo\\
 describe('conveyor O1: the bus records the paths a pull request and main changed', () => {
   it('pr.observed carries the paths of pulls/N/files, fetched once per new head and not on every tick', () => {
     const { db, gitHub, tick } = setUp((fake) => {
-      fake.open({ number: 920, files: ['scripts/core/events.ts', 'docs/index.md'] })
+      fake.open({ number: 920, files: ['scripts/core/events/events.ts', 'docs/index.md'] })
       return fake.client
     })
     expect(gitHub.calls.filter(call => filesOf(920).test(call))).toEqual([`${REPO}/pulls/920/files?per_page=${PULL_FILES_PAGE}&page=1`])
-    expect(payloads(db, PR_OBSERVED)).toEqual([expect.objectContaining({ head: sha('a'), paths: ['scripts/core/events.ts', 'docs/index.md'], pathsTruncated: false })])
+    expect(payloads(db, PR_OBSERVED)).toEqual([expect.objectContaining({ head: sha('a'), paths: ['scripts/core/events/events.ts', 'docs/index.md'], pathsTruncated: false })])
 
     gitHub.calls = []
-    gitHub.open({ number: 920, mergeable_state: 'behind', files: ['scripts/core/events.ts', 'docs/index.md'] })
+    gitHub.open({ number: 920, mergeable_state: 'behind', files: ['scripts/core/events/events.ts', 'docs/index.md'] })
     tick()
     tick()
     expect(gitHub.calls.filter(call => filesOf(920).test(call))).toEqual([])
     expect(payloads(db, PR_OBSERVED).map(payload => [payload.mergeable, payload.paths])).toEqual([
-      ['clean', ['scripts/core/events.ts', 'docs/index.md']],
-      ['behind', ['scripts/core/events.ts', 'docs/index.md']],
+      ['clean', ['scripts/core/events/events.ts', 'docs/index.md']],
+      ['behind', ['scripts/core/events/events.ts', 'docs/index.md']],
     ])
 
     gitHub.open({ number: 920, head: sha('b'), files: ['scripts/ports/snapshot.ts'] })

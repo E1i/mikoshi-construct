@@ -8,20 +8,30 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendCardEvent } from '../../core/card-bodies.js'
-import { BOARD_ALARM, REVIEW_RECORDED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
+import { appendCardEvent } from '../../core/card/card-bodies.js'
+import { BOARD_ALARM, REVIEW_RECORDED, TASK_FAILED, TASK_LEASED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_FAILED, windowRouteLine } from '../../nodes/review/review-executor.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, osDescendants, REVIEW_CEILING, ReviewFailed, reviewPrompt, ReviewTrees, VERDICT_ENDS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
+import { REVIEW_FAILED, ReviewExecutor, windowRouteLine } from '../../nodes/review/review-executor.js'
+import { reviewPrompt, VERDICT_ENDS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/review-prompt.js'
+import { osDescendants } from '../../nodes/review/review-session.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
+import { claudeReviewer, REVIEW_CEILING, ReviewFailed } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientCommand, sessionSpawner } from '../../ports/session.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const PR = 1586
 const CARD = PR + 100
@@ -55,7 +65,7 @@ function cardText(): string {
   })
 }
 
-function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorker } {
+function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorkerOnFakeStore } {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const bench = liveBench()
@@ -68,17 +78,17 @@ function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorke
   bench.tick()
   bench.gitHub.open({ number: PR, head: HEAD, ref: `feat/card-${CARD}`, body: cardBody(PR) })
   bench.tick()
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1' })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1' })
   return { bench, worker }
 }
 
 function ungated(descendants: SessionDescendants): ReviewStart {
-  return { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants, verdictPollMs: 20 }
+  return { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants, verdictPollMs: 20 }
 }
 
 function reviewerOver(spawn: (params: SpawnSessionParams) => Promise<number>, descendants: SessionDescendants = osDescendants(new InMemoryProcessTable({}))): Reviewer {
   const trees = new ReviewTrees(temporary('review-ceiling-repo-'), temporary('review-ceiling-trees-'), { git: () => {}, worktrees: () => [], ...cleanTree })
-  return claudeReviewer(claudeClient, trees, spawn, () => {}, 60_000, () => null, ungated(descendants))
+  return claudeReviewer(claudeClient, trees, ungated(descendants), spawn)
 }
 
 function leasesOf(bench: MergeBench): number {
@@ -119,7 +129,7 @@ function writtenTable(pids: string): ProcessTable {
   return { snapshot, clientCwds: () => quiet.clientCwds(), cpuSample: () => quiet.cpuSample() }
 }
 
-async function afterAllTicks(bench: MergeBench, worker: ReviewWorker): Promise<void> {
+async function afterAllTicks(bench: MergeBench, worker: ReviewWorkerOnFakeStore): Promise<void> {
   for (let round = 0; round < 3; round += 1) {
     bench.tick()
     await worker.step()
@@ -153,13 +163,14 @@ describe('a review ended at its ceiling goes to the window', () => {
     expect([alive(root!), alive(background!)]).toEqual([false, false])
   })
 
-  it('the review prompt names the card witnesses and mutations and forbids directory runs and polling loops', () => {
+  it('the review prompt names the card witnesses, no mutation, and forbids directory runs and polling loops', () => {
     const lease = { taskKey: `review:${CARD}:${PR}:${HEAD}`, queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }
     const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText())
 
     expect(prompt).toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain(VERDICT_ENDS_LINE)
-    expect(WITNESS_RUNS_LINE).toMatch(/the card's witnesses and its mutations/)
+    expect(WITNESS_RUNS_LINE).toMatch(/^Run the card's witnesses, each by the command the card names/)
+    expect(WITNESS_RUNS_LINE).not.toContain('mutation')
     expect(WITNESS_RUNS_LINE).toMatch(/never run vitest over a whole test directory/)
     expect(WITNESS_RUNS_LINE).toMatch(/never move a run to the background/)
     expect(WITNESS_RUNS_LINE).toMatch(/never wait on a run in a polling loop/)

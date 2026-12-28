@@ -1,16 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Equivalence } from '../core/node.js'
-import type { TaskRow } from '../core/tasks-query.js'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath, openBus } from '../core/db.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
-import { CARD_CLOSED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED, UPDATE_DONE } from '../core/events.js'
-import { FACTORY_RUNTIME } from '../core/factory-paths.js'
-import { TSX_COMMAND } from '../core/owner-commands.js'
-import { ofQueue } from '../core/tasks-query.js'
-import { BusRead } from '../ports/bus-read.js'
+import type { CompletionRow, CountedTask, OpenWindowCounts, WindowCountRepository } from '../core/repositories/window-board-repository.js'
+import { TSX_COMMAND } from '../core/command-registry/owner-commands.js'
+import { CARD_CLOSED, MERGE_DONE, NODE_DETECTED, REVIEW_RECORDED, UPDATE_DONE } from '../core/events/events.js'
+import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 
 export const PREFIX = '[bus:window] '
 export const COMPLETION_OF = { merge: MERGE_DONE, update: UPDATE_DONE, close: CARD_CLOSED, review: REVIEW_RECORDED } as const
@@ -21,13 +12,6 @@ const DETECTED_VIA = 'event'
 
 export type WindowQueue = keyof typeof COMPLETION_OF
 
-interface Completion {
-  id: number
-  card_id: number | null
-  pr: number | null
-  head: string | null
-}
-
 interface KeyInRun {
   key: string
   completion: number
@@ -35,8 +19,10 @@ interface KeyInRun {
   tasks: number
 }
 
-interface OneSidedTick extends Pick<Equivalence, 'only_node' | 'only_derive'> {
+interface OneSidedTick {
   id: number
+  only_node: string[]
+  only_derive: string[]
 }
 
 export interface WindowCount {
@@ -51,44 +37,43 @@ function isWindowQueue(value: string | undefined): value is WindowQueue {
   return value !== undefined && Object.hasOwn(COMPLETION_OF, value)
 }
 
-function tasksOf(queued: readonly TaskRow[], completion: Completion): string[] {
+function tasksOf(queued: readonly CountedTask[], completion: CompletionRow): string[] {
   return queued.filter(task => task.card_id === completion.card_id && task.pr === completion.pr && task.head === completion.head).sort((a, b) => a.id - b.id).map(task => task.task_key)
 }
 
-function liveDetectionBefore(db: DatabaseSync, queue: WindowQueue, key: string, before: number): number | null {
-  const row = events(db, { keys: [`${NODE_DETECTED}:${queue}:${key}`], types: [NODE_DETECTED], before, legacy: EITHER_JOURNAL })[0]
-  if (row === undefined)
+function liveDetectionBefore(counts: WindowCountRepository, queue: WindowQueue, key: string, before: number): number | null {
+  const row = counts.detectionBefore(queue, key, before)
+  if (row === null)
     return null
   const payload = (row.data ?? {}) as { key?: unknown, via?: unknown, outcome?: unknown }
   return payload.key === key && payload.via === DETECTED_VIA && typeof payload.outcome === 'string' && DETECTED_OUTCOMES.has(payload.outcome) ? row.id : null
 }
 
-function keyOfCompletion(db: DatabaseSync, queue: WindowQueue, queued: readonly TaskRow[], completion: Completion): KeyInRun | string {
+function keyOfCompletion(counts: WindowCountRepository, queue: WindowQueue, queued: readonly CountedTask[], completion: CompletionRow): KeyInRun | string {
   const tasks = tasksOf(queued, completion)
   if (tasks.length !== 1)
     return `${tasks.length} ${queue} tasks for card ${completion.card_id ?? '-'} pr ${completion.pr ?? '-'} head ${completion.head ?? '-'}, not one`
   const key = tasks[0]!
-  const detected = liveDetectionBefore(db, queue, key, completion.id)
+  const detected = liveDetectionBefore(counts, queue, key, completion.id)
   return detected === null ? `no live ${NODE_DETECTED} by ${key} via ${DETECTED_VIA} before it` : { key, completion: completion.id, detected, tasks: tasks.length }
 }
 
-function equivalenceTicks(db: DatabaseSync, queue: WindowQueue, since: number): { ticks: number, oneSided: OneSidedTick[] } {
-  const actor = `worker:${queue}:`
-  const rows = new BusRead(db).where({ actor, from: since, legacy: true }).slice(NODE_EQUIVALENCE, ['only_node', 'only_derive'])
+function equivalenceTicks(counts: WindowCountRepository, queue: WindowQueue, since: number): { ticks: number, oneSided: OneSidedTick[] } {
+  const rows = counts.equivalenceTicksOf(queue, since)
   const oneSided = rows.map((row) => {
-    const fields = row.fields as Partial<Pick<Equivalence, 'only_node' | 'only_derive'>>
+    const fields = row.fields as Partial<Omit<OneSidedTick, 'id'>>
     return { id: row.id, only_node: fields.only_node ?? [], only_derive: fields.only_derive ?? [] }
   }).filter(tick => tick.only_node.length > 0 || tick.only_derive.length > 0)
   return { ticks: rows.length, oneSided }
 }
 
-export function windowOf(db: DatabaseSync, queue: WindowQueue): WindowCount {
-  const completions: Completion[] = events(db, { types: [COMPLETION_OF[queue]], legacy: EITHER_JOURNAL, newestFirst: true })
-  const queued = ofQueue(db, queue)
+export function windowOf(counts: WindowCountRepository, queue: WindowQueue): WindowCount {
+  const completions = counts.completionsNewestFirst(COMPLETION_OF[queue])
+  const queued = counts.tasksOf(queue)
   const run: KeyInRun[] = []
   let stop: WindowCount['stop'] = null
   for (const completion of completions) {
-    const found = keyOfCompletion(db, queue, queued, completion)
+    const found = keyOfCompletion(counts, queue, queued, completion)
     if (typeof found === 'string') {
       stop = { id: Number(completion.id), cardId: completion.card_id === null ? null : Number(completion.card_id), why: found }
       break
@@ -96,7 +81,7 @@ export function windowOf(db: DatabaseSync, queue: WindowQueue): WindowCount {
     run.push(found)
   }
   const since = run.length === 0 ? null : Math.min(...run.map(entry => entry.detected))
-  return { queue, run, stop, ...(since === null ? { ticks: 0, oneSided: [] } : equivalenceTicks(db, queue, since)) }
+  return { queue, run, stop, ...(since === null ? { ticks: 0, oneSided: [] } : equivalenceTicks(counts, queue, since)) }
 }
 
 function sides(tick: OneSidedTick): string {
@@ -115,21 +100,18 @@ export function windowLines(count: WindowCount): string[] {
   ].map(line => `${PREFIX}${line}`)
 }
 
-export function main(argv: readonly string[]): number {
+export function main(open: OpenWindowCounts, argv: readonly string[], busPath: string): number {
   const queue = argv[0]
   if (!isWindowQueue(queue)) {
     console.error(`${PREFIX}${USAGE}`)
     return 1
   }
-  const db = openBus(defaultBusPath())
+  const counts = open(busPath)
   try {
-    console.log(windowLines(windowOf(db, queue)).join('\n'))
+    console.log(windowLines(windowOf(counts, queue)).join('\n'))
     return 0
   }
   finally {
-    db.close()
+    counts.close()
   }
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = main(process.argv.slice(2))

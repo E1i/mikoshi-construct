@@ -16,11 +16,20 @@ export interface FakeMerger {
   at: string
 }
 
+export interface FakeJob {
+  name: string
+  status: 'queued' | 'in_progress' | 'completed'
+  conclusion?: string | null
+  created_at?: string
+  started_at?: string | null
+}
+
 export interface FakeRun {
   id?: number
   run_attempt?: number
   status: 'queued' | 'in_progress' | 'completed'
-  conclusion: 'action_required' | 'success' | 'failure' | null
+  conclusion: 'action_required' | 'success' | 'failure' | 'cancelled' | null
+  jobs?: FakeJob[]
 }
 
 export interface FakePull {
@@ -105,6 +114,11 @@ export class FakeGitHub {
     this.pulls.set(pr, { ...this.pulls.get(pr)!, state: 'closed', merged, ...(merged ? { merge_commit_sha: MAIN_2 } : {}), ...(merger === null ? {} : { merger }) })
   }
 
+  fork(): FakeGitHub {
+    const state = Object.fromEntries(Object.entries(this).filter(([, value]) => typeof value !== 'function'))
+    return Object.assign(new FakeGitHub(), structuredClone(state))
+  }
+
   private pullBody(pull: FakePull): object {
     return {
       number: pull.number,
@@ -162,18 +176,48 @@ export class FakeGitHub {
 
   rerunStatus = 201
   reruns: number[] = []
+  wholeReruns: number[] = []
+  cancels: number[] = []
+  cancelStatus: number | null = null
+  aCancelEndsTheRun = true
 
   readonly post: GitHubPut = (endpoint) => {
-    const rerun = /^repos\/\{owner\}\/\{repo\}\/actions\/runs\/(\d+)\/rerun-failed-jobs$/.exec(endpoint)
+    const cancel = /^repos\/\{owner\}\/\{repo\}\/actions\/runs\/(\d+)\/cancel$/.exec(endpoint)
+    if (cancel !== null)
+      return this.cancelRun(Number(cancel[1]))
+    const rerun = /^repos\/\{owner\}\/\{repo\}\/actions\/runs\/(\d+)\/rerun(-failed-jobs)?$/.exec(endpoint)
     if (rerun === null)
       throw new Error(`the fake has no answer for POST ${endpoint}`)
     if (this.rerunStatus !== 201)
       return { status: this.rerunStatus, headers: {}, body: { message: 'Resource not accessible by integration' } }
     const id = Number(rerun[1])
-    this.reruns.push(id)
-    for (const pull of this.pulls.values())
-      pull.runs = pull.runs?.map(run => run.id === id ? { ...run, status: 'queued', conclusion: null, run_attempt: (run.run_attempt ?? 1) + 1 } : run)
+    const whole = rerun[2] === undefined
+    if (whole && this.runById(id)?.status !== 'completed')
+      return { status: 403, headers: {}, body: { message: 'This workflow is already running' } }
+    const taken = whole ? this.wholeReruns : this.reruns
+    taken.push(id)
+    this.changeRun(id, run => ({ ...run, status: 'queued', conclusion: null, run_attempt: (run.run_attempt ?? 1) + 1, jobs: undefined }))
     return { status: 201, headers: {}, body: {} }
+  }
+
+  private runById(id: number): FakeRun | undefined {
+    return [...this.pulls.values()].flatMap(pull => pull.runs ?? []).find(run => run.id === id)
+  }
+
+  private changeRun(id: number, change: (run: FakeRun) => FakeRun): void {
+    for (const pull of this.pulls.values())
+      pull.runs = pull.runs?.map(run => run.id === id ? change(run) : run)
+  }
+
+  private cancelRun(id: number): GhResponse {
+    this.cancels.push(id)
+    if (this.cancelStatus !== null)
+      return { status: this.cancelStatus, headers: {}, body: { message: 'Resource not accessible by integration' } }
+    if (this.runById(id)?.status === 'completed')
+      return { status: 409, headers: {}, body: { message: 'Cannot cancel a workflow run that is completed.' } }
+    if (this.aCancelEndsTheRun)
+      this.changeRun(id, run => ({ ...run, status: 'completed', conclusion: 'cancelled' }))
+    return { status: 202, headers: {}, body: {} }
   }
 
   private updateBranch(pull: FakePull, expected: string | undefined): GhResponse {
@@ -233,6 +277,9 @@ export class FakeGitHub {
       const owner = [...this.pulls.values()].find(candidate => candidate.head === runs[1])
       return { workflow_runs: owner?.runs ?? [] }
     }
+    const jobs = /\/actions\/runs\/(\d+)\/jobs\?filter=latest&per_page=100$/.exec(endpoint)
+    if (jobs !== null)
+      return { jobs: this.runById(Number(jobs[1]))?.jobs ?? [] }
     const commit = /\/commits\/([0-9a-f]{40})$/.exec(endpoint)
     if (commit !== null)
       return { sha: commit[1], parents: (this.parents.get(commit[1]) ?? [MAIN_1]).map(parent => ({ sha: parent })) }

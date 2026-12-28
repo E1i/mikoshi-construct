@@ -1,18 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, LANE_HELD, PLAN_OPENED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, LANE_HELD, PLAN_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, laneHeadHolds, launchCandidates, launchLeaseOrder, startHold } from '../../nodes/launch/launch-candidates.js'
-import { BusRead } from '../../ports/bus-read.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { launchCandidates, launchLeaseOrder } from '../../nodes/launch/launch-candidates.js'
+import { holdReason, laneHeadHolds, startHold } from '../../nodes/launch/launch-holds.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-17T10:00:00.000Z'
 const LANES = 3
@@ -45,7 +46,7 @@ class Lanes {
   admit(id: number, touches: string, depends: number[] = [], priority: string | null = null): this {
     const text = cardText(id, touches, depends, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.settle()
   }
 
@@ -56,23 +57,23 @@ class Lanes {
   }
 
   candidates(lanes: number, free: number): number[] {
-    return launchCandidates(this.db, () => false, Date.now, () => {}, [], () => lanes, { ...IDLE_MACHINE, free: () => free }).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, Date.now, () => {}, [], () => lanes, { ...IDLE_MACHINE, free: () => free }).map(candidate => candidate.cardId)
   }
 
   tick(): this {
-    launchCandidates(this.db, () => false, Date.now, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
-    reduce(this.db, 'pending', busProjections())
+    launchCandidates(LAUNCH_BUS.launches(this.db), () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS.launches(this.db), TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   held(): { card: number | null, lane: unknown, hold: unknown, reason: unknown }[] {
-    return new BusRead(this.db).slice(LANE_HELD, ['lane', 'hold', 'reason']).map(row => ({ card: row.card, ...row.fields })) as { card: number | null, lane: unknown, hold: unknown, reason: unknown }[]
+    return LAUNCH_BUS.slicesOf(this.db).slice(LANE_HELD, ['lane', 'hold', 'reason']).map(row => ({ card: row.card, ...row.fields })) as { card: number | null, lane: unknown, hold: unknown, reason: unknown }[]
   }
 
   private settle(): this {
-    reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, LANES, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'policy')
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -80,7 +81,7 @@ class Lanes {
 describe('the launch node records what holds the head of each lane', () => {
   it('names a dependency that is not merged yet, with the hold reason the launch node logs', () => {
     const lanes = new Lanes().admit(1, 'scripts/a.ts').append(CARD_STARTED, 1).admit(2, 'scripts/b.ts', [1])
-    const heads = laneHeadHolds(lanes.db, () => false, Date.now, [], () => LANES, IDLE_MACHINE)
+    const heads = laneHeadHolds(LAUNCH_BUS.launches(lanes.db), () => false, Date.now, [], () => LANES, IDLE_MACHINE)
     expect(heads.map(head => [head.cardId, head.hold])).toEqual([[2, { kind: 'depends', depends: 1 }]])
     expect(holdReason(heads[0]!.hold)).toContain('#1')
   })
@@ -113,9 +114,9 @@ describe('a queued p0 starts before any other card, whatever its lane', () => {
   it('is not held outside the lane count that holds every other card back', () => {
     const lanes = new Lanes().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [], 'p0')
     expect(lanes.candidates(0, LANES)).toEqual([2])
-    expect(startHold(lanes.db, 1, 0, IDLE_MACHINE)).toMatchObject({ kind: 'lane-outside' })
-    expect(startHold(lanes.db, 2, 0, IDLE_MACHINE)).not.toMatchObject({ kind: 'lane-outside' })
-    const heads = laneHeadHolds(lanes.db, () => false, Date.now, [], () => 0, IDLE_MACHINE)
+    expect(startHold(LAUNCH_BUS.launches(lanes.db), 1, 0, IDLE_MACHINE, Date.now())).toMatchObject({ kind: 'lane-outside' })
+    expect(startHold(LAUNCH_BUS.launches(lanes.db), 2, 0, IDLE_MACHINE, Date.now())).not.toMatchObject({ kind: 'lane-outside' })
+    const heads = laneHeadHolds(LAUNCH_BUS.launches(lanes.db), () => false, Date.now, [], () => 0, IDLE_MACHINE)
     expect(heads.filter(head => head.hold.kind === 'lane-outside').map(head => head.cardId)).toEqual([1])
   })
 
@@ -123,8 +124,8 @@ describe('a queued p0 starts before any other card, whatever its lane', () => {
     const lanes = new Lanes().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [], 'p0')
     queueTask(lanes.db, TS, { queue: 'launch', cardId: 1, generation: 'g1' })
     queueTask(lanes.db, TS, { queue: 'launch', cardId: 2, generation: 'g2' })
-    reduce(lanes.db, 'pending', busProjections())
-    expect(launchLeaseOrder(lanes.db).firstCards).toEqual([2])
+    reduce(lanes.db, 'pending', projectionsOnTheFake())
+    expect(launchLeaseOrder(LAUNCH_BUS.launches(lanes.db)).firstCards).toEqual([2])
   })
 })
 
@@ -145,8 +146,8 @@ class Lane {
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
     if (release !== null)
       this.owner(CARD_PLANNED, id, { release })
-    layLanes(this.db, ONE_LANE, TS, 'worker:launch:s1', id)
-    reduce(this.db, 'pending', busProjections())
+    layLanes(LAUNCH_BUS.launches(this.db), ONE_LANE, TS, 'worker:launch:s1', id)
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -155,13 +156,13 @@ class Lane {
   }
 
   head(): number[] {
-    return laneHeadHolds(this.db, () => false, Date.now, [], () => ONE_LANE, { ...IDLE_MACHINE, free: () => ONE_LANE }).map(head => head.cardId)
+    return laneHeadHolds(LAUNCH_BUS.launches(this.db), () => false, Date.now, [], () => ONE_LANE, { ...IDLE_MACHINE, free: () => ONE_LANE }).map(head => head.cardId)
   }
 
   private owner(type: string, cardId: number | null, payload: Record<string, unknown>): this {
     this.seq += 1
     appendEvent(this.db, { ts: TS, type, actor: 'owner', cardId, pr: null, head: null, dedupeKey: `${type}:${cardId}:${this.seq}`, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

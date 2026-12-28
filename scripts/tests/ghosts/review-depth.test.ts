@@ -89,11 +89,16 @@ describe('bus review depth follows the MORSE instructions rule', () => {
   it.each([
     { file: 'README.md', added: [] },
     { file: CARD_CHANGESET, added: [] },
-    { file: 'architecture/composition/doctor.yaml', added: [] },
     { file: 'architecture/doctor.md', added: [] },
-  ])('a file that does not follow the touches stays a finding of the first review: $file', ({ file, added }) => {
+  ])('a file that does not follow the touches and that nothing reserves is a note of the first review: $file', ({ file, added }) => {
     const plan = planReview(lease, null, sourcesOf([TOUCHED_MODULE, file], [TOUCHED_MODULE], added))
-    expect(plan).toMatchObject({ depth: 'diff', round: 'first', touchFindings: [`${file} is outside the touches of card #1974 (${TOUCHED_MODULE})`] })
+    expect(plan).toMatchObject({ depth: 'diff', round: 'first', touchFindings: [], touchNotes: [`${file} is outside the touches of card #1974 (${TOUCHED_MODULE})`] })
+  })
+
+  it('a reserved file that does not follow the touches stays a finding of the first review', () => {
+    const file = 'architecture/composition/doctor.yaml'
+    const plan = planReview(lease, null, sourcesOf([TOUCHED_MODULE, file], [TOUCHED_MODULE]))
+    expect(plan).toMatchObject({ depth: 'diff', round: 'first', touchFindings: [`${file} is outside the touches of card #1974 (${TOUCHED_MODULE})`], touchNotes: [] })
   })
 
   it('a file the card creates is no finding of the first review', () => {
@@ -102,11 +107,11 @@ describe('bus review depth follows the MORSE instructions rule', () => {
     expect(plan).toMatchObject({ depth: 'diff', round: 'first', touchFindings: [] })
   })
 
-  it('a card that creates one file does not cover another file beside it, whose finding keeps its text', () => {
+  it('a card that creates one file does not cover another file beside it, whose note keeps its text', () => {
     const created = 'scripts/nodes/review/created.ts'
     const other = 'scripts/nodes/review/other.ts'
     const plan = planReview(lease, null, sourcesOf([TOUCHED_MODULE, created, other], [TOUCHED_MODULE], [created, other], [created]))
-    expect(plan).toMatchObject({ depth: 'diff', round: 'first', touchFindings: [`${other} is outside the touches of card #1974 (${TOUCHED_MODULE})`] })
+    expect(plan).toMatchObject({ depth: 'diff', round: 'first', touchFindings: [], touchNotes: [`${other} is outside the touches of card #1974 (${TOUCHED_MODULE})`] })
   })
 
   it('a review reads the composition records of the repository it runs in, not those beside the installed code', () => {

@@ -1,5 +1,7 @@
 export type Role = 'launch' | 'answer' | 'review' | 'ladder' | 'ghost' | 'window'
 
+export type RoleStamp = { role: Role, role_version: number } & ({ instruction_sha: string } | { instruction_unread: string })
+
 export type SessionTool = 'web' | 'skills' | 'agents'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -34,11 +36,22 @@ export interface ClientAdapter {
   ownSession: (env: NodeJS.ProcessEnv) => string | null
 }
 
-export interface SessionPolicy {
+export type SessionForm = 'card' | 'headless' | 'window'
+
+export interface SessionRights {
+  form: SessionForm
   profile: 'sandboxed' | 'client-default'
+  mcpOff: boolean
+  narrowedTools: boolean
+  userInstructions: boolean
+  resumable: boolean
+  secondClientProbe: boolean
+}
+
+export interface SessionPolicy extends SessionRights {
+  writesTree: boolean
   gateCommands: string[]
   writePaths: string[]
-  mcpOff: boolean
   tools?: readonly SessionTool[]
 }
 

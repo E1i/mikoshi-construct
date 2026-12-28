@@ -1,0 +1,1 @@
+{"key":"events","value":{"concepts":[],"contract":["scripts/core/events/events.ts","scripts/core/events/stored-event.ts","scripts/core/events/entry-line.ts","scripts/nodes/node-rows.ts"],"may_use":["ui"],"owns":["scripts/core/events/events.ts","scripts/core/events/stored-event.ts","scripts/core/events/entry-line.ts","scripts/nodes/node-rows.ts"],"status":"decided"}}

@@ -1,42 +1,28 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Card } from '../../../src/card/grammar.js'
 import type { CheapForecast, CheapSession } from '../../../src/commands/cost/cheap.js'
 import type { SignalStyle } from '../../../src/ui/signal.js'
-import type { BusEvent } from '../../core/db.js'
-import type { EventRow } from '../../core/events-query.js'
-import type { EventPayload } from '../../core/events.js'
+import type { EventPayload } from '../../core/events/events.js'
+import type { BusEventDraft, BusEventRow } from '../../core/ports/bus-contract.js'
+import type { CloseBusFile } from '../../core/repositories/close-repository.js'
 import type { Decision } from '../../policy/decisions/decisions.js'
-import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { WitnessDenial } from '../../policy/witness-denial.js'
 import type { GhCall, GhCaller, GhRead } from '../../ports/gh.js'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import os from 'node:os'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { writtenBeforeHistoryEnds } from '../../../src/card/closed.js'
 import { parseCard, readBodyCard } from '../../../src/card/grammar.js'
-import { cheapClass, cheapForecastOf, claudeProjectsDir, defaultShiftRoot, projectKey, sessionTokens } from '../../../src/commands/cost/cheap.js'
+import { cheapClass, projectKey, sessionTokens } from '../../../src/commands/cost/cheap.js'
 import { formatTokens } from '../../../src/commands/cost/expect.js'
 import { MUTATION_JUDGED_EVENT } from '../../../src/commands/mutate/journal.js'
-import { PLAIN_STYLE, renderSignal, terminalStyle } from '../../../src/ui/signal.js'
-import { isBackfill } from '../../core/backfill-source.js'
-import { ghostLines } from '../../core/bus-history.js'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
-import { ENTRY_EVENT, entryOf, startedEntryOf } from '../../core/entry.js'
-import { events } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_VERIFIED } from '../../core/events.js'
-import { legacyHistory } from '../../core/legacy-history.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
-import { ghInRepositoryOf } from '../../core/places.js'
-import { headOf, ofPr, ofCard as prsOfCard } from '../../core/pr-readings.js'
-import { openDatabase } from '../../core/sqlite.js'
-import { cardStartedLines } from '../../core/tasks.js'
-import { VERIFICATION_WORDS } from '../../core/verification.js'
-import { archiveOf, decisionsNumbered, defaultDecisionsFile } from '../../policy/decisions/read.js'
-import { closeWitnessDenial } from '../../policy/policy.js'
-import { claudeAdapterWith, SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
-import { execGh, readGhJson } from '../../ports/gh.js'
-import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
+import { PLAIN_STYLE, renderSignal } from '../../../src/ui/signal.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
+import { ENTRY_EVENT, entryOf, startedEntryOf } from '../../core/events/entry-line.js'
+import { CARD_VERIFIED } from '../../core/events/events.js'
+import { VERIFICATION_WORDS } from '../../core/quality/verification.js'
+import { cardStartedLines } from '../../core/session/tasks.js'
+import { inForceNumbered } from '../../policy/decisions/read.js'
+import { SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
+import { readGhJson } from '../../ports/gh.js'
 
 export const PREFIX = '[task:close] '
 export const USAGE = `usage: ${pnpmCommand('task:close', '<id> (--pr <N> | --report <path>) --verification <word> [--override-report <reason>] [--shared-by D-<N>]')}`
@@ -76,6 +62,8 @@ export interface TaskSession {
 }
 
 export interface TaskCloseDeps {
+  bus: CloseBusFile
+  witnessDenial: (cardId: number, pr: number) => WitnessDenial | null
   cwd: string
   read: (file: string) => string | null
   now: () => Date
@@ -116,19 +104,11 @@ function reportRootRefusal(deps: TaskCloseDeps, report: string): string | null {
   return inside ? null : `--report ${report} is outside ${roots.join(' and ')}; a report lives under one of them; nothing written`
 }
 
-export function pullRequestOfCard(busPath: string, id: string): number | null {
-  if (!existsSync(busPath))
-    return null
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return prsOfCard(db, Number(id)).at(-1)?.pr ?? null
-  }
-  finally {
-    db.close()
-  }
+export function pullRequestOfCard(bus: CloseBusFile, id: string): number | null {
+  return bus.read<number | null>(null, closes => closes.pullRequestOfCard(Number(id)))
 }
 
-function outcomeRefusal(busPath: string, id: string, kind: Card['kind'], flags: Map<Flag, string>): string | null {
+function outcomeRefusal(bus: CloseBusFile, id: string, kind: Card['kind'], flags: Map<Flag, string>): string | null {
   if (flags.has('--pr') && flags.has('--report'))
     return `--pr and --report together: #${id} closes with one of them; nothing written`
   if (kind === 'probe')
@@ -137,7 +117,7 @@ function outcomeRefusal(busPath: string, id: string, kind: Card['kind'], flags: 
     return null
   if (!flags.has('--report'))
     return `#${id} is kind implement, which closes with --pr, or with --report while it has no pull request in the bus; nothing written`
-  const pr = pullRequestOfCard(busPath, id)
+  const pr = pullRequestOfCard(bus, id)
   return pr === null ? null : `#${id} has PR #${pr} in the bus, so it closes with --pr only: a report does not stand in for a review and a merge; nothing written`
 }
 
@@ -178,10 +158,6 @@ function journalLines(journal: string): Record<string, unknown>[] {
   })
 }
 
-function cardVerifiedRows(db: DatabaseSync): EventRow[] {
-  return events(db, { types: [CARD_VERIFIED], withCard: true })
-}
-
 export interface VerifiedClosing {
   task: string
   pr: number | null
@@ -190,57 +166,25 @@ export interface VerifiedClosing {
   event: number
 }
 
-export function prCardOf(busPath: string, pr: number): number | null {
-  if (!existsSync(busPath))
-    return null
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return ofPr(db, pr)?.card_id ?? null
-  }
-  finally {
-    db.close()
-  }
+export function prCardOf(bus: CloseBusFile, pr: number): number | null {
+  return bus.read<number | null>(null, closes => closes.cardOfPullRequest(pr))
 }
 
-export function cardVerifiedClosings(busPath: string): VerifiedClosing[] {
-  if (!existsSync(busPath))
-    return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return cardVerifiedRows(db).flatMap((row) => {
-      const payload = journalLines(row.payload)[0]
-      return payload === undefined ? [] : [{ task: String(row.card_id), pr: row.pr, verification: payload.verification, actual: payload.actual, event: row.id }]
-    })
-  }
-  finally {
-    db.close()
-  }
+export function cardVerifiedClosings(bus: CloseBusFile): VerifiedClosing[] {
+  return bus.read<VerifiedClosing[]>([], closes => closes.verifiedRows().flatMap((row) => {
+    const payload = journalLines(row.payload)[0]
+    return payload === undefined ? [] : [{ task: String(row.card_id), pr: row.pr, verification: payload.verification, actual: payload.actual, event: row.id }]
+  }))
 }
 
-export function closingHistoryLines(busPath: string): Record<string, unknown>[] {
-  if (!existsSync(busPath))
-    return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return cardVerifiedRows(db)
-      .flatMap(row => journalLines(row.payload).map(payload => ({ event: 'path', task: String(row.card_id), ...payload, ts: row.ts })))
-      .filter(line => writtenBeforeHistoryEnds(line))
-  }
-  finally {
-    db.close()
-  }
+export function closingHistoryLines(bus: CloseBusFile): Record<string, unknown>[] {
+  return bus.read<Record<string, unknown>[]>([], closes => closes.verifiedRows()
+    .flatMap(row => journalLines(row.payload).map(payload => ({ event: 'path', task: String(row.card_id), ...payload, ts: row.ts })))
+    .filter(line => writtenBeforeHistoryEnds(line)))
 }
 
-export function legacyLines(busPath: string): Record<string, unknown>[] {
-  if (!existsSync(busPath))
-    return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return legacyHistory(db) as Record<string, unknown>[]
-  }
-  finally {
-    db.close()
-  }
+export function legacyLines(bus: CloseBusFile): Record<string, unknown>[] {
+  return bus.read<Record<string, unknown>[]>([], closes => closes.legacyHistory())
 }
 
 export function closingVerificationOf(history: readonly Record<string, unknown>[], verified: readonly VerifiedClosing[], id: string, pr: number): string | null {
@@ -251,18 +195,9 @@ export function closingVerificationOf(history: readonly Record<string, unknown>[
   return closing === undefined ? null : closing.verification as string
 }
 
-function witnessRefusal(busPath: string, id: string, pr: number): string | null {
-  if (!existsSync(busPath))
-    return null
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    const head = headOf(db, pr)
-    const denial = closeWitnessDenial(db, Number(id), pr, head)
-    return denial === null ? null : `#${id} closes PR #${pr} only on a green witness record, not on a reported verification: ${denial.detail}; nothing written`
-  }
-  finally {
-    db.close()
-  }
+function witnessRefusal(deps: Pick<TaskCloseDeps, 'witnessDenial'>, id: string, pr: number): string | null {
+  const denial = deps.witnessDenial(Number(id), pr)
+  return denial === null ? null : `#${id} closes PR #${pr} only on a green witness record, not on a reported verification: ${denial.detail}; nothing written`
 }
 
 function hasCard(line: Record<string, unknown>): line is Record<string, unknown> & { card: Card } {
@@ -285,29 +220,20 @@ function launchStartOf(lines: Record<string, unknown>[], id: string): StartLine 
   return { event: 'path', task: id, path: entry.card.contour, session, card: entry.card }
 }
 
-function latestAdmittedWithACard(db: DatabaseSync, id: number): EventRow | undefined {
-  return events(db, { types: [CARD_ADMITTED], card: id, valid: true, newestFirst: true })
-    .find(row => row.data !== null && !isBackfill(row.data) && typeof row.data.card === 'string')
-}
-
-function admittedCardOf(busPath: string, id: string): Card | undefined {
-  if (!existsSync(busPath) || !PR_NUMBER.test(id))
+function admittedCardOf(bus: CloseBusFile, id: string): Card | undefined {
+  if (!PR_NUMBER.test(id))
     return undefined
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    const row = latestAdmittedWithACard(db, Number(id))
+  return bus.read<Card | undefined>(undefined, (closes) => {
+    const row = closes.latestAdmittedWithACard(Number(id))
     const line = row === undefined ? undefined : journalLines(row.payload)[0]?.card
     const parsed = typeof line === 'string' ? parseCard(line) : undefined
     return parsed?.kind === 'card' ? parsed.card : undefined
-  }
-  finally {
-    db.close()
-  }
+  })
 }
 
-function launchNodeStartOf(lines: Record<string, unknown>[], busPath: string, id: string): StartLine | undefined {
+function launchNodeStartOf(bus: CloseBusFile, lines: Record<string, unknown>[], id: string): StartLine | undefined {
   const start = lines.filter(line => line.event === 'path' && line.task === id && !hasCard(line) && typeof line.session === 'string' && typeof line.worktree === 'string' && typeof line.pid === 'number').at(-1)
-  const card = start === undefined ? undefined : admittedCardOf(busPath, id)
+  const card = start === undefined ? undefined : admittedCardOf(bus, id)
   return start === undefined || card === undefined ? undefined : { ...start, event: 'path', task: id, path: card.contour, started: start.ts, card }
 }
 
@@ -439,12 +365,11 @@ function sharingRefusal(deps: TaskCloseDeps, reference: string, cards: number[])
     return `--shared-by '${reference}' is not an owner decision D-<N>; nothing written`
   if (deps.decisionsFile === undefined)
     return `--shared-by ${reference} is checked against the owner decisions, and no decisions file is given; nothing written`
-  const files = [deps.decisionsFile, archiveOf(deps.decisionsFile)]
-  const found = decisionsNumbered(deps.decisionsFile, deps.read, Number(reference.slice(2)))
+  const decision = inForceNumbered(deps.decisionsFile, deps.read, Number(reference.slice(2)), deps.now())
   const named = cards.map(card => `#${card}`).join(' and ')
-  if (found.length === 0)
-    return `--shared-by ${reference}: no decision ${reference} in ${files.join(' or ')}; nothing written`
-  if (!found.some(decision => cards.every(card => cardsNamedBy(decision).has(card))))
+  if (decision === undefined)
+    return `--shared-by ${reference}: no decision ${reference} in force in ${deps.decisionsFile}; nothing written`
+  if (!cards.every(card => cardsNamedBy(decision).has(card)))
     return `--shared-by ${reference} does not name ${named}, so it does not share the pull request between them; nothing written`
   return null
 }
@@ -533,8 +458,10 @@ export function runTaskClose(argv: string[], deps: TaskCloseDeps): TaskCloseResu
     return refuse(`--verification is required: one of ${VERIFICATION_WORDS.join(', ')}; nothing written`)
   if (!(VERIFICATION_WORDS as readonly string[]).includes(verification))
     return refuse(`verification '${verification}' is not one of ${VERIFICATION_WORDS.join(', ')}; nothing written`)
-  const lines = [...legacyLines(deps.busPath), ...ghostLines(deps.busPath), ...cardStartedLines(deps.busPath)]
-  const start = startLineOf(lines, id) ?? launchStartOf(lines, id) ?? launchNodeStartOf(lines, deps.busPath, id)
+  const { bus } = deps
+  const cardStarts = bus.read<BusEventRow[]>([], closes => closes.startedRows())
+  const lines = [...legacyLines(bus), ...bus.ghostLines(), ...cardStartedLines(cardStarts)]
+  const start = startLineOf(lines, id) ?? launchStartOf(lines, id) ?? launchNodeStartOf(bus, lines, id)
   if (start === undefined)
     return refuse(`the journal lines in the bus ${deps.busPath} have no task:start line with a card for #${id}, no ghosts:launch entry line with one, and the bus ${deps.busPath} has no card.started with one; start the task with ${pnpmCommand('task:start', '<branch> --card "<card>"')}; nothing written`)
   const unproven = verification === 'mutation' ? mutationRefusal(lines, id, `the bus ${deps.busPath}`) : null
@@ -544,7 +471,7 @@ export function runTaskClose(argv: string[], deps: TaskCloseDeps): TaskCloseResu
   const contradicted = override === undefined ? reportRefusal(deps, lines, id, verification) : null
   if (contradicted !== null)
     return refuse(contradicted)
-  const wrongOutcome = outcomeRefusal(deps.busPath, id, start.card.kind, flags)
+  const wrongOutcome = outcomeRefusal(bus, id, start.card.kind, flags)
   if (wrongOutcome !== null)
     return refuse(wrongOutcome)
   const outcome = flags.has('--report') ? '--report' : '--pr'
@@ -557,7 +484,7 @@ export function runTaskClose(argv: string[], deps: TaskCloseDeps): TaskCloseResu
   const ownership = outcome === '--pr' ? ownershipOf(deps, id, Number(value), reference) : { cardLine: null }
   if (typeof ownership === 'string')
     return refuse(ownership)
-  const unwitnessed = outcome === '--pr' ? witnessRefusal(deps.busPath, id, Number(value)) : null
+  const unwitnessed = outcome === '--pr' ? witnessRefusal(deps, id, Number(value)) : null
   if (unwitnessed !== null)
     return refuse(unwitnessed)
   const shared = ownership.sharedBy === undefined ? {} : { sharedBy: ownership.sharedBy }
@@ -588,20 +515,10 @@ export function runTaskClose(argv: string[], deps: TaskCloseDeps): TaskCloseResu
 
 type ClosingWrite = { kind: 'written', where: string } | { kind: 'refused', reason: string }
 
-function recordVerified(busPath: string, event: BusEvent): void {
-  const db = openBus(busPath)
-  try {
-    appendEvent(db, event)
-  }
-  finally {
-    db.close()
-  }
-}
-
 function writeClosing(deps: TaskCloseDeps, id: string, record: EventPayload<typeof CARD_VERIFIED> & { pr?: number }, at: string): ClosingWrite {
-  const event: BusEvent = { ts: at, type: CARD_VERIFIED, actor: `worker:task-close:${deps.session ?? CLOSER_SESSION_BY_HAND}`, cardId: Number(id), pr: record.pr ?? null, head: null, dedupeKey: `${CARD_VERIFIED}:${id}:${at}`, payload: record, legacy: false }
+  const event: BusEventDraft = { ts: at, type: CARD_VERIFIED, actor: `worker:task-close:${deps.session ?? CLOSER_SESSION_BY_HAND}`, cardId: Number(id), pr: record.pr ?? null, head: null, dedupeKey: `${CARD_VERIFIED}:${id}:${at}`, payload: record, legacy: false }
   try {
-    recordVerified(deps.busPath, event)
+    deps.bus.append(event)
     return { kind: 'written', where: `${CARD_VERIFIED} written to ${deps.busPath}` }
   }
   catch (error) {
@@ -618,36 +535,9 @@ export function realpathOrSelf(file: string): string {
   }
 }
 
-function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
-  const gh = ghInRepositoryOf(process.cwd(), execGh)
-  return {
-    cwd: process.cwd(),
-    read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
-    now: () => new Date(),
-    constructDir: path.join(os.homedir(), '.construct'),
-    realpath: realpathOrSelf,
-    busPath: defaultBusPath(),
-    prCard: pr => prCardOf(defaultBusPath(), pr),
-    exists: existsSync,
-    session: client.ownSession(process.env) ?? undefined,
-    projectsDir: claudeProjectsDir(),
-    forecast: taskClass => cheapForecastOf(defaultShiftRoot(), taskClass, claudeProjectsDir(), defaultBusPath()),
-    style: terminalStyle(process.stdout.isTTY, process.env.NO_COLOR),
-    prBody: prBodyOf(gh),
-    decisionsFile: defaultDecisionsFile(),
-    openIssue: (issue) => {
-      const open = readGhJson<(OpenIssue & { number: number })[]>(gh, ['issue', 'list', '--state', 'open', '--limit', String(OPEN_ISSUE_LIMIT), '--json', 'number,title,body'])
-      return open.kind === 'read' ? { kind: 'read', value: open.value.find(candidate => candidate.number === issue) ?? null } : open
-    },
-    closeIssue: (issue, comment) => gh(['issue', 'close', String(issue), '--comment', comment]),
+export function openIssueOf(gh: GhCaller): (issue: number) => GhRead<OpenIssue | null> {
+  return (issue) => {
+    const open = readGhJson<(OpenIssue & { number: number })[]>(gh, ['issue', 'list', '--state', 'open', '--limit', String(OPEN_ISSUE_LIMIT), '--json', 'number,title,body'])
+    return open.kind === 'read' ? { kind: 'read', value: open.value.find(candidate => candidate.number === issue) ?? null } : open
   }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = runTaskClose(process.argv.slice(2), realDeps(claudeAdapterWith({ shiftSettings, settingsFlag })))
-  for (const line of result.stdout)
-    console.log(line)
-  for (const line of result.stderr)
-    console.error(line)
-  process.exitCode = result.exitCode
 }

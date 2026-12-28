@@ -95,20 +95,20 @@ describe('dependency policy in eslint.config.mjs', () => {
   })
 
   it('lets the program reach the factory only through scripts/core and the owner channel, so the bus, shift and ghosts code never lands in dist/cli.js', async () => {
-    expect(await violations('src/program.ts', 'import { defaultBusPath } from \'../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual([])
+    expect(await violations('src/program.ts', 'import { defaultBusPath } from \'../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual([])
     expect(await violations('src/program.ts', 'import { sayToOwnerChannel } from \'../scripts/owner/channel.js\'\n\nexport const probe = sayToOwnerChannel\n')).toEqual([])
     expect(await violations('src/program.ts', 'import { runOwnerSay } from \'../scripts/owner/say.js\'\n\nexport const probe = runOwnerSay\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/program.ts', 'import { BUS_DB_VARIABLE } from \'../scripts/bus/db.js\'\n\nexport const probe = BUS_DB_VARIABLE\n')).toEqual(['no-restricted-imports'])
-    expect(await violations('src/commands/board/probe.ts', 'import { EVENT_TYPES } from \'../../../scripts/core/events.js\'\n\nexport const probe = EVENT_TYPES\n')).toEqual([])
+    expect(await violations('src/commands/board/probe.ts', 'import { EVENT_TYPES } from \'../../../scripts/core/events/events.js\'\n\nexport const probe = EVENT_TYPES\n')).toEqual([])
     expect(await violations('src/program.ts', 'import { openBus } from \'../scripts/core/db.js\'\n\nexport const probe = openBus\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/commands/board/probe.ts', 'import { openBus } from \'../../../scripts/core/db.js\'\n\nexport const probe = openBus\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/commands/doctor/probe.ts', 'import { sayToOwnerChannel } from \'../../../scripts/owner/channel.js\'\n\nexport const probe = sayToOwnerChannel\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/commands/attach/probe.ts', 'import { BUS_DB_VARIABLE } from \'../../../scripts/bus/db.js\'\n\nexport const probe = BUS_DB_VARIABLE\n')).toEqual(['no-restricted-imports'])
-    expect(await violations('src/model/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
+    expect(await violations('src/model/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
   })
 
   it('src modules may import core/owner-commands as dependency-cruiser allows', async () => {
-    const ownerCommands = (base: string) => `import { constructCommand } from '${base}/scripts/core/owner-commands.js'\n\nexport const probe = constructCommand\n`
+    const ownerCommands = (base: string) => `import { constructCommand } from '${base}/scripts/core/command-registry/owner-commands.js'\n\nexport const probe = constructCommand\n`
     expect(await violations('src/atlas/probe.ts', ownerCommands('../..'))).toEqual([])
     expect(await violations('src/ui/probe.ts', ownerCommands('../..'))).toEqual([])
     expect(await violations('src/program.ts', ownerCommands('..'))).toEqual([])
@@ -117,14 +117,14 @@ describe('dependency policy in eslint.config.mjs', () => {
     expect(await violations('src/commands/doctor/probe.ts', ownerCommands('../../..'))).toEqual([])
     expect(await violations('src/commands/intake/probe.ts', ownerCommands('../../..'))).toEqual([])
     expect(await violations('src/commands/attach/probe.ts', ownerCommands('../../..'))).toEqual([])
-    expect(await violations('src/atlas/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
+    expect(await violations('src/atlas/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/ui/probe.ts', 'import { openBus } from \'../../scripts/core/db.js\'\n\nexport const probe = openBus\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/model/probe.ts', ownerCommands('../..'))).toEqual(['no-restricted-imports'])
   })
 
   it('lets the card module read the factory path registry and nothing else under scripts', async () => {
-    expect(await violations('src/card/probe.ts', 'import { FACTORY_ROOT } from \'../../scripts/core/factory-paths.js\'\n\nexport const probe = FACTORY_ROOT\n')).toEqual([])
-    expect(await violations('src/card/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
+    expect(await violations('src/card/probe.ts', 'import { FACTORY_ROOT } from \'../../scripts/core/layout/factory-paths.js\'\n\nexport const probe = FACTORY_ROOT\n')).toEqual([])
+    expect(await violations('src/card/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
   })
 
   it('keeps the entry point to running the program', async () => {
@@ -230,6 +230,36 @@ describe('dependency policy in eslint.config.mjs', () => {
     expect(await violations('src/commands/board/pty.ts', 'import { main } from \'../../program.js\'\n\nexport const probe = main\n')).toEqual(['no-restricted-imports'])
   })
 
+  it('lets the browser opener of the live board spawn and refuses every code-loading form there', async () => {
+    const spawn = 'import { spawn } from \'node:child_process\'\n\nexport const probe = spawn\n'
+    expect(await violations('src/commands/board/opener.ts', spawn)).toEqual([])
+    expect(await violations('src/commands/board/opener/probe.ts', spawn)).toEqual(['no-restricted-syntax'])
+    const forms = [
+      'import { createRequire } from \'node:module\'\n\nexport const probe = createRequire\n',
+      'export async function probe(specifier: string) {\n  return await import(specifier)\n}\n',
+      'export function probe(specifier: string) {\n  return require(specifier)\n}\n',
+      'export function probe(specifier: string) {\n  return require.resolve(specifier)\n}\n',
+    ]
+    for (const form of forms)
+      expect(await violations('src/commands/board/opener.ts', form), form).toContain('no-restricted-syntax')
+  })
+
+  it('lets pty.ts alone load node-pty, by that one literal, and refuses every other import() there and import(\'node-pty\') anywhere else', async () => {
+    const pty = 'export async function probe() {\n  return await import(\'node-pty\')\n}\n'
+    expect(await violations('src/commands/board/pty.ts', pty)).toEqual([])
+    const others = [
+      'export async function probe() {\n  return await import(\'node:child_process\')\n}\n',
+      'export async function probe() {\n  return await import(\'node-pty/lib/index.js\')\n}\n',
+      'export async function probe() {\n  return await import(`node-pty`)\n}\n',
+      'export async function probe(specifier: string) {\n  return await import(specifier)\n}\n',
+      'const PTY = \'node-pty\'\n\nexport async function probe() {\n  return await import(PTY)\n}\n',
+    ]
+    for (const form of others)
+      expect(await violations('src/commands/board/pty.ts', form), form).toEqual(['no-restricted-syntax'])
+    for (const file of ['src/commands/board/index.ts', 'src/commands/board/server.ts', 'src/commands/board/pty/probe.ts', 'src/commands/pty.ts', 'src/commands/probe.ts', 'src/program.ts'])
+      expect(await violations(file, pty), file).toEqual(['no-restricted-syntax'])
+  })
+
   it('leaves every other source file under src forbidden to import node:child_process', async () => {
     const spawn = 'import { spawnSync } from \'node:child_process\'\n\nexport const probe = spawnSync\n'
     const exempt: string[] = []
@@ -237,7 +267,7 @@ describe('dependency policy in eslint.config.mjs', () => {
       if ((await violations(file, spawn)).length === 0)
         exempt.push(file)
     }
-    expect(exempt.sort()).toEqual(['src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts'])
+    expect(exempt.sort()).toEqual(['src/commands/board/opener.ts', 'src/commands/board/pty.ts', 'src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts'])
   })
 
   it('reports every form of loading code the CLI did not ship', async () => {

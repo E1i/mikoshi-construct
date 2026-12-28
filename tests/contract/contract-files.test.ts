@@ -1,14 +1,15 @@
 import type { Factory } from '../../scripts/contract/factory.js'
 import type { FileSources, HomeFile } from '../../scripts/contract/factory/files.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../scripts/contract/factory/by-concept.js'
 import { filesSection, HOME_FILES } from '../../scripts/contract/factory/files.js'
 import { parsedFiles, SCANNED_TREES } from '../../scripts/contract/factory/walk.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const RECORDED: Factory = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as Factory
+const RECORDED = recordedFactory(REPO_ROOT) as Factory
 const NO_SOURCES: FileSources = { events: new Set(), tables: new Set() }
 const LANE_SOURCES: FileSources = { events: new Set(['lane.assigned']), tables: new Set(['decisions']) }
 const LANE_VIEW = '~/.construct/parking/*/lane.json'

@@ -1,6 +1,6 @@
-import type { AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { AnswerRequest } from '../../nodes/answer/answerer-contract.js'
 import { describe, expect, it } from 'vitest'
-import { windowGateRule } from '../../nodes/answer/answerer.js'
+import { windowGateRule } from '../../nodes/answer/answer-prompts.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { CI_LOG_CEILING, ciLogForPrompt, failedJobLinkIn, GhCiRuns } from '../../ports/ci-reading.js'
 import { ghPort } from '../../ports/gh.js'

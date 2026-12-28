@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { BUSY_TIMEOUT_MS, defaultBusPath, openBus } from './db.js'
 import { events } from './events-query.js'
-import { GHOST_LINE } from './events.js'
+import { GHOST_LINE } from './events/events.js'
 import { legacyHistory } from './legacy-history.js'
 import { openDatabase } from './sqlite.js'
 import { payloadOf } from './stored.js'

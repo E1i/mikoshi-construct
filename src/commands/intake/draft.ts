@@ -9,6 +9,13 @@ export interface UnclearField {
   reason: string
 }
 
+export interface DraftChoice {
+  question: string
+  options: string[]
+  answer?: string
+  by?: string
+}
+
 export interface DraftImport {
   from: string
   to: string
@@ -47,7 +54,7 @@ export interface DraftPlan {
   file: string
 }
 
-export type ParsedDraft = { kind: 'draft', cards: DraftCard[], plan?: DraftPlan } | { kind: 'refused', reasons: string[] }
+export type ParsedDraft = { kind: 'draft', cards: DraftCard[], choices: DraftChoice[], plan?: DraftPlan } | { kind: 'refused', reasons: string[] }
 
 const REQUIRED_TEXT = ['name', 'kind', 'milestone', 'size', 'task'] as const
 const OPTIONAL_TEXT = ['contour', 'decision', 'branch', 'who', 'continue', 'whole', 'item'] as const
@@ -57,7 +64,13 @@ const IMPORTS_KEY = 'imports'
 const IMPORT_KEYS = ['from', 'to']
 const KEYS: readonly string[] = [...REQUIRED_TEXT, ...OPTIONAL_TEXT, ...REQUIRED_LISTS, 'witnesses', ...OPTIONAL_LISTS, IMPORTS_KEY, 'number', 'priority', 'unclear']
 const PLAN_KEYS = ['id', 'title', 'goal', 'file'] as const
-const DRAFT_KEYS = ['cards', 'plan']
+const CHOICES_KEY = 'choices'
+const CHOICES_CHECKED_KEY = 'choicesChecked'
+const CHOICE_KEYS = ['question', 'options', 'answer', 'by']
+const FEWEST_OPTIONS = 2
+const SENTENCE = /\S\s+\S/
+const LARGEST_SIZE = 'L'
+const DRAFT_KEYS = ['cards', CHOICES_KEY, CHOICES_CHECKED_KEY, 'plan']
 const WITNESS_KIND_FIELD = new RegExp(` · (${WITNESS_KINDS.join('|')})$`)
 const WITNESS_ENTRY_KEYS = ['witness', 'kind']
 
@@ -83,6 +96,28 @@ function isUnclear(value: unknown): value is UnclearField {
 
 function isImport(value: unknown): value is DraftImport {
   return isRecord(value) && isText(value.from) && isText(value.to) && Object.keys(value).every(key => IMPORT_KEYS.includes(key))
+}
+
+export function largeCardRefusal(at: string, size: unknown, whole: unknown): string | null {
+  return size !== LARGEST_SIZE || isText(whole) ? null : `${at}: size ${LARGEST_SIZE} is admitted only with 'whole', the reason the card cannot be cut; state it, or cut the card`
+}
+
+function isChoice(value: unknown): value is DraftChoice {
+  return isRecord(value) && isText(value.question) && isTextList(value.options) && value.options.length >= FEWEST_OPTIONS
+    && (value.answer === undefined ? value.by === undefined : isText(value.answer) && isText(value.by))
+    && Object.keys(value).every(key => CHOICE_KEYS.includes(key))
+}
+
+function draftChoices(choices: unknown, checked: unknown, reasons: string[]): DraftChoice[] {
+  if (!Array.isArray(choices)) {
+    reasons.push(`'${CHOICES_KEY}' is missing; list every choice the draft makes, or give an empty list and '${CHOICES_CHECKED_KEY}', a sentence saying what was checked`)
+    return []
+  }
+  if (!choices.every(isChoice))
+    reasons.push(`'${CHOICES_KEY}' is a list of { "question": <text>, "options": [<text>, <text>, …], "answer": <text>, "by": <who gave it> } with at least ${FEWEST_OPTIONS} options; 'answer' and 'by' come together, and both are left out while the choice is open`)
+  if ((choices.length === 0 || checked !== undefined) && !(isText(checked) && SENTENCE.test(checked)))
+    reasons.push(`'${CHOICES_CHECKED_KEY}' is a sentence saying what was checked, and an empty '${CHOICES_KEY}' needs it`)
+  return choices as DraftChoice[]
 }
 
 function witnessOf(entry: unknown): string | null {
@@ -147,6 +182,9 @@ function draftCard(entry: unknown, at: string, reasons: string[]): DraftCard | n
     reasons.push(`${at}: 'number' must be a positive integer when given`)
   if (entry.priority !== undefined && !(PRIORITIES as readonly unknown[]).includes(entry.priority))
     reasons.push(`${at}: 'priority' is one of ${PRIORITIES.join(', ')} when given`)
+  const large = largeCardRefusal(at, entry.size, entry.whole)
+  if (large !== null)
+    reasons.push(large)
   if (isTextList(entry.creates)) {
     const touches = isTextList(entry.touches) ? entry.touches : []
     for (const parsed of entry.creates.map(parseCreatesEntry)) {
@@ -197,11 +235,12 @@ export function parseDraft(text: string): ParsedDraft {
   for (const key of Object.keys(raw).filter(key => !DRAFT_KEYS.includes(key)))
     reasons.push(`unknown key '${key}'; the draft keys are ${DRAFT_KEYS.join(', ')}`)
   const plan = draftPlan(raw.plan, reasons)
+  const choices = draftChoices(raw[CHOICES_KEY], raw[CHOICES_CHECKED_KEY], reasons)
   const cards = raw.cards.map((entry, index) => draftCard(entry, `card ${index + 1}`, reasons))
   const names = cards.flatMap(card => (card === null ? [] : [card.name]))
   for (const name of new Set(names.filter((name, index) => names.indexOf(name) !== index)))
     reasons.push(`the name '${name}' is given to more than one card`)
   if (reasons.length > 0)
     return { kind: 'refused', reasons }
-  return { kind: 'draft', cards: cards as DraftCard[], ...(plan === undefined ? {} : { plan }) }
+  return { kind: 'draft', cards: cards as DraftCard[], choices, ...(plan === undefined ? {} : { plan }) }
 }

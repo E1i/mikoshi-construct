@@ -1,10 +1,16 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
-import { LAUNCH_STOP_WITH_NO_PULL_REQUEST } from '../../core/queue.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { stoppedCardQuestion } from '../../core/ports/bus-questions.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1886
 const PR = 1586
@@ -25,7 +31,7 @@ function stoppedOnAQuestionThatIsAsked(): { made: MergeBench, wait: string } {
   benches.push(made)
   appendEvent(made.db, { ts: at(made), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}` }, legacy: false })
   appendEvent(made.db, { ts: at(made), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${LAUNCH_STOP_WITH_NO_PULL_REQUEST}${CARD}`, payload: { reason: 'question.agent', detail: `card #${CARD} asks`, widen: [] }, legacy: false })
-  const wait = openOwnerWait(made.db, at(made), 'worker:launch:launch-1', { need: 'decision', text: `card #${CARD} asks`, command: `pnpm decide ${CARD}`, card: CARD })
+  const wait = openOwnerWait(made.db, at(made), 'worker:launch:launch-1', { need: 'decision', question: stoppedCardQuestion(CARD, `card #${CARD} asks`), command: `pnpm decide ${CARD}`, card: CARD })
   made.tick()
   return { made, wait }
 }

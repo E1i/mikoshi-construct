@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REPORT_FORMATS } from '../src/commands/mutate/index.js'
-import { AI_TARGETS, PRESET_IDS, REVIEW_PROVIDERS } from '../src/presets/index.js'
+import { AI_TARGETS, MUTATIONS_RUNS, PRESET_IDS, REVIEW_PROVIDERS } from '../src/presets/index.js'
 import { runCli } from './cli-process.js'
 
 const RECORDED_SURFACE = path.resolve(import.meta.dirname, '../contract/surface.json')
@@ -15,7 +15,9 @@ const ENUMERABLE_FLAGS: Array<[command: string, flag: string, options: readonly 
   ['init', 'preset', PRESET_IDS],
   ['init', 'ai', AI_TARGETS],
   ['init', 'review', REVIEW_PROVIDERS],
+  ['init', 'mutations', MUTATIONS_RUNS],
   ['attach', 'ai', AI_TARGETS],
+  ['attach', 'mutations', MUTATIONS_RUNS],
   ['mutate judge', 'format', REPORT_FORMATS],
 ]
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
 import { decisionsPath, handoffRefusals } from '../../window/handoff-check.js'
 import { nextTaskFormRefusals } from '../../window/handoff-write.js'
 

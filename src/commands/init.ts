@@ -1,25 +1,29 @@
 import type { DetectReport } from '../detect/index.js'
-import type { Manifest } from '../manifest.js'
+import type { Manifest, MutationsRecord } from '../manifest.js'
 import type { FileOp } from '../materialize/plan.js'
 import type { AiTarget, Preset, PresetId, ReviewProvider, TemplateVars } from '../presets/index.js'
 import type { Ui } from '../ui/console.js'
+import type { Lore } from '../ui/lore/index.js'
 import type { Prompter } from '../ui/prompts.js'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { QUALITY_COMMAND } from '../../scripts/core/owner-commands.js'
+import { QUALITY_COMMAND } from '../../scripts/core/command-registry/owner-commands.js'
+import { factsTheRepositoryEstablishes } from '../detect/facts.js'
 import { DEFAULT_COMPOSITION_DIR, detect } from '../detect/index.js'
-import { buildManifest, DEFAULT_LANES, isLaneCount, readManifest, recordedShas, recordedVariants, writeManifest } from '../manifest.js'
+import { repositoryFilesAt } from '../detect/repository-files.js'
+import { buildManifest, DEFAULT_LANES, DEFAULT_MUTATIONS, isLaneCount, isMutationMinutes, isMutationsRun, mutationsOf, mutationsWorkflowVars, readManifest, recordedShas, recordedVariants, writeManifest } from '../manifest.js'
 import { applyPlan } from '../materialize/apply.js'
+import { shippedDaemonCommands } from '../materialize/daemon-commands.js'
 import { planMaterialize } from '../materialize/plan.js'
 import { repositoryCarriesTheSample } from '../materialize/sample.js'
 import { withoutStillbornClaims } from '../model/birth.js'
-import { buildModel, mergeModel, readModel, writeModel } from '../model/write.js'
+import { MODEL_FILE } from '../model/schema.js'
+import { buildModel, mergeModel, modelRecordText, readModel } from '../model/write.js'
 import { AI_TARGET_LABELS, DEFAULT_REVIEW_MODEL, defaultProjectName, getPreset, groupsFor, isPresetId, keysGivenADefault, pinnedPnpm, PRESET_LIST, sampleGroups, sampleMounts, workspacePackagesFor } from '../presets/index.js'
 import { ownedSha } from '../sync/ownership.js'
 import { isValidProjectName, parseLaneCount } from '../ui/prompts.js'
 import { VERSION } from '../version.js'
-import { shippedDaemonCommands } from './attach/daemon-commands.js'
 import { excludedBrowserLabInTheConstruct, settledProjectSettings, writeOwnerDecisionsBeside } from './attach/index.js'
 import { ATTACH_RECORD_FILE } from './attach/record.js'
 import { PROJECT_SETTINGS_FILE } from './attach/settings.js'
@@ -40,6 +44,8 @@ export interface InitOptions {
   reviewModel?: string
   harness?: string
   lanes?: string
+  mutations?: string
+  mutationMinutes?: string
   env?: NodeJS.ProcessEnv
   home?: string
 }
@@ -65,6 +71,7 @@ interface InitChoices {
   review: ReviewProvider
   reviewModel: string
   lanes: number
+  mutations: MutationsRecord | undefined
   answeredByTheRecord: string[]
 }
 
@@ -212,6 +219,30 @@ function parseProjectName(value: string): string {
   return value
 }
 
+const WHOLE_FROM_ONE = /^[1-9]\d*$/
+
+function parseMutationsRun(value: string, lore: Lore): MutationsRecord['run'] {
+  if (isMutationsRun(value))
+    return value
+  throw new Error(lore.mutationsRunUnknown(value))
+}
+
+function parseMutationMinutes(value: string, lore: Lore): number {
+  const minutes = WHOLE_FROM_ONE.test(value) ? Number(value) : undefined
+  if (isMutationMinutes(minutes))
+    return minutes
+  throw new Error(lore.mutationMinutesInvalid(value))
+}
+
+function mutationsAskedFor(options: InitOptions, lore: Lore, previous: Manifest | null): MutationsRecord | undefined {
+  const run = options.mutations == null ? undefined : parseMutationsRun(options.mutations, lore)
+  const minutes = options.mutationMinutes == null ? undefined : parseMutationMinutes(options.mutationMinutes, lore)
+  if (previous != null && run == null && minutes == null)
+    return undefined
+  const base = previous == null ? DEFAULT_MUTATIONS : mutationsOf(previous)
+  return { run: run ?? base.run, minutes: minutes ?? base.minutes }
+}
+
 async function askChoices(ui: Ui, options: InitOptions, report: DetectReport, root: string, prompter: Prompter | undefined, previous: Manifest | null): Promise<InitChoices | typeof CANCELLED> {
   const suggested = suggestedPreset(report)
   const recorded = choicesAlreadyRecorded(previous)
@@ -275,7 +306,9 @@ async function askChoices(ui: Ui, options: InitOptions, report: DetectReport, ro
       return CANCELLED
   }
 
-  return { presetId, ai, projectName, review, reviewModel, lanes, answeredByTheRecord }
+  const mutations = mutationsAskedFor(options, ui.lore, previous) ?? fromTheRecord('mutations', previous?.mutations)
+
+  return { presetId, ai, projectName, review, reviewModel, lanes, mutations, answeredByTheRecord }
 }
 
 export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter): Promise<InitResult> {
@@ -308,7 +341,8 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const choices = await askChoices(ui, options, report, root, interactive, previous)
   if (choices === CANCELLED)
     return aborted()
-  const { presetId, ai, projectName, review, reviewModel, lanes, answeredByTheRecord } = choices
+  const { presetId, ai, projectName, review, reviewModel, lanes, mutations, answeredByTheRecord } = choices
+  const mutationsInForce = mutationsOf({ mutations })
   const preset = getPreset(presetId)
   if (!preset.available)
     throw new Error(`preset "${presetId}" is not available yet in v${VERSION}`)
@@ -326,6 +360,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     ['Preset', `${preset.label} — ${preset.description}`],
     ['AI Netrunners', AI_TARGET_LABELS[ai]],
     ['Code review', review === 'claude' ? `Claude on pull requests (${reviewModel})` : 'none'],
+    ['Mutations', mutationsInForce.run === 'ci' ? ui.lore.mutationsInCi(mutationsInForce.minutes) : ui.lore.mutationsOff],
   ])
   if (answeredByTheRecord.length > 0)
     ui.line(ui.theme.dim(`  ${ui.lore.recordAnswered(answeredByTheRecord)}`))
@@ -337,7 +372,9 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const policy = preset.policy?.(report, projectName, recordedPolicy) ?? null
   const policyKeysAdded = preset.policy == null ? [] : keysGivenADefault(workspacePackagesFor(report, projectName), recordedPolicy)
 
-  const vars: TemplateVars = {
+  const { webPackages } = factsTheRepositoryEstablishes(root)
+
+  const recordedVars: TemplateVars = {
     projectName,
     scope: `@${projectName}`,
     nodeMajor: String(report.nodeMajor),
@@ -352,8 +389,9 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     constructVersion: VERSION,
     ...preset.vars(report, projectName, policy),
   }
+  const vars: TemplateVars = { ...recordedVars, webPackages: webPackages ?? '', ...mutationsWorkflowVars(mutationsInForce) }
 
-  const groups = groupsFor(preset, ai, review)
+  const groups = groupsFor(preset, ai, review, webPackages != null, mutationsInForce.run)
   const plan = planMaterialize(root, groups, vars, {
     emptyTarget: report.layout === 'empty',
     ai,
@@ -373,7 +411,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   if (previous != null) {
     const delta = recordDelta(previous, applied)
     ui.line(ui.theme.dim(`  ${ui.lore.recordCarriedOver(delta.carriedOver, delta.added)}`))
-    const changed = varsThisRunChanged(previous, vars)
+    const changed = varsThisRunChanged(previous, recordedVars)
     if (changed.length > 0)
       ui.line(ui.theme.dim(`  ${ui.lore.recordVarsChanged(changed)}`))
     if (policyKeysAdded.length > 0 && policy != null)
@@ -406,7 +444,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   if (interactive != null && (await interactive.confirm(ui.lore.confirm)) !== true)
     return aborted(skipped, plan.conflicts)
 
-  const existingModel = readModel(root)
+  const existingModel = readModel(repositoryFilesAt(root))
   const changing = applied.filter(op => changesTheTree(root, op))
   const next = nextStepAfter(changing, vars)
   const written = applyPlan(root, plan.ops.map(op => withTheRoleEnvironment(root, op)))
@@ -418,12 +456,12 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     else
       ui.glitch(ui.lore.initSettingsSkippedNoExclusion(command))
   }
-  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
+  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, mutations, serve: preset.serve })
   writeManifest(root, manifest)
   const sample = sampleIsHere({ preset, vars, ai, review, omittedGroups: plan.omittedGroups, previous })
-  const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, root)
+  const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, repositoryFilesAt(root))
   const merged = mergeModel(existingModel, born.model)
-  writeModel(root, merged.model)
+  writeFileSync(path.join(root, MODEL_FILE), modelRecordText(merged.model))
   writeOwnerDecisionsBeside(root, options.env, options.home)
   for (const claim of born.stillborn)
     ui.line(ui.theme.dim(`  ${ui.lore.recordClaimNotBorn(claim.claimId, claim.doesNotHold)}`))

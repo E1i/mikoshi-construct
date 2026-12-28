@@ -6,27 +6,31 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
-  'scripts/nodes/answer/answer-executor.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts'],
-  'scripts/nodes/answer/answer-source.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts'],
-  'scripts/nodes/answer/answer-worker.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/nodes/answer/answerer.ts': ['scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts'],
-  'scripts/nodes/answer/duties/source.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/queue.ts', 'scripts/ports/bus-read.ts'],
-  'scripts/nodes/launch/launch-candidates.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/legacy-history.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts', 'scripts/ports/bus-read.ts'],
-  'scripts/nodes/launch/launch-worker.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/nodes/launch/launch-root.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-history.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/node.ts', 'scripts/core/sqlite.ts', 'scripts/ports/worktree-home.ts'],
+  'scripts/nodes/answer/answer-executor.ts': [],
+  'scripts/nodes/answer/answer-root.ts': [],
+  'scripts/nodes/answer/answer-source.ts': [],
+  'scripts/nodes/answer/answer-worker.ts': [],
+  'scripts/nodes/answer/answerer.ts': [],
+  'scripts/nodes/answer/duties/source.ts': [],
+  'scripts/nodes/launch/launch-candidates.ts': [],
+  'scripts/nodes/launch/launch-holds.ts': [],
+  'scripts/nodes/launch/launch-worker.ts': [],
+  'scripts/nodes/launch/launch-root.ts': [],
   'scripts/nodes/merge/merge-executor.ts': [],
-  'scripts/nodes/merge/merge-worker.ts': ['scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
-  'scripts/nodes/review/review-worker.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/sqlite.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
+  'scripts/nodes/merge/merge-root.ts': [],
+  'scripts/nodes/merge/merge-worker.ts': [],
+  'scripts/nodes/review/review-root.ts': [],
+  'scripts/nodes/review/review-worker.ts': [],
 }
 const NODES_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
-  'scripts/core/cards-nobody-holds.ts': ['cardsNobodyHolds'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
+  'scripts/core/pr/cards-nobody-holds.ts': ['cardsNobodyHolds'],
   'scripts/intake/parking-reads.ts': ['busCardBodies', 'busParkedDepends', 'cardBodies', 'parkedDepends'],
 }
 const PORT_FORMS: Readonly<Record<string, RegExp>> = {
-  'scripts/core/card-hold.ts': /On$/,
-  'scripts/core/cards-nobody-holds.ts': /On$/,
+  'scripts/core/card/card-hold.ts': /On$/,
+  'scripts/core/pr/cards-nobody-holds.ts': /On$/,
   'scripts/intake/parking-reads.ts': /^(?:cardBodyReaderOf|cardBodiesOf|parkedDependsOf)$/,
 }
 const PARTNERS = Object.keys(DB_FORMS)
@@ -37,13 +41,13 @@ const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\
 const JS_SUFFIX = /\.js$/
 const BARE_DB_OR_PATH = /^\s*(?:this\.)?(?:parts\.)?(?:db|busPath)\s*[,)]/
 
-const EXECUTOR_ROOTS = ['scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/merge/merge-worker.ts']
-const PORT_INTO_THE_CARDS_PART = /cards: \{ \.\.\.this\.suppliedCards, busOf: cardBusOfTheBus \}/
-const CARD_BODY_ROOTS = ['scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/launch/launch-root.ts', 'scripts/nodes/review/review-worker.ts']
+const EXECUTOR_ROOTS = ['scripts/nodes/answer/answer-root.ts', 'scripts/nodes/merge/merge-root.ts']
+const PORT_INTO_THE_CARDS_PART = /cards: \{ (?:bus: ANSWER_BUS, )?\.\.\.this\.suppliedCards, busOf: cardBusOfTheBus \}/
+const CARD_BODY_ROOTS = ['scripts/nodes/answer/answer-root.ts', 'scripts/nodes/launch/launch-root.ts', 'scripts/nodes/review/review-root.ts']
 const CARD_BODIES_BOUND_AT_THE_ROOT = /\bcardBodiesAt\(busPath\)/
 const COMPOSITION_BINDINGS = [
   /appendedOnCard: \(db, event\) => appendedOnCard\(BUS_CONTRACT, db, event\), busOf: cardBusOfTheBus \}/,
-  /export function cardBodiesAt\(busPath: string\): CardBodyReader \{\s*return cardBodyReaderOf\(readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)\)/,
+  /export function cardBodiesAt\(busPath: string\): CardBodyReader \{\s*return cardBodyReaderOf\(cardBodiesOn\(readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)\)\)/,
   /windowWho: WINDOW_WHO, nobodyHolds: cardBusOfTheBus \}/,
 ]
 
@@ -94,8 +98,8 @@ function dbFormsImported(file: string, source: string): string[] {
 describe('the nodes importers pass the bus port bound at a node root into the card partners', () => {
   it('the readers see a db form, a port call on a bare db or bus path, and a port call on the port', () => {
     const sample = [
-      `import { cardHoldOf, cardHoldOn } from '../../core/card-hold.js'`,
-      `import type { HoldBus } from '../../core/card-hold.js'`,
+      `import { cardHoldOf, cardHoldOn } from '../../core/card/card-hold.js'`,
+      `import type { HoldBus } from '../../core/card/card-hold.js'`,
       `import { busCardBodies, cardBodyReaderOf } from '../../intake/parking-reads.js'`,
       `cardHoldOn(this.parts.db, card)`,
       `cardHoldOn(this.parts.cards.busOf(this.parts.db), card)`,

@@ -1,6 +1,7 @@
+import type { RootSpellings } from '../detect/repository-files.js'
 import type { ReportFormat } from './schema.js'
-import { readJunitReport } from './junit-report.js'
-import { readVitestReport } from './vitest-report.js'
+import { parseJunitReport } from './junit-report.js'
+import { parseVitestReport } from './vitest-report.js'
 
 export interface ReportedTest {
   file: string
@@ -53,6 +54,6 @@ export function testsNamed(report: TestReport, file: string, titles: string[]): 
     .filter(test => test.titles.length === titles.length && test.titles.every((title, index) => title === titles[index]))
 }
 
-export function readTestReport(format: ReportFormat, root: string, reportPath: string): TestReport | ReportUnreadable {
-  return format === 'junit-xml' ? readJunitReport(reportPath) : readVitestReport(root, reportPath)
+export function parseTestReport(format: ReportFormat, root: RootSpellings, text: string | null): TestReport | ReportUnreadable {
+  return format === 'junit-xml' ? parseJunitReport(text) : parseVitestReport(root, text)
 }

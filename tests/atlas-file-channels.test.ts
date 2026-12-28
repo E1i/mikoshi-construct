@@ -8,8 +8,8 @@ import { channelMap } from '../src/atlas/channels.js'
 import { ATLAS_SCRIPT } from '../src/atlas/client.js'
 import { componentMap } from '../src/atlas/components.js'
 import { mapSection } from '../src/atlas/map.js'
-import { discoverMechanics } from '../src/model/discovery.js'
 import { MODEL_FILE, parseModel } from '../src/model/schema.js'
+import { mechanicsAt } from './model-record.js'
 
 function repository(tree: Record<string, string>): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'atlas-file-channels-'))
@@ -61,14 +61,14 @@ function fileRelations(relations: Relation[]): Relation[] {
 
 describe('construct atlas: relations through files', () => {
   it('a fixture with one module calling a node:fs write and another calling a node:fs read on the same file name shows one candidate channel with both path:line', () => {
-    const mechanics = discoverMechanics(repository(JOURNAL))
+    const mechanics = mechanicsAt(repository(JOURNAL))
     expect(channelMap(mechanics.relations)).toEqual([
       { file: 'ghosts.jsonl', writer: 'src/journal/write.ts', writerAt: 'src/journal/write.ts:5', reader: 'src/board/read.ts', readerAt: 'src/board/read.ts:5' },
     ])
   })
 
   it('records the channel as a writes and a reads relation, each standing on its own path and line', () => {
-    const mechanics = discoverMechanics(repository(JOURNAL))
+    const mechanics = mechanicsAt(repository(JOURNAL))
     expect(fileRelations(mechanics.relations)).toEqual([
       { from: 'src/board/read.ts', to: 'src/journal/write.ts', kind: 'reads', specifier: 'ghosts.jsonl', status: 'found', source: { path: 'src/board/read.ts', line: 5 } },
       { from: 'src/journal/write.ts', to: 'src/board/read.ts', kind: 'writes', specifier: 'ghosts.jsonl', status: 'found', source: { path: 'src/journal/write.ts', line: 5 } },
@@ -78,13 +78,13 @@ describe('construct atlas: relations through files', () => {
   })
 
   it('a module that names a file without touching node:fs, or one that writes and reads only its own file, makes no channel', () => {
-    const mechanics = discoverMechanics(repository(JOURNAL))
+    const mechanics = mechanicsAt(repository(JOURNAL))
     expect(channelMap(mechanics.relations).map(channel => channel.file)).toEqual(['ghosts.jsonl'])
     expect(fileRelations(mechanics.relations).some(relation => relation.from === 'src/label.ts' || relation.from === 'src/cache.ts')).toBe(false)
   })
 
   it('a file named through an exported constant joins the channel at the line that imports it', () => {
-    const mechanics = discoverMechanics(repository({
+    const mechanics = mechanicsAt(repository({
       'src/places.ts': 'export const JOURNAL = \'runs.jsonl\'\n',
       'src/a.ts': 'import { writeFileSync } from \'node:fs\'\nimport { JOURNAL } from \'./places.js\'\n\nwriteFileSync(JOURNAL, \'\')\n',
       'src/b.ts': 'import * as fs from \'node:fs\'\nimport { JOURNAL } from \'./places.js\'\n\nexport const text = fs.readFileSync(JOURNAL, \'utf8\')\n',
@@ -95,7 +95,7 @@ describe('construct atlas: relations through files', () => {
   })
 
   it('a write through a default fs import joins the channel as a namespace import does', () => {
-    const mechanics = discoverMechanics(repository({
+    const mechanics = mechanicsAt(repository({
       'src/a.ts': 'import fs from \'node:fs\'\n\nfs.writeFileSync(\'state.json\', \'{}\')\n',
       'src/b.ts': 'import * as fs from \'node:fs\'\n\nexport const text = fs.readFileSync(\'state.json\', \'utf8\')\n',
     }))
@@ -105,7 +105,7 @@ describe('construct atlas: relations through files', () => {
   })
 
   it('the code arrows do not count a file channel', () => {
-    const mechanics = discoverMechanics(repository(JOURNAL))
+    const mechanics = mechanicsAt(repository(JOURNAL))
     expect(componentMap(mechanics, [], 'journal').relations).toEqual([])
   })
 })

@@ -1,9 +1,10 @@
-import type { BusCard, BusFacts, CardStage } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
 import type { Goal, PlanProgress } from '../../src/commands/board/goal.js'
+import type { CardStage } from '../../src/commands/board/live-view.js'
 import { describe, expect, it } from 'vitest'
 import { planLine } from '../../src/commands/board/goal.js'
 import { backlogCards, backlogLines, boardScreens, flowLines, goalLines, inLiveView, matrixLines, progressBar, pulseLines, screenLines, servicesLines, standingLine, standingOf } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const OWNER_LIFTED = { lifter: 'owner', decision: null } as const
 
@@ -17,7 +18,7 @@ function noFacts(overrides: Partial<BusFacts> = {}): BusFacts {
 
 function plan(title: string, delivered: number, total: number): PlanProgress {
   const queued = total - delivered
-  return { id: title, title, goal: 'a goal', delivered, total, remainder: queued, stages: { queued, in_progress: 0, review: 0, delivered }, cards: [], gate: { word: 'VEDETIRUN', status: 'open' }, deliveredRecently: 1 }
+  return { id: title, title, goal: 'a goal', delivered, total, remainder: queued, stages: { queued, in_progress: 0, review: 0, delivered }, cards: [], gate: { word: 'VEDETIRUN', status: 'open', ratchet: { status: 'read', violations: [{ row: 'gate:bus', value: 2 }] } }, deliveredRecently: 1 }
 }
 
 describe('the board screens', () => {
@@ -45,8 +46,8 @@ describe('the board screens', () => {
       { id: 'Q2', need: 'decision' as const, text: 'widen to the importer?', command: null, card: 11, pr: null, since, lifter: 'window' as const, decision: 'D-441' },
     ]
     expect(screenLines(noFacts({ waits }), PLAIN_LORE).slice(1, 3)).toEqual([
-      'waits for you · 1 · — · Q1 decision #10 (which path? · owner runs: pnpm owner:answer Q1 "…")',
-      'waits for the window · 1 · — · Q2 decision #11 (widen to the importer? · window runs: pnpm owner:answer Q2 "…")',
+      'waits for you · 1 · — · Q1 decision #10 (which path? · owner runs: construct-answer Q1 <option> [comment])',
+      'waits for the window · 1 · — · Q2 decision #11 (widen to the importer? · window runs: construct-answer Q2 <option> [comment])',
     ])
   })
 
@@ -58,8 +59,8 @@ describe('the board screens', () => {
       { id: 'Q2', need: 'merge' as const, text: 'changes architecture/security-invariants.md', command: null, card: 12, pr: 669, since, ...OWNER_LIFTED },
       { id: 'Q3', need: 'command' as const, text: 'the merge queue runs unswitched', command: 'pnpm decisions:add "[owner] allow-live merge"', card: null, pr: null, since, ...OWNER_LIFTED },
     ]
-    const goalLine = '[███░░░░░░░] Plan 0.45: merged 2 of 7 · in work 0 · review 0 · queue 5 · remainder 5 · gate VEDETIRUN: open · +1 in 24 h · backlog: 3'
-    expect(screenLines(noFacts({ goal, waits }), PLAIN_LORE).slice(0, 3)).toEqual(['Flow', goalLine, 'waits for you · 3 · — · Q1 decision #10 (which path? · owner runs: pnpm owner:answer Q1 "…") · Q2 merge PR #669 (changes architecture/security-invariants.md · owner runs: merge PR #669 (owner)) · Q3 command (the merge queue runs unswitched · owner runs: pnpm owner:answer Q3 "…")'])
+    const goalLine = '[███░░░░░░░] Plan 0.45: merged 2 of 7 · in work 0 · review 0 · queue 5 · remainder 5 · gate VEDETIRUN: open · ratchet: gate:bus 2 · +1 in 24 h · backlog: 3'
+    expect(screenLines(noFacts({ goal, waits }), PLAIN_LORE).slice(0, 3)).toEqual(['Flow', goalLine, 'waits for you · 3 · — · Q1 decision #10 (which path? · owner runs: construct-answer Q1 <option> [comment]) · Q2 merge PR #669 (changes architecture/security-invariants.md · owner runs: merge PR #669 (owner)) · Q3 command (the merge queue runs unswitched · owner runs: construct-answer Q3 <option> [comment])'])
     expect(screenLines(noFacts({ goal }), PLAIN_LORE).slice(0, 3)).toEqual(['Flow', goalLine, 'planned (0): —'])
     const backlog = [card(8, 'in_review', null, '#8 eight', 'review'), card(9, 'in_review', null, '#9 nine', 'answer/changes'), card(4, 'running', null, '#4 four', 'ready')]
     expect(backlogLines(backlog, PLAIN_LORE)).toEqual(['  #8 eight · review', '  #9 nine · answer/changes', '  #4 four · ready'])
@@ -183,6 +184,34 @@ describe('the standing of a card', () => {
       null,
       'no open release · waits: queued in launch, first in the queue · waited for a time the bus did not record',
     ])
+  })
+
+  describe('behind the head of a lane', () => {
+    const behind = card(8, 'queued', 'lane-2', '#8 eight [x] · depends — · blocks —')
+    const lineOf = (each: BusCard, overrides: Partial<BusFacts> = {}, held: ReadonlyMap<number, string> = new Map()): string | null => {
+      const read = { ...facts, cards: [...facts.cards, each], ...overrides }
+      return standingLine(each, read, standingOf(read, held), PLAIN_LORE)
+    }
+
+    it('a card behind the held head of its lane names that head and its reason', () => {
+      expect(lineOf(behind)).toBe('no open release · waits behind #5: the lane is full')
+      expect(lineOf({ ...behind, stage: 'queue' }, { queued: [{ card: 8, queue: 'launch', since: null, behind: [] }] })).toBe('no open release · waits behind #5: the lane is full')
+    })
+
+    it('its own hold, owner wait, open depends and head reason come before the head of the lane', () => {
+      expect(lineOf(behind, {}, new Map([[8, 'D-325 holds it']]))).toBe('no open release · held: D-325 holds it')
+      expect(lineOf(behind, { waits: [{ ...facts.waits[0]!, card: 8 }] })).toBe('no open release · waits: Q7 which way?')
+      expect(lineOf({ ...behind, line: '#8 eight [x] · depends #1 · blocks —' })).toBe('no open release · blocked by #1')
+      expect(lineOf(behind, { laneHeads: [...facts.laneHeads!, { lane: 'lane-2', card: 8, reason: 'its own reason' }] })).toBe('no open release · waits: its own reason')
+    })
+
+    it('a card with no lane, in a lane with no recorded head, or stopped keeps the line without a blocker', () => {
+      const none = 'no open release · no blocker recorded'
+      expect(lineOf({ ...behind, lane: null })).toBe(none)
+      expect(lineOf({ ...behind, lane: 'lane-3' })).toBe(none)
+      expect(lineOf(behind, { laneHeads: undefined })).toBe(none)
+      expect(lineOf({ ...behind, state: 'stopped', stage: 'stopped' })).toBe(none)
+    })
   })
 
   it('the text backlog appends the standing to the stage and the lore says the same', () => {

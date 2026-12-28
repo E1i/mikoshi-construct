@@ -14,10 +14,11 @@
   "plan_items": "plan",
   "card_releases": "plan",
   "chains": "session",
-  "roles": "node-restart",
+  "roles": "session",
   "decisions": "decisions",
   "check_tests": "quality",
   "check_mutations": "quality",
   "check_modules": "quality",
-  "check_document_reads": "quality"
+  "check_document_reads": "quality",
+  "mutation_records": "quality"
 }

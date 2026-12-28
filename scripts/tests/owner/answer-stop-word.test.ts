@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { Executed, RequestPayload } from '../../window/requests/request.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { spawn } from 'node:child_process'
@@ -8,22 +8,25 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, COMMAND_EXECUTED, WINDOW_REQUEST } from '../../core/events.js'
-import { OWNER } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
-import { runOwnerAnswer, stopReasonOf } from '../../owner/answer.js'
+import { OWNER } from '../../core/decisions/inbox.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, COMMAND_EXECUTED, WINDOW_REQUEST } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { realProcesses } from '../../nodes/restart/chain-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
-import { requestFromWindow } from '../../window/window-requests.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { RequestContext } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
+
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1950
 const SESSION = 's-1950-stop-word'
@@ -86,7 +89,7 @@ function liveSession(made: Room): number {
   made.child = child
   const pid = child.pid!
   appendEvent(made.bench.db, { ts: now(made), type: CARD_STARTED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:stop-word`, payload: { session: SESSION, worktree: made.tree, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid, pgid: pid, contour: 'cheap' }, legacy: false })
-  reduce(made.bench.db, 'pending', busProjections())
+  reduce(made.bench.db, 'pending', projectionsOnTheFake())
   return pid
 }
 
@@ -94,8 +97,8 @@ function running(made: Room): boolean {
   return made.child !== null && made.child.exitCode === null && made.child.signalCode === null
 }
 
-function processes(made: Room): ProcessTable {
-  return { commandLine: pid => running(made) && pid === made.child!.pid ? `${process.execPath} -e setInterval ${SESSION}` : null, signalGroup: REAL_PROCESSES.signalGroup }
+function processes(made: Room): ProcessControl {
+  return { commandLine: pid => running(made) && pid === made.child!.pid ? `${process.execPath} -e setInterval ${SESSION}` : null, signalGroup: realProcesses(new OsProcessTable()).signalGroup }
 }
 
 function busRuns(made: Room): Executed {
@@ -103,15 +106,15 @@ function busRuns(made: Room): Executed {
     throw new Error('the owner stop calls no other tool')
   }
   const request = made.bench.db.prepare('SELECT id, payload FROM events WHERE type = ? ORDER BY id DESC LIMIT 1').get(WINDOW_REQUEST) as { id: number, payload: string }
-  const context = new RequestContext(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, path.join(made.root, 'owner-answers'), () => null, made.root, made.bench.gitHub.client, null)
+  const context = new RequestContext(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, path.join(made.root, 'owner-answers'), () => null, made.root, made.bench.gitHub.client, WINDOW_REQUEST_BUS)
   return ownerStopExecutor(processes(made))(context, request.id, JSON.parse(request.payload) as RequestPayload)
 }
 
-function launchNode(made: Room): LaunchNode {
+function launchNode(made: Room): LaunchNodeOnFakeStore {
   const starter = { start: (): never => {
     throw new Error('nothing starts here')
   }, stop: () => {} }
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: processes(made), pidAlive: () => running(made), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  return new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: processes(made), pidAlive: () => running(made), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
 }
 
 function stops(made: Room): { actor: string, payload: Record<string, unknown> }[] {
@@ -122,24 +125,27 @@ function leasedTasks(made: Room): unknown[] {
   return made.bench.db.prepare(`SELECT task_key FROM tasks WHERE card_id = ? AND state = 'leased'`).all(CARD)
 }
 
-describe('owner:answer with a stop word', () => {
-  it('reads the reason only from a stop word', () => {
-    expect(stopReasonOf(`stop: ${REASON}`)).toBe(REASON)
-    expect(stopReasonOf('Stop:   wrong tree ')).toBe('wrong tree')
-    expect(stopReasonOf('stop:')).toBeNull()
-    expect(stopReasonOf('please stop: later')).toBeNull()
+describe('owner:answer with the stop action', () => {
+  it.each([`stop: ${REASON}`, 'Stop', 'stop:', 'please stop later'])('stop is an exact argument, so %s is refused with the actions', (words) => {
+    const made = room()
+    const said: string[] = []
+
+    expect(runOwnerAnswer([`#${CARD}`, words], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(2)
+
+    expect(said.join('\n')).toContain('one of launch, takeover, stop, drop')
+    expect(made.bench.db.prepare('SELECT id FROM events WHERE type = ?').all(WINDOW_REQUEST)).toEqual([])
   })
 
-  it('owner:answer with a stop word ends the process group and keeps uncommitted changes and frees the lease', async () => {
+  it('owner:answer with the stop action ends the process group and keeps uncommitted changes and frees the lease', async () => {
     const made = room()
     const pid = liveSession(made)
     expect(alive(pid)).toBe(true)
     const said: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, `stop: ${REASON}`], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), requestFromWindow)).toBe(0)
+    expect(runOwnerAnswer([`#${CARD}`, 'stop', ...REASON.split(' ')], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
     expect(said.join('\n')).toContain('owner.stop')
     expect(busRuns(made)).toMatchObject({ done: true })
-    reduce(made.bench.db, 'pending', busProjections())
+    reduce(made.bench.db, 'pending', projectionsOnTheFake())
 
     expect(stops(made)).toHaveLength(1)
     expect(await ended(made.child!)).toBe('SIGTERM')

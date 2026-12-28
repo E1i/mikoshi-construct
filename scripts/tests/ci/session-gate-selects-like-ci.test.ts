@@ -1,7 +1,7 @@
 import type { Graph } from '../../ci/layers.js'
 import type { PrepushParts } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -77,6 +77,7 @@ function partsOf(lines: string[]): PrepushParts {
     suite: { vitest: vi.fn(vitestOver), liveness: () => [], queue: vi.fn(async (step: () => Promise<number>) => step()) },
     log: line => lines.push(line),
     root,
+    catalogs: { write: () => { throw new Error('no bus here') } },
     busPath: path.join(root, 'missing.db'),
     map: MAP,
   }

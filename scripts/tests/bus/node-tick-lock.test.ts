@@ -3,18 +3,24 @@ import type { LockReading } from '../../core/db.js'
 import type { Lease } from '../../core/lease.js'
 import type { NodeStep } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
+import type { NodeRepository } from '../../core/repositories/node-repository.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TICK_MS } from '../../core/cadence.js'
+import { BUS_VERSION } from '../../core/bus-version.js'
 import { HEARTBEATS, openBus, watchLocks } from '../../core/db.js'
-import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED } from '../../core/events.js'
+import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED } from '../../core/events/events.js'
 import { completeTask } from '../../core/lease.js'
 import { DATABASE_LOCKED, DERIVE_EVERY_TICKS, Node, nodeProcess } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
+import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
+import { CHECK_MS, TICK_MS } from '../../core/session/cadence.js'
+import { launchNodeBuilder } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { nodeRepositoryInMemory } from './bus-fake.js'
 import { Clock, sha } from './github-fake.js'
 
 const BUSY_EVENTS = 150_000
@@ -60,8 +66,8 @@ class ScanningNode extends Node<NodeStep> {
   derived: QueuedTask[] | null = null
   computed: () => void = () => {}
 
-  constructor(db: DatabaseSync, readonly clock: Clock, session = 'scan') {
-    super('merge', { silentMs: SILENT_MS, db, clock: clock.now, session, mode: 'live', env: {}, supply: nodeSupply() })
+  constructor(private readonly db: DatabaseSync, readonly clock: Clock, session = 'scan') {
+    super('merge', { silentMs: SILENT_MS, repository: nodeRepositoryOf(db), clock: clock.now, session, mode: 'live', env: {}, supply: nodeSupply() })
   }
 
   private scan(): number {
@@ -112,6 +118,94 @@ function beatsOf(db: DatabaseSync, type: string): Record<string, unknown>[] {
 function lockedLines(): unknown[] {
   return vi.mocked(console.log).mock.calls.filter(call => String(call[0]).includes(DATABASE_LOCKED))
 }
+
+class NodeInMemory extends Node<NodeStep> {
+  readonly handled: string[] = []
+
+  constructor(repository: NodeRepository, clock: Clock) {
+    super('merge', { silentMs: SILENT_MS, repository, clock: clock.now, session: 'memory', mode: 'live', env: {}, supply: nodeSupply() })
+  }
+
+  protected candidates(): QueuedTask[] {
+    return [task(970)]
+  }
+
+  protected handle(lease: Lease): NodeStep {
+    this.handled.push(lease.taskKey)
+    return { kind: 'done', taskKey: lease.taskKey }
+  }
+}
+
+describe('the base class over a repository with no database behind it', () => {
+  it('a node takes a turn over a repository that has no database behind it', async () => {
+    const { repository, appended, beats, started } = nodeRepositoryInMemory(BUS_VERSION)
+    const clock = new Clock()
+    const node = new NodeInMemory(repository, clock)
+    await ticks(node, clock, 1)
+
+    expect(node.handled).toEqual([keyOf(task(970))])
+    expect(started).toEqual([node.actor])
+    expect(beats).toHaveLength(1)
+    expect(appended.map(event => [event.type, event.payload])).toEqual([[NODE_DETECTED, { key: keyOf(task(970)), via: 'tick', event_id: 0, outcome: 'queued' }]])
+    expect(node.getState()).toMatchObject({ cursor: 0, leased: [keyOf(task(970))], lastStep: { kind: 'done' } })
+  })
+})
+
+function lockedBus(): never {
+  throw new Error(DATABASE_LOCKED)
+}
+
+async function passesBeaten(over: Partial<NodeRepository>, passDuty: () => void = () => {}, eventsMark?: () => string): Promise<{ beats: string[], passes: (string | undefined)[] }> {
+  const beats: string[] = []
+  const passes: (string | undefined)[] = []
+  const repository: NodeRepository = { ...nodeRepositoryInMemory(BUS_VERSION).repository, leaseNext: () => null, beat: (_supply, ts, _process, capacity) => {
+    beats.push(ts)
+    passes.push(capacity.completed_pass)
+  }, ...over }
+  const clock = new Clock()
+  const node = new class extends NodeInMemory {
+    protected override passDuty(): void {
+      passDuty()
+    }
+  }(repository, clock)
+  const controller = new AbortController()
+  await node.run({ signal: controller.signal, ...(eventsMark === undefined ? {} : { eventsMark }), pause: async () => {
+    clock.advance(CHECK_MS)
+    if (beats.length === 3)
+      controller.abort()
+  } })
+  return { beats, passes }
+}
+
+describe('a node beat carries the last pass the node completed', () => {
+  it('a node that completes its passes beats with the pass of its last check', async () => {
+    for (const eventsMark of [undefined, () => 'unmoved']) {
+      const { beats, passes } = await passesBeaten({}, () => {}, eventsMark)
+      expect(passes.slice(1)).toEqual(beats.slice(1).map(ts => new Date(Date.parse(ts) - CHECK_MS).toISOString()))
+    }
+  })
+
+  it('a node whose take or duty stays locked beats with its start and completes no pass', async () => {
+    for (const { beats, passes } of [await passesBeaten({ leaseNext: lockedBus }), await passesBeaten({}, lockedBus), await passesBeaten({}, lockedBus, () => 'unmoved'), await passesBeaten({ leaseNext: lockedBus }, () => {}, () => 'unmoved')])
+      expect(passes).toEqual([beats[0], beats[0], beats[0]])
+  })
+
+  it('every pass of the launch node runs the overdue stops', async () => {
+    const db = openBus(busFile())
+    const { build } = launchNodeBuilder({ busPath: '', session: 'launch', launchDir: '', pause: async () => {}, starter: { start: lockedBus, stop: lockedBus }, isolation: lockedBus })
+    const node = build(db, 'live', nodeRepositoryOf(db))
+    const stopOverdue = vi.spyOn(LaunchDuty.prototype, 'stopOverdue').mockReturnValue([])
+    const controller = new AbortController()
+    await node.run({ supply: nodeSupply(), signal: controller.signal, pause: async () => {
+      if (stopOverdue.mock.calls.length === 2)
+        controller.abort()
+    } })
+
+    expect(stopOverdue).toHaveBeenCalledTimes(2)
+    stopOverdue.mockRestore()
+    db.close()
+  })
+})
 
 describe('a node tick and the write lock', () => {
   it('a node tick holds the write lock no longer than 1 s on a bus of 150k events', async () => {

@@ -1,23 +1,47 @@
-import type { JournalEvent } from '../../core/bus-history.js'
 import type { IntakeAdmission } from '../../intake/bus-intake.js'
 import type { VerifiedClosing } from '../../nodes/close/task-close.js'
 import type { BusMerge } from '../../nodes/close/task-merged.js'
 import type { EvidenceDeps } from '../../release/evidence.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../../src/card/closed.js'
-import { busHistory } from '../../core/bus-history.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
-import { CARD_VERIFIED } from '../../core/events.js'
-import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
-import { prClosed } from '../../core/observations.js'
+import { CARD_VERIFIED, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
+import { HANDOFF_DIR_VARIABLE } from '../../core/layout/handoff-dir.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
+import { prObserved } from '../../ports/netwatch.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore, closeBusOnFakeStore, netWatchBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+type JournalEvent = Record<string, unknown>
+
+const { appendEvent, openBus, reduce } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+
+const { openReadOnly } = BUS_CONTRACT
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const { legacyHistory } = CLOSE_BUS
+const { prClosed } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+
+function busHistory(busPath: string): JournalEvent[] {
+  const db = openReadOnly(busPath)
+  try {
+    return legacyHistory(db)
+  }
+  finally {
+    db.close()
+  }
+}
 
 const BUS = '/construct/bus.db'
 const JOURNAL = `${BUS} legacy line `
@@ -28,6 +52,17 @@ const CARD = { id: 7, name: 'seven', kind: 'implement', milestone: 'runner', siz
 
 const intake = { event: 'intake', task: '7', card: CARD.line, confirmation: 'none', corrections: [], ts: 't0' }
 const merge = { event: 'merge', task: '7', pr: 70, by: 'E1i', commit: COMMIT, merged: '2026-10-07T00:00:00Z', ts: 't9' }
+
+const SOURCE_LOADER = pathToFileURL(path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/loader.mjs')).href
+const EVIDENCE_ROOT = path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts')
+
+function evidenceScript(root: string, bus: string, handoff: string): { stdout: string, stderr: string } {
+  return spawnSync(process.execPath, ['--import', SOURCE_LOADER, EVIDENCE_ROOT, 'HEAD~1', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
+  })
+}
 
 function world(journal: object[], files: Record<string, string> = {}, inBus: BusMerge[] = [], verified: VerifiedClosing[] = [], admissions: IntakeAdmission[] = []): EvidenceDeps {
   return { bus: BUS, read: file => files[file] ?? null, history: () => journal.filter(writtenBeforeHistoryEnds) as JournalEvent[], commits: () => new Set([COMMIT]), busMerges: () => inBus, verified: () => verified, witnessed: () => [], admissions: () => admissions }
@@ -162,7 +197,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       appendEvent(db, prClosed('2026-10-13T11:00:01.000Z', { pr: 70, cardId: 7, merged: true, commit: to, mergedBy: 'E1i', mergedAt: '2026-10-13T11:00:00Z' }))
       appendEvent(db, { ts: '2026-10-13T11:10:00.000Z', type: CARD_VERIFIED, actor: 'worker:task-close:by-hand', cardId: 7, pr: 70, head: null, dedupeKey: `${CARD_VERIFIED}:7:2026-10-13T11:10:00.000Z`, payload: { path: 'cheap', pr: 70, verification: 'run', ended: '2026-10-13T11:10:00.000Z', sessions: [], actual: { tokens: 1200, minutes: 30 } }, legacy: false })
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -201,7 +236,7 @@ describe('release:evidence prints the execution profile of every merged card in 
           appendEvent(db, event)
       })
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -240,13 +275,40 @@ describe('release:evidence prints the execution profile of every merged card in 
       const db = openBus(bus)
       appendEvent(db, prClosed('2026-10-13T11:00:01.000Z', { pr: 70, cardId: 7, merged: true, commit: to, mergedBy: 'E1i', mergedAt: '2026-10-13T11:00:00Z' }))
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
       })
       expect(result.stderr).toBe('')
       expect(result.stdout).toContain(`  result.merge: PR #70 by E1i at 2026-10-13T11:00:00Z — ${bus} event 1`)
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('the release:evidence script finds a merge linked to its card only through the pull request, and its green witness', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'release-evidence-linked-'))
+    try {
+      const git = (...args: string[]): string => execFileSync('git', ['-C', root, '-c', 'user.name=world', '-c', 'user.email=world@example.invalid', ...args], { encoding: 'utf8' }).trim()
+      git('init', '-q')
+      git('commit', '-q', '--allow-empty', '-m', 'from')
+      git('commit', '-q', '--allow-empty', '-m', 'to')
+      const to = git('rev-parse', 'HEAD')
+      const handoff = path.join(root, 'handoff')
+      mkdirSync(handoff)
+      const bus = path.join(root, 'bus.db')
+      const db = openBus(bus)
+      appendEvent(db, prObserved('2026-10-14T10:00:00.000Z', { pr: 70, cardId: 7, base: 'main', head: COMMIT, branch: 'feat/7', mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: OUTSIDE }, null))
+      appendEvent(db, { ts: '2026-10-14T10:05:00.000Z', type: WITNESS_RECORDED, actor: 'worker:witness:w1', cardId: 7, pr: 70, head: COMMIT, dedupeKey: `${WITNESS_RECORDED}:7`, payload: { verdict: 'green' }, legacy: false })
+      appendEvent(db, prClosed('2026-10-14T11:00:01.000Z', { pr: 70, cardId: null, merged: true, commit: to, mergedBy: 'bus', mergedAt: '2026-10-14T11:00:00Z' }))
+      reduce(db, 'pending', projectionsOnTheFake())
+      db.close()
+      const result = evidenceScript(root, bus, handoff)
+      expect(result.stderr).toBe('')
+      expect(result.stdout).toContain(`  result.merge: PR #70 by bus at 2026-10-14T11:00:00Z — ${bus} event 3`)
+      expect(result.stdout).toContain(`  result.verification: run — ${bus} event 2`)
     }
     finally {
       rmSync(root, { recursive: true, force: true })
@@ -280,7 +342,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       db.close()
       const period = new Set([1, 2, 3, 4].map(commit))
       const fromJournal = journal.filter(line => line.event === 'merge' && period.has(String(line.commit)))
-      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(bus) }, period).map(({ entry }) => entry)
+      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(CLOSE_BUS, bus) }, period).map(({ entry }) => entry)
       const merge = ({ task, pr, by, commit, merged }: Record<string, unknown>): Record<string, unknown> => ({ task, pr, by, commit, merged })
       expect(fromBus.map(merge)).toEqual(fromJournal.map(merge))
       expect(fromBus.map(entry => entry.task)).toEqual(['1', '2', '3', '4'])

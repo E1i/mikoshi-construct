@@ -7,11 +7,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanTreeGate, throughQueue } from '../../ci/prepush.js'
-import { printBoard } from '../../cli/board-page.js'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../../core/built-entry.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../../core/layout/built-entry.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { budgetDirs, heavyStep, HELD_VARIABLE, joinSession, leaveSession, LOCK_DIR_VARIABLE, LOG_FILE, queueDir, registerRun, runGrant, WORKER_LIMIT_VARIABLE, workerBudget } from '../../quality/lock.js'
+import { printBoardOnTheFake as printBoard } from '../bus/board-on-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busWithCardStarted } from '../ghosts/card-started-bus.js'
 
@@ -139,12 +141,8 @@ describe('one worker budget for the machine', () => {
     const left: string[] = []
     const spawned: (string | undefined)[] = []
     const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
-    const review = claudeReviewer(claudeClient, trees, async (params) => {
-      expect(left).toEqual([])
-      spawned.push(params.env?.[WORKER_LIMIT_VARIABLE])
-      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
-      return 0
-    }, () => {}, 50, () => null, {
+    const review = claudeReviewer(claudeClient, trees, {
+      env: process.env,
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: (tree) => {
@@ -152,7 +150,12 @@ describe('one worker budget for the machine', () => {
         return 3
       },
       leaveWorkers: tree => left.push(tree),
-    })
+    }, async (params) => {
+      expect(left).toEqual([])
+      spawned.push(params.env?.[WORKER_LIMIT_VARIABLE])
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    }, () => {}, 50)
     await review({ taskKey: `review:1050:950:${HEAD}`, queue: 'review', cardId: 1050, pr: 950, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }, fullReview('a fixed plan'))
     expect(spawned).toEqual(['3'])
     expect(joined).toHaveLength(1)
@@ -293,7 +296,7 @@ describe('a clean tree', () => {
   })
 
   it('the launch prompt and the answer prompt say a clean session runs none of the checks', () => {
-    const answerer = readFileSync(path.join(REPO_ROOT, 'scripts/nodes/answer/answerer.ts'), 'utf8')
+    const answerer = readFileSync(path.join(REPO_ROOT, 'scripts/nodes/answer/answer-prompts.ts'), 'utf8')
     expect(HEADER.replaceAll(/\s+/g, ' ')).toContain('A session that leaves a clean tree and no unpushed commit runs none of them.')
     expect(answerer).toContain('A session that leaves a clean tree and no unpushed commit runs none of them.')
   })
@@ -304,7 +307,7 @@ describe('the board', () => {
     vi.spyOn(os, 'loadavg').mockReturnValue([92.04, 80, 70])
     vi.spyOn(os, 'availableParallelism').mockReturnValue(CORES)
     const pages: string[] = []
-    expect(printBoard(busWithCardStarted([]).file, NOW, text => pages.push(text), path.join(scratch(), 'no-handoff.md'), 'html')).toBe(0)
+    expect(printBoard(busWithCardStarted([], BUS_CONTRACT).file, NOW, text => pages.push(text), path.join(scratch(), 'no-handoff.md'), 'html')).toBe(0)
     expect(pages.join('')).toContain('<span>load <b><span data-count="92.0">92.0</span> / 16 cores</b></span>')
   })
 })

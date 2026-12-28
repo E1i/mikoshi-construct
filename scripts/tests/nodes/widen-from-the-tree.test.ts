@@ -1,28 +1,34 @@
-import type { Lease } from '../../core/lease.js'
-import type { AnswerTwins } from '../../nodes/answer/answer-executor.js'
-import type { Answered } from '../../nodes/answer/answerer.js'
+import type { Answered } from '../../nodes/answer/answerer-contract.js'
+import type { AnswerTwins } from '../../nodes/answer/carried-tree.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
+import type { SessionQuestion } from '../../policy/session-question.js'
+import type { Lease } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { AnswerExecutor, changedInTheTreeOf, REGENERATED_TWIN } from '../../nodes/answer/answer-executor.js'
-import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { AnswerOutsideTouches } from '../../nodes/answer/answer-tree-scope.js'
+import { REGENERATED_TWIN } from '../../nodes/answer/carried-tree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from '../bus/answer-detection.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { asking, widening } from './question-report.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1870
 const TOUCHED = 'scripts/nodes/answer/answer-executor.ts'
-const FOREIGN = 'scripts/core/card-bodies.ts'
+const FOREIGN = 'scripts/core/card/card-bodies.ts'
+const RESERVED = 'eslint.config.mjs'
+const MISSING = 'nowhere/at-all'
 const EVENT_NAME = 'scope.widened'
 const QUESTION_1870 = `the answer records ${EVENT_NAME} the way ${FOREIGN} does; may the touches widen to it?`
 const NEXT_QUESTION = 'which of the two readers holds the admission?'
@@ -72,7 +78,7 @@ function bench(changed: readonly string[], replies: readonly Answered[], stop: B
   stopOnTheCard(made, stop.widen)
   queueAnswerOnTheLatestStop(made)
   let sessions = 0
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
     sessions += 1
     return replies[Math.min(sessions, replies.length) - 1]!
   }, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [...changed] })
@@ -84,15 +90,15 @@ async function answerOnce(run: Bench): Promise<void> {
   run.made.tick()
 }
 
-function contextWarnAsking(question: string): Answered {
+function contextWarnAsking(question: SessionQuestion): Answered {
   return { session: 'answer-1', resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: question }
 }
 
-const ASKS_AGAIN: Answered = { session: 'answer-2', resumed: false, atContextWarn: false, before: sha('a'), after: sha('a'), owner: NEXT_QUESTION }
+const ASKS_AGAIN: Answered = { session: 'answer-2', resumed: false, atContextWarn: false, before: sha('a'), after: sha('a'), owner: asking(NEXT_QUESTION) }
 
-describe('the widen list of an answer stop comes from the card tree', () => {
-  it('a question naming an event name and a file of another route opens no widening wait', async () => {
-    const run = bench([TOUCHED], [contextWarnAsking(QUESTION_1870), ASKS_AGAIN])
+describe('the widen list of an answer stop comes from the paths of the record', () => {
+  it('a question of another kind that names a file of another route opens no widening wait', async () => {
+    const run = bench([TOUCHED], [contextWarnAsking(asking(QUESTION_1870, { paths: [FOREIGN] })), ASKS_AGAIN])
 
     await answerOnce(run)
 
@@ -106,23 +112,32 @@ describe('the widen list of an answer stop comes from the card tree', () => {
     expect(run.sessions()).toBe(2)
   })
 
-  it('a real file outside the touches changed in the card tree opens the widening wait', async () => {
-    const run = bench([TOUCHED, FOREIGN], [contextWarnAsking(QUESTION_1870), ASKS_AGAIN])
+  it('a widen stop on a reserved path holds the next round', async () => {
+    const run = bench([TOUCHED, RESERVED], [ASKS_AGAIN], { widen: [RESERVED] })
 
     await answerOnce(run)
 
-    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: expect.arrayContaining([FOREIGN]), widen: expect.arrayContaining([FOREIGN]) }))
-
-    queueAnswerOnTheLatestStop(run.made)
-    await answerOnce(run)
-
-    expect(run.sessions()).toBe(1)
-    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ widen: expect.arrayContaining([FOREIGN]) }))
+    expect(run.sessions()).toBe(0)
+    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ widen: [RESERVED] }))
   })
 
-  it('a named path counts only when the tree changed it', () => {
-    expect(changedInTheTreeOf([EVENT_NAME, FOREIGN, TOUCHED], new Set([TOUCHED]))).toEqual([TOUCHED])
-    expect(changedInTheTreeOf([EVENT_NAME, FOREIGN], new Set())).toEqual([])
+  it('a path the tree does not have opens the widening wait', async () => {
+    const run = bench([TOUCHED], [contextWarnAsking(widening('may the card go there?', MISSING)), ASKS_AGAIN])
+
+    await answerOnce(run)
+
+    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [MISSING], widen: [MISSING] }))
+    expect(run.sessions()).toBe(1)
+  })
+
+  it('a path of risk R1 at the context warn is the owner\'s, with nothing to widen', async () => {
+    const run = bench([TOUCHED, RESERVED], [contextWarnAsking(widening('may the card go there?', RESERVED)), ASKS_AGAIN])
+
+    await answerOnce(run)
+
+    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: QUESTION_OWNER })
+    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).not.toHaveProperty('widen')
+    expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
   })
 })
 
@@ -158,7 +173,7 @@ function twinBench(refused: readonly string[], changed: readonly string[], base:
     },
   }
   const run = bench(changed, [])
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: run.made.db, answerer: async (request) => {
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: run.made.db, answerer: async (request) => {
     if (reply !== null)
       return reply
     throw new AnswerOutsideTouches(request.lease, refused)
@@ -232,7 +247,7 @@ describe('the answer node answers a refused generated twin itself', () => {
   })
 
   it('a context-warn stop on a twin alone drops and regenerates it, with no widen stop and no owner wait', async () => {
-    const twin = twinBench([], [TOUCHED, FACTORY], { [FACTORY]: '{"v":1}\n' }, { [FACTORY]: '{"v":"hand"}\n' }, () => '{"v":2}\n', sha('b'), contextWarnAsking(`the touches do not cover ${FACTORY}; widen them`))
+    const twin = twinBench([], [TOUCHED, FACTORY], { [FACTORY]: '{"v":1}\n' }, { [FACTORY]: '{"v":"hand"}\n' }, () => '{"v":2}\n', sha('b'), contextWarnAsking(widening('may the card go there?', FACTORY)))
 
     expect(await twinOutcome(twin)).toMatchObject({ kind: 'answered', head: sha('b') })
 
@@ -244,7 +259,7 @@ describe('the answer node answers a refused generated twin itself', () => {
   })
 
   it('a context-warn stop naming a twin and a real outside path stops for the agent widening only the real path', async () => {
-    const twin = twinBench([], [TOUCHED, FOREIGN, FACTORY], { [FACTORY]: '{"v":1}\n' }, { [FACTORY]: '{"v":"hand"}\n' }, () => '{"v":2}\n', sha('b'), contextWarnAsking(`the touches do not cover ${FOREIGN} or ${FACTORY}; widen them`))
+    const twin = twinBench([], [TOUCHED, FOREIGN, FACTORY], { [FACTORY]: '{"v":1}\n' }, { [FACTORY]: '{"v":"hand"}\n' }, () => '{"v":2}\n', sha('b'), contextWarnAsking(widening('may the card go there?', FOREIGN, FACTORY)))
 
     expect(await twinOutcome(twin)).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT })
 
@@ -257,7 +272,7 @@ describe('the answer node answers a refused generated twin itself', () => {
   })
 
   it('a twin-only context-warn stop with no admitted scope to regenerate under is an owner stop, not an agent stop that loops', async () => {
-    const run = bench([TOUCHED, FACTORY], [contextWarnAsking(`the touches do not cover ${FACTORY}; widen them`)], { admitted: false })
+    const run = bench([TOUCHED, FACTORY], [contextWarnAsking(widening('may the card go there?', FACTORY))], { admitted: false })
 
     expect(await run.executor.answer(leaseNext(run.made.db, pullRequests(run.made.db), run.made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER })
     run.made.tick()

@@ -1,4 +1,3 @@
-import type { JournalEntry } from '../../../src/card/closed.js'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,27 +16,19 @@ function after54(...lines: string[]): string {
   return file(...Array.from({ length: 54 }, (_, index) => `- D-${index + 1} · 2026-10-08 — decision ${index + 1}.`), ...lines)
 }
 
-const ARCHIVE = '/d/owner-decisions.archive.md'
-
-function read(text: string, args: string[] = ['/d/owner-decisions.md'], journal: JournalEntry[] = [], archive: string | null = null, bus: ReadonlyMap<string, string> = new Map()): { code: number, out: string[], err: string[], findings: string[] } {
+function read(text: string, args: string[] = ['/d/owner-decisions.md']): { code: number, out: string[], err: string[], findings: string[] } {
   const out: string[] = []
   const err: string[] = []
   const findings: string[] = []
   const code = runDecisionsRead(args, {
     decisions: '/home/x/.construct/owner-decisions.md',
-    history: journal,
-    bus,
-    exists: candidate => candidate === '/d/owner-decisions.md' || candidate === '/home/x/.construct/owner-decisions.md' || (candidate === ARCHIVE && archive !== null),
-    read: candidate => candidate === ARCHIVE ? archive! : text,
+    exists: candidate => candidate === '/d/owner-decisions.md' || candidate === '/home/x/.construct/owner-decisions.md',
+    read: () => text,
     out: line => out.push(line),
     err: line => err.push(line),
     finding: line => findings.push(line),
   })
   return { code, out, err, findings }
-}
-
-function journal(...entries: object[]): JournalEntry[] {
-  return entries as JournalEntry[]
 }
 
 describe('owner decisions are a numbered record', () => {
@@ -53,7 +44,7 @@ describe('owner decisions are a numbered record', () => {
   })
 
   it('numbers every decision once: a D-N on two lines is refused', () => {
-    expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one.', '- D-1 · 2026-10-08 — two.'))).toEqual(['[decisions] D-1: on line 5 and line 6; a number names one decision; pnpm decisions:add --supersedes D-1 "[owner] <what D-1 says now>" retires every record of D-1'])
+    expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one.', '- D-1 · 2026-10-08 — two.'))).toEqual(['[decisions] D-1: on line 5 and line 6; a number names one decision; pnpm decisions:add --supersedes D-1 --standing "[owner] <what D-1 says now>" retires every record of D-1'])
   })
 
   it('reads only decisions in force: one marked superseded-by D-M is not read', () => {
@@ -162,13 +153,13 @@ describe('owner decisions are a numbered record', () => {
     expect(read(cycle).code).toBe(1)
   })
 
-  it('refuses numbers out of order: they run 1..n in file order', () => {
-    expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one.', '- D-3 · 2026-10-08 — three.'))).toEqual(['[decisions] D-3 on line 6: expected D-2; numbers run 1..n in file order'])
-    expect(decisionsRefusals(file('- D-2 · 2026-10-08 — two.', '- D-1 · 2026-10-08 — one.'))).toEqual([
-      '[decisions] D-2 on line 5: expected D-1; numbers run 1..n in file order',
-      '[decisions] D-1 on line 6: expected D-3; numbers run 1..n in file order',
-    ])
-    expect(read(file('- D-1 · 2026-10-08 — one.', '- D-3 · 2026-10-08 — three.')).code).toBe(1)
+  it('numbers only rise in file order: a gap is read, a number after a higher one is refused', () => {
+    const gaps = file('- D-2 · 2026-10-08 — two.', '- D-7 · 2026-10-08 — seven.')
+    expect(decisionsRefusals(gaps)).toEqual([])
+    expect(read(gaps)).toMatchObject({ code: 0, out: ['- D-2 · 2026-10-08 — two.', '- D-7 · 2026-10-08 — seven.'] })
+    const falling = file('- D-2 · 2026-10-08 — two.', '- D-1 · 2026-10-08 — one.')
+    expect(decisionsRefusals(falling)).toEqual(['[decisions] D-1 on line 6: after D-2; numbers only rise in file order'])
+    expect(read(falling).code).toBe(1)
   })
 
   it('a decision line without the decisions:add marker is refused', () => {
@@ -180,11 +171,10 @@ describe('owner decisions are a numbered record', () => {
     expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one. · card #7 · decisions:add · superseded-by D-2', '- D-2 · 2026-10-09 — two. · decisions:add'))).toEqual([])
   })
 
-  it('takes the numbers the archive holds as taken, and refuses one in both', () => {
-    const archive = file('- D-1 · 2026-10-08 — one. · superseded-by D-3')
-    expect(decisionsRefusals(file('- D-2 · 2026-10-08 — two.', '- D-3 · 2026-10-08 — three.'), archive)).toEqual([])
-    expect(decisionsRefusals(file('- D-2 · 2026-10-08 — two.', '- D-3 · 2026-10-08 — three.'))).toEqual(['[decisions] D-2 on line 5: expected D-1; numbers run 1..n in file order'])
-    expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one.', '- D-2 · 2026-10-08 — two.'), archive)).toEqual(['[decisions] D-1: on line 5 and in the archive; a number names one decision; pnpm decisions:add --supersedes D-1 "[owner] <what D-1 says now>" retires every record of D-1'])
+  it('the next number is above every number in the file and every number held elsewhere', () => {
+    const plan = (held: number[]): unknown => planAdd(file('- D-2 · 2026-10-08 — two.', '- D-7 · 2026-10-08 — seven.'), { file: null, supersedes: [], cards: [7], release: null, standing: false, until: null, text: '[owner] next.' }, new Date('2026-10-11T12:00:00Z'), held)
+    expect(plan([])).toMatchObject({ number: 8 })
+    expect(plan([3, 40])).toMatchObject({ number: 41 })
   })
 
   it('a new decision carrying supersedes D-M takes the old decision out of force', () => {
@@ -206,35 +196,28 @@ describe('owner decisions are a numbered record', () => {
     expect(inForce(parseDecisions(two).decisions).map(decision => decision.number)).toEqual([4])
   })
 
-  it('keeps a decision retired by supersedes out of force after the line that retired it goes to the archive', () => {
+  it('a new decision takes the line it supersedes out of the file and leaves every other line as it stands', () => {
     const now = new Date('2026-10-11T12:00:00Z')
     const before = file(
       '- D-1 · 2026-10-08 — The night order holds. · decisions:add',
       '- D-2 · 2026-10-09 — [owner] D-1 closed. · supersedes D-1 · card #7 · decisions:add',
       '- D-3 · 2026-10-09 — [owner] Another. · decisions:add',
     )
-    const replace = { file: null, supersedes: [2], cards: [], until: null, text: '[owner] D-2 replaced.' }
+    const replace = { file: null, supersedes: [1, 2], cards: [7], release: null, standing: false, until: null, text: '[owner] D-2 replaced.' }
 
-    const unread = planAdd(before, '', replace, now) as { file: string, archive: string, archived: number[] }
-    expect(unread.archived).toEqual([1, 2])
-    const settled = read(unread.file, undefined, [], unread.archive)
-    expect(settled.code).toBe(0)
-    expect(settled.out.map(line => line.slice(0, 5))).toEqual(['- D-3', '- D-4'])
-    expect(unread.archive).toContain('night order holds. · decisions:add · superseded-by D-2')
-    expect(inForce(parseDecisions(unread.file).decisions).map(decision => decision.number)).toEqual([3, 4])
-    expect(decisionsRefusals(unread.file, unread.archive)).toEqual([])
+    const line = '- D-4 · 2026-10-11 ~12:00Z — [owner] D-2 replaced. · card #7 · decisions:add'
+    expect(planAdd(before, replace, now)).toEqual({ number: 4, line, file: file('- D-3 · 2026-10-09 — [owner] Another. · decisions:add', line) })
   })
 
-  it('refuses a supersedes that names itself, a later decision or none in the file', () => {
+  it('refuses a supersedes that names itself or a later decision, and reads one that names an earlier number no longer in the file', () => {
     expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one. · supersedes D-1'))).toEqual(['[decisions] D-1: supersedes itself'])
     expect(decisionsRefusals(file('- D-1 · 2026-10-08 — one. · supersedes D-2', '- D-2 · 2026-10-08 — two.'))).toEqual(['[decisions] D-1: supersedes D-2, a later number; a decision retires only an earlier one'])
-    expect(decisionsRefusals(file('- D-2 · 2026-10-08 — two. · supersedes D-1'), file('- D-1 · 2026-10-08 — one.'))).toEqual([])
-    expect(decisionsRefusals(file('- D-2 · 2026-10-08 — two. · supersedes D-1'))).toContain('[decisions] D-2: supersedes D-1, which is not in the file')
+    expect(decisionsRefusals(file('- D-2 · 2026-10-08 — two. · supersedes D-1'))).toEqual([])
   })
 
   it('decisions:add writes a record ending in supersedes D-M as a line that takes the old decision out of force', () => {
     const before = file('- D-1 · 2026-10-08 — The night order holds. · decisions:add', '- D-2 · 2026-10-08 — Another. · decisions:add')
-    const plan = planAdd(before, '', { file: null, supersedes: [], cards: [7], until: null, text: '[owner] D-1 closed. · supersedes D-1' }, new Date('2026-10-11T12:00:00Z'))
+    const plan = planAdd(before, { file: null, supersedes: [], cards: [7], release: null, standing: false, until: null, text: '[owner] D-1 closed. · supersedes D-1' }, new Date('2026-10-11T12:00:00Z'))
     expect(plan).toMatchObject({ line: '- D-3 · 2026-10-11 ~12:00Z — [owner] D-1 closed. · supersedes D-1 · card #7 · decisions:add' })
     const written = (plan as { file: string }).file
     expect(decisionsRefusals(written)).toEqual([])
@@ -282,19 +265,20 @@ describe('owner decisions are a numbered record', () => {
   })
 })
 
-describe('a decision bound to a card is spent once the card is merged or closed', () => {
-  it('names the card tail in the format, before superseded-by', () => {
-    expect(DECISION_FORMAT).toBe('- D-N · <date> — <decision> [· supersedes D-K D-L] [· card #A #B] [· until <YYYY-MM-DDTHH:MMZ>] [· decisions:add] [· superseded-by D-M]')
+describe('the file says what ends a decision, and the bus ends it', () => {
+  it('names the tails of the card, the release and the standing rule in the format, before superseded-by', () => {
+    expect(DECISION_FORMAT).toBe('- D-N · <date> — <decision> [· supersedes D-K D-L] [· card #A #B] [· release <plan id>] [· standing] [· until <YYYY-MM-DDTHH:MMZ>] [· decisions:add] [· superseded-by D-M]')
+    const ends = file('- D-1 · 2026-10-08 — one. · card #686 · release factory-0.54.0 · decisions:add', '- D-2 · 2026-10-08 — two. · standing · decisions:add', '- D-3 · 2026-10-08 — a standing order for the release. · decisions:add')
+    expect(decisionsRefusals(ends)).toEqual([])
+    expect(parseDecisions(ends).decisions.map(decision => [decision.body, decision.release, decision.standing])).toEqual([['one.', 'factory-0.54.0', false], ['two.', null, true], ['a standing order for the release.', null, false]])
     const text = file('- D-1 · 2026-10-08 — one. · card #686 #687', '- D-2 · 2026-10-08 — two. · card #5 · superseded-by D-3', '- D-3 · 2026-10-08 — three.')
     expect(decisionsRefusals(text)).toEqual([])
     expect(parseDecisions(text).decisions.map(decision => [decision.body, decision.cards, decision.supersededBy])).toEqual([['one.', [686, 687], null], ['two.', [5], 3], ['three.', [], null]])
   })
 
-  it('reads a decision whose card has a merge line out of force, in a file with no D-54', () => {
-    const text = file('- D-1 · 2026-10-09 — #730 runs on lane-1. · card #730')
-    const result = read(text, undefined, journal({ event: 'merge', task: '730', pr: 674, by: 'E1i', commit: 'abc', ts: '2026-10-09T06:00:00Z' }))
-    expect(result.code).toBe(0)
-    expect(result.out).not.toContain('- D-1 · 2026-10-09 — #730 runs on lane-1. · card #730')
+  it('the reader prints every line in force as it stands and asks no bus whether a card has ended', () => {
+    const lines = ['- D-55 · 2026-10-09 — #730 runs on lane-1. · card #730', '- D-56 · 2026-10-09 — two cards. · card #730 #731', '- D-57 · 2026-10-09 — in the release. · release factory-0.54.0']
+    expect(read(file(...lines))).toMatchObject({ code: 0, out: lines, err: [] })
   })
 
   it('still reads a file whose lines an older build marked superseded-by D-54', () => {
@@ -308,16 +292,12 @@ describe('a decision bound to a card is spent once the card is merged or closed'
     const root = mkdtempSync(path.join(tmpdir(), 'decisions-read-'))
     try {
       const decisions = path.join(root, 'owner-decisions.md')
-      const archive = path.join(root, 'owner-decisions.archive.md')
-      writeFileSync(decisions, after54('- D-55 · 2026-10-09 — #730 runs on lane-1. · card #730', '- D-56 · 2026-10-09 — old. · decisions:add', '- D-57 · 2026-10-09 — new. · supersedes D-56 · decisions:add'))
-      writeFileSync(archive, '')
+      writeFileSync(decisions, after54('- D-55 · 2026-10-09 — over. · until 2026-10-09T10:00Z', '- D-56 · 2026-10-09 — old. · decisions:add', '- D-57 · 2026-10-09 — new. · supersedes D-56 · decisions:add'))
       const snapshot = (): Array<[string, string, number]> => readdirSync(root).sort().map(name => [name, readFileSync(path.join(root, name), 'utf8'), statSync(path.join(root, name)).mtimeMs])
       const before = snapshot()
       const out: string[] = []
       const code = runDecisionsRead([decisions], {
         decisions,
-        history: journal({ event: 'merge', task: '730', pr: 674, by: 'E1i', commit: 'abc', ts: '2026-10-09T06:00:00Z' }),
-        bus: new Map(),
         exists: existsSync,
         read: candidate => readFileSync(candidate, 'utf8'),
         out: line => out.push(line),
@@ -330,45 +310,5 @@ describe('a decision bound to a card is spent once the card is merged or closed'
     finally {
       rmSync(root, { recursive: true, force: true })
     }
-  })
-
-  it('marks a decision whose card is closed by a path line with a report or a verification', () => {
-    const text = after54('- D-55 · 2026-10-09 — probe one. · card #728', '- D-56 · 2026-10-09 — fix two. · card #729')
-    const result = read(text, undefined, journal(
-      { event: 'path', task: '728', path: 'cheap', report: '/r/report.md', verification: 'run', ts: '2026-10-09T06:00:00Z' },
-      { event: 'path', task: '729', path: 'ladder', pr: 1, verification: 'review', ts: '2026-10-09T06:00:00Z' },
-    ))
-    expect(result.out.some(line => line.includes('probe one.') || line.includes('fix two.'))).toBe(false)
-  })
-
-  it('keeps in force a line with no card tail that names a merged card, and one whose tail holds an unmerged card', () => {
-    const text = after54('- D-55 · 2026-10-09 — #730 runs on lane-1.', '- D-56 · 2026-10-09 — two cards. · card #730 #731')
-    const result = read(text, undefined, journal(
-      { event: 'merge', task: '730', pr: 674, by: 'E1i', commit: 'abc', ts: '2026-10-09T06:00:00Z' },
-      { event: 'path', task: '731', path: 'cheap', started: '2026-10-09T05:00:00Z', ts: '2026-10-09T05:00:00Z' },
-    ))
-    expect(result.code).toBe(0)
-    expect(result.out).toContain('- D-55 · 2026-10-09 — #730 runs on lane-1.')
-    expect(result.out).toContain('- D-56 · 2026-10-09 — two cards. · card #730 #731')
-  })
-
-  it('keeps a decision on card #889 in force while the bus holds #889 running, though the journal closes it after the journal half of history ended', () => {
-    const text = after54('- D-55 · 2026-10-13 — #889 stays a witness. · card #889')
-    const result = read(text, undefined, journal(
-      { event: 'path', task: '889', path: 'ladder', pr: 786, verification: 'run', ts: '2026-10-12T17:07:15.949Z' },
-    ), null, new Map([['889', 'running']]))
-    expect(result.code).toBe(0)
-    expect(result.out).toContain('- D-55 · 2026-10-13 — #889 stays a witness. · card #889')
-  })
-
-  it('spends a decision whose card the bus holds merged or closed, with no journal line for it', () => {
-    const text = after54('- D-55 · 2026-10-13 — one. · card #855', '- D-56 · 2026-10-13 — two. · card #928')
-    const result = read(text, undefined, [], null, new Map([['855', 'closed'], ['928', 'merged']]))
-    expect(result.code).toBe(0)
-    expect(result.out.filter(line => line.startsWith('- D-55') || line.startsWith('- D-56'))).toEqual([])
-  })
-
-  it('touches nothing without a journal', () => {
-    expect(read(after54('- D-55 · 2026-10-09 — x. · card #730')).out).toContain('- D-55 · 2026-10-09 — x. · card #730')
   })
 })

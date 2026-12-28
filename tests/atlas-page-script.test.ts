@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { renderAtlas } from '../src/atlas/page.js'
 import { editorTemplate, RELATIVE_LINKS } from '../src/atlas/source-link.js'
 import { THEME_BUTTON_ID, THEME_KEY, THEME_SCRIPT } from '../src/atlas/theme.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
 
@@ -144,7 +145,7 @@ const MECHANICS: AtlasMechanics = {
 
 function pageOf(interpretation?: unknown, mechanics: AtlasMechanics = MECHANICS): string {
   const model = parseModel(JSON.stringify(interpretation == null ? DOCUMENT : { ...DOCUMENT, interpretation }), 'M')
-  return renderAtlas({ repo: { name: { text: 'shop', from: 'package.json' } }, model, states: deriveModelState(model, tmpdir()), mechanics }, 'construct.model.json')
+  return renderAtlas({ repo: { name: { text: 'shop', from: 'package.json' } }, model, states: deriveModelState(model, repositoryFilesAt(tmpdir())), mechanics }, 'construct.model.json')
 }
 
 function scriptOf(html: string): string {
@@ -362,7 +363,7 @@ describe('a source link opens where the manifest and the remote say', () => {
 
   function linkedPage(links: SourceLinks): string {
     const model = parseModel(JSON.stringify(DOCUMENT), 'M')
-    return renderAtlas({ repo: { name: { text: 'shop', from: 'package.json' } }, model, states: deriveModelState(model, tmpdir()), mechanics: LINKED, links }, 'construct.model.json', '..')
+    return renderAtlas({ repo: { name: { text: 'shop', from: 'package.json' } }, model, states: deriveModelState(model, repositoryFilesAt(tmpdir())), mechanics: LINKED, links }, 'construct.model.json', '..')
   }
 
   it('with the vscode template a source link is vscode://file/<root from location>/src/x.ts:N', () => {

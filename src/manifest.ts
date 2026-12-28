@@ -1,18 +1,28 @@
 import type { ClientRecord, ClientRole } from './client-record.js'
 import type { FileOp } from './materialize/plan.js'
 import type { TemplateVariant } from './materialize/templates.js'
-import type { AiTarget, PresetId, ReviewProvider, ServeRecord, TemplateVars, WorkspaceImports } from './presets/index.js'
+import type { AiTarget, MutationsRun, PresetId, ReviewProvider, ServeRecord, TemplateVars, VisualRecord, WorkspaceImports } from './presets/index.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { CLIENT_ROLES } from './client-record.js'
 import { DEFAULT_COMPOSITION_DIR } from './detect/existing.js'
-import { SUCCESSORS } from './presets/index.js'
+import { MUTATIONS_RUNS, SUCCESSORS } from './presets/index.js'
 import { RecordAheadOfReader } from './record-ahead.js'
 
 export const MANIFEST_FILE = 'construct.json'
+export const ATTACH_RECORD_FILE = '.construct/attach.json'
 export const MANIFEST_VERSION = 6
 export const DEFAULT_LANES = 3
+
+export interface MutationsRecord {
+  run: MutationsRun
+  minutes: number
+}
+
+export const DEFAULT_MUTATIONS: Readonly<MutationsRecord> = { run: 'ci', minutes: 15 }
+const MUTATIONS_NOT_RECORDED: Readonly<MutationsRecord> = { ...DEFAULT_MUTATIONS, run: 'off' }
+const JOB_MINUTES_AROUND_THE_MUTATIONS = 20
 
 export const DISCOVERY_MARKERS = [
   'product',
@@ -95,8 +105,10 @@ export interface Manifest {
   milestones?: string[]
   atlas?: AtlasRecord
   lanes?: number
+  mutations?: MutationsRecord
   shift?: ShiftRecord
   serve?: ServeRecord
+  visual?: VisualRecord
   client?: ClientRecord
 }
 
@@ -129,6 +141,7 @@ export function buildManifest(input: {
   previous: Manifest | null
   policy: WorkspaceImports | null
   lanes?: number
+  mutations?: MutationsRecord
   serve?: ServeRecord
 }): Manifest {
   const written: Record<string, string> = {}
@@ -158,7 +171,9 @@ export function buildManifest(input: {
     sync: input.previous?.sync ?? null,
     policy: input.policy == null ? input.previous?.policy ?? null : { workspaceImports: input.policy },
     lanes: input.lanes ?? input.previous?.lanes,
+    mutations: input.mutations ?? input.previous?.mutations,
     serve: input.previous?.serve ?? input.serve,
+    visual: input.previous?.visual,
     client: input.previous?.client,
   }
 }
@@ -251,6 +266,32 @@ function upgradeServe(raw: unknown): ServeRecord | undefined {
   return { command, url, readyTimeoutMs: value.readyTimeoutMs }
 }
 
+function declaredTexts(value: unknown): string[] | undefined {
+  if (value === undefined)
+    return []
+  return Array.isArray(value) && value.every(entry => declaredText(entry) !== undefined) ? [...value] as string[] : undefined
+}
+
+function compiles(pattern: string): boolean {
+  try {
+    return new RegExp(pattern) instanceof RegExp
+  }
+  catch {
+    return false
+  }
+}
+
+function upgradeVisual(raw: unknown): VisualRecord | undefined {
+  const value = (raw ?? {}) as Partial<Record<keyof VisualRecord, unknown>>
+  const name = declaredText(value.name)
+  const [styles, markup, logic] = [value.styles, value.markup, value.logic].map(declaredTexts)
+  if (name === undefined || styles === undefined || markup === undefined || logic === undefined || !logic.every(compiles))
+    return undefined
+  const namesNoPath = styles.length + markup.length === 0
+  const markupWithNoLogicPattern = markup.length > 0 && logic.length === 0
+  return namesNoPath || markupWithNoLogicPattern ? undefined : { name, styles, markup, logic }
+}
+
 function upgradeClientRoles(raw: unknown): Partial<Record<ClientRole, string>> | undefined {
   const value = (raw ?? {}) as Partial<Record<ClientRole, unknown>>
   const entries = CLIENT_ROLES.flatMap((role) => {
@@ -304,6 +345,27 @@ export function isLaneCount(value: unknown): value is number {
   return isPositiveInteger(value)
 }
 
+export function isMutationMinutes(value: unknown): value is number {
+  return isPositiveInteger(value)
+}
+
+export function isMutationsRun(value: unknown): value is MutationsRun {
+  return (MUTATIONS_RUNS as unknown[]).includes(value)
+}
+
+function upgradeMutations(raw: unknown): MutationsRecord | undefined {
+  const value = (raw ?? {}) as Partial<Record<keyof MutationsRecord, unknown>>
+  return isMutationsRun(value.run) && isMutationMinutes(value.minutes) ? { run: value.run, minutes: value.minutes } : undefined
+}
+
+export function mutationsOf(record: { mutations?: unknown } | null): MutationsRecord {
+  return upgradeMutations(record?.mutations) ?? { ...MUTATIONS_NOT_RECORDED }
+}
+
+export function mutationsWorkflowVars({ minutes }: MutationsRecord): Record<'mutationMinutes' | 'mutationsJobMinutes', string> {
+  return { mutationMinutes: String(minutes), mutationsJobMinutes: String(minutes + JOB_MINUTES_AROUND_THE_MUTATIONS) }
+}
+
 function declaredVersion(raw: unknown): number {
   const value = (raw as { manifestVersion?: unknown }).manifestVersion
   return typeof value === 'number' && Number.isInteger(value) ? value : 0
@@ -334,10 +396,25 @@ export function upgradeManifest(raw: unknown): Manifest {
     policy: upgradePolicy(manifest.policy),
     atlas: upgradeAtlas(manifest.atlas),
     lanes: isLaneCount(manifest.lanes) ? manifest.lanes : undefined,
+    mutations: upgradeMutations(manifest.mutations),
     shift: upgradeShift(manifest.shift),
     serve: upgradeServe(manifest.serve),
+    visual: upgradeVisual(manifest.visual),
     client: upgradeClient(manifest.client),
   }
+}
+
+function visualIn(text: string | null, recordOf: (raw: unknown) => unknown): VisualRecord | null {
+  try {
+    return text === null ? null : upgradeManifest(recordOf(JSON.parse(text))).visual ?? null
+  }
+  catch {
+    return null
+  }
+}
+
+export function declaredVisual(read: (file: string) => string | null): VisualRecord | null {
+  return visualIn(read(MANIFEST_FILE), raw => raw) ?? visualIn(read(ATTACH_RECORD_FILE), raw => ({ visual: (raw as { visual?: unknown } | null)?.visual }))
 }
 
 export function readAtlasRecord(root: string): AtlasRecord | undefined {

@@ -6,15 +6,14 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { busDownOf } from '../../cli/board-page.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
-import { statusLineOf, statusOf, statusOfFile } from '../../core/handoff-status.js'
+import { statusLineOf, statusOf, statusOfFile } from '../../core/session/handoff-status.js'
 import { RATCHET_GROWTH } from '../../policy/shards.js'
 import { OWNER_BOUNDARIES, ownerUnderDecisionsShardRefusal } from '../../window/handoff-write.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const OWNER = 'scripts/core/handoff-status.ts'
+const OWNER = 'scripts/core/session/handoff-status.ts'
 const PLANTED_FILE = 'scripts/window/planted.ts'
 const SCAN_TIMEOUT = 180_000
-const SRC_MAY_NOT_IMPORT_THE_OWNER_YET = ['src/commands/doctor/factory.ts']
 const STATUS_CONCEPTS = CONCEPTS.filter(concept => concept.id === 'handoff-status')
 const SHARD: WindowShard = { id: 'ws-1', by: 'Eli', scope: 'merge+decisions', until: '2026-10-17T16:00:00.000Z' }
 const OWNER_QUESTION = 'STATUS: OWNER — boundary: owner-question'
@@ -77,7 +76,7 @@ describe('the STATUS line of a handoff', () => {
       expect(filesWithSites(treeWith({ [PLANTED_FILE]: text })), label).toEqual([PLANTED_FILE])
     expect(filesWithSites(treeWith({ [OWNER]: PLANTED.map(([, text]) => text).join('\n') }))).toEqual([])
 
-    expect(filesWithSites(REPO_ROOT)).toEqual(SRC_MAY_NOT_IMPORT_THE_OWNER_YET)
+    expect(filesWithSites(REPO_ROOT)).toEqual([])
   })
 
   // eslint-disable-next-line test/prefer-lowercase-title

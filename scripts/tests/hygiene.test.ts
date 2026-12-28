@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { CI_ENVIRONMENT, inCiEnvironment } from '../nodes/witness/witness-worker.js'
-import { foreignBusLines, packageOfBusProcess } from '../supervisor/supervisor.js'
+import { foreignBusLines, packageOfBusProcess } from '../supervisor/supervisor-process.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const OWN = '/home/owner/projects/mikoshi-construct'
@@ -20,7 +20,7 @@ describe('hygiene of the package and the bus processes', () => {
   it('the supervisor names a bus process from another package and leaves its own and foreign programs out', () => {
     const lines = foreignBusLines([
       { pid: 11, args: `node ${PROBE}/dist/scripts/supervisor/run.js` },
-      { pid: 12, args: `node ${PROBE}/dist/scripts/nodes/witness/witness-worker.js --on` },
+      { pid: 12, args: `node ${PROBE}/dist/scripts/nodes/witness/witness-root.js --on` },
       { pid: 13, args: `node ${OWN}/dist/scripts/supervisor/run.js` },
       { pid: 14, args: 'node --import tsx scripts/supervisor/run.ts' },
       { pid: 15, args: 'node /elsewhere/dist/scripts/other/run.js' },

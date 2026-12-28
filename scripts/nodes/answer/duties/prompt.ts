@@ -1,10 +1,9 @@
 import type { ShiftGate } from '../../../../src/manifest.js'
-import type { Lease } from '../../../core/lease.js'
 import type { FailedJobLog } from '../../../ports/ci-reading.js'
-import type { AnswerSource, CardSession } from '../answer-source.js'
-import type { AnswererTools, AnswerRequest } from '../answerer.js'
+import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
+import type { AnswererTools, AnswerRequest } from '../answerer-contract.js'
 import { existsSync, readFileSync } from 'node:fs'
-import { cardDecisionBlock } from '../../../core/card-decisions.js'
+import { cardDecisionBlock } from '../../../core/decisions/card-decisions.js'
 import { ciLogForPrompt } from '../../../ports/ci-reading.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
 
@@ -47,7 +46,7 @@ function sourceLines(source: AnswerSource, ciLog?: FailedJobLog | null): string[
     return redCiLines(source.failedChecks, ciLog)
   if (source.kind === 'decision')
     return [`The owner decided on this card: D-${source.decisionId}: ${source.text}`, 'Continue the card under that decision; the card body is unchanged.']
-  return [`The card stopped with a question for the agent: ${source.detail}`, 'Answer it as the Operator role would and continue the card.']
+  return [`The card stopped with a question for the agent: ${source.detail}`, 'Answer it from the card, the decisions in force and the code, and continue the card.']
 }
 
 function cardLines(cardId: number, cardText: string | null): string[] {
@@ -122,12 +121,12 @@ export function fittedStart(promptWith: (diff?: string | null) => string, diff: 
   return tokens === null ? { kind: 'fits', prompt: cut } : { kind: 'over', tokens }
 }
 
-export function mergePrompt(lease: Lease, card: CardSession, merge: FreshBaseMerge, ownerQuestion: string): string {
+export function mergePrompt(lease: Lease, card: CardSession, merge: FreshBaseMerge, questionRule: string): string {
   return [
     `[answer:${lease.taskKey}]`,
     `The bus merges a fresh origin/${MAIN_BRANCH} into ${card.branch} before it pushes, and that merge ${merge.problem}; nothing was pushed.`,
     `Your part: ${merge.task}.`,
-    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus merges again and pushes. If the merge cannot be settled without the owner, write the question for the owner, one line, to ${ownerQuestion}; the bus then pushes nothing.`,
+    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus merges again and pushes. If the merge cannot be settled without a decision, the bus pushes nothing and you ${questionRule}`,
   ].join('\n')
 }
 

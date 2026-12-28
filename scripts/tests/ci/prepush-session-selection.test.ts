@@ -1,32 +1,37 @@
 import type { Suite } from '../../ci/prepush.js'
 import type { SandboxFailing } from '../../ci/sandbox-failing.js'
 import type { VitestRun } from '../../ci/test-command.js'
-import type { LayerMap } from '../../core/layer-map.js'
-import type { Answerer } from '../../nodes/answer/answerer.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
 import { LAYERS_WHY, NARROW_WHY } from '../../ci/layers.js'
 import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_TESTS, sessionRecord, testStep } from '../../ci/prepush.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
+import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
+import { ANSWER_TREE_GATE_RUN_SPOOL, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor, answerRoundsOnTheFake } from '../bus/answer-detection.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const CATALOGS = checkCatalogsOf(BUS_CONTRACT)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEAD = 'b'.repeat(40)
 const MAP: LayerMap = { files: {}, folders: { 'scripts/core/': 'core', 'scripts/conveyor/': 'conveyor' } }
 
-const CENTRAL = 'scripts/core/events.ts'
+const CENTRAL = 'scripts/core/events/events.ts'
 const SUBJECT = 'scripts/conveyor/handover.ts'
 const K3 = 'scripts/tests/bus/launch-queue.test.ts'
 const K1A = 'scripts/tests/bus/launch-node.test.ts'
@@ -155,27 +160,28 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     const tree = freshRoot()
     busFilesMode(busRoot, 0o444)
     const lines: string[] = []
-    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
+    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, CATALOGS, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
     expect(lines[0]).toMatch(/kept in .*the launch or answer node drains it/)
     busFilesMode(busRoot, 0o644)
     expect(gateRunsOn(busPath)).toBe(0)
 
     mkdirSync(path.join(tree, '.construct'), { recursive: true })
     writeFileSync(path.join(tree, '.construct', 'report.md'), 'card line\n')
-    const collected = collectReport(tree, path.join(busRoot, 'reports', '2010.md'), busPath)
+    const collected = collectReport(LAUNCH_BUS, tree, path.join(busRoot, 'reports', '2010.md'), busPath)
     expect(collected).toMatchObject({ kind: 'collected', gateRuns: { kind: 'drained', count: 1 } })
     expect(existsSync(path.join(tree, GATE_RUN_SPOOL))).toBe(false)
     expect(gateRunsOn(busPath)).toBe(1)
-    expect(collectReport(tree, path.join(busRoot, 'reports', '2010.md'), busPath)).toEqual({ kind: 'absent', tree: path.join(tree, '.construct', 'report.md') })
+    expect(collectReport(LAUNCH_BUS, tree, path.join(busRoot, 'reports', '2010.md'), busPath)).toEqual({ kind: 'absent', tree: path.join(tree, '.construct', 'report.md') })
     expect(gateRunsOn(busPath)).toBe(1)
 
     busFilesMode(busRoot, 0o444)
-    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
+    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, CATALOGS, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
     busFilesMode(busRoot, 0o644)
     const db = openBus(busPath)
     try {
-      expect(drainAnswerTreeGateRuns(db, tree)).toBe(1)
-      expect(drainAnswerTreeGateRuns(db, tree)).toBe(0)
+      const answers = answerRoundsOnTheFake(db, cardTransitionsOnTheFake())
+      expect(drainAnswerTreeGateRuns(answers, tree)).toBe(1)
+      expect(drainAnswerTreeGateRuns(answers, tree)).toBe(0)
     }
     finally {
       db.close()
@@ -203,13 +209,13 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(lease).toMatchObject({ cardId: ANSWERED_CARD, pr: ANSWERED_PR })
     const answerer: Answerer = async (request) => {
       busFilesMode(spoolBusRoot, 0o444)
-      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
+      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, CATALOGS, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
       busFilesMode(spoolBusRoot, 0o644)
       expect(existsSync(path.join(request.card.worktree, ANSWER_TREE_GATE_RUN_SPOOL))).toBe(true)
       return { session: 'card-session-1', resumed: true, before: HEAD, after: HEAD, owner: null }
     }
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: () => `feat/card-${ANSWERED_CARD}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in this bench' }), changedInTheTree: () => [], localHead: () => HEAD })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in this bench' }), changedInTheTree: () => [], localHead: () => HEAD })
     expect(gateRunsOn(made.busPath)).toBe(0)
 
     await executor.answer(lease).catch(() => null)

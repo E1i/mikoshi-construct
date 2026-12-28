@@ -4,9 +4,25 @@
   "paths": [
     "scripts/cli/board-page.ts",
     "scripts/cli/board-page/",
+    "scripts/cli/board-root.ts",
+    "scripts/cli/board-server-root.ts",
     "scripts/cli/board-warnings.ts",
     "src/commands/board/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/cli/board-page.ts",
+    "scripts/cli/board-page/board-bus.ts",
+    "scripts/cli/board-page/board-memory.ts",
+    "scripts/cli/board-page/question-options.ts",
+    "scripts/cli/board-page/timer.ts",
+    "src/commands/board/bus-binding.ts",
+    "src/commands/board/bus.ts",
+    "src/commands/board/card-drop.ts",
+    "src/commands/board/index.ts",
+    "src/commands/board/opener.ts",
+    "src/commands/board/screens.ts",
+    "src/commands/board/server.ts"
+  ]
 }

@@ -1,15 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { boardProjection, printBoard } from '../../cli/board-page.js'
-import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER, ownerHolds } from '../../cli/board-page/live-cards.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, OPEN_PLAN } from '../../core/events.js'
+import { ownerHolds } from '../../../src/commands/board/screens.js'
+import { boardProjection } from '../../cli/board-page.js'
+import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER } from '../../cli/board-page/live-cards.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+import { CARD_ADMITTED, CARD_HELD, OPEN_PLAN } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { boardMemory, boardOnTheFake, printBoardOnTheFake } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { projectedBoard } from './projected-board.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-18T12:00:00.000Z')
 const TICK_MS = 10_000
@@ -19,7 +25,6 @@ const IN_RELEASE = 4102
 const HELD = 4103
 const BACKLOG = 4104
 const HOLD_REASON = 'D-325 keeps it for factory-0.48'
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const roots: string[] = []
 
 afterEach(() => {
@@ -56,7 +61,7 @@ function seededBus(): { busPath: string, db: DatabaseSync } {
 function projectedRows(busPath: string, db: DatabaseSync): string {
   const texts = new Map<string, string>()
   const files: BoardFiles = { write: (file, text) => texts.set(file, text), rename: (from, to) => texts.set(to, texts.get(from)!) }
-  const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+  const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
   projection.project(NOW)
   return projectedBoard(projection.dataFile, file => texts.get(file)).slots.rows
 }
@@ -164,7 +169,7 @@ describe('the LIVE set', () => {
     const { busPath, db } = seededBus()
     db.close()
     let text = ''
-    expect(printBoard(busPath, NOW, (written) => {
+    expect(printBoardOnTheFake(busPath, NOW, (written) => {
       text += written
     }, path.join(path.dirname(busPath), 'handoff.md'), 'text')).toBe(0)
     expect(text).toContain(`planned · release ${RELEASE} · held: ${HOLD_REASON}`)

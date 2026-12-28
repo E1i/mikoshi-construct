@@ -1,10 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract } from '../../core/bus-contract.js'
-import type { HoldBus } from '../../core/card-hold.js'
-import type { CardContractReads, CardFields } from '../../intake/card-contract.js'
+import type { ScopedDecision } from '../../core/decisions/decision-tables.js'
+import type { BusAfterFailure, BusContract, BusDecisionWait, BusDelay, BusEventDraft, BusFailure, BusLease, BusNeedsUpdate, BusOwnerAsk, BusQuestionOpen, BusTaskContract, BusWaitLift, WaitGround, WindowDecisionOf } from '../../core/ports/bus-contract.js'
+import type { MergePr, MergeRepository } from '../../core/repositories/merge-repository.js'
+import type { CardFields } from '../../intake/card-contract.js'
 import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
+import type { UnspentShard, WindowShard } from '../../policy/shards.js'
 import type { CompositionRecord } from '../../policy/touch-scope.js'
+import type { WitnessDenial, WitnessSubject } from '../../policy/witness-denial.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { CommandResult, GitHub, GitHubPut } from '../../ports/github.js'
 import type { TechnicalReason } from '../review/record-verdict.js'
@@ -12,26 +14,27 @@ import { Buffer } from 'node:buffer'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } from '../../cli/check-catalog.js'
 import { loadCompositionModels } from '../../composition/files.js'
-import { NOT_MINE, notMine } from '../../core/card-automaton.js'
-import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
-import { closedWaitIds } from '../../core/card-reads.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events.js'
-import { ofPr } from '../../core/pr-readings.js'
-import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
-import { cardContract } from '../../intake/card-contract.js'
+import { NOT_MINE, notMine } from '../../core/card/card-automaton.js'
+import { HOLD_RECHECK_MS } from '../../core/card/card-hold.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events/events.js'
+import { admittedBySource } from '../../core/layout/generated-files.js'
+import { unpatchedFileOf } from '../../core/ports/bus-contract.js'
+import { allowLiveQuestion, ownerMergeQuestion } from '../../core/ports/bus-questions.js'
+import { KEPT_BY_PUSH_POLICY } from '../../core/rules/push-policy.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { mainAdvanceToUpdateFirst, mergePolicy, OWNER_MERGES, OWNER_MERGES_RULES, underOwnerDecision, VERSION_BRANCH, WITNESS_REASON, witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
-import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
+import { mainAdvanceToUpdateFirst, mergePolicy, OWNER_MERGES, OWNER_MERGES_RULES, underOwnerDecision } from '../../policy/policy.js'
 import { followsTouches, pathsOutside, removesEntriesOnly, textBeforePatch } from '../../policy/touch-scope.js'
+import { VERSION_BRANCH } from '../../policy/version-branch.js'
+import { WITNESS_REASON } from '../../policy/witness-denial.js'
 import { ciOf, GitHubCommitCi } from '../../ports/ci-reading.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter, RateLimited, retryAfterSeconds } from '../../ports/meter.js'
 import { MAIN_BRANCH, MERGEABLE_OF_STATE, OPEN_PULLS_PAGE, verdictOf } from '../../ports/snapshot.js'
-import { mergeCandidates } from './merge-candidates.js'
+import { MERGE_KIND, mergeCandidates } from './merge-candidates.js'
 
 export const MERGE_METHOD = 'squash'
-export const MERGE_QUEUE = 'merge'
+export const MERGE_QUEUE = MERGE_KIND
 type Queue = ReturnType<typeof mergeCandidates>[number]['queue']
 export const STALE_HEAD_STATUS = 409
 export const NOT_ALLOWED_STATUS = 405
@@ -43,22 +46,23 @@ const WAIT_REASONS: ReadonlySet<MergeTechnicalReason> = new Set(['version_pr_ope
 
 export type MainOverlap = (pr: readonly string[], main: readonly string[]) => boolean
 const WITHDRAWN_ON_THE_BODY: ReadonlySet<AuthorityRule> = new Set(['decision_unread', 'no_matrix_count_line'])
-const MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }
 const FILES_PAGE = 100
 const REPO = 'repos/{owner}/{repo}'
 
 export type MergeTechnicalReason = TechnicalReason | 'not_mergeable' | 'no_pass_on_head' | 'version_pr_open' | 'wrong_base' | 'not_a_candidate' | 'not_mine' | typeof HELD_FOR_OWNER | typeof HEAD_OUTSIDE_TOUCHES | BusQuestionOpen | typeof WITNESS_REASON | BusNeedsUpdate | typeof KEPT_BY_PUSH_POLICY
 
-type Lease = BusLease<Queue>
+export type Lease = BusLease<Queue>
 
-type MergeRules = Parameters<typeof mergeCandidates>[2]
+function mergeLeaseOf(held: BusLease): Lease {
+  return { ...held, queue: MERGE_KIND }
+}
 
 export type MergeBus = BusContract & BusTaskContract<Queue, ReturnType<typeof mergeCandidates>[number]>
 
 export type ParkedUntil = 'new_head' | 'wait_closed'
 
 export type MergeDenial
-  = | { kind: 'technical', reason: MergeTechnicalReason, detail: string, base?: string, parkedUntil?: ParkedUntil, refusal?: typeof REFUSED_NOT_UP_TO_DATE }
+  = | { kind: 'technical', reason: MergeTechnicalReason, detail: string, paths?: string[], base?: string, parkedUntil?: ParkedUntil, refusal?: typeof REFUSED_NOT_UP_TO_DATE }
     | { kind: 'authority', rule: AuthorityRule, detail: string }
 
 export type MergeCommand = 'merge' | 'publish'
@@ -70,24 +74,65 @@ export type MergeOutcome
     | { kind: 'denied', taskKey: string, denial: MergeDenial, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
 
-export interface HoldingBusCardTransitions extends BusCardTransitions {
-  busOf: (db: DatabaseSync) => HoldBus
+export type MergeTerms = Pick<MergeBus, 'isStaleLease' | 'keyOf' | 'messageOf' | 'queueActor' | 'needsUpdate' | 'questionOpen'>
+
+export interface MergeCardReads {
+  contractOf: (cardId: number) => CardFields | null
+  holdOn: (cardId: number) => string | null
+  openQuestionsOf: (cardId: number) => BusDecisionWait[]
+  widenedOnTheAdmission: (cardId: number, admission: number) => string[]
+  witnessSubjectOf: (cardId: number) => WitnessSubject | null
+  witnessDenial: (cardId: number, head: string | null, base: string | null) => WitnessDenial | null
 }
 
-export interface ExecutorParts {
-  bus: MergeBus
-  db: DatabaseSync
-  cards: HoldingBusCardTransitions
+export interface MergeShards {
+  expired: (now: Date, actor: string) => BusEventDraft[]
+  active: (now: Date) => WindowShard[]
+  activeForTheRun: () => boolean
+  unspent: (cardId: number, pr: number | null, decisions: readonly ScopedDecision[]) => UnspentShard | null
+}
+
+export type MergeOwnerAsk = BusOwnerAsk & { lift: BusWaitLift }
+
+export interface MergeTasks {
+  assertHeld: (lease: Lease) => void
+  complete: (ts: string, lease: Lease, outcome: BusEventDraft[]) => void
+  fail: (ts: string, lease: Lease, failure: BusFailure, context: BusEventDraft[]) => BusAfterFailure
+  release: (ts: string, lease: Lease, reason: string, context: BusEventDraft[]) => void
+  wait: (ts: string, lease: Lease, wait: BusDelay, context: BusEventDraft[]) => void
+  append: (event: BusEventDraft) => void
+  openOwnerWait: (closedWaits: readonly string[], ts: string, actor: string, ask: MergeOwnerAsk) => void
+}
+
+export interface MergeRepositories {
+  bus: MergeTerms
+  merges: MergeRepository
+  cards: MergeCardReads
+  shards: MergeShards
+  tasks: MergeTasks
+  decisionsInForce: (now: Date) => ScopedDecision[]
+  closedWaits: () => string[]
+  recordedPullRequest: (pr: number) => Pick<MergePr, 'head' | 'mergeable'> | null
+  reviewsInFlightOn: (pr: number | null, head: string | null) => string[]
+}
+
+export interface ExecutorParts extends MergeRepositories {
   gitHub: GitHub
   put: GitHubPut
   publish: StatusPublisher
   clock: () => Date
-  run: string | null
-  silentMs: number
   pushPolicy?: () => PushPolicy
   overlaps: MainOverlap
-  rules: MergeRules
   requiredCheck: () => string
+  windowDecision?: WindowDecisionOf
+}
+
+function recomputedTableOf(rule: AuthorityRule, detail: string): Extract<WaitGround, { kind: 'recomputed-table' }> | null {
+  return unpatchedFileOf(rule, detail) === WEIGHTS_PATH ? { kind: 'recomputed-table', file: WEIGHTS_PATH } : null
+}
+
+export function recomputedTableWaitText(pr: number, file: string, decision: string): string {
+  return `PR #${pr} carries ${file}, which GitHub gives no patch for; the bus recomputes that table itself (${decision}), so the window drops it from the pull request and the merge goes on on the new head`
 }
 
 interface Pull {
@@ -150,6 +195,13 @@ function entriesOnlyRemovedByThePatch(meter: Meter, patched: readonly PatchedFil
   }
 }
 
+function twinAsOnMain(meter: Meter, head: string): (file: string) => boolean {
+  return (file) => {
+    const atHead = contentAt(meter, file, head)
+    return atHead !== null && atHead === contentAt(meter, file, MAIN_BRANCH)
+  }
+}
+
 function compositionRecordsOfTheCheckout(): CompositionRecord[] {
   try {
     return loadCompositionModels().map(loaded => loaded.model)
@@ -174,24 +226,25 @@ export class MergeExecutor {
   }
 
   private cardOf(cardId: number): CardFields | null {
-    return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)
+    return this.parts.cards.contractOf(cardId)
   }
 
-  merge(lease: Lease): MergeOutcome {
+  merge(held: BusLease): MergeOutcome {
+    const lease = mergeLeaseOf(held)
     try {
-      this.parts.bus.assertHeld(this.parts.db, lease)
+      this.parts.tasks.assertHeld(lease)
       if (this.parts.pushPolicy?.() === 'none')
         return this.denied(lease, { kind: 'technical', reason: KEPT_BY_PUSH_POLICY, detail: `push policy none: the bus does not merge #${lease.pr}` })
       const foreign = notMine(this.cardOf(lease.cardId), 'merge')
       if (foreign !== null)
         return this.denied(lease, { kind: 'technical', reason: NOT_MINE, detail: foreign })
       this.askForAllowLive()
-      for (const expired of expiredWindowShards(this.parts.db, this.parts.clock(), lease.actor))
-        this.parts.bus.appendEvent(this.parts.db, expired)
+      for (const expired of this.parts.shards.expired(this.parts.clock(), lease.actor))
+        this.parts.tasks.append(expired)
       const checked = this.fresh(lease)
       if (checked.kind === 'denied')
         return this.denied(lease, this.heldInsteadOfAWait(lease, checked.denial))
-      const hold = checked.mergedCommit === null ? cardHoldOn(this.parts.cards.busOf(this.parts.db), lease.cardId) : null
+      const hold = checked.mergedCommit === null ? this.parts.cards.holdOn(lease.cardId) : null
       if (hold !== null)
         return this.denied(lease, { kind: 'technical', reason: HELD_FOR_OWNER, detail: hold })
       const asked = checked.mergedCommit === null ? this.heldByAnOpenQuestion(lease) : null
@@ -203,8 +256,8 @@ export class MergeExecutor {
       const outside = checked.mergedCommit === null ? this.outsideTouches(lease, checked.facts.patched) : null
       if (outside !== null)
         return this.denied(lease, outside)
-      const gated = checked.mergedCommit === null && witnessSubjectOf(this.parts.db, lease.cardId) !== null
-      const unwitnessed = gated ? witnessDenial(this.parts.db, lease.cardId, lease.head, checked.base) : null
+      const gated = checked.mergedCommit === null && this.parts.cards.witnessSubjectOf(lease.cardId) !== null
+      const unwitnessed = gated ? this.parts.cards.witnessDenial(lease.cardId, lease.head, checked.base) : null
       if (unwitnessed !== null)
         return this.denied(lease, { kind: 'technical', reason: WITNESS_REASON, detail: unwitnessed.detail, ...(unwitnessed.base === null ? {} : { base: unwitnessed.base }) })
       const witnessBase = gated ? checked.base : null
@@ -243,32 +296,35 @@ export class MergeExecutor {
   }
 
   private askForAllowLive(): void {
-    if (liveDecisionOf(decisionsInForceAt(this.parts.db, this.parts.clock()), MERGE_QUEUE) !== null || this.underTheOwnersWindowShard())
+    if (liveDecisionOf(this.parts.decisionsInForce(this.parts.clock()), MERGE_QUEUE) !== null || this.underTheOwnersWindowShard())
       return
-    const lifted = { need: 'command' as const, text: `the ${MERGE_QUEUE} queue merges with no owner decision in force naming it live`, command: allowLiveCommand(MERGE_QUEUE), lift: { on: ['owner-answer'] } }
-    this.parts.bus.openOwnerWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), this.parts.bus.queueActor, lifted)
+    this.parts.tasks.openOwnerWait(this.parts.closedWaits(), this.ts(), this.parts.bus.queueActor, { need: 'command', question: allowLiveQuestion(`the ${MERGE_QUEUE} queue merges with no owner decision in force naming it live`), command: allowLiveCommand(MERGE_QUEUE), lift: { on: ['owner-answer'] } })
   }
 
   private underTheOwnersWindowShard(): boolean {
-    return activeWindowShards(this.parts.db, this.parts.clock()).some(shard => shard.scope === MERGE_QUEUE)
+    return this.parts.shards.active(this.parts.clock()).some(shard => shard.scope === MERGE_QUEUE)
   }
 
   private askTheOwnerToMerge(lease: Lease, denial: MergeDenial): void {
     if (denial.kind !== 'authority' || !OWNER_MERGES_RULES.has(denial.rule) || lease.pr === null)
       return
-    const lifted = { need: 'merge' as const, text: denial.detail, card: lease.cardId, pr: lease.pr, lift: { on: ['pr-merged'] } }
-    this.parts.bus.openOwnerWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), this.parts.bus.queueActor, lifted)
+    const ground = recomputedTableOf(denial.rule, denial.detail)
+    const decision = ground === null ? null : (this.parts.windowDecision?.(ground) ?? null)
+    const asked: Omit<MergeOwnerAsk, 'lift'> = decision === null || ground === null
+      ? { need: 'merge', question: ownerMergeQuestion(lease.cardId, lease.pr, denial.detail), card: lease.cardId, pr: lease.pr }
+      : { need: 'merge', question: ownerMergeQuestion(lease.cardId, lease.pr, recomputedTableWaitText(lease.pr, ground.file, decision), decision), card: lease.cardId, pr: lease.pr, decision }
+    this.parts.tasks.openOwnerWait(this.parts.closedWaits(), this.ts(), this.parts.bus.queueActor, { ...asked, lift: { on: decision === null ? ['pr-merged'] : ['new-head', 'pr-merged'] } })
   }
 
   private heldInsteadOfAWait(lease: Lease, denial: MergeDenial): MergeDenial {
     if (denial.kind !== 'technical' || !WAIT_REASONS.has(denial.reason) || denial.parkedUntil !== undefined)
       return denial
-    const hold = cardHoldOn(this.parts.cards.busOf(this.parts.db), lease.cardId)
+    const hold = this.parts.cards.holdOn(lease.cardId)
     return hold === null ? denial : { kind: 'technical', reason: HELD_FOR_OWNER, detail: hold }
   }
 
   private heldByAnOpenQuestion(lease: Lease): MergeDenial | null {
-    const open = this.parts.bus.openDecisionWaitsOfCard(this.parts.db, lease.cardId)
+    const open = this.parts.cards.openQuestionsOf(lease.cardId)
     if (open.length === 0)
       return null
     const questions = open.map(wait => `${wait.id} (${wait.text})`).join(', ')
@@ -279,20 +335,21 @@ export class MergeExecutor {
     const card = this.cardOf(lease.cardId)
     if (card === null)
       return null
-    const widened = this.parts.bus.widenedOnTheAdmission(this.parts.db, lease.cardId, card.admissionEventId)
+    const widened = this.parts.cards.widenedOnTheAdmission(lease.cardId, card.admissionEventId)
     const touches = [...card.touches, ...widened]
     const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
     const reach = { touches, added: new Set(patched.filter(file => (file as AddedFile).status === 'added').map(file => file.filename)), compositionRecords: compositionRecordsOfTheCheckout(), entriesOnlyRemoved: entriesOnlyRemovedByThePatch(meter, patched, lease.head!) }
-    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach))
+    const regeneratedOnMain = twinAsOnMain(meter, lease.head!)
+    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach) && !admittedBySource(file, touches, regeneratedOnMain))
     if (outside.length === 0)
       return null
-    return { kind: 'technical', reason: HEAD_OUTSIDE_TOUCHES, detail: `#${lease.pr} changes ${outside.join(', ')}, outside the touches and creates card #${lease.cardId} was admitted with; it merges once an amend of the card covers them or the head drops them` }
+    return { kind: 'technical', reason: HEAD_OUTSIDE_TOUCHES, detail: `#${lease.pr} changes ${outside.join(', ')}, outside the touches and creates card #${lease.cardId} was admitted with; it merges once an amend of the card covers them or the head drops them`, paths: outside }
   }
 
   private noLongerACandidate(lease: Lease): MergeDenial | null {
-    if (mergeCandidates(this.parts.db, this.ts(), this.parts.rules).some(task => this.parts.bus.keyOf(task) === lease.taskKey))
+    if (mergeCandidates(this.parts.merges, this.ts()).some(task => this.parts.bus.keyOf(task) === lease.taskKey))
       return null
-    const reviews = this.parts.bus.reviewsInFlightOn(this.parts.db, lease.pr, lease.head)
+    const reviews = this.parts.reviewsInFlightOn(lease.pr, lease.head)
     const holder = reviews.length === 0 ? 'no review in flight' : `the review ${reviews.join(', ')} in flight`
     return { kind: 'technical', reason: 'not_a_candidate', detail: `${lease.taskKey} is no longer a merge candidate: ${holder}` }
   }
@@ -313,7 +370,7 @@ export class MergeExecutor {
         const verdict = verdictOf(meter, lease.head!)
         fastLane = verdict !== 'pass' && verdict !== CHANGES_VERDICT && this.inTheFastLane(lease)
         if (verdict !== 'pass' && !fastLane)
-          decidedPastRoundLimit = this.parts.rules.mergeDecided(this.parts.db, this.ts(), lease.pr, lease.head)
+          decidedPastRoundLimit = this.parts.merges.mergeDecided(this.ts(), lease.pr, lease.head)
         const unmergeable = decidedPastRoundLimit === null && !fastLane ? this.notClean(pull, lease) : null
         if (unmergeable !== null)
           return { kind: 'denied', denial: unmergeable }
@@ -329,9 +386,9 @@ export class MergeExecutor {
       }
       const reportedBase = pull.base?.sha
       const baseSha = isFullSha(reportedBase) ? reportedBase : null
-      const decisions = decisionsInForceAt(this.parts.db, this.parts.clock())
-      const runShard = shardActive(this.parts.db, this.parts.run)
-      const shard = runShard ? null : unspentShard(this.parts.db, lease.cardId, lease.pr, decisions)
+      const decisions = this.parts.decisionsInForce(this.parts.clock())
+      const runShard = this.parts.shards.activeForTheRun()
+      const shard = runShard ? null : this.parts.shards.unspent(lease.cardId, lease.pr, decisions)
       const files = changedFiles(meter, lease.pr!)
       return {
         kind: 'ready',
@@ -351,7 +408,7 @@ export class MergeExecutor {
           ownerMergesText: ownerMergesText(meter),
           shardActive: runShard || shard !== null,
           shardUnder: shard?.under ?? null,
-          windowShard: activeWindowShards(this.parts.db, this.parts.clock())[0]?.id ?? null,
+          windowShard: this.parts.shards.active(this.parts.clock())[0]?.id ?? null,
           decisions,
         },
       }
@@ -362,7 +419,7 @@ export class MergeExecutor {
   }
 
   private inTheFastLane(lease: Lease): boolean {
-    return this.parts.rules.fastLane?.(this.parts.db, { card_id: lease.cardId, pr: lease.pr, head: lease.head }) ?? false
+    return this.parts.merges.inTheFastLane({ card_id: lease.cardId, pr: lease.pr, head: lease.head })
   }
 
   private reviewStatusWithNoPass(lease: Lease, description: string): MergeDenial | null {
@@ -451,7 +508,7 @@ export class MergeExecutor {
   }
 
   private finished(lease: Lease, commit: string, rule: AllowedRule, spent: string | null, witnessBase: string | null = null): MergeOutcome {
-    this.parts.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.done(lease, commit, rule, witnessBase), ...(spent === null ? [] : [this.used(lease, commit, spent)])])
+    this.parts.tasks.complete(this.ts(), lease, [this.done(lease, commit, rule, witnessBase), ...(spent === null ? [] : [this.used(lease, commit, spent)])])
     return { kind: 'merged', taskKey: lease.taskKey, commit, rule }
   }
 
@@ -485,12 +542,12 @@ export class MergeExecutor {
   }
 
   private allowed(lease: Lease, rule: AllowedRule): void {
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: POLICY_ALLOWED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_ALLOWED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'merge', rule, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false })
+    this.parts.tasks.append({ ts: this.ts(), type: POLICY_ALLOWED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_ALLOWED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'merge', rule, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false })
   }
 
   private executed(lease: Lease, command: MergeCommand, result: ExecutedResult): void {
     const generation = lease.leaseGen === undefined ? '' : `:${lease.leaseGen}`
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: COMMAND_EXECUTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${COMMAND_EXECUTED}:${lease.taskKey}${generation}:${command}`, payload: { command, task_key: lease.taskKey, ...(lease.leaseGen === undefined ? {} : { lease_gen: lease.leaseGen }), ...result }, legacy: false })
+    this.parts.tasks.append({ ts: this.ts(), type: COMMAND_EXECUTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${COMMAND_EXECUTED}:${lease.taskKey}${generation}:${command}`, payload: { command, task_key: lease.taskKey, ...(lease.leaseGen === undefined ? {} : { lease_gen: lease.leaseGen }), ...result }, legacy: false })
   }
 
   private used(lease: Lease, commit: string, shard: string): BusEventDraft {
@@ -504,29 +561,29 @@ export class MergeExecutor {
     const waits = denial.kind === 'technical' && WAIT_REASONS.has(denial.reason)
     const event: BusEventDraft = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'merge', ...denial, ...(waits || parked ? {} : { refused: true }) }, legacy: false }
     if (parked)
-      return { kind: 'denied', taskKey: lease.taskKey, denial, next: this.parts.bus.failTask(this.parts.db, this.parts.cards, ts, lease, { reason, withdraw: true, ...this.behindOnTheHead(lease) }, this.parts.silentMs, [event]) }
+      return { kind: 'denied', taskKey: lease.taskKey, denial, next: this.parts.tasks.fail(ts, lease, { reason, withdraw: true, ...this.behindOnTheHead(lease) }, [event]) }
     if (waits) {
       const until = reason === HELD_FOR_OWNER || reason === HEAD_OUTSIDE_TOUCHES ? new Date(this.parts.clock().getTime() + HOLD_RECHECK_MS).toISOString() : null
       if (until === null)
-        this.parts.bus.releaseTask(this.parts.db, this.parts.cards, ts, lease, reason, [event])
+        this.parts.tasks.release(ts, lease, reason, [event])
       else
-        this.parts.bus.waitTask(this.parts.db, this.parts.cards, ts, lease, { reason, until }, [event])
+        this.parts.tasks.wait(ts, lease, { reason, until }, [event])
       return { kind: 'denied', taskKey: lease.taskKey, denial, next: 'queued' }
     }
-    const next = this.parts.bus.failTask(this.parts.db, this.parts.cards, ts, lease, { reason, withdraw: denial.kind === 'authority' || reason === 'not_mine' || reason === WITNESS_REASON || reason === KEPT_BY_PUSH_POLICY, ...this.behindOnTheHead(lease) }, this.parts.silentMs, [event])
+    const next = this.parts.tasks.fail(ts, lease, { reason, withdraw: denial.kind === 'authority' || reason === 'not_mine' || reason === WITNESS_REASON || reason === KEPT_BY_PUSH_POLICY, ...this.behindOnTheHead(lease) }, [event])
     this.askTheOwnerToMerge(lease, denial)
     this.alarmOnTheBody(lease, denial)
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 
   private behindOnTheHead(lease: Lease): { behind?: true } {
-    const recorded = lease.pr === null ? null : ofPr(this.parts.db, lease.pr)
+    const recorded = lease.pr === null ? null : this.parts.recordedPullRequest(lease.pr)
     return recorded !== null && recorded.head === lease.head && recorded.mergeable === 'behind' ? { behind: true } : {}
   }
 
   private alarmOnTheBody(lease: Lease, denial: MergeDenial): void {
     if (denial.kind !== 'authority' || !WITHDRAWN_ON_THE_BODY.has(denial.rule))
       return
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: BOARD_ALARM, actor: this.parts.bus.queueActor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${lease.taskKey}`, payload: { task_key: lease.taskKey, reason: denial.rule, detail: denial.detail }, legacy: false })
+    this.parts.tasks.append({ ts: this.ts(), type: BOARD_ALARM, actor: this.parts.bus.queueActor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${lease.taskKey}`, payload: { task_key: lease.taskKey, reason: denial.rule, detail: denial.detail }, legacy: false })
   }
 }

@@ -11,10 +11,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
 import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
-import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
+import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
-import { overheadReadingOf } from '../../window/board.js'
 import { STALL_MS } from '../../window/watch.js'
+import { boardMemory, boardOnTheFake } from './board-on-fake.js'
 
 const BY_LAYERS = { BUS_RERUN: 'by-layers' }
 const NOTHING_TO_WARN: WarningReadings = {
@@ -100,7 +100,7 @@ describe('boardWarnings', () => {
 
 describe('the sources the warnings read', () => {
   it('the open PR limit is the slot the launch gate reads', () => {
-    const gate = readFileSync(path.resolve(import.meta.dirname, '../../ports/task-start.ts'), 'utf8')
+    const gate = readFileSync(path.resolve(import.meta.dirname, '../../ladder/task-start.ts'), 'utf8')
     expect(gate).toContain(`const WINDOW_LIMIT_SLOTS = '${LAUNCH_GATE_SLOTS}'`)
     expect(openPrLimitOf({})).toBe(slotsOf(LAUNCH_GATE_SLOTS, {}))
     expect(openPrLimitOf({ [slotsVariable(LAUNCH_GATE_SLOTS)]: '5' })).toBe(5)
@@ -112,7 +112,7 @@ describe('the sources the warnings read', () => {
     roots.push(root)
     const db = new DatabaseSync(writeBus(path.join(root, 'bus.db'), { cards: [] }))
     try {
-      expect(openPrCountOf(db)).toBe(0)
+      expect(openPrCountOf(boardOnTheFake(db))).toBe(0)
     }
     finally {
       db.close()
@@ -137,11 +137,11 @@ describe('the sources the warnings read', () => {
     })
     const db = new DatabaseSync(file, { readOnly: true })
     try {
-      const lines = stallLines(db, ago(30_000), now)
+      const lines = stallLines(boardOnTheFake(db), ago(30_000), now)
       expect(lines).toHaveLength(1)
       expect(lines[0]).toContain('stall card 7: no new event for 21 minutes')
-      expect(stallLines(db, ago(STALL_MS), now)).toEqual([])
-      expect(stallLines(db, null, now)).toEqual([])
+      expect(stallLines(boardOnTheFake(db), ago(STALL_MS), now)).toEqual([])
+      expect(stallLines(boardOnTheFake(db), null, now)).toEqual([])
     }
     finally {
       db.close()
@@ -180,11 +180,13 @@ describe('the overhead the board reads from the bus', () => {
     })
     const db = new DatabaseSync(file, { readOnly: true })
     try {
-      expect(plannedStallLines(db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
-      const reading = overheadReadingOf(db, now)
+      const board = boardOnTheFake(db)
+      const overhead = boardMemory().overheadOf(board)
+      expect(plannedStallLines(board, overhead, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
+      const reading = overhead.readingAt(now)
       expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, gatesMs: 600_000, reviewMs: 900_000, answerMs: 0, waitMs: 600_000, ciMs: 300_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
       expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, normMs: 900_000, workMs: 1_500_000, gatesMs: 300_000, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 300_000, totalMs: 3_600_000 }])
-      expect(overheadBusFacts(db, now).overhead).toEqual(reading)
+      expect(overheadBusFacts(board, overhead, now).overhead).toEqual(reading)
     }
     finally {
       db.close()

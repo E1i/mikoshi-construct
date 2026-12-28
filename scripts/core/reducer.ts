@@ -1,21 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventType } from './events.js'
+import type { EventType } from './events/events.js'
 import type { Fold, StoredEvent } from './stored.js'
 import type { IncrementalProjection } from './watermark.js'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { busProjections } from '../supervisor/composition.js'
-import { DIRTY_ROWS, IN_ORDER_MARK, REDUCED_IN_ORDER } from './bus-readings.js'
-import { appendEvent, defaultBusPath, inTransaction, openBus, OWNER_WAITS } from './db.js'
+import { leaveArchivedCardsOutOfTheShadows, readingTheArchiveOnce } from './archive.js'
+import { DIRTY_ROWS, IN_ORDER_MARK, REBUILD_RULES, REBUILD_RULES_MARK, REDUCED_IN_ORDER } from './bus-readings.js'
+import { appendEvent, inTransaction, OWNER_WAITS } from './db.js'
 import { lastEventId } from './events-query.js'
-import { catalogued, DECISIONS_CUT_OVER } from './events.js'
+import { catalogued, DECISIONS_CUT_OVER } from './events/events.js'
 import { appliedOrRejected } from './rejection.js'
 import { STORED_COLUMNS } from './stored.js'
 import { markReduced, reduceProjection, watermarkOf } from './watermark.js'
 
 export const PREFIX = '[bus:reduce] '
-export const PROJECTION_KEYS: Readonly<Record<string, string>> = { prs: 'pr', cards: 'card_id', tasks: 'task_key', mains: 'sha', chains: 'dir', roles: 'role', decisions: 'decision_id', card_bodies: 'card_id', plans: 'plan_id', card_releases: 'card_id', plan_items: 'plan_id, item_id', [OWNER_WAITS]: 'id' }
+export const PROJECTION_KEYS: Readonly<Record<string, string>> = { prs: 'pr', cards: 'card_id', tasks: 'task_key', mains: 'sha', chains: 'dir', roles: 'role', decisions: 'decision_id', card_bodies: 'card_id', plans: 'plan_id', card_releases: 'card_id', plan_items: 'plan_id, item_id', [OWNER_WAITS]: 'id', mutation_records: 'id' }
 
 export interface ReduceCount {
   applied: number
@@ -33,17 +30,19 @@ export function reducedTypesOf(folds: Record<string, Fold>): EventType[] {
 export interface Projections {
   folds: readonly Readonly<Record<string, Fold>>[]
   incremental: readonly IncrementalProjection[]
+  settle?: (db: DatabaseSync) => void
 }
 
 interface Reduction {
   folds: Readonly<Record<string, Fold>>
   types: readonly EventType[]
   incremental: readonly IncrementalProjection[]
+  settle: Projections['settle']
 }
 
 function reductionOf(projections: Projections): Reduction {
   const folds: Record<string, Fold> = Object.assign({}, ...projections.folds)
-  return { folds, types: reducedTypesOf(folds), incremental: projections.incremental }
+  return { folds, types: reducedTypesOf(folds), incremental: projections.incremental, settle: projections.settle }
 }
 
 export function reducedTypes(projections: Projections): EventType[] {
@@ -99,7 +98,8 @@ function columnsOf(db: DatabaseSync, table: string): string {
 
 function snapshotHolds(db: DatabaseSync): boolean {
   const triggers = Number((db.prepare(`SELECT count(*) AS n FROM main.sqlite_master WHERE type = 'trigger' AND name IN (SELECT value FROM json_each(?))`).get(JSON.stringify(triggerNames())) as { n: number }).n)
-  return watermarkOf(db, SNAPSHOT) === reducedThrough(db)
+  return watermarkOf(db, REBUILD_RULES_MARK) === REBUILD_RULES
+    && watermarkOf(db, SNAPSHOT) === reducedThrough(db)
     && triggers === triggerNames().length
     && columnsOf(db, SEQUENCE_SNAPSHOT) !== ''
     && PROJECTION_TABLES.every(table => columnsOf(db, snapshotOf(table)) === columnsOf(db, table))
@@ -184,28 +184,35 @@ function shadowTheProjections(db: DatabaseSync): void {
   db.exec(`DELETE FROM temp.sqlite_sequence WHERE ${PROJECTION_SEQUENCES};`)
 }
 
-function publishTheShadows(db: DatabaseSync, through: number, incremental: Reduction['incremental']): void {
+function publishTheShadows(db: DatabaseSync, through: number, { incremental, settle }: Reduction): void {
+  readingTheArchiveOnce(db, 'rebuild', () => {
+    leaveArchivedCardsOutOfTheShadows(db)
+    settle?.(db)
+  })
   for (const table of PROJECTION_TABLES)
     db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM temp.${table};`)
   copySequences(db, 'temp.sqlite_sequence', 'main.sqlite_sequence')
   dropShadows(db)
   takeWholeSnapshot(db)
   trackDirtyRows(db)
+  markReduced(db, REBUILD_RULES_MARK, REBUILD_RULES)
   markInOrderThrough(db, through, incremental)
 }
 
 function buildBesideTheLiveProjections(db: DatabaseSync, target: number, count: ReduceCount, reduction: Reduction): void {
   shadowTheProjections(db)
   try {
-    let from = 0
-    while (from < target) {
-      from = inTransaction(db, () => {
-        const events = eventsAfter(db, from, target, reduction.types)
-        foldInOrder(db, events, count, reduction.folds)
-        return batchThrough(events, from, target)
-      })
-    }
-    inTransaction(db, () => publishTheShadows(db, target, reduction.incremental))
+    readingTheArchiveOnce(db, 'rebuild', () => {
+      let from = 0
+      while (from < target) {
+        from = inTransaction(db, () => {
+          const events = eventsAfter(db, from, target, reduction.types)
+          foldInOrder(db, events, count, reduction.folds)
+          return batchThrough(events, from, target)
+        })
+      }
+    })
+    inTransaction(db, () => publishTheShadows(db, target, reduction))
   }
   finally {
     dropShadows(db)
@@ -220,7 +227,7 @@ function reduceBatch(db: DatabaseSync, target: number, count: ReduceCount, reduc
     const events = eventsAfter(db, from, target, reduction.types)
     const through = batchThrough(events, from, target)
     restoreDirtyRows(db)
-    foldInOrder(db, events, count, reduction.folds)
+    readingTheArchiveOnce(db, 'pending', () => foldInOrder(db, events, count, reduction.folds))
     snapshotDirtyRows(db)
     markInOrderThrough(db, through, reduction.incremental)
     return through < target
@@ -243,19 +250,3 @@ export function reduce(db: DatabaseSync, scope: ReduceScope, projections: Projec
 export function projectionDump(db: DatabaseSync): string {
   return JSON.stringify(Object.fromEntries(Object.entries(PROJECTION_KEYS).map(([table, key]) => [table, db.prepare(`SELECT * FROM ${table} ORDER BY ${key}`).all()])))
 }
-
-function main(): number {
-  const busPath = defaultBusPath()
-  const db = openBus(busPath)
-  try {
-    const count = reduce(db, 'rebuild', busProjections())
-    console.log(`${PREFIX}${busPath}: applied ${count.applied}, rejected ${count.rejected}`)
-    return 0
-  }
-  finally {
-    db.close()
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = main()

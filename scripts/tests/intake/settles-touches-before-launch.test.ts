@@ -5,11 +5,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED } from '../../../scripts/core/events.js'
-import { GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
+import { CONCEPT_RULES, conceptWidening } from '../../../scripts/nodes/launch/tree-pr-widening.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
-import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, SEAM_AREAS, seamRefusal, settleTouches, SHARED_REASON, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
+import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, retiredWideningOf, SEAM_AREAS, seamRefusal, settleTouches, SHARED_REASON, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { GENERATED_FILES } from '../../core/layout/factory-paths.js'
 
 const roots: string[] = []
 
@@ -25,6 +26,7 @@ interface StopFixture {
   creates?: string[]
   body?: string
   gets: string[]
+  launch?: string[]
   reasons?: string[]
   cut?: string[]
   live?: LiveCard[]
@@ -32,9 +34,9 @@ interface StopFixture {
   left?: string
 }
 
-const SLICE_BODY = 'This slice: move every import, type-only included, of scripts/core/card-readings.ts out of the source files in the touches onto the module contract the cli/board slice adds (`busCardReads(db): CardReads`, types in scripts/core/card-reads.ts).'
+const SLICE_BODY = 'This slice: move every import, type-only included, of scripts/core/card-readings.ts out of the source files in the touches onto the module contract the cli/board slice adds (`busCardReads(db): CardReads`, types in scripts/core/card/card-reads.ts).'
 const CARD_READINGS_IMPORT = 'import { cardContract } from \'../core/card-readings.js\'\n'
-const CARD_READS_TREE = { 'scripts/core/card-readings.ts': '', 'scripts/core/card-reads.ts': '', 'scripts/core/bus-readings.ts': '' }
+const CARD_READS_TREE = { 'scripts/core/card-readings.ts': '', 'scripts/core/card/card-reads.ts': '', 'scripts/core/bus-readings.ts': '' }
 
 const TOUCH_STOPS: Record<number, StopFixture> = {
   16537229: {
@@ -51,8 +53,8 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
       'scripts/ports/client/claude/adapter.ts': '',
     },
     touches: ['scripts/nodes/launch/launch-worker.ts', 'scripts/nodes/launch/continuation.ts', 'scripts/nodes/launch/launch-candidates.ts', 'scripts/nodes/launch/overlap.ts', 'scripts/nodes/launch/header.md', 'scripts/core/order/overlap.ts'],
-    gets: ['scripts/nodes/launch/launch-root.ts', 'scripts/nodes/launch/launch-starter.ts'],
-    reasons: [IMPORTER_REASON],
+    gets: [],
+    launch: ['scripts/nodes/launch/launch-root.ts', 'scripts/nodes/launch/launch-starter.ts'],
     left: 'the client adapter imports no touched file and the composition model is always high: those stay the window\'s and the owner\'s',
   },
   16537257: {
@@ -79,8 +81,8 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
       'src/commands/board/bus.ts': 'import type { Goal } from \'./goal.js\'\nimport { goalOf } from \'./goal.js\'\n',
     },
     touches: ['src/commands/board/goal.ts', 'src/commands/board/index.ts'],
-    gets: ['src/commands/board/bus.ts'],
-    reasons: [IMPORTER_REASON],
+    gets: [],
+    launch: ['src/commands/board/bus.ts'],
     left: 'declarations/may-use/commands.json is a may_use edge, an architecture declaration nothing in the tree implies',
   },
   16569567: {
@@ -92,25 +94,25 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
       'tests/cost-bus.ts': 'export function busCard() {}\n',
     },
     touches: ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts'],
-    gets: ['tests/cost-bus.ts'],
-    reasons: [TEST_SUPPORT_REASON],
+    gets: [],
+    launch: ['tests/cost-bus.ts'],
   },
   16578711: {
     card: 2640,
     tree: { ...CARD_READS_TREE, 'scripts/supervisor/heartbeat.ts': CARD_READINGS_IMPORT },
     touches: ['scripts/supervisor/heartbeat.ts'],
     body: SLICE_BODY,
-    live: [{ id: 2637, touches: ['scripts/core/card-reads.ts', 'src/commands/board/goal.ts'] }, { id: 2603, touches: ['scripts/core/card-readings.ts'] }],
-    gets: ['scripts/core/card-reads.ts'],
+    live: [{ id: 2637, touches: ['scripts/core/card/card-reads.ts', 'src/commands/board/goal.ts'] }, { id: 2603, touches: ['scripts/core/card-readings.ts'] }],
+    gets: ['scripts/core/card/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
-    shared: { 'scripts/core/card-reads.ts': '#2637' },
+    shared: { 'scripts/core/card/card-reads.ts': '#2637' },
   },
   16579226: {
     card: 2641,
     tree: { ...CARD_READS_TREE, 'scripts/window/board.ts': CARD_READINGS_IMPORT },
     touches: ['scripts/window/board.ts'],
     body: SLICE_BODY,
-    gets: ['scripts/core/card-reads.ts'],
+    gets: ['scripts/core/card/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
     left: 'scripts/core/bus-readings.ts is neither named nor an importer: its new reads are a design choice of the slice',
   },
@@ -119,7 +121,7 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
     tree: { ...CARD_READS_TREE, 'scripts/nodes/close/close-executor.ts': CARD_READINGS_IMPORT.replace('../core', '../../core') },
     touches: ['scripts/nodes/close/close-executor.ts'],
     body: SLICE_BODY,
-    gets: ['scripts/core/card-reads.ts'],
+    gets: ['scripts/core/card/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
   },
   16581373: {
@@ -131,8 +133,8 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
       'scripts/supervisor/composition.ts': 'import { recordDecision } from \'../policy/decisions/index.js\'\n',
     },
     touches: ['scripts/policy/decisions/read.ts', 'scripts/policy/decisions/index.ts'],
-    gets: ['scripts/policy/decisions/wait-folds.ts'],
-    reasons: [IMPORTER_REASON],
+    gets: [],
+    launch: ['scripts/policy/decisions/wait-folds.ts'],
     left: 'scripts/supervisor/composition.ts imports index.ts from another area; widening across the seam stays the window\'s call (D-441)',
   },
 }
@@ -194,6 +196,17 @@ describe('intake settles the touches of today\'s question.agent stops before lau
       }
     })
   }
+
+  it('an importer and a test helper that intake leaves out are widened by launch when the change edits them', () => {
+    const left = Object.entries(TOUCH_STOPS).filter(([, fixture]) => fixture.launch !== undefined)
+    expect(left.map(([stop]) => Number(stop)).sort((a, b) => a - b)).toEqual([16537229, 16540926, 16569567, 16581373])
+    for (const [, fixture] of left) {
+      const edited = fixture.launch!
+      expect(settled(fixture).touches.filter(file => edited.includes(file))).toEqual([])
+      const concept = { touches: fixture.touches, creates: fixture.creates ?? [], ownerPath: () => false }
+      expect(conceptWidening(edited, concept, CONCEPT_RULES)).toEqual({ widened: edited, outside: [] })
+    }
+  })
 })
 
 describe('settleTouches', () => {
@@ -206,10 +219,48 @@ describe('settleTouches', () => {
     expect(changeset.widened).toEqual([])
   })
 
-  it('widens nothing a touch already covers, and nothing a test file imports', () => {
+  it('adds no file that imports a touched file, beside it or under a prefix touch', () => {
     const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': 'import { a } from \'./a.js\'\n', 'src/x/a.test.ts': 'import { a } from \'./a.js\'\n' })
     expect(settleTouches({ touches: ['src/x/**', 'src/x/a.ts'], creates: [], body: '' }, tree).widened).toEqual([])
-    expect(settleTouches({ touches: ['src/x/a.ts'], creates: [], body: '' }, tree).widened.map(entry => entry.now)).toEqual(['src/x/b.ts'])
+    expect(settleTouches({ touches: ['src/x/a.ts'], creates: [], body: '' }, tree)).toMatchObject({ touches: ['src/x/a.ts'], widened: [] })
+  })
+
+  it('takes out a touch a retired widening line added, and the path of no other line', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': '', 'tests/h.ts': '', 'src/x/c.ts': '', 'src/x/d.ts': '' })
+    const body = [
+      'Do the thing.',
+      `corrected: touches — (absent) → src/x/b.ts — ${IMPORTER_REASON}`,
+      `corrected: touches — (absent) → tests/h.ts — ${TEST_SUPPORT_REASON}`,
+      `A person quotes corrected: touches — (absent) → src/x/c.ts — ${IMPORTER_REASON}`,
+      `corrected: touches — (absent) → src/x/d.ts — ${TEST_SUPPORT_REASON} and more`,
+    ].join('\n')
+    const result = settleTouches({ touches: ['src/x/a.ts', 'src/x/b.ts', 'tests/h.ts', 'src/x/c.ts', 'src/x/d.ts'], creates: [], body }, tree)
+    expect(result.touches).toEqual(['src/x/a.ts', 'src/x/c.ts', 'src/x/d.ts'])
+    expect([...result.slices.values()].flat()).toEqual(['src/x/a.ts', 'src/x/c.ts', 'src/x/d.ts'])
+  })
+
+  it('names no retired path as shared, though a live card touches it', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': '' })
+    const body = `corrected: touches — (absent) → src/x/b.ts — ${IMPORTER_REASON}`
+    const live = [{ id: 9, touches: ['src/x/a.ts', 'src/x/b.ts'] }]
+    expect(settleTouches({ touches: ['src/x/a.ts', 'src/x/b.ts'], creates: [], body }, tree, live).shared.map(entry => entry.now)).toEqual(['src/x/a.ts'])
+  })
+
+  it('still widens to a target named after onto that only a retired touch imports', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': 'import { t } from \'../t.js\'\n', 'src/t.ts': '' })
+    const body = `Move the reads onto src/t.ts.\ncorrected: touches — (absent) → src/x/b.ts — ${IMPORTER_REASON}`
+    expect(settleTouches({ touches: ['src/x/a.ts', 'src/x/b.ts'], creates: [], body }, tree)).toMatchObject({ touches: ['src/x/a.ts', 'src/t.ts'], widened: [{ field: 'touches', was: '(absent)', now: 'src/t.ts', reason: NAMED_TARGET_REASON }] })
+  })
+
+  it('reads a retired widening only from a whole line with one path and one of the two retired reasons', () => {
+    expect(retiredWideningOf(`corrected: touches — (absent) → src/b.ts — ${IMPORTER_REASON}`)).toBe('src/b.ts')
+    expect(retiredWideningOf(`corrected: touches — (absent) → tests/h.ts — ${TEST_SUPPORT_REASON}`)).toBe('tests/h.ts')
+    expect(retiredWideningOf(`corrected: touches — (absent) → src/b.ts — ${NAMED_TARGET_REASON}`)).toBeNull()
+    expect(retiredWideningOf(`corrected: touches — src/a.ts → src/b.ts — ${IMPORTER_REASON}`)).toBeNull()
+    expect(retiredWideningOf(`corrected: touches — (absent) → src/b.ts and src/c.ts — ${IMPORTER_REASON}`)).toBeNull()
+    expect(retiredWideningOf(`corrected: touches — (absent) →  — ${IMPORTER_REASON}`)).toBeNull()
+    expect(retiredWideningOf(` corrected: touches — (absent) → src/b.ts — ${IMPORTER_REASON}`)).toBeNull()
+    expect(retiredWideningOf(`corrected: touches — (absent) → src/b.ts — ${IMPORTER_REASON} `)).toBeNull()
   })
 
   it('widens to a file the text names as the target the change moves onto, and to nothing it names for context', () => {
@@ -225,7 +276,7 @@ describe('settleTouches', () => {
     expect(settleTouches({ touches: ['src/a.ts'], creates: [], body }, tree).widened.map(entry => entry.now)).toEqual(['src/new.ts'])
   })
 
-  it('adds only importers in the touched file\'s own directory, never a declaration file or a nested one', () => {
+  it('adds no importer from a nested directory or a declaration file', () => {
     const tree = treeOf({ 'src/x/a.ts': '', 'src/x/sub/c.ts': 'import { a } from \'../a.js\'\n', 'src/x/types.d.ts': 'import type { A } from \'./a.js\'\n' })
     expect(settleTouches({ touches: ['src/x/a.ts'], creates: [], body: '' }, tree).widened).toEqual([])
   })
@@ -272,9 +323,9 @@ describe('settleTouches', () => {
     expect(seamRefusal(1, result)).toBeNull()
   })
 
-  it('adds a helper of a covering test only once, and never the test itself', () => {
+  it('adds no helper of a covering test, and never the test itself', () => {
     const tree = treeOf({ 'src/a.ts': '', 'tests/a.test.ts': 'import { a } from \'../src/a.js\'\nimport { h } from \'./helper.js\'\n', 'tests/b.test.ts': 'import { a } from \'../src/a.js\'\nimport { h } from \'./helper.js\'\n', 'tests/helper.ts': '' })
-    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body: '' }, tree).widened.map(entry => entry.now)).toEqual(['tests/helper.ts'])
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body: '' }, tree).widened).toEqual([])
   })
 
   it('cuts only past the seam limit', () => {
@@ -339,6 +390,7 @@ describe('a shared-with note at admission', () => {
   it('admits a card with an unmerged depends that only shares a file with a live card, and does not return it as waiting', () => {
     const w = sharingWorld()
     parkIn(w, UNMERGED)
+    w.cards.set('81', 'queued')
     const result = admitIn(w, parkIn(w, SHARING_WAITING))
     expect(result.status).toBe('admitted')
     expect(w.admitted.at(-1)).toMatchObject({ confirmation: 'none', corrections: [expect.stringContaining(`shared with #95: ${SHARED_REASON}`)] })

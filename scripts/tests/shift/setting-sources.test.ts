@@ -3,14 +3,20 @@ import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
-import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1348
 const SESSION = `card-session-${CARD}`
@@ -50,6 +56,7 @@ function launchArgv(): string[] {
       return 4242
     },
     pgidOf: () => 4242,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => SESSION,
     envOf: () => ({}),
@@ -60,7 +67,7 @@ function launchArgv(): string[] {
     readTranscript: () => null,
     treeFile: () => null,
   }
-  const started = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'true' }, ports).start({ cardId: CARD, lane: 'lane-x' })
+  const started = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'true' }, ports, {}).start({ cardId: CARD, lane: 'lane-x' })
   expect(started.kind).toBe('started')
   return args.join(' ').replaceAll('\'', '').split(/\s+/)
 }
@@ -75,7 +82,7 @@ function resumeArgv(): string[] {
   const seen = path.join(root, 'seen.txt')
   writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > ${seen}\n`)
   chmodSync(claude, 0o755)
-  claudeResume(claudeClient, busPath, claude, 10_000)(CARD, tree, 'merge a fresh origin/main')
+  claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env, claude, 10_000)(CARD, tree, 'merge a fresh origin/main')
   return readFileSync(seen, 'utf8').trim().split('\n')
 }
 
@@ -94,6 +101,7 @@ async function answerArgv(): Promise<string[][]> {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {},
     context: () => 30_000,
     contextWarn: () => 200_000,

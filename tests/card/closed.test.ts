@@ -1,16 +1,17 @@
-import type { BusEvent } from '../../scripts/core/db.js'
+import type { BusEvent } from '../../scripts/ports/bus-shapes.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
-import { unsatisfiedDependencies } from '../../scripts/core/card-automaton.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { CARD_VERIFIED } from '../../scripts/core/events.js'
-import { reduce } from '../../scripts/core/reducer.js'
-import { dependencyReadings } from '../../scripts/nodes/launch/launch-candidates.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
-import { closedFromBus, closedTasks, endedCards, JOURNAL_HISTORY_ENDS, mergedTasks, writtenBeforeHistoryEnds } from '../../src/card/closed.js'
+import { unsatisfiedDependencies } from '../../scripts/core/card/card-automaton.js'
+import { CARD_VERIFIED } from '../../scripts/core/events/events.js'
+import { Rejection } from '../../scripts/core/events/stored-event.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
+import { closedTasks, endedCards, JOURNAL_HISTORY_ENDS, mergedTasks, writtenBeforeHistoryEnds } from '../../src/card/closed.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const busRoots: string[] = []
 
@@ -25,8 +26,8 @@ function unsatisfiedIn(events: Omit<BusEvent, 'ts' | 'head' | 'dedupeKey'>[], de
   const db = openBus(path.join(root, 'bus.db'))
   try {
     events.forEach((event, at) => appendEvent(db, { ...event, ts: `2026-10-11T00:00:0${at}.000Z`, head: null, dedupeKey: `${event.type}:${event.cardId}:${at}` }))
-    reduce(db, 'pending', busProjections())
-    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))(depends)
+    reduce(db, 'pending', projectionsOnTheFake())
+    return unsatisfiedDependencies(BUS_CONTRACT, db, LAUNCH_BUS.launches(db).dependencyReadings())(depends)
   }
   finally {
     db.close()
@@ -122,24 +123,5 @@ describe('closedTasks over the journal half of history and the bus', () => {
     expect(writtenBeforeHistoryEnds({ ts: JOURNAL_HISTORY_ENDS })).toBe(false)
     expect(writtenBeforeHistoryEnds({ ts: 'x' })).toBe(true)
     expect(writtenBeforeHistoryEnds({})).toBe(true)
-  })
-})
-
-describe('closedFromBus', () => {
-  it('closed cards from the bus equal the closed cards of the journal over one period', () => {
-    const lines = [
-      { event: 'path', task: '842', path: 'cheap', pr: 791, verification: 'run', ts: '2026-10-12T17:03:59.000Z' },
-      { event: 'path', task: '700', path: 'cheap', pr: 600, verification: 'review' },
-      { event: 'path', task: '930', path: 'cheap', card: { id: 930 }, ts: '2026-10-12T17:05:00.000Z' },
-      { event: 'path', task: '889', path: 'ladder', pr: 786, verification: 'run', ts: '2026-10-12T17:07:15.949Z' },
-      { event: 'path', task: '928', path: 'cheap', pr: 803, verification: 'review', ts: '2026-10-13T13:03:01.409Z' },
-    ]
-    const bus = new Map([['889', 'merged'], ['928', 'closed'], ['930', 'running']])
-    const fromJournal = closedTasks(lines.map(line => JSON.stringify(line)).join('\n'))
-    const fromBus = closedFromBus(lines, bus)
-    expect([...fromBus.keys()].sort()).toEqual([...fromJournal.keys()].sort())
-    expect(fromBus.get('842')).toBe(fromJournal.get('842'))
-    expect(fromBus.get('700')).toBe(fromJournal.get('700'))
-    expect(fromBus.has('930')).toBe(false)
   })
 })

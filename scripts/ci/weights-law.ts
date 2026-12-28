@@ -3,16 +3,21 @@ import { Buffer } from 'node:buffer'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { WEIGHTS_PATH } from '../core/layout/factory-paths.js'
 import { FILE_WEIGHTS_NAME } from './file-weights-reporter.js'
 import { balanceShards, MIN_WEIGHT, updateWeights, weightsFromFileWeights } from './shard.js'
 
+export { WEIGHTS_PATH }
+
 export const CI_REPORT_ARTIFACT = 'vitest-report'
 export const JSON_REPORT_PATH = '.construct/reports/vitest.json'
-export const WEIGHTS_PATH = 'scripts/ci/test-weights.json'
 export const CI_SHARDS = 8
 export const MAX_DRIFTED_SHARE = 0.05
 export const RECOMPUTE_DRIFTED_SHARE = 0.3
+export const RECOMPUTE_UNWEIGHTED_SHARE = 0.05
 export const MAX_WEIGHT_RATIO = 2
+export const WEIGHTS_DRIFT_SOURCE = 'weights-drift'
+export const WEIGHTS_DRIFT_ACTOR = `worker:intake:${WEIGHTS_DRIFT_SOURCE}`
 
 const REPO = 'repos/{owner}/{repo}'
 const OK = 200
@@ -29,6 +34,26 @@ export function measurementAt(file: string, exists: (test: string) => boolean): 
   return Object.keys(weights).length === 0
     ? { kind: 'absent', line: `${file} measures no passed test file of this repository; the table is left as it is` }
     : { kind: 'measured', source: file, weights }
+}
+
+export interface MeasuredCount { measured: number, unweighted: number }
+
+export interface CrossedFigures extends MeasuredCount { share: number, driftedSeconds: number, longestShardSeconds: number }
+
+const percent = (share: number, digits: number): string => `${(share * 100).toFixed(digits)}%`
+
+const unweightedShare = ({ measured, unweighted }: MeasuredCount): number => measured === 0 ? 0 : unweighted / measured
+
+const crossesTheCountLine = (count: MeasuredCount): boolean => unweightedShare(count) > RECOMPUTE_UNWEIGHTED_SHARE
+
+export function crossedLines(figures: CrossedFigures): string {
+  const time = figures.share > RECOMPUTE_DRIFTED_SHARE
+    ? [`the time line: drifted files carry ${figures.driftedSeconds.toFixed(1)} s, ${percent(figures.share, 1)} of the longest shard's ${figures.longestShardSeconds.toFixed(1)} s, above ${percent(RECOMPUTE_DRIFTED_SHARE, 0)}`]
+    : []
+  const count = crossesTheCountLine(figures)
+    ? [`the count line: ${figures.unweighted} of ${figures.measured} measured test files, ${percent(unweightedShare(figures), 1)}, have no weight, above ${percent(RECOMPUTE_UNWEIGHTED_SHARE, 0)}`]
+    : []
+  return [...time, ...count].join('; and ')
 }
 
 export interface DriftFigures { drifted: string[], driftedSeconds: number, longestShardSeconds: number, share: number, stale: boolean }
@@ -65,7 +90,7 @@ export type ApiRead = (endpoint: string) => { status: number, body: unknown }
 export type RunDrift
   = | { kind: 'unread', why: string }
     | { kind: 'fresh', share: number, line: number }
-    | { kind: 'stale', share: number, driftedSeconds: number, longestShardSeconds: number, drifted: number, table: string }
+    | ({ kind: 'stale', drifted: number, table: string } & CrossedFigures)
 
 function decodedContent(body: unknown): string | null {
   const content = (body as { content?: unknown } | null)?.content
@@ -90,7 +115,7 @@ function treeAt(api: ApiRead, sha: string): Set<string> | string {
   return new Set(body.tree.flatMap(entry => typeof entry.path === 'string' ? [entry.path] : []))
 }
 
-function measuredIn(directory: string, download: ArtifactDownload, api: ApiRead, run: MainRunAt, line: number): RunDrift {
+function measuredIn(directory: string, download: ArtifactDownload, api: ApiRead, run: MainRunAt): RunDrift {
   const downloaded = download(run.databaseId, { name: CI_REPORT_ARTIFACT, dir: directory })
   if (!downloaded.done)
     return { kind: 'unread', why: `the ${CI_REPORT_ARTIFACT} artifact of run ${run.databaseId} was not downloaded: ${downloaded.reason}` }
@@ -103,17 +128,19 @@ function measuredIn(directory: string, download: ArtifactDownload, api: ApiRead,
   const table = tableAt(api, run.headSha)
   if (typeof table === 'string')
     return { kind: 'unread', why: table }
-  const drift = driftFigures(measurement.weights, table, line)
-  if (!drift.stale)
-    return { kind: 'fresh', share: drift.share, line }
+  const drift = driftFigures(measurement.weights, table, RECOMPUTE_DRIFTED_SHARE)
+  const files = Object.keys(measurement.weights)
+  const count = { measured: files.length, unweighted: files.filter(file => table[file] === undefined).length }
+  if (!drift.stale && !crossesTheCountLine(count))
+    return { kind: 'fresh', share: drift.share, line: RECOMPUTE_DRIFTED_SHARE }
   const { text } = recomputedTable(table, measurement.weights, test => tree.has(test))
-  return { kind: 'stale', share: drift.share, driftedSeconds: drift.driftedSeconds, longestShardSeconds: drift.longestShardSeconds, drifted: drift.drifted.length, table: text }
+  return { kind: 'stale', share: drift.share, driftedSeconds: drift.driftedSeconds, longestShardSeconds: drift.longestShardSeconds, ...count, drifted: drift.drifted.length, table: text }
 }
 
-export function driftOfRun(download: ArtifactDownload, api: ApiRead, run: MainRunAt, line = RECOMPUTE_DRIFTED_SHARE): RunDrift {
+export function driftOfRun(download: ArtifactDownload, api: ApiRead, run: MainRunAt): RunDrift {
   const directory = mkdtempSync(path.join(tmpdir(), 'weights-drift-'))
   try {
-    return measuredIn(directory, download, api, run, line)
+    return measuredIn(directory, download, api, run)
   }
   catch (error) {
     return { kind: 'unread', why: `the drift of run ${run.databaseId} was not measured: ${error instanceof Error ? error.message : String(error)}` }

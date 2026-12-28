@@ -1,20 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { LockReading } from '../../core/db.js'
 import type { DetectionMode } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { CardStarter } from '../../nodes/launch/launch-executor.js'
+import type { CardStarter, QueuedLaunch } from '../../nodes/launch/launch-executor.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openBus, watchLocks } from '../../core/db.js'
-import { NODE_DETECTED, TASK_ENQUEUED } from '../../core/events.js'
+import { NODE_DETECTED, TASK_ENQUEUED } from '../../core/events/events.js'
 import { NODE_CURSORS } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
-import { LAUNCH_ON, LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { LaunchNode } from '../nodes/nodes-over-their-bus.js'
 import { Clock } from './github-fake.js'
 
 const BUSY_EVENTS = 150_000
@@ -23,7 +23,7 @@ const FILLER_CARDS = 20
 const HOLD_LIMIT_MS = 1_000
 const COMPUTES_PER_TICK = 1
 const COMPUTES_PER_DELIVER = 1
-const SUBSCRIBED = LAUNCH_ON[0]
+const SUBSCRIBED = LAUNCH_NODE.on[0]
 const EVENT_CARD = 7_000
 
 const OPEN_FILLER_CARDS = `
@@ -80,20 +80,20 @@ function subscribedOne(db: DatabaseSync, from: number): number {
   return subscribed(db, 1, from)[0] ?? 0
 }
 
-function task(cardId: number): QueuedTask {
+function task(cardId: number): QueuedLaunch {
   return { queue: 'launch', cardId, generation: `admission-${cardId}` }
 }
 
 class CountingLaunchNode extends LaunchNode {
-  found: QueuedTask[] = []
+  found: QueuedLaunch[] = []
   computes = 0
   computed: () => void = () => {}
 
-  constructor(db: DatabaseSync, clock: Clock, mode: DetectionMode = 'shadow', session = 'deliver') {
+  constructor(private readonly db: DatabaseSync, clock: Clock, mode: DetectionMode = 'shadow', session = 'deliver') {
     super({ silentMs: SILENT_MS, db, starter: noLaunch, clock: clock.now, session, mode, env: {}, isolation: sandboxed, lanes: () => 1 })
   }
 
-  protected override candidates(): QueuedTask[] {
+  protected override candidates(): QueuedLaunch[] {
     this.computes += 1
     this.db.prepare(OPEN_FILLER_CARDS).all()
     const found = this.found

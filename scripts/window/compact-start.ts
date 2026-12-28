@@ -1,15 +1,14 @@
 import type { SessionOwner } from './window-heartbeat.js'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/db.js'
-import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { MIKO_WATCH_COMMAND } from '../core/command-registry/owner-commands.js'
+import { builtEntry } from '../core/layout/built-entry.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { repositoryContinuePrompt } from './loop.js'
-import { cardTreeHomes, tabWindowIn, tabWindowOf } from './tab.js'
+import { handToRoot } from './root-handover.js'
+import { tabWindowIn, tabWindowOf } from './tab.js'
 
 export const COMPACT_SOURCE = 'compact'
 export const WAKE_UP = `wake-up: when the last STATUS: of the handoff is CONTINUE, set your own wake-up now, nothing by hand — CronCreate on */15 * * * * with the prompt "D-275 pass", and Monitor on ${MIKO_WATCH_COMMAND} of this repository's bus with a 20-minute idle timeout; each wake-up is one D-275 pass: the highest-priority stuck open PR first, then the next card by priority`
@@ -37,9 +36,5 @@ export function startContextOf(client: SessionOwner, source: string | null, env:
   return [compactContextOf(client, source, env, handoffExists, dir), WAKE_UP].filter(line => line !== null).join('\n\n')
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const treeHomes = cardTreeHomes(process.env, defaultBusPath())
-  const context = startContextOf(claudeAdapterWith({ shiftSettings, settingsFlag }), sourceOf(readFileSync(0, 'utf8')), process.env, existsSync, process.cwd(), treeHomes)
-  if (context !== null)
-    process.stdout.write(context)
-}
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  void handToRoot(builtEntry(new URL('./compact-start-root.ts', import.meta.url), import.meta.url).url)

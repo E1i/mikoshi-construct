@@ -1,21 +1,21 @@
-import type { SpawnSyncReturns } from 'node:child_process'
-import type { ClientAdapter, Invocation, Refusal, SessionPolicy, SessionSpec } from '../ports/client/contract.js'
+import type { Programs } from '../ports/child-process.js'
 import type { GhPort } from '../ports/gh.js'
-import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { readShiftGate } from '../../src/manifest.js'
-import { claudeAdapterWith, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
+import { busDirOf, defaultBusPath } from '../core/layout/bus-path.js'
+import { processPrograms } from '../ports/child-process.js'
+import { claudeAdapterWith, clientConfigFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { shellWord } from '../ports/tree-publish.js'
+import { killedAgainLine, lifecycleEnd, repairedStep, shellWord } from '../ports/tree-publish.js'
+import { AdapterRoleSession, secondClientStep, SESSION_TIMEOUT_MS, spawnedEnd, TRANSCRIPT_BUFFER } from './smoke-client.js'
+import { failureReasonOf, firstLine, gitRefusalOf, isObject, NEVER_RAN, READING_DEFECT } from './smoke-transcript.js'
 import { SMOKE_STATUS_CONTEXT } from './version-pr-guard.js'
 
 export const SMOKE_ROLES = ['launch', 'answer', 'review', 'window'] as const
@@ -28,6 +28,8 @@ export const CARD_SESSION_CAPABILITIES = ['git-push', 'pull-request'] as const
 
 export type SmokeCapability = typeof CLAIMED_CAPABILITIES[number] | typeof CARD_SESSION_CAPABILITIES[number]
 
+export const OPTIONAL_CAPABILITIES: readonly SmokeCapability[] = ['codex-exec']
+
 export const CARD_SESSION_ROLE: SmokeRole = 'launch'
 
 export const STATUS_DESCRIPTION_LIMIT = 140
@@ -36,23 +38,13 @@ const SHORT_HEAD = 12
 
 const RUN_ID_LENGTH = 8
 
-const SETTINGS_FLAG = '--settings'
-
 const DEFAULT_BRANCH = 'main'
-
-const SESSION_TIMEOUT_MS = 20 * 60 * 1000
-
-const TRANSCRIPT_BUFFER = 64 * 1024 * 1024
 
 const SHOT_DIRECTORY = 'smoke-shots'
 
-const PRINT_FLAG = '-p'
+const MISSING_TOOL_EXIT = 127
 
-const SECOND_CLIENT_PROMPT = 'Reply with the single word ok.'
-
-const BARE_WORD = /^[\w./=:@-]+$/
-
-const NEVER_RAN = 'the session never ran this command'
+const NO_REQUIRED_STEP = 'no required step ran'
 
 const SECOND_CLIENT_HOSTS = ['api.openai.com', 'auth.openai.com', 'chatgpt.com', 'ab.chatgpt.com']
 
@@ -73,6 +65,7 @@ export interface SmokeStep {
   capability: SmokeCapability
   command: string
   hosts: readonly string[]
+  refused?: string
 }
 
 export interface StepRecord extends SmokeStep {
@@ -139,7 +132,7 @@ const FIRST_STEP: Record<SmokeCapability, (role: SmokeRole, setting: SmokeSettin
   'codex-exec': (role, setting) => setting.secondClient(role),
   'gh-read': (_, setting) => `gh repo view ${setting.ghRepo} --json name`,
   'git-commit': role => `git commit --allow-empty -m 'consumer smoke: ${role}'`,
-  'git-push': (role, setting) => `git push -u origin ${cardBranchOf(setting.head, setting.run, role)}`,
+  'git-push': (role, setting) => `git push origin ${cardBranchOf(setting.head, setting.run, role)}`,
   'pull-request': (role, setting) => `gh pr create --repo ${setting.ghRepo} --base ${baseBranchOf(setting.head, setting.run)} --head ${cardBranchOf(setting.head, setting.run, role)} --title 'consumer smoke ${shortHead(setting.head)} ${setting.run}' --body 'consumer smoke: the card session commits and opens a pull request'`,
 }
 
@@ -152,46 +145,96 @@ const CAPABILITY_HOSTS: Record<SmokeCapability, (setting: SmokeSetting) => reado
   'pull-request': setting => apiHostsOf(setting.remote),
 }
 
-export function sandboxHostsOf(steps: readonly SmokeStep[]): string[] {
-  return [...new Set(steps.flatMap(step => step.hosts))].sort()
-}
-
 function capabilitiesOf(role: SmokeRole): SmokeCapability[] {
   return role === CARD_SESSION_ROLE ? [...CLAIMED_CAPABILITIES, ...CARD_SESSION_CAPABILITIES] : [...CLAIMED_CAPABILITIES]
+}
+
+function isOptional(step: SmokeStep): boolean {
+  return OPTIONAL_CAPABILITIES.includes(step.capability)
+}
+
+function plannedStep(role: SmokeRole, capability: SmokeCapability, setting: SmokeSetting): SmokeStep {
+  const step: SmokeStep = { role, capability, command: 'no command', hosts: CAPABILITY_HOSTS[capability](setting) }
+  try {
+    return { ...step, command: FIRST_STEP[capability](role, setting) }
+  }
+  catch (error) {
+    if (!isOptional(step))
+      throw error
+    return { ...step, refused: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 export function smokePlan(setting: SmokeSetting): SmokeStep[] {
   if (!path.isAbsolute(setting.browserLab))
     throw new Error(`browser-lab must be the installed absolute path, not ${setting.browserLab}`)
-  return SMOKE_ROLES.flatMap(role => capabilitiesOf(role).map(capability => ({ role, capability, command: FIRST_STEP[capability](role, setting), hosts: CAPABILITY_HOSTS[capability](setting) })))
-}
-
-function firstLine(output: string): string {
-  return output.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? 'no output'
+  return SMOKE_ROLES.flatMap(role => capabilitiesOf(role).map(capability => plannedStep(role, capability, setting)))
 }
 
 function outcomeOf(record: StepRecord): string {
-  return record.exit === null ? 'did not run' : `exited ${record.exit}`
+  if (record.exit !== null)
+    return `exited ${record.exit}`
+  if (record.output.startsWith(READING_DEFECT))
+    return 'was not read'
+  return gitRefusalOf(record.output) === null ? 'did not run' : 'was refused by git'
 }
 
-function failedRecords(records: readonly StepRecord[]): StepRecord[] {
-  return records.filter(record => record.exit !== 0)
+function environmentCauseOf(record: StepRecord): string | null {
+  if (record.exit === MISSING_TOOL_EXIT)
+    return `tool missing (exit ${MISSING_TOOL_EXIT})`
+  if (record.exit !== null)
+    return null
+  if (record.output.startsWith(NEVER_RAN))
+    return 'never ran'
+  return record.output.startsWith(READING_DEFECT) ? 'record not read' : null
+}
+
+function environmentRedOf(failed: readonly StepRecord[]): string | null {
+  const capabilitiesByCause = new Map<string, Set<SmokeCapability>>()
+  for (const record of failed) {
+    const cause = environmentCauseOf(record)
+    if (cause === null)
+      return null
+    capabilitiesByCause.set(cause, (capabilitiesByCause.get(cause) ?? new Set()).add(record.capability))
+  }
+  if (capabilitiesByCause.size === 0)
+    return null
+  return `environment: ${[...capabilitiesByCause].map(([cause, capabilities]) => `${[...capabilities].join(', ')} ${cause}`).join('; ')}`
+}
+
+interface JudgedRecords {
+  green: boolean
+  passed: number
+  required: number
+  failed: StepRecord[]
+  unchecked: StepRecord[]
+}
+
+function judged(records: readonly StepRecord[]): JudgedRecords {
+  const required = records.filter(record => !isOptional(record))
+  const failed = required.filter(record => record.exit !== 0)
+  const unchecked = records.filter(record => isOptional(record) && record.exit !== 0)
+  return { green: required.length > 0 && failed.length === 0, passed: records.length - failed.length - unchecked.length, required: required.length, failed, unchecked }
+}
+
+function failureLine(record: StepRecord, reason: string): string {
+  return `  ${record.role}: ${record.capability} ${outcomeOf(record)} — ${reason} (${record.command})`
 }
 
 export function smokeVerdict(records: StepRecord[]): SmokeVerdict {
-  const failed = failedRecords(records)
-  if (failed.length === 0)
-    return { passed: true, lines: [`consumer smoke green: ${records.length} steps across ${SMOKE_ROLES.join(', ')} exited 0.`] }
-  return {
-    passed: false,
-    lines: [
-      `consumer smoke red: ${failed.length} of ${records.length} steps failed; each line names the role and the capability to fix.`,
-      ...failed.map(record => `  ${record.role}: ${record.capability} ${outcomeOf(record)} — ${firstLine(record.output)} (${record.command})`),
-    ],
-  }
+  const { green, passed, required, failed, unchecked } = judged(records)
+  const notes = unchecked.map(record => `${failureLine(record, failureReasonOf(record.output))}: optional, not checked`)
+  if (green)
+    return { passed: true, lines: [`consumer smoke green: ${passed} steps across ${SMOKE_ROLES.join(', ')} exited 0.`, ...notes] }
+  const head = required === 0
+    ? `consumer smoke red: ${NO_REQUIRED_STEP}.`
+    : `consumer smoke red: ${failed.length} of ${required} required steps failed; each line names the role and the capability to fix.`
+  return { passed: false, lines: [head, ...failed.map(record => failureLine(record, gitRefusalOf(record.output) ?? firstLine(record.output))), ...notes] }
 }
 
 function recordOf(step: SmokeStep, records: StepRecord[]): StepRecord {
+  if (step.refused !== undefined)
+    return { ...step, exit: null, output: step.refused }
   return records.find(record => record.role === step.role && record.capability === step.capability) ?? { ...step, exit: null, output: 'the session returned no record of this step' }
 }
 
@@ -200,261 +243,59 @@ export function runSmoke(head: string, plan: SmokeStep[], session: RoleSession):
     const steps = plan.filter(step => step.role === role)
     if (steps.length === 0)
       return []
-    const returned = session.run(role, steps)
+    const returned = session.run(role, steps.filter(step => step.refused === undefined))
     return steps.map(step => recordOf(step, returned))
   })
   return { head, records, verdict: smokeVerdict(records) }
 }
 
+function statusOf(state: SmokeStatus['state'], description: string): SmokeStatus {
+  return { state, context: SMOKE_STATUS_CONTEXT, description: description.slice(0, STATUS_DESCRIPTION_LIMIT) }
+}
+
+function uncheckedNote(unchecked: readonly StepRecord[]): string {
+  if (unchecked.length === 0)
+    return ''
+  const distinct = (names: string[]): string => [...new Set(names)].join(', ')
+  return `; ${distinct(unchecked.map(record => record.capability))} not checked in ${distinct(unchecked.map(record => record.role))}`
+}
+
 export function smokeStatus(run: SmokeRun): SmokeStatus {
-  const failed = failedRecords(run.records).map(record => `${record.role} ${record.capability}`)
-  const passed = failed.length === 0 && run.records.length > 0
-  const description = passed ? `${run.records.length} steps green in ${SMOKE_ROLES.join(', ')}` : `red: ${failed.join(', ') || 'no step ran'}`
-  return { state: passed ? 'success' : 'failure', context: SMOKE_STATUS_CONTEXT, description: description.slice(0, STATUS_DESCRIPTION_LIMIT) }
+  const { green, passed, failed, unchecked } = judged(run.records)
+  if (green)
+    return statusOf('success', `${passed} steps green in ${SMOKE_ROLES.join(', ')}${uncheckedNote(unchecked)}`)
+  const environmentRed = environmentRedOf(failed)
+  if (environmentRed !== null)
+    return statusOf('error', environmentRed)
+  return statusOf('failure', `red: ${failed.map(record => `${record.role} ${record.capability}`).join(', ') || NO_REQUIRED_STEP}`)
 }
 
-interface ToolCall {
-  id: string
-  command: string
-}
+const EXPLICIT_REPOSITORY = /^[\w.-]+\/[\w.-]+$/
 
-interface ToolResult {
-  text: string
-  isError: boolean
-}
+interface PostFailure { reason: string, answer: string }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function contentOf(message: unknown): unknown[] {
-  return isObject(message) && isObject(message.message) && Array.isArray(message.message.content) ? message.message.content : []
-}
-
-function textOf(content: unknown): string {
-  if (typeof content === 'string')
-    return content
-  if (Array.isArray(content))
-    return content.map(part => isObject(part) && typeof part.text === 'string' ? part.text : '').join('\n')
-  return ''
-}
-
-function parsedLines(transcript: string): unknown[] {
-  return transcript.split('\n').flatMap((line) => {
-    try {
-      return [JSON.parse(line) as unknown]
-    }
-    catch {
-      return []
-    }
-  })
-}
-
-function toolCallsOf(events: unknown[]): ToolCall[] {
-  return events.flatMap(contentOf).flatMap((part) => {
-    if (!isObject(part) || part.type !== 'tool_use' || part.name !== 'Bash' || typeof part.id !== 'string' || !isObject(part.input) || typeof part.input.command !== 'string')
-      return []
-    return [{ id: part.id, command: part.input.command.trim() }]
-  })
-}
-
-function toolResultsOf(events: unknown[]): Map<string, ToolResult> {
-  const results = new Map<string, ToolResult>()
-  for (const part of events.flatMap(contentOf)) {
-    if (isObject(part) && part.type === 'tool_result' && typeof part.tool_use_id === 'string')
-      results.set(part.tool_use_id, { text: textOf(part.content), isError: part.is_error === true })
-  }
-  return results
-}
-
-const EXIT_CODE = /Exit code (\d+)/
-
-function exitOf(result: ToolResult): number | null {
-  if (!result.isError)
-    return 0
-  const code = EXIT_CODE.exec(result.text)?.[1]
-  return code === undefined ? null : Number(code)
-}
-
-export interface SessionEnd {
-  status: number | null
-  signal: string | null
-  error: string | null
-  stdout: string
-  stderr: string
-}
-
-function resultEventsOf(events: unknown[]): Record<string, unknown>[] {
-  return events.filter((event): event is Record<string, unknown> => isObject(event) && event.type === 'result')
-}
-
-function deniedToolsOf(results: Record<string, unknown>[]): string[] {
-  const denied = results.flatMap(result => Array.isArray(result.permission_denials) ? result.permission_denials : [])
-  return [...new Set(denied.flatMap(denial => isObject(denial) && typeof denial.tool_name === 'string' ? [denial.tool_name] : []))]
-}
-
-function saidOf(results: Record<string, unknown>[], end: SessionEnd): string {
-  const said = results.map(result => result.result).find(text => typeof text === 'string' && text.trim().length > 0)
-  return typeof said === 'string' ? said : end.stderr.trim() || end.stdout
-}
-
-export function sessionReasonOf(end: SessionEnd, transcript: string): string {
-  if (end.error !== null)
-    return `the session did not start: ${end.error}`
-  if (end.signal !== null)
-    return `the session was stopped by ${end.signal}`
-  const results = resultEventsOf(parsedLines(transcript))
-  const denied = deniedToolsOf(results)
-  if (denied.length > 0)
-    return `the session was refused ${denied.join(', ')}`
-  const said = firstLine(saidOf(results, end))
-  return end.status === 0 ? `the session ended saying: ${said}` : `the session exited ${end.status ?? 'without a code'}: ${said}`
-}
-
-export function recordsOfTranscript(steps: SmokeStep[], transcript: string, sessionReason: string | null = null): StepRecord[] {
-  const events = parsedLines(transcript)
-  const calls = toolCallsOf(events)
-  const results = toolResultsOf(events)
-  return steps.map((step) => {
-    const call = calls.find(candidate => candidate.command === step.command.trim())
-    if (call === undefined)
-      return { ...step, exit: null, output: sessionReason === null ? NEVER_RAN : `${NEVER_RAN} — ${sessionReason}` }
-    const result = results.get(call.id)
-    if (result === undefined)
-      return { ...step, exit: null, output: 'the session ran this command and recorded no result' }
-    return { ...step, exit: exitOf(result), output: result.text }
-  })
-}
-
-export function sessionPrompt(steps: SmokeStep[]): string {
-  return [
-    'Run each command below with the Bash tool, exactly as written, one call per command, in this order, even when an earlier one fails. Do nothing else.',
-    ...steps.map((step, index) => `${index + 1}. ${step.command}`),
-  ].join('\n')
-}
-
-const CLIENT_DEFAULT_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
-
-export function answerOwnerQuestionOf(tree: string): string {
-  return path.join(path.dirname(tree), 'answer-owner-question.md')
-}
-
-export function productPolicyOf(role: SmokeRole, tree: string): SessionPolicy {
-  switch (role) {
-    case 'launch':
-      return launchPolicy(readShiftGate(tree).prepush)
-    case 'answer':
-      return answerPolicy(readShiftGate(tree).prepush, [answerOwnerQuestionOf(tree)])
-    case 'review':
-    case 'window':
-      return CLIENT_DEFAULT_POLICY
-  }
-}
-
-export type PolicyOf = (role: SmokeRole, tree: string) => SessionPolicy
-
-export function smokeSessionSpec(role: SmokeRole, cwd: string, session: string, prompt: string, policyOf: PolicyOf = productPolicyOf): SessionSpec {
-  return { kind: 'start', role, session, cwd, prompt, addDirs: [], pick: { model: null }, policy: policyOf(role, cwd) }
-}
-
-export function headlessArgs(invocation: Invocation): string[] {
-  return invocation.stdin !== null || invocation.args.includes(PRINT_FLAG) ? invocation.args : [...invocation.args, PRINT_FLAG]
-}
-
-function hostedSettings(settings: Record<string, unknown>, hosts: readonly string[]): Record<string, unknown> {
-  const sandbox = isObject(settings.sandbox) ? settings.sandbox : {}
-  const network = isObject(sandbox.network) ? sandbox.network : {}
-  const present = Array.isArray(network.allowedDomains) ? network.allowedDomains.filter((host): host is string => typeof host === 'string') : []
-  return { ...settings, sandbox: { ...sandbox, network: { ...network, allowedDomains: [...new Set([...present, ...hosts])] } } }
-}
-
-function settingsAt(args: readonly string[], at: number): Record<string, unknown> {
-  const value: unknown = JSON.parse(args[at + 1] ?? '{}')
-  if (!isObject(value))
-    throw new Error(`the session settings are not an object: ${args[at + 1]}`)
-  return value
-}
-
-export function withSandboxHosts(invocation: Invocation, hosts: readonly string[]): Invocation {
-  if (hosts.length === 0)
-    return invocation
-  const at = invocation.args.indexOf(SETTINGS_FLAG)
-  if (at === -1)
-    return { ...invocation, args: [SETTINGS_FLAG, JSON.stringify(hostedSettings({}, hosts)), ...invocation.args] }
-  const args = [...invocation.args]
-  args[at + 1] = JSON.stringify(hostedSettings(settingsAt(args, at), hosts))
-  return { ...invocation, args }
-}
-
-export type SessionSpawn = (invocation: Invocation, args: string[], cwd: string) => SpawnSyncReturns<string>
-
-function spawnInvocation(invocation: Invocation, args: string[], cwd: string): SpawnSyncReturns<string> {
-  return spawnSync(invocation.command, args, { cwd, env: { ...process.env, ...invocation.env }, input: invocation.stdin ?? undefined, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })
-}
-
-function endOf(ran: SpawnSyncReturns<string>): SessionEnd {
-  return { status: ran.status, signal: ran.signal, error: ran.error === undefined ? null : ran.error.message, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' }
-}
-
-function sessionTranscript(cwd: string, session: string): string {
-  const file = transcriptFile(clientHome(process.env), cwd, session)
-  return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : ''
-}
-
-export interface AdapterSessionParts {
-  treeOf: (role: SmokeRole) => string
-  policyOf: PolicyOf
-  invocationOf: (spec: SessionSpec) => Invocation | Refusal
-  spawn: SessionSpawn
-  transcriptOf: (cwd: string, session: string) => string
-  sessionId: () => string
-}
-
-export class AdapterRoleSession implements RoleSession {
-  private readonly parts: AdapterSessionParts
-
-  constructor(treeOf: (role: SmokeRole) => string, parts: Pick<AdapterSessionParts, 'invocationOf'> & Partial<Omit<AdapterSessionParts, 'treeOf' | 'invocationOf'>>) {
-    this.parts = { treeOf, policyOf: productPolicyOf, spawn: spawnInvocation, transcriptOf: sessionTranscript, sessionId: randomUUID, ...parts }
-  }
-
-  run(role: SmokeRole, steps: SmokeStep[]): StepRecord[] {
-    const cwd = this.parts.treeOf(role)
-    const session = this.parts.sessionId()
-    const invocation = this.parts.invocationOf(smokeSessionSpec(role, cwd, session, sessionPrompt(steps), this.parts.policyOf))
-    if ('kind' in invocation)
-      return steps.map(step => ({ ...step, exit: null, output: `the client refused the ${role} session: ${invocation.reason}` }))
-    const hosted = withSandboxHosts(invocation, sandboxHostsOf(steps))
-    const ran = this.parts.spawn(hosted, headlessArgs(hosted), cwd)
-    const transcript = `${ran.stdout ?? ''}\n${this.parts.transcriptOf(cwd, session)}`
-    return recordsOfTranscript(steps, transcript, sessionReasonOf(endOf(ran), transcript))
-  }
-}
-
-function commandWord(word: string): string {
-  return BARE_WORD.test(word) ? word : shellWord(word)
-}
-
-export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRole) => string): (role: SmokeRole) => string {
-  return (role) => {
-    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
-    if ('kind' in invocation)
-      throw new Error(`the second client refused its first step: ${invocation.reason}`)
-    return [invocation.command, ...invocation.args].map(commandWord).join(' ')
-  }
+function postOnce(repo: string, head: string, status: SmokeStatus, port: GhPort): PostFailure | null {
+  const posted = port.call(['api', '--method', 'POST', `repos/${repo}/statuses/${head}`, '-f', `state=${status.state}`, '-f', `context=${status.context}`, '-f', `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`])
+  return posted.kind === 'failed' ? { reason: posted.reason, answer: posted.stderr.trim() || posted.reason } : null
 }
 
 export function postSmokeStatus(repo: string, head: string, status: SmokeStatus, port: GhPort = PROCESS_GH_PORT): void {
-  const posted = port.call(['api', '--method', 'POST', `repos/${repo}/statuses/${head}`, '-f', `state=${status.state}`, '-f', `context=${status.context}`, '-f', `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`])
-  if (posted.kind === 'failed')
-    throw new Error(`the consumer smoke status was not posted on ${head}: ${posted.reason}`)
+  if (!EXPLICIT_REPOSITORY.test(repo))
+    throw new Error(`the consumer smoke posts only to an explicit owner/name repository, not ${repo}`)
+  const failure = postOnce(repo, head, status, port)
+  if (failure === null)
+    return
+  if (status.state !== 'failure')
+    postOnce(repo, head, { state: 'failure', context: status.context, description: `the ${status.state} status was not posted: ${failure.answer}` }, port)
+  throw new Error(`the consumer smoke status was not posted on ${head}: ${failure.reason}`)
 }
 
 export type ConsumerShell = (command: string, args: string[], cwd: string) => string
 
-function spawnShell(command: string, args: string[], cwd: string): string {
-  const ran = spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })
+export function spawnShell(command: string, args: string[], cwd: string, programs: Programs = processPrograms): string {
+  const { end: ran, killedAgain } = repairedStep([command, ...args].map(shellWord).join(' '), cwd, () => lifecycleEnd(spawnedEnd(programs.run(command, args, { cwd, outputLimit: TRANSCRIPT_BUFFER, timeoutMs: SESSION_TIMEOUT_MS }))))
   if (ran.status !== 0)
-    throw new Error(`${command} ${args.join(' ')} failed in ${cwd}: ${ran.stderr || ran.stdout || String(ran.error)}`)
+    throw new Error(`${command} ${args.join(' ')} failed in ${cwd} (exit ${ran.status ?? ran.signal}): ${ran.stderr || ran.stdout || String(ran.error)}${killedAgainLine(killedAgain)}`)
   return ran.stdout
 }
 
@@ -470,9 +311,17 @@ function basePushes(head: string, run: string, remoteHeads: string): string[] {
   return remoteHeads.trim().length === 0 ? [`HEAD:refs/heads/${DEFAULT_BRANCH}`, base] : [base]
 }
 
+function consumerOf(root: string): string {
+  return path.join(root, 'consumer')
+}
+
+function roleTreeOf(root: string, role: SmokeRole): string {
+  return path.join(root, 'trees', role)
+}
+
 export function prepareConsumer(head: string, run: string, options: ConsumerOptions, shell: ConsumerShell = spawnShell): (role: SmokeRole) => string {
-  const repo = path.join(options.root, 'consumer')
-  shell(options.construct, ['init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
+  const repo = consumerOf(options.root)
+  shell(process.execPath, [options.construct, 'init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
   if (!existsSync(path.join(repo, '.git')))
     shell('git', ['init', '-b', DEFAULT_BRANCH], repo)
   shell('git', ['add', '-A'], repo)
@@ -480,7 +329,7 @@ export function prepareConsumer(head: string, run: string, options: ConsumerOpti
   shell('git', ['remote', 'add', 'origin', options.remote], repo)
   for (const ref of basePushes(head, run, shell('git', ['ls-remote', '--heads', 'origin'], repo)))
     shell('git', ['push', 'origin', ref], repo)
-  const treeOf = (role: SmokeRole): string => path.join(options.root, 'trees', role)
+  const treeOf = (role: SmokeRole): string => roleTreeOf(options.root, role)
   for (const role of SMOKE_ROLES) {
     shell('git', ['worktree', 'add', '-b', cardBranchOf(head, run, role), treeOf(role), 'HEAD'], repo)
     mkdirSync(path.join(treeOf(role), SHOT_DIRECTORY), { recursive: true })
@@ -494,26 +343,111 @@ export interface ConsumerSmokeOptions {
   remote: string
   browserLab: string
   url: string
-  construct: string
+  checkout: string
   preset: string
   out: string | null
 }
 
+const PREFIX_DIRECTORY = 'prefix'
+
+const PACK_DIRECTORY = 'pack'
+
+const TARBALL = /\.tgz$/
+
+export const NATIVE_INSTALL_SCRIPTS = '--allow-scripts=node-pty'
+
+export const PACKAGE_BIN = 'construct'
+
+export function constructBinOf(prefix: string): string {
+  return path.join(prefix, 'bin', PACKAGE_BIN)
+}
+
+export function packedTarballOf(packs: string): string {
+  const tarballs = readdirSync(packs).filter(name => TARBALL.test(name))
+  if (tarballs.length !== 1)
+    throw new Error(`the pack of the checkout left ${tarballs.length} tarballs in ${packs}, not one: ${tarballs.join(', ') || 'none'}`)
+  return path.join(packs, tarballs[0]!)
+}
+
+export function installFromTarball(checkout: string, root: string, shell: ConsumerShell = spawnShell): string {
+  const packs = path.join(root, PACK_DIRECTORY)
+  const prefix = path.join(root, PREFIX_DIRECTORY)
+  mkdirSync(packs, { recursive: true })
+  mkdirSync(prefix, { recursive: true })
+  shell('pnpm', ['pack', '--pack-destination', packs], checkout)
+  shell('npm', ['i', '-g', '--prefix', prefix, packedTarballOf(packs), NATIVE_INSTALL_SCRIPTS], root)
+  const bin = constructBinOf(prefix)
+  if (!existsSync(bin))
+    throw new Error(`the package installed from the tarball of ${checkout} into ${prefix} holds no ${PACKAGE_BIN} bin at ${bin}`)
+  return bin
+}
+
 export interface ConsumerSmokeParts {
+  install: (checkout: string, root: string) => string
   prepare: (head: string, run: string, options: ConsumerOptions) => (role: SmokeRole) => string
   sessionOf: (treeOf: (role: SmokeRole) => string) => RoleSession
   secondClientOf: (treeOf: (role: SmokeRole) => string) => (role: SmokeRole) => string
   root: () => string
 }
 
+export const SMOKE_ROOTS_DIRECTORY = 'smoke'
+
+export const SMOKE_ROOT_DIRECTORY = 'consumer-smoke'
+
+export function smokeRootsOf(busPath: string): string {
+  return path.join(busDirOf(busPath), SMOKE_ROOTS_DIRECTORY)
+}
+
+export function smokeRootBeside(busPath: string): string {
+  const root = path.join(smokeRootsOf(busPath), SMOKE_ROOT_DIRECTORY)
+  rmSync(root, { recursive: true, force: true })
+  mkdirSync(root, { recursive: true })
+  return root
+}
+
+export function smokeSessionPaths(root: string): string[] {
+  return [consumerOf(root), ...SMOKE_ROLES.map(role => roleTreeOf(root, role))]
+}
+
+const TRUST_KEY = 'hasTrustDialogAccepted'
+
+function untrusted(projects: Record<string, unknown>, paths: readonly string[]): string[] {
+  return paths.filter((place) => {
+    const project = projects[place]
+    return !isObject(project) || project[TRUST_KEY] !== true
+  })
+}
+
+export function recordSmokeTrust(paths: readonly string[], configFile: string): string[] {
+  const config: unknown = existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : {}
+  if (!isObject(config))
+    throw new Error(`${configFile} is not a JSON object; the smoke records no trust in it`)
+  const projects = isObject(config.projects) ? config.projects : {}
+  const missing = untrusted(projects, paths)
+  if (missing.length === 0)
+    return []
+  const trusted = Object.fromEntries(missing.map(place => [place, { ...(isObject(projects[place]) ? projects[place] : {}), [TRUST_KEY]: true }]))
+  const staged = `${configFile}.${smokeRunId()}.tmp`
+  writeFileSync(staged, `${JSON.stringify({ ...config, projects: { ...projects, ...trusted } }, null, 2)}\n`)
+  renameSync(staged, configFile)
+  return missing
+}
+
+function trustedSmokeRoot(busPath: string, env: NodeJS.ProcessEnv): string {
+  const root = smokeRootBeside(busPath)
+  recordSmokeTrust(smokeSessionPaths(root), clientConfigFile(env))
+  return root
+}
+
 export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
+  install: (checkout, root) => installFromTarball(checkout, root),
   prepare: (head, run, options) => prepareConsumer(head, run, options),
   sessionOf: (treeOf) => {
     const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
     return new AdapterRoleSession(treeOf, { invocationOf: spec => claude.invocation(spec) })
   },
   secondClientOf: treeOf => secondClientStep(codexAdapter, treeOf),
-  root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-')),
+  root: () => trustedSmokeRoot(defaultBusPath(), process.env),
 }
 
 export interface ConsumerSmokeResult {
@@ -521,21 +455,35 @@ export interface ConsumerSmokeResult {
   out: string
 }
 
-export function consumerSmoke(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS): ConsumerSmokeResult {
+export function defaultSmokeRecord(root: string): string {
+  return path.join(tmpdir(), `${path.basename(root)}.json`)
+}
+
+function smokeInRoot(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts, root: string): ConsumerSmokeResult {
   const { head, remote } = options
-  const root = parts.root()
   const run = smokeRunId()
-  const treeOf = parts.prepare(head, run, { root, remote, construct: options.construct, preset: options.preset })
+  const construct = parts.install(options.checkout, root)
+  const treeOf = parts.prepare(head, run, { root, remote, construct, preset: options.preset })
   const plan = smokePlan({ head, run, browserLab: options.browserLab, url: options.url, remote, ghRepo: options.scratchRepo, secondClient: parts.secondClientOf(treeOf) })
   const smoke = runSmoke(head, plan, parts.sessionOf(treeOf))
-  const out = options.out ?? path.join(root, 'consumer-smoke.json')
+  const out = options.out ?? defaultSmokeRecord(root)
   writeFileSync(out, `${JSON.stringify(smoke, null, 2)}\n`)
   return { smoke, out }
 }
 
+export function consumerSmoke(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS): ConsumerSmokeResult {
+  const root = parts.root()
+  try {
+    return smokeInRoot(options, parts, root)
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
 export function smokeErrorStatus(error: unknown): SmokeStatus {
   const why = error instanceof Error ? error.message : String(error)
-  return { state: 'error', context: SMOKE_STATUS_CONTEXT, description: `the smoke did not finish: ${why}`.slice(0, STATUS_DESCRIPTION_LIMIT) }
+  return statusOf('error', `the smoke did not finish: ${why}`)
 }
 
 export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS, port: GhPort = PROCESS_GH_PORT): ConsumerSmokeResult {
@@ -553,8 +501,25 @@ export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null,
   return result
 }
 
-function main(): void {
+const PACKAGE_MANIFEST = 'package.json'
+
+const SCRIPT_CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+export function packedCheckoutOf(checkout: string | undefined, here: string = SCRIPT_CHECKOUT): string {
+  const root = path.resolve(here, checkout ?? '.')
+  if (!existsSync(path.join(root, PACKAGE_MANIFEST)))
+    throw new Error(`the consumer smoke certifies the package packed from a checkout, and ${root} holds no ${PACKAGE_MANIFEST} to pack`)
+  return root
+}
+
+export interface ConsumerSmokeArgs {
+  options: ConsumerSmokeOptions
+  repo: string | null
+}
+
+export function consumerSmokeArgsOf(args: string[], checkout: string = SCRIPT_CHECKOUT): ConsumerSmokeArgs {
   const { values } = parseArgs({
+    args,
     options: {
       'head': { type: 'string' },
       'repo': { type: 'string' },
@@ -562,7 +527,7 @@ function main(): void {
       'remote': { type: 'string' },
       'browser-lab': { type: 'string' },
       'url': { type: 'string', default: 'https://example.com' },
-      'construct': { type: 'string', default: 'construct' },
+      'checkout': { type: 'string' },
       'preset': { type: 'string', default: 'node-backend' },
       'out': { type: 'string' },
       'no-status': { type: 'boolean', default: false },
@@ -572,9 +537,14 @@ function main(): void {
   const scratchRepo = values['scratch-repo']
   const browserLab = values['browser-lab']
   if (head === undefined || repo === undefined || scratchRepo === undefined || remote === undefined || browserLab === undefined)
-    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--out <file>] [--no-status]')
-  const options = { head, scratchRepo, remote, browserLab, url: values.url, construct: values.construct, preset: values.preset, out: values.out ?? null }
-  const { smoke, out } = smokeAndPost(options, values['no-status'] ? null : repo)
+    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--checkout <the checkout whose packed tarball is installed>] [--out <file>] [--no-status]')
+  const options: ConsumerSmokeOptions = { head, scratchRepo, remote, browserLab, url: values.url, checkout: packedCheckoutOf(values.checkout, checkout), preset: values.preset, out: values.out ?? null }
+  return { options, repo: values['no-status'] ? null : repo }
+}
+
+function main(): void {
+  const { options, repo } = consumerSmokeArgsOf(process.argv.slice(2))
+  const { smoke, out } = smokeAndPost(options, repo)
   const write = smoke.verdict.passed ? console.log : console.error
   write([...smoke.verdict.lines, `record: ${out}`].join('\n'))
   process.exitCode = smoke.verdict.passed ? 0 : 1

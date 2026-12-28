@@ -1,11 +1,12 @@
 import type { CardDetail } from '../../scripts/cli/board-page.js'
 import type { CardFields } from '../../scripts/intake/card-contract.js'
-import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import { describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { boardWarnings } from '../../scripts/cli/board-warnings.js'
 import { isLive, screenLines, taskTally } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const AT = '2026-11-13T10:00:00.000Z'
 const CYRILLIC = /\p{Script=Cyrillic}/u
@@ -46,7 +47,7 @@ const EVERY_BLOCK: BusFacts = {
       remainder: 3,
       stages: { queued: 1, in_progress: 1, review: 1, delivered: 1 },
       cards: [{ card: 10, mark: 'queued' }, { card: 11, mark: 'in_progress' }, { card: 12, mark: 'review' }, { card: 16, mark: 'delivered' }, { card: 17, mark: 'dropped' }],
-      gate: { word: 'release', status: 'due' },
+      gate: { word: 'release', status: 'due', ratchet: { status: 'read', violations: [] } },
       deliveredRecently: 1,
     }],
     backlog: 2,
@@ -58,7 +59,7 @@ const EVERY_BLOCK: BusFacts = {
   slots: [{ queue: 'review', used: 1, total: 3 }, { queue: 'answer', used: 0, total: null }],
   cards: CARDS,
   services: [
-    { role: 'window', task: 'operator', tree: null, step: 'awake', session: 's1', gauges: { context: 120_000, spent: 3, model: 'claude-opus-5-5' }, subagents: [{ name: 'implementer', context: 40_000, spent: 1, at: AT }] },
+    { role: 'window', task: 'miko', tree: null, step: 'awake', session: 's1', gauges: { context: 120_000, spent: 3, model: 'claude-opus-5-5' }, subagents: [{ name: 'implementer', context: 40_000, spent: 1, at: AT }] },
     { role: 'review', task: '#12', tree: 'trees/12', step: 'reading', gauges: { context: null, spent: null, model: null } },
   ],
   matrices: [{ pr: 501, head: 'abc1234', full: '■ 3 □ 1 · 2', killed: 3, survived: 1, notRun: 2 }],

@@ -1,46 +1,54 @@
-import type { Lease } from '../../../core/lease.js'
-import type { Answered, Answerer } from '../../../nodes/answer/answerer.js'
+import type { Answered, Answerer } from '../../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../../ports/card-tree.js'
+import type { Lease } from '../../bus/bus-fake.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { PREPUSH_COMMAND } from '../../../ci/prepush.js'
-import { appendEvent } from '../../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED } from '../../../core/events.js'
-import { leaseNext } from '../../../core/lease.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { queueTask } from '../../../core/queue.js'
-import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, KNOWN_VIOLATIONS, realAnswererTools } from '../../../nodes/answer/answerer.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED, SCOPE_WIDENED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
+import { GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
+import { KNOWN_VIOLATIONS } from '../../../nodes/answer/answer-tree-scope.js'
+import { realAnswererTools } from '../../../nodes/answer/answerer-tools.js'
+import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
 import { processGit } from '../../../ports/git.js'
-import { cardTransitions } from '../../../supervisor/composition.js'
+import { InMemoryProcessTable } from '../../../ports/process-table.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from '../../bus/answer-detection.js'
+import { answererBusOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
 import { sha } from '../../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../../bus/merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../../bus/merge-bench.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { asking } from '../question-report.js'
+
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TYPECHECK = 'pnpm typecheck'
 const ROUND = sha('b')
 const GATE = [TYPECHECK, `${PREPUSH_COMMAND} --round ${ROUND}`]
 const TOUCHED = 'scripts/nodes/answer/answerer.ts'
-const OUTSIDE = 'board-page/ui-version.json'
+const OUTSIDE = 'scripts/nodes/close/close-executor.ts'
 
-const OUTSIDE_TOO = 'board-page/second.json'
+const OUTSIDE_TOO = 'scripts/release/version-pr-guard.ts'
 
 const BASH_WRITE = 24700
 const STALE_OUTSIDE = 24701
 const GROWN_BASELINE = 24702
 const DRAINS_AFTER_STOP = 24703
+const INSIDE_THE_CLOSURE = 24704
 const PASSING_GATE = GATE.map(command => ({ command, isError: false }))
 
 interface Write { tool: 'Edit' | 'MultiEdit' | 'NotebookEdit' | 'Write' | 'Bash', file: string }
 
-interface Fixture { stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string, drainsAfterStop?: boolean }
+interface Fixture { closure?: readonly string[], stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string, drainsAfterStop?: boolean }
 
 const FIXTURES: Record<number, Fixture> = {
   2452: { edits: [{ tool: 'Edit', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
@@ -49,6 +57,7 @@ const FIXTURES: Record<number, Fixture> = {
   [BASH_WRITE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED },
   [STALE_OUTSIDE]: { stale: [OUTSIDE], edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
   [GROWN_BASELINE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: KNOWN_VIOLATIONS }], gate: PASSING_GATE, mode: 'green' },
+  [INSIDE_THE_CLOSURE]: { closure: [OUTSIDE_TOO], edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE_TOO }], gate: PASSING_GATE, mode: 'green' },
   [DRAINS_AFTER_STOP]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE }, { tool: 'Edit', file: OUTSIDE_TOO }, { tool: 'Edit', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED, drainsAfterStop: true },
 }
 
@@ -101,7 +110,7 @@ async function roundOf(card: number): Promise<Round> {
   writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [TYPECHECK, PREPUSH_COMMAND] } })}\n`)
   const ts = made.clock.now().toISOString()
   const text = `card: #${card} card-${card} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${card}\ntouches: ${TOUCHED}\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
-  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: `#${card}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: `#${card}`, lane: 'lane-1', text, textSha: textSha(text), ...(fixture.closure === undefined ? {} : { closure: [...fixture.closure], ownerPlan: [] }) }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${card}`, base: sha('1') }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${card}`, payload: { reason: 'question.agent', detail: 'a question' }, legacy: false })
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
@@ -150,12 +159,13 @@ async function roundOf(card: number): Promise<Round> {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       published += 1
     },
   })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => true, localHead: () => sha('a'), changedInTheTree: () => [...written] })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => true, localHead: () => sha('a'), changedInTheTree: () => [...written] })
   return { outcome: await executor.answer(lease()), published, gateLinesSent, aborted, made }
 }
 
@@ -176,6 +186,14 @@ describe('an answer round checks its touches at the edit', () => {
     expect(inside.aborted).toBe(false)
     expect(inside.gateLinesSent).toBe(GATE.length)
     expect(inside.published).toBe(1)
+  })
+
+  it('an edit outside the touches but inside the closure recorded at admission is not caught, and the round publishes', async () => {
+    const { outcome, aborted, gateLinesSent, published } = await roundOf(INSIDE_THE_CLOSURE)
+    expect(aborted).toBe(false)
+    expect(gateLinesSent).toBe(GATE.length)
+    expect(published).toBe(1)
+    expect(JSON.stringify(outcome)).not.toContain(OUTSIDE_TOO)
   })
 
   it('a write outside the touches made through a Bash command is caught when that command ends, before the gate', async () => {
@@ -263,7 +281,7 @@ describe('every answer round records its gate decision', () => {
     for (const command of GATE)
       expect(String(green.reason)).toContain(command)
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'green', gate: GATE }).reason).toContain(TYPECHECK)
-    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: 'why', gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
+    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: asking('why'), gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'undeclared' })).toEqual({ mode: 'undeclared', reason: 'the tree declares no gate command, so none ran' })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, atContextWarn: true, gateDecision: null, gate: GATE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('ended at the context warn') })
     expect(gateDecisionOfRound({ kind: 'technical', reason: 'outside_touches', detail: OUTSIDE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining(OUTSIDE) })
@@ -273,11 +291,18 @@ describe('every answer round records its gate decision', () => {
 const PROBE = 'scripts/zz-gate-probe.ts'
 const NAMED_PROBE = 'scripts/contract/zz-probe.ts'
 
-interface ProbeFixture { edits: readonly string[], names?: string }
+const HELPER = 'scripts/zz-gate-helper.ts'
+const IMPORTS_HELPER = 'import \'./zz-gate-helper.js\'\n'
+const IMPORTS_PROBE = 'import \'./zz-gate-probe.js\'\n'
+
+interface ProbeFixture { edits: readonly string[], names?: string, texts?: Record<string, string> }
 
 const PROBE_FIXTURES: Record<number, ProbeFixture> = {
   2539: { edits: [TOUCHED, PROBE] },
   2537: { edits: [TOUCHED, NAMED_PROBE], names: 'scripts/contract/**' },
+  2540: { edits: [TOUCHED, HELPER, PROBE], texts: { [PROBE]: IMPORTS_HELPER } },
+  2541: { edits: [TOUCHED, HELPER, PROBE], texts: { [PROBE]: IMPORTS_HELPER, [HELPER]: IMPORTS_PROBE } },
+  2542: { edits: [TOUCHED, HELPER, PROBE], texts: { [PROBE]: IMPORTS_HELPER, [TOUCHED]: 'import \'../../zz-gate-helper.js\'\n' } },
 }
 
 interface ProbeRound {
@@ -332,7 +357,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     remoteHead: () => messages.length === 0 ? sha('a') : sha('c'),
     localHead: () => ROUND,
     pending,
-    probeTree: realAnswererTools(claudeClient, path.join(trees, 'bus.db'), () => null).probeTree,
+    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null, {}, new InMemoryProcessTable({}), () => new Date()).probeTree,
     spawn: async (run) => {
       const lines: string[] = []
       const send = (line: string): void => {
@@ -342,7 +367,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
       for (const [at, file] of fixture.edits.entries()) {
         send(toolUse(`e${at}`, 'Write', { file_path: path.join(worktree, file) }))
         mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
-        writeFileSync(path.join(worktree, file), 'written\n')
+        writeFileSync(path.join(worktree, file), fixture.texts?.[file] ?? 'written\n')
         written.push(file)
         send(toolResult(`e${at}`, false))
         if (run.signal?.aborted === true) {
@@ -359,6 +384,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: (_card, message) => {
       messages.push(message)
     },
@@ -368,7 +394,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     return answered
   }
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => false, localHead: () => sha('a'), changedInTheTree: pending })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => false, localHead: () => sha('a'), changedInTheTree: pending })
   return { outcome: await executor.answer(lease()), answered, messages, aborted, worktree, made }
 }
 
@@ -386,13 +412,27 @@ describe('an answer round leaves no probe file', () => {
     expect(eventsOf(probed.made.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 
-  it('a file the session created inside a path the card names still stops the round at the edit and stays in the tree', async () => {
+  it('a scratch file only another scratch file imports is removed with it, and one a touched file imports stays', async () => {
+    for (const card of [2540, 2541]) {
+      const both = await probeRoundOf(card)
+      expect([...both.answered?.removedProbes ?? []].sort(), `card #${card}`).toEqual([HELPER, PROBE])
+      expect([HELPER, PROBE].filter(file => existsSync(path.join(both.worktree, file)))).toEqual([])
+      expect(both.outcome).toMatchObject({ kind: 'answered' })
+      expect(eventsOf(both.made.db, SCOPE_WIDENED)).toEqual([])
+    }
+    const used = await probeRoundOf(2542)
+    expect(used.answered?.removedProbes).toEqual([PROBE])
+    expect(existsSync(path.join(used.worktree, HELPER))).toBe(true)
+    expect(eventsOf(used.made.db, SCOPE_WIDENED)).toMatchObject([{ paths: [HELPER] }])
+  })
+
+  it('a file the session created inside a path the card names is no probe: it stays in the tree and the round widens it by name', async () => {
     const named = await probeRoundOf(2537)
-    expect(named.aborted).toBe(true)
-    expect(named.messages).toEqual([])
+    expect(named.aborted).toBe(false)
+    expect(named.messages).toHaveLength(1)
     expect(existsSync(path.join(named.worktree, NAMED_PROBE))).toBe(true)
-    expect(named.outcome).toMatchObject({ kind: 'stopped' })
-    expect(JSON.stringify(named.outcome)).toContain(NAMED_PROBE)
-    expect(eventsOf(named.made.db, CARD_ANSWERED)).toEqual([])
+    expect(named.answered?.removedProbes).toBeUndefined()
+    expect(named.outcome).toMatchObject({ kind: 'answered' })
+    expect(eventsOf(named.made.db, SCOPE_WIDENED)).toMatchObject([{ paths: [NAMED_PROBE] }])
   })
 })

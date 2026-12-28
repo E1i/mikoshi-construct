@@ -1,7 +1,8 @@
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
-import type { StoredEvent } from './stored-event.js'
-import { CARD_ADMITTED, CARD_RELEASED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
-import { payloadOf, Rejection } from './stored-event.js'
+import type { StoredEvent } from './events/stored-event.js'
+import { REBUILD_RULES_MARK } from './bus-readings.js'
+import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events/events.js'
+import { payloadOf, Rejection } from './events/stored-event.js'
 
 export type { Reading, ReadProjection, StaleProjection } from './bus-readings.js'
 export { readCurrent, staleProjection } from './bus-readings.js'
@@ -212,25 +213,6 @@ export function lastPer(db: DatabaseSync, key: EventKey, query: EventsQuery = {}
   return (db.prepare(sql).all(...values, ...byColumn ? [] : [key]) as unknown as RawRow[]).map(rowOf)
 }
 
-function firstWorkSinceSql(types: readonly string[]): string {
-  return `
-  SELECT later.id FROM events AS later
-  WHERE later.id > ? AND later.legacy = 0 AND (
-    later.type IN (${placeholders(types)})
-    OR (later.type = ? AND NOT EXISTS (
-      SELECT 1 FROM events AS earlier
-      WHERE earlier.type = later.type AND earlier.pr = later.pr AND earlier.head IS later.head AND earlier.id < later.id
-    ))
-  )
-  ORDER BY later.id LIMIT 1
-`
-}
-
-export function firstOfTypesOrNewHeadSince(db: DatabaseSync, since: number, types: readonly string[], observed: string): number | null {
-  const row = db.prepare(firstWorkSinceSql(types)).get(since, ...types, observed) as { id: number } | undefined
-  return row === undefined ? null : Number(row.id)
-}
-
 const EVENT_STAMPS_AMONG = 'SELECT id, ts FROM events WHERE id IN (SELECT value FROM json_each(?))'
 
 export function stampsAmong(db: DatabaseSync, ids: readonly number[]): Map<number, string | null> {
@@ -244,8 +226,8 @@ const EVENT_ROWS_UNINDEXED = `SELECT ${ROW_COLUMNS} FROM events NOT INDEXED WHER
 const DUPLICATE_KEY_UNINDEXED = 'SELECT dedupe_key FROM events NOT INDEXED GROUP BY dedupe_key HAVING count(*) > 1 LIMIT 1'
 export const EVENTS_COUNT_UNINDEXED = 'SELECT count(*) FROM events NOT INDEXED;'
 const EVENTS_SINCE = 'SELECT count(*) AS events, count(DISTINCT card_id) AS cards FROM events WHERE ts >= ?'
-const WATERMARK_ROWS = 'SELECT projection, through_event_id FROM projection_watermarks ORDER BY projection'
-const PROCESS_BEATS = 'SELECT process, ts FROM heartbeats WHERE type = ? AND substr(process, 1, ?) = ? ORDER BY process'
+const WATERMARK_ROWS = 'SELECT projection, through_event_id FROM projection_watermarks WHERE projection <> ? ORDER BY projection'
+const PROCESS_BEATS = `SELECT process, ts, json_extract(payload, '$.completed_pass') AS completed_pass FROM heartbeats WHERE type = ? AND substr(process, 1, ?) = ? ORDER BY process`
 
 export function lastEventId(db: DatabaseSync): number {
   return (db.prepare(LAST_EVENT_ID).get() as { id: number }).id
@@ -279,12 +261,13 @@ export interface WatermarkRow {
 }
 
 export function watermarkRows(db: DatabaseSync): WatermarkRow[] {
-  return db.prepare(WATERMARK_ROWS).all() as unknown as WatermarkRow[]
+  return db.prepare(WATERMARK_ROWS).all(REBUILD_RULES_MARK) as unknown as WatermarkRow[]
 }
 
 export interface ProcessBeatRow {
   process: string
   ts: string
+  completed_pass: string | null
 }
 
 export function processBeats(db: DatabaseSync, prefix = ''): ProcessBeatRow[] {
@@ -482,6 +465,17 @@ const CARD_IDS_IN_EVENTS = `SELECT DISTINCT card_id FROM events WHERE card_id IS
 
 export function cardIdsInEvents(db: DatabaseSync): number[] {
   return (db.prepare(CARD_IDS_IN_EVENTS).all() as { card_id: number }[]).map(row => Number(row.card_id))
+}
+
+const STARTED_TREE = `
+  SELECT json_extract(payload, '$.worktree') AS worktree FROM events
+  WHERE legacy = 0 AND type = '${CARD_STARTED}' AND card_id = ? AND json_valid(payload) AND json_type(payload, '$.worktree') = 'text'
+  ORDER BY id DESC LIMIT 1
+`
+
+export function lastStartedTree(db: DatabaseSync, card: number): string | null {
+  const row = db.prepare(STARTED_TREE).get(card) as { worktree: string } | undefined
+  return row?.worktree ?? null
 }
 
 const NEWEST_EVENTS_OF_EACH_CARD = `

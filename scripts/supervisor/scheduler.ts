@@ -1,7 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { HeavyRun } from '../core/identifiers.js'
-import type { CardTransitions, Lease } from '../core/lease.js'
-import { completeTask, expireLeases, leaseWhileFree, RENEW_MS, renewLease, StaleLease } from '../core/lease.js'
+import type { BusHeavyRun } from '../core/ports/bus-contract.js'
+import type { HeavyRunSlots, SlotLease } from '../core/repositories/bus-run-repository.js'
 import { SILENT_MS } from './liveness-sites.js'
 
 export const SLOTS = { quality: 2, vitest: 2, review: 3, answer: 3, merge: 1, update: 1, close: 1, launch: 3, witness: 2 } as const
@@ -27,8 +25,7 @@ export function slotsOf(kind: SlotKind, env: NodeJS.ProcessEnv): number {
 }
 
 export interface HeavyRunParts {
-  db: DatabaseSync
-  cards: CardTransitions
+  records: HeavyRunSlots
   clock: () => Date
   session: string
   slots: number
@@ -37,7 +34,7 @@ export interface HeavyRunParts {
 }
 
 export interface HeavyRunCall {
-  kind: HeavyRun
+  kind: BusHeavyRun
   cardId: number
   command: () => Promise<number>
 }
@@ -53,13 +50,12 @@ export class SlotScheduler {
     return this.parts.clock().toISOString()
   }
 
-  tryTake(kind: HeavyRun, cardId: number): Lease | null {
-    const { db, cards, session, slots } = this.parts
-    expireLeases(db, cards, this.ts(), SILENT_MS)
-    return leaseWhileFree(db, this.ts(), { queue: kind, cardId, generation: session }, this.actor, slots)
+  tryTake(kind: BusHeavyRun, cardId: number): SlotLease | null {
+    const { records, session, slots } = this.parts
+    return records.takeSlot(this.ts(), { queue: kind, cardId, generation: session }, this.actor, { slots, silentMs: SILENT_MS })
   }
 
-  async take(kind: HeavyRun, cardId: number): Promise<Lease> {
+  async take(kind: BusHeavyRun, cardId: number): Promise<SlotLease> {
     let announced = false
     for (;;) {
       const lease = this.tryTake(kind, cardId)
@@ -72,12 +68,12 @@ export class SlotScheduler {
     }
   }
 
-  release(lease: Lease): void {
+  release(lease: SlotLease): void {
     try {
-      completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [])
+      this.parts.records.giveSlotBack(this.ts(), lease)
     }
     catch (error) {
-      if (!(error instanceof StaleLease))
+      if (!this.parts.records.isStaleLease(error))
         throw error
       this.parts.announce(`${PREFIX}${lease.taskKey}: the lease lapsed while the command ran; the slot was already given back`)
     }
@@ -87,15 +83,15 @@ export class SlotScheduler {
     const lease = await this.take(call.kind, call.cardId)
     const heartbeat = setInterval(() => {
       try {
-        renewLease(this.parts.db, this.ts(), lease)
+        this.parts.records.renewSlot(this.ts(), lease)
       }
       catch (error) {
-        if (error instanceof StaleLease)
+        if (this.parts.records.isStaleLease(error))
           clearInterval(heartbeat)
         else
           this.parts.announce(`${PREFIX}${lease.taskKey}: the lease was not renewed this beat, the heartbeat keeps running: ${error instanceof Error ? error.message : String(error)}`)
       }
-    }, RENEW_MS)
+    }, this.parts.records.renewMs)
     try {
       return await call.command()
     }

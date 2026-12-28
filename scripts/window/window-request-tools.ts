@@ -1,27 +1,27 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../src/commands/attach/record.js'
+import type { RequestToolRecords } from '../core/repositories/window-request-repository.js'
+import type { ProcessControl } from '../nodes/restart/chain-process.js'
+import type { Programs } from '../ports/child-process.js'
 import type { GitHub, GitHubPut } from '../ports/github.js'
-import type { CardTask, RequestTools } from './window-requests.js'
-import { execFileSync } from 'node:child_process'
+import type { CardTask, RequestTools } from './requests/request.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
-import { busDirOf } from '../core/bus-path.js'
-import { busCardReads } from '../core/bus-readings.js'
-import { cardReadsOf } from '../core/card-reads.js'
-import { reportPath } from '../core/places.js'
-import { pushPolicyOf } from '../core/push-policy.js'
+import { busDirOf } from '../core/layout/bus-path.js'
+import { pushPolicyOf } from '../core/rules/push-policy.js'
+import { reportPath } from '../core/session/places.js'
 import { cardSessionOf } from '../nodes/answer/answer-source.js'
-import { launchDirOf } from '../nodes/launch/launch-worker.js'
-import { matrixCountLineOf } from '../nodes/launch/tree-pr.js'
+import { matrixCountLineOf } from '../nodes/launch/tree-pr-format.js'
 import { dryRunIn, dryRunReviewsDir } from '../nodes/review/dry-run-record.js'
 import { PrCloser } from '../nodes/review/pr-close.js'
 import { PrReopener } from '../nodes/review/pr-reopen.js'
 import { CiRerunner, PrBodyFileAppender } from '../nodes/review/pr-rerun.js'
-import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../policy/decisions/projection.js'
+import { outputOf, processPrograms } from '../ports/child-process.js'
 import { processGit, readThroughPort } from '../ports/git.js'
 import { ghApi, ghApiPatch, ghApiPost } from '../ports/github.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../ports/session.js'
-import { cardTree } from '../ports/worktree-home.js'
+import { launchDirOf } from '../ports/tree-publish.js'
+
+export type DecisionWrites = Required<Pick<RequestTools, 'addDecision' | 'settleDecisions'>>
 
 const WORKTREE_LINE = /^worktree (.+)$/
 const BRANCH_LINE = /^branch refs\/heads\/(.+)$/
@@ -39,12 +39,12 @@ export function worktreesHolding(porcelain: string, branch: string): string[] {
   })
 }
 
-function standingTreeOf(db: DatabaseSync, cardId: number, treeOf: (cardId: number) => string): { worktree: string, branch: string } | null {
-  const recorded = cardSessionOf(db, cardId)
+function standingTreeOf(records: RequestToolRecords, cardId: number, treeOf: (cardId: number) => string): { worktree: string, branch: string } | null {
+  const recorded = cardSessionOf(records.cardReads, cardId)
   if (recorded !== null)
     return recorded
   const worktree = treeOf(cardId)
-  const branch = cardReadsOf(db, busCardReads(db)).bodyLineOf(cardId)?.branch ?? null
+  const branch = records.branchOf(cardId)
   return branch === null || !existsSync(worktree) ? null : { worktree, branch }
 }
 
@@ -52,9 +52,9 @@ function canonical(tree: string): string {
   return existsSync(tree) ? realpathSync(tree) : tree
 }
 
-function causeHoldsIn(db: DatabaseSync, repo: string, treeOf: (cardId: number) => string): (task: CardTask) => string | null {
+function causeHoldsIn(records: RequestToolRecords, repo: string, treeOf: (cardId: number) => string): (task: CardTask) => string | null {
   return (task) => {
-    const card = standingTreeOf(db, task.cardId, treeOf)
+    const card = standingTreeOf(records, task.cardId, treeOf)
     if (card === null)
       return null
     const own = canonical(card.worktree)
@@ -68,26 +68,26 @@ function causeHoldsIn(db: DatabaseSync, repo: string, treeOf: (cardId: number) =
   }
 }
 
-export function realRequestTools(db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: Parameters<typeof decisionsSettlerOfBus>[3], decisionReads: Parameters<typeof decisionsSettlerOfBus>[4]): RequestTools {
+export function realRequestTools(records: RequestToolRecords, decisions: DecisionWrites, busPath: string, repo: string, env: NodeJS.ProcessEnv, clock: () => Date, processes: ProcessControl, programs: Programs = processPrograms): RequestTools {
   const gitHub = ghApi(repo)
   const patch = ghApiPatch(repo)
   const pushPolicy = (): PushPolicy => pushPolicyOf(readThroughPort, repo)
-  const closer = new PrCloser(db, gitHub, patch, () => new Date(), pushPolicy)
-  const reopener = new PrReopener(db, gitHub, patch, () => new Date(), pushPolicy)
-  const treeOf = (cardId: number): string => cardTree(env, busPath, String(cardId))
-  const parts = { db, gitHub, clock: () => new Date(), pushPolicy }
+  const repository = records.pullRequests
+  const closer = new PrCloser(repository, gitHub, patch, clock, pushPolicy)
+  const reopener = new PrReopener(repository, gitHub, patch, clock, pushPolicy)
+  const treeOf = (cardId: number): string => records.cardTree(env, busPath, String(cardId))
+  const parts = { repository, gitHub, clock, pushPolicy }
   const rerunner = new CiRerunner(parts, ghApiPost(repo), patch)
   const bodyAppender = new PrBodyFileAppender(parts, patch, treeOf)
   return {
     treeOf,
     exists: existsSync,
     cutTree: (branch, cardLine) => {
-      execFileSync('pnpm', ['--silent', 'task:start', branch, '--card', cardLine], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      outputOf('pnpm', ['--silent', 'task:start', branch, '--card', cardLine], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' } }, programs)
     },
     dryRunOf: dryRunIn(dryRunReviewsDir(busDirOf(busPath))),
-    addDecision: decisionsAdderOfBus(db, busPath, () => new Date(), decisionReads),
-    settleDecisions: decisionsSettlerOfBus(db, busPath, () => new Date(), projections, decisionReads),
-    causeHolds: causeHoldsIn(db, repo, treeOf),
+    ...decisions,
+    causeHolds: causeHoldsIn(records, repo, treeOf),
     closePr: request => closer.close(request),
     closeDropped: () => closer.closeDropped(),
     appendCountLine: countLineAppender(gitHub, patch, launchDirOf(os.homedir(), busPath), pushPolicy),
@@ -97,6 +97,7 @@ export function realRequestTools(db: DatabaseSync, busPath: string, repo: string
     },
     appendBodyFile: (attempt, pr, file) => bodyAppender.append(attempt, pr, file),
     rerunCi: (attempt, pr) => rerunner.rerun(attempt, pr),
+    processes,
   }
 }
 

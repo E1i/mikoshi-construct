@@ -6,9 +6,9 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { builtEntry } from '../scripts/core/built-entry.js'
-import { FACTORY_RUNTIME, FACTORY_WORKERS } from '../scripts/core/factory-paths.js'
-import { readLayerMap } from '../scripts/core/layer-map.js'
+import { builtEntry } from '../scripts/core/layout/built-entry.js'
+import { FACTORY_RUNTIME, FACTORY_WORKERS } from '../scripts/core/layout/factory-paths.js'
+import { readLayerMap } from '../scripts/core/quality/layer-map.js'
 import { PLANNER_ARGUMENTS, REVIEW_PLANNER_SCRIPT } from '../scripts/ports/review-planner.js'
 import { OWNED_ATLAS_PAGE } from '../src/atlas/index.js'
 import { ATTACH_RUNTIME_BROWSER, ATTACH_RUNTIME_FILES, ATTACH_RUNTIME_RUN_DIRECTORY, ATTACH_RUNTIME_SHOT_SUFFIX, ATTACH_WRITES } from '../src/commands/attach/carriers.js'
@@ -24,15 +24,15 @@ const WORKER_NAMED_BY_URL = /new URL\(\s*'(\.{1,2}\/[^']*\.ts)',\s*import\.meta\
 const BESIDE_THE_BUILD = ['package.json', 'declarations/generated', 'templates']
 const SOURCE_LOADER = 'tsx'
 const REVIEW_PLANNER_PORT = 'scripts/ports/review-planner.ts'
-const LAYER_MAP_READER = 'scripts/core/layer-map.ts'
-const DAEMON_COMMANDS_READER = 'src/commands/attach/daemon-commands.ts'
+const LAYER_MAP_READER = 'scripts/core/quality/layer-map.ts'
+const DAEMON_COMMANDS_READER = 'src/materialize/daemon-commands.ts'
 const ENTRY_FROM_A_TS_URL = /new URL\(\s*['`](\.{1,2}\/[^'`]*\.ts)['`],\s*[\w.]+\s*\)/g
 const THROUGH_BUILT_ENTRY = 'builtEntry('
 const WORKER_START = 'new Worker('
-const IMPORTS_BUILT_ENTRY = /^import \{[^}]*\bbuiltEntry\b[^}]*\} from '[./]+\/core\/built-entry\.js'$/m
+const IMPORTS_BUILT_ENTRY = /^import \{[^}]*\bbuiltEntry\b[^}]*\} from '[./]+\/core\/layout\/built-entry\.js'$/m
 const BOARD_PAGE = 'scripts/cli/board-page.ts'
 const REDUCER_LOOP = 'scripts/supervisor/reducer-loop.ts'
-const REDUCER_THREAD = 'scripts/supervisor/reducer-thread.ts'
+const REDUCER_THREAD = 'scripts/supervisor/reducer-thread-root.ts'
 
 function twinOf(source: string): string {
   return source.replace(SOURCE_MODULE, BUILT_MODULE)
@@ -121,7 +121,7 @@ describe('every runtime file and worker path resolves the same from the sources 
     const sources = factoryGraph().map(source => ({ source, text: readFileSync(path.join(ROOT, source), 'utf8') }))
     const sites = sources.flatMap(({ source, text }) => [...text.matchAll(ENTRY_FROM_A_TS_URL)]
       .map(match => ({ source, relative: match[1]!, resolved: text.slice(0, match.index).endsWith(THROUGH_BUILT_ENTRY) })))
-    expect(sites.filter(site => site.source === BOARD_PAGE).map(site => site.relative)).toEqual(['./board-page/timer.ts'])
+    expect(sites.filter(site => site.source === BOARD_PAGE).map(site => site.relative)).toEqual(['./board-root.ts'])
     expect(sites.filter(site => !site.resolved).map(site => `${site.source}: ${site.relative}`)).toEqual([])
     expect(sources.filter(({ text }) => text.includes(WORKER_START) && !IMPORTS_BUILT_ENTRY.test(text)).map(({ source }) => source)).toEqual([])
 
@@ -155,6 +155,20 @@ describe('the closed list of runtime files is what the ladder writes under .cons
     expect(writer).toContain(`RUN_DIRECTORY = ${ATTACH_RUNTIME_RUN_DIRECTORY}`)
     expect(writer).toContain(ATTACH_RUNTIME_BROWSER)
     expect(writer).toContain(ATTACH_RUNTIME_SHOT_SUFFIX)
+  })
+
+  it('gives the geometry witness the same browser directory and png suffix, and a run directory detach knows', async () => {
+    const script = 'scripts/construct/geometry-witness.mjs'
+    const { shotsDirectory } = await import(pathToFileURL(path.join(ROOT, script)).href) as { shotsDirectory: (root: string) => string }
+    const shots = mkdtempSync(path.join(tmpdir(), 'geometry-shots-'))
+    try {
+      expect(path.basename(shotsDirectory(shots))).toMatch(ATTACH_RUNTIME_RUN_DIRECTORY)
+    }
+    finally {
+      rmSync(shots, { recursive: true, force: true })
+    }
+    expect(read(script)).toContain(`DEFAULT_SHOTS = '${ATTACH_RUNTIME_BROWSER}'`)
+    expect(read(script)).toContain(ATTACH_RUNTIME_SHOT_SUFFIX)
   })
 
   it('lies under .construct/ and overlaps neither what attach writes nor its record', () => {

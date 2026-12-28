@@ -1,41 +1,35 @@
-import type { SpawnSyncReturns } from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
-import type { MatrixMutation, RunTest } from '../cli/check-matrix.js'
-import type { LayerMap } from '../core/layer-map.js'
+import type { CheckCatalogReader, CheckCatalogs } from '../core/quality/check-catalog-tables.js'
+import type { LayerMap } from '../core/quality/layer-map.js'
+import type { ProgramResult, Programs } from '../ports/child-process.js'
 import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
-import type { MutationGate, MutationRunner, MutationsOfChange } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
-import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
-import type { Capability, SandboxFailing } from './sandbox-failing.js'
+import type { BaseText, Graph, Judges, LayeredRun, Run } from './layers.js'
+import type { Capability, OutsideReading, SandboxFailing } from './sandbox-failing.js'
 import type { Stale } from './sandbox-liveness.js'
 import type { GateBase, Git, GreenRuns, SizedBudget } from './select.js'
 import type { TestWeights } from './shard.js'
 import type { VitestRun } from './test-command.js'
-import { spawnSync } from 'node:child_process'
+import type { TestOutcome } from './vitest-report.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { readBodyCard } from '../../src/card/grammar.js'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
-import { busMatrix, holdSignalsUntilRestored, MutationGuard, runMatrix, vitestRun } from '../cli/check-matrix.js'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
-import { cardBodyText } from '../core/card-bodies.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
-import { events } from '../core/events-query.js'
-import { GATE_RUN } from '../core/events.js'
-import { readLayerMap } from '../core/layer-map.js'
-import { pnpmCommand } from '../core/owner-commands.js'
-import { openDatabase } from '../core/sqlite.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { GATE_RUN } from '../core/events/events.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../core/layout/built-entry.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
+import { readLayerMap } from '../core/quality/layer-map.js'
+import { machineSessions } from '../core/quality/machine-sessions.js'
 import { withinTouches } from '../policy/touch-scope.js'
+import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
-import { mutationGate, mutationStep } from './gate-mutations.js'
 import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
-import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
-import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
+import { importingTests, isSeal, isTest, NARROW_WHY, narrowRun, NO_BASE, NO_JUDGES, registryTier, repositoryTests, reverseGraph, sealsIn, sessionRun, touchesShared, withJudgesMet } from './layers.js'
+import { CAPABILITIES, normLine, outsideLine, outsideTheChange, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
-import { baseTextOf, budgetLine, budgetOf, budgetPlan, cruise, hasNarrowGate, lastGreenMain, readTest, readTestWeights, runSummary } from './select.js'
+import { baseTextOf, budgetLine, cruise, hasNarrowGate, lastGreenMain, planWithSeals, readTest, readTestWeights, runSummary } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
 import { outcomesOf, testKey } from './vitest-report.js'
 
@@ -45,10 +39,12 @@ export const ROUND_FLAG = '--round'
 export const LINT_COMMAND = pnpmCommand('lint')
 const ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js')
 const LINT_FOUND_PROBLEMS = 1
+export const CONTRACT_BUMP_ARGS: readonly string[] = ['--silent', 'contract:bump', '--recorded-base']
+const CONTRACT_BUMP_UNCHECKED = 3
 
 export type Verdict
   = | { kind: 'green', ran: number }
-    | { kind: 'red', failed: string[] }
+    | { kind: 'red', failed: string[], outcomes?: readonly TestOutcome[] }
     | { kind: 'broken', why: string }
 
 export interface Gate { lines: string[], code: number }
@@ -68,33 +64,20 @@ export function testsOfBranch(graph: Graph, folders: BranchTests['folders']): Br
 
 export type BranchCard = Extract<BranchCardRuns, { kind: 'card' }> & { size?: string }
 
-function sizeOfCardIn(db: DatabaseSync, card: number): string | undefined {
-  const text = cardBodyText(db, card)
-  const parsed = text === null ? null : readBodyCard(text)
-  return parsed?.kind === 'card' ? parsed.card.size : undefined
-}
-
-export function cardSizeOf(card: number, busPath: string = defaultBusPath()): string | undefined {
-  if (!existsSync(busPath))
-    return undefined
-  let db: DatabaseSync | undefined
+export function cardSizeOf(card: number, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): string | undefined {
   try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-    return sizeOfCardIn(db, card)
+    return catalogs.read(busPath, undefined, catalog => catalog.sizeOfCard(card))
   }
   catch {
     return undefined
   }
-  finally {
-    db?.close()
-  }
 }
 
-export function cardOfBranch(read: Git, graph: Graph, busPath: string = defaultBusPath()): BranchCard | null {
-  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
+export function cardOfBranch(read: Git, graph: Graph, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): BranchCard | null {
+  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), catalogs, busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
   if (found.kind === 'unreadable')
     console.log(`prepush: the card of the branch could not be read, the selection stays the changed paths': ${found.why}`)
-  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, busPath) } : null
+  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, catalogs, busPath) } : null
 }
 
 export function ciArgs(run: Run): string[] {
@@ -102,7 +85,7 @@ export function ciArgs(run: Run): string[] {
 }
 
 export function leftOut(run: Run, list: readonly SandboxFailing[]): SandboxFailing[] {
-  return list.filter(entry => entry.test !== '' || run.kind === 'full' || run.tests.includes(entry.file))
+  return list.filter(entry => !isSeal(entry.file) && (entry.test !== '' || run.kind === 'full' || run.tests.includes(entry.file)))
 }
 
 function literal(name: string): string {
@@ -112,8 +95,13 @@ function literal(name: string): string {
 export function sessionArgs(run: Run, list: readonly SandboxFailing[]): string[] {
   const out = leftOut(run, list)
   const files = out.filter(entry => entry.test === '').flatMap(entry => ['--exclude', entry.file])
-  const names = [...new Set(out.filter(entry => entry.test !== '').map(entry => literal(entry.test)))]
-  return [...ciArgs(run), ...files, ...(names.length === 0 ? [] : ['-t', `^(?!(?:${names.join('|')})$)`])]
+  const pattern = withoutTests(out)
+  return [...ciArgs(run), ...files, ...(pattern === null ? [] : ['-t', pattern])]
+}
+
+function withoutTests(list: readonly SandboxFailing[]): string | null {
+  const names = [...new Set(list.filter(entry => entry.test !== '').map(entry => literal(entry.test)))]
+  return names.length === 0 ? null : `^(?!(?:${names.join('|')})$)`
 }
 
 export function testsVerdict(run: VitestRun, root = REPO_ROOT): Verdict {
@@ -124,7 +112,7 @@ export function testsVerdict(run: VitestRun, root = REPO_ROOT): Verdict {
   const outcomes = outcomesOf(run.report, root)
   const failed = outcomes.filter(outcome => outcome.state === 'failed').map(outcome => testKey(outcome.file, outcome.name))
   if (failed.length > 0)
-    return { kind: 'red', failed }
+    return { kind: 'red', failed, outcomes }
   if (run.status !== 0)
     return { kind: 'broken', why: `the test command exited ${run.status} with no failed test in its report` }
   return { kind: 'green', ran: outcomes.filter(outcome => RAN.has(outcome.state)).length }
@@ -135,7 +123,7 @@ function brokenGate(why: string): Gate {
     lines: [
       'prepush: broken — the push does not happen.',
       `finding: the pre-push test command is broken: ${why}`,
-      `question: the pre-push test command cannot run in the card session (${why}); the owner decides whether the command or the session is repaired — the card does not repair product code to get past it.`,
+      'The pre-push test command cannot run in the card session: ask about it in a question record of kind agent-question; whether the command or the session is repaired is decided there, and the card does not repair product code to get past it.',
     ],
     code: 2,
   }
@@ -144,6 +132,7 @@ function brokenGate(why: string): Gate {
 export interface SessionSkips {
   sandbox: readonly string[]
   slow: readonly string[]
+  refused?: readonly SandboxFailing[]
   budget?: SizedBudget
 }
 
@@ -192,23 +181,37 @@ export function centralFiles(changed: readonly string[], graph: Graph): Set<stri
   return new Set(changed.filter(file => (reverse.get(file) ?? []).filter(isTest).length > CENTRAL_REACH))
 }
 
-export function sandboxSkipped(run: LayeredRun, failing: readonly SandboxFailing[]): string[] {
-  const listed = new Set(failing.map(entry => entry.file))
-  return run.tests.filter(test => listed.has(test))
+export function sandboxSkipped(run: LayeredRun, failing: readonly SandboxFailing[], repository: readonly string[] = []): string[] {
+  const listed = new Set(failing.filter(entry => entry.test === '' || !repository.includes(entry.file)).map(entry => entry.file))
+  return run.tests.filter(test => listed.has(test) && !isSeal(test))
 }
 
-export function slowThroughACentralFile(run: LayeredRun, changed: readonly string[], graph: Graph, named: ReadonlySet<string>, slow: readonly string[]): string[] {
+export function slowThroughACentralFile(run: LayeredRun, changed: readonly string[], graph: Graph, named: ReadonlySet<string>, slow: readonly string[], repository: readonly string[] = []): string[] {
   const central = centralFiles(changed, graph)
   const subjects = new Set(changed.filter(file => !central.has(file)))
-  return run.tests.filter(test => isSessionSlow(test, slow) && !named.has(test) && !(graph.get(test) ?? []).some(file => subjects.has(file)))
+  return run.tests.filter(test => isSessionSlow(test, slow) && !isSeal(test) && !repository.includes(test) && !named.has(test) && !(graph.get(test) ?? []).some(file => subjects.has(file)))
 }
 
-export function sessionSkips(selection: Selection, graph: Graph, card: SessionCard, lists: SessionLists = SESSION_LISTS): Selection {
+function judgesSelected(selection: Selection, judges: Judges): string[] {
+  return selection.run.tests.filter(test => judges.has(test))
+}
+
+export function sessionSkips(selection: Selection, graph: Graph, card: SessionCard, lists: SessionLists = SESSION_LISTS, judges: Judges = NO_JUDGES): Selection {
+  const repository = judgesSelected(selection, judges)
   const named = new Set([...selection.changed, ...card.witnesses, ...(card.touches ?? []), ...card.reading.paths, ...card.reading.tests])
-  const sandbox = sandboxSkipped(selection.run, lists.failing)
-  const slow = slowThroughACentralFile(selection.run, selection.changed, graph, named, lists.slow).filter(test => !sandbox.includes(test))
+  const sandbox = sandboxSkipped(selection.run, lists.failing, repository)
+  const slow = slowThroughACentralFile(selection.run, selection.changed, graph, named, lists.slow, repository).filter(test => !sandbox.includes(test))
   const dropped = new Set([...sandbox, ...slow])
-  return { ...selection, run: { ...selection.run, tests: selection.run.tests.filter(test => !dropped.has(test)) }, skipped: { sandbox, slow } }
+  const refused = refusedOf(repository, lists.failing)
+  return { ...selection, run: { ...selection.run, tests: selection.run.tests.filter(test => !dropped.has(test)) }, skipped: { sandbox, slow, ...(refused.length === 0 ? {} : { refused }) } }
+}
+
+function refusedOf(repository: readonly string[], failing: readonly SandboxFailing[]): SandboxFailing[] {
+  return failing.filter(entry => repository.includes(entry.file))
+}
+
+function refusedLine({ file, test, refused }: SandboxFailing): string {
+  return `prepush: left to CI, the sandbox refuses a test that judges the whole repository: ${test === '' ? file : testKey(file, test)} — ${refused}`
 }
 
 export function skippedLines(skipped: SessionSkips | undefined): string[] {
@@ -217,6 +220,7 @@ export function skippedLines(skipped: SessionSkips | undefined): string[] {
   return [
     ...(skipped.sandbox.length === 0 ? [] : [`prepush: skipped in this card session, ${skipped.sandbox.length} test files scripts/ci/sandbox-failing.jsonl lists; CI and the witness node run them: ${skipped.sandbox.join(', ')}`]),
     ...(skipped.slow.length === 0 ? [] : [`prepush: skipped in this card session, ${skipped.slow.length} slow test files reached only through a central file; CI runs them: ${skipped.slow.join(', ')}`]),
+    ...(skipped.refused ?? []).map(refusedLine),
     ...(skipped.budget === undefined ? [] : [budgetLine('prepush', skipped.budget)]),
   ]
 }
@@ -237,28 +241,38 @@ export function gateWidthOf(env: Readonly<Record<string, string | undefined>> = 
   return width
 }
 
-export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
+export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf(), judges: Judges = repositoryTests(graph, testText)): Selection {
+  const near = narrowRun(changed, graph, map)
+  const always = [...sealsIn(graph), ...card.witnesses]
+  const judged = (selection: Selection, importers: readonly string[]): Selection => withWitnesses({ ...selection, run: withJudgesMet(selection.run, judges, changed, graph, importers) }, always, graph)
   if (width === 'narrow')
-    return withWitnesses({ changed, run: narrowRun(changed, graph, map), why: NARROW_ONLY_WHY }, card.witnesses, graph)
-  const reached = width === 'closure' || (touchesShared(changed) && !hasNarrowGate(card.size))
+    return judged({ changed, run: near, why: NARROW_ONLY_WHY }, near.tests)
+  const isWide = width === 'closure' || (touchesShared(changed) && !hasNarrowGate(card.size))
+  const reached = isWide
     ? sessionSelection(changed, graph, testText, card.reading, map, base)
-    : { changed, run: withCardRuns(narrowRun(changed, graph, map), card.reading, graph), why: NARROW_WHY }
-  return withWitnesses(reached, [...registryTier(graph, testText), ...card.witnesses], graph)
+    : { changed, run: withCardRuns(near, card.reading, graph), why: NARROW_WHY }
+  return judged(withWitnesses(reached, registryTier(graph, testText), graph), isWide ? importingTests(changed, graph) : near.tests)
 }
 
 export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
+  const judges = repositoryTests(graph, testText)
   if (card === null)
-    return sessionSelection(changed, graph, testText, null, map, base)
-  const skipped = sessionSkips(cardSelection(changed, graph, card, testText, map, base, width), graph, card, lists)
-  return width === 'closure' ? skipped : withinBudget(skipped, graph, card, lists.weights?.() ?? {}, map)
+    return selectionWithoutACard(sessionSelection(changed, graph, testText, null, map, base), judges, graph, lists.failing)
+  const skipped = sessionSkips(cardSelection(changed, graph, card, testText, map, base, width, judges), graph, card, lists, judges)
+  return width === 'closure' ? skipped : withinBudget(skipped, graph, card, lists.weights?.() ?? {}, map, judges)
 }
 
-export function withinBudget(selection: Selection, graph: Graph, card: SessionCard, weights: TestWeights, map?: LayerMap): Selection {
-  const limit = budgetOf(card.size)
-  const plan = budgetPlan(selection.run.tests, card.witnesses, narrowRun(selection.changed, graph, map).tests, weights, limit)
+function selectionWithoutACard(selection: Selection, judges: Judges, graph: Graph, failing: readonly SandboxFailing[]): Selection {
+  const { changed, run } = selection
+  const judged = withWitnesses({ ...selection, run: withJudgesMet(run, judges, changed, graph, importingTests(changed, graph)) }, sealsIn(graph), graph)
+  const refused = refusedOf(judgesSelected(judged, judges), failing)
+  return refused.length === 0 ? judged : { ...judged, skipped: { sandbox: [], slow: [], refused } }
+}
+
+export function withinBudget(selection: Selection, graph: Graph, card: SessionCard, weights: TestWeights, map?: LayerMap, judges: Judges = NO_JUDGES): Selection {
+  const { tests, budget } = planWithSeals(selection.run.tests, graph, card, narrowRun(selection.changed, graph, map).tests, weights, judges)
   const skipped = selection.skipped ?? { sandbox: [], slow: [] }
-  const budget: SizedBudget = { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) }
-  return { ...selection, run: { ...selection.run, tests: plan.kept }, skipped: { ...skipped, budget } }
+  return { ...selection, run: { ...selection.run, tests }, skipped: { ...skipped, budget } }
 }
 
 export const NO_TESTS: Verdict = { kind: 'green', ran: 0 }
@@ -275,6 +289,8 @@ export function greenLine(ran: number): string {
 
 export const SANDBOX_NORM_LINE = `prepush: green apart from sandbox norm; ${FULL_RUN_IS_CI}; the push may go.`
 
+export const OUTSIDE_LINE = `prepush: green apart from reds outside the change, which CI judges; ${FULL_RUN_IS_CI}; the push may go.`
+
 const EVERY_CAPABILITY: ReadonlySet<Capability> = new Set(CAPABILITIES)
 
 export interface Suite {
@@ -283,12 +299,17 @@ export interface Suite {
   queue: Queue
   log: (line: string) => void
   capabilities?: () => Promise<ReadonlySet<Capability>>
+  overloaded?: () => boolean
   record?: (ran: GateOutcome) => void
 }
 
 export type GateOutcome = Pick<GateRun, 'mode' | 'reason' | 'seconds' | 'tests' | 'verdict'>
 
-export async function testStep(selection: Selection, suite: Suite): Promise<number> {
+export type CardScope = Pick<BranchCard, 'touches' | 'witnesses' | 'witnessesUnread'>
+
+export interface CardOnMachine extends CardScope { overloaded: boolean }
+
+export async function testStep(selection: Selection, suite: Suite, card: CardScope | null = null): Promise<number> {
   const { changed, run, why } = selection
   suite.log(`prepush: the gate runs ${why}; ${FULL_RUN_IS_CI}.`)
   suite.log(runSummary(run))
@@ -297,8 +318,9 @@ export async function testStep(selection: Selection, suite: Suite): Promise<numb
     const started = Date.now()
     let ran: string[] | null = null
     const verdict = roundTests(run, () => suite.vitest(ran = sessionArgs(run, SANDBOX_FAILING)))
+    const onMachine = card === null ? null : { touches: card.touches, witnesses: card.witnesses, witnessesUnread: card.witnessesUnread, overloaded: verdict.kind === 'red' && (suite.overloaded?.() ?? false) }
     const available = verdict.kind === 'red' ? await (suite.capabilities ?? probeCapabilities)() : EVERY_CAPABILITY
-    const gate = prepushGate(changed, () => verdict, suite.liveness, available)
+    const gate = prepushGate(changed, () => verdict, suite.liveness, available, onMachine)
     const seconds = Math.round((Date.now() - started) / 1000)
     suite.log([...gate.lines, `prepush: ${seconds} s of local tests`].join('\n'))
     const mode: GateMode = modeOfArgs(ran)
@@ -307,14 +329,23 @@ export async function testStep(selection: Selection, suite: Suite): Promise<numb
   }, suite.queue)
 }
 
-export function prepushGate(changed: readonly string[], tests: () => Verdict, liveness: () => Stale[] | null, available: ReadonlySet<Capability> = EVERY_CAPABILITY): Gate {
+function outsideOfCard(changed: readonly string[], failed: readonly string[], outcomes: readonly TestOutcome[], card: CardOnMachine | null): OutsideReading {
+  if (card === null || card.witnessesUnread === true)
+    return { outside: [], real: [...failed] }
+  const { touches, witnesses, overloaded } = card
+  return outsideTheChange(failed, outcomes, { witnesses, overloaded, reaches: file => changed.includes(file) || withinTouches(file, touches) })
+}
+
+export function prepushGate(changed: readonly string[], tests: () => Verdict, liveness: () => Stale[] | null, available: ReadonlySet<Capability> = EVERY_CAPABILITY, card: CardOnMachine | null = null): Gate {
   const verdict = tests()
   if (verdict.kind === 'broken')
     return brokenGate(verdict.why)
   const reading = verdict.kind === 'red' ? sandboxNorm(verdict.failed, available) : null
-  if (reading !== null && reading.real.length > 0)
-    return { lines: ['prepush: red — the push does not happen; fix these in this session and run the gate again:', ...reading.real.map(key => `failed: ${key}`), ...reading.norm.map(normLine)], code: 1 }
-  const normLines = reading === null ? [] : ['prepush: the only reds are sandbox norm — each test declares a capability this sandbox lacks, so it is red on main here too; another run changes nothing, and CI runs them:', ...reading.norm.map(normLine)]
+  const { outside, real } = outsideOfCard(changed, reading?.real ?? [], verdict.kind === 'red' ? verdict.outcomes ?? [] : [], card)
+  const outsideLines = outside.map(outsideLine)
+  if (reading !== null && real.length > 0)
+    return { lines: ['prepush: red — the push does not happen; fix these in this session and run the gate again:', ...real.map(key => `failed: ${key}`), ...reading.norm.map(normLine), ...outsideLines], code: 1 }
+  const normLines = reading === null || reading.norm.length === 0 ? [] : ['prepush: these reds are sandbox norm — each test declares a capability this sandbox lacks, so it is red on main here too; another run changes nothing, and CI runs them:', ...reading.norm.map(normLine)]
   if (livenessApplies(changed)) {
     const stale = liveness()
     if (stale === null)
@@ -322,6 +353,8 @@ export function prepushGate(changed: readonly string[], tests: () => Verdict, li
     if (stale.length > 0)
       return { lines: ['prepush: red — this change touches the sandbox list or the selector, and the liveness check is red; the push does not happen:', ...staleLines(stale)], code: 1 }
   }
+  if (outside.length > 0)
+    return { lines: [...normLines, 'prepush: these reds are outside the change — each a sandbox refusal or a timeout on an overloaded machine, with every witness green; name them in the report:', ...outsideLines, OUTSIDE_LINE], code: 0 }
   return { lines: [...normLines, verdict.kind === 'green' ? greenLine(verdict.ran) : SANDBOX_NORM_LINE], code: 0 }
 }
 
@@ -372,21 +405,40 @@ export function roundLintArgs(changed: readonly string[], exists: (file: string)
   return changed.filter(file => exists(path.join(REPO_ROOT, file)))
 }
 
-export function lintGate(files: readonly string[], lint: (files: readonly string[]) => SpawnSyncReturns<string>): Gate | null {
+export function lintGate(files: readonly string[], lint: (files: readonly string[]) => ProgramResult): Gate | null {
   if (files.length === 0)
     return null
-  const run = lint(files)
-  if (run.error !== undefined)
-    return brokenGate(`the round's lint did not start: ${run.error.message}`)
-  if (run.status === 0)
+  const { exitCode, startError, runError, output, errors } = lint(files)
+  const broken = startError ?? runError
+  if (broken !== null)
+    return brokenGate(`the round's lint did not start: ${broken.message}`)
+  if (exitCode === 0)
     return null
-  if (run.status === LINT_FOUND_PROBLEMS)
-    return { lines: ['prepush: red — lint over the files this round changed found problems; fix them in this session and run the gate again:', run.stdout.trim()], code: 1 }
-  return brokenGate(`the round's lint exited ${run.status}: ${run.stderr.trim()}`)
+  if (exitCode === LINT_FOUND_PROBLEMS)
+    return { lines: ['prepush: red — lint over the files this round changed found problems; fix them in this session and run the gate again:', output.trim()], code: 1 }
+  return brokenGate(`the round's lint exited ${exitCode}: ${errors.trim()}`)
 }
 
-function eslint(files: readonly string[]): SpawnSyncReturns<string> {
-  return spawnSync(process.execPath, [ESLINT_BIN, '--no-warn-ignored', ...files], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+export function eslint(files: readonly string[], programs: Programs = processPrograms): ProgramResult {
+  return programs.run(process.execPath, [ESLINT_BIN, '--no-warn-ignored', ...files], { cwd: REPO_ROOT, outputLimit: 64 * 1024 * 1024 })
+}
+
+export function contractBumpGate({ exitCode, signal, startError, runError, output, errors }: ProgramResult): Gate {
+  const broken = startError ?? runError
+  if (broken !== null)
+    return brokenGate(`contract:bump did not start: ${broken.message}`)
+  if (exitCode === null)
+    return brokenGate(`contract:bump was killed by ${signal}`)
+  const said = [output, errors].map(text => text.trim()).filter(text => text !== '').join('\n')
+  if (exitCode === 0)
+    return { lines: ['contract:bump green'], code: 0 }
+  if (exitCode === CONTRACT_BUMP_UNCHECKED)
+    return { lines: [`contract:bump unchecked: ${said}, CI judges`], code: 0 }
+  return { lines: ['prepush: red — contract:bump is red; the push does not happen; fix it in this session and run the gate again:', said], code: 1 }
+}
+
+export function contractBump(programs: Programs = processPrograms): ProgramResult {
+  return programs.run('pnpm', [...CONTRACT_BUMP_ARGS], { cwd: REPO_ROOT, outputLimit: 64 * 1024 * 1024 })
 }
 
 function sandboxLiveness(): Stale[] | null {
@@ -402,19 +454,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function drainGateRuns(spool: string, busPath?: string): number {
+export function drainGateRuns(spool: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath?: string): number {
   const waiting = spooledGateRuns(spool)
   for (const event of waiting)
-    appendBusEvent(event, busPath)
+    appendBusEvent(event, catalogs, busPath)
   dropSpool(spool)
   return waiting.length
 }
 
-function drainedNote(spool: string | null, busPath: string | undefined): string {
+function drainedNote(spool: string | null, catalogs: Pick<CheckCatalogs, 'write'>, busPath: string | undefined): string {
   if (spool === null)
     return ''
   try {
-    const drained = drainGateRuns(spool, busPath)
+    const drained = drainGateRuns(spool, catalogs, busPath)
     return drained === 0 ? '' : `; ${drained} earlier run${drained === 1 ? '' : 's'} kept in ${GATE_RUN_SPOOL} recorded with it`
   }
   catch (error) {
@@ -422,11 +474,11 @@ function drainedNote(spool: string | null, busPath: string | undefined): string 
   }
 }
 
-export function recordGateRun(run: GateRun, ts: string, busPath?: string, spool: string | null = null): string {
+export function recordGateRun(run: GateRun, ts: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath?: string, spool: string | null = null): string {
   const event = gateRunEvent(run, ts)
   try {
-    appendBusEvent(event, busPath)
-    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, busPath)}`
+    appendBusEvent(event, catalogs, busPath)
+    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, catalogs, busPath)}`
   }
   catch (error) {
     if (error instanceof NoBusFile)
@@ -439,37 +491,29 @@ export function recordGateRun(run: GateRun, ts: string, busPath?: string, spool:
   }
 }
 
-export function busGateRunPayloads(cardId: number | null, busPath: string = defaultBusPath()): unknown[] {
-  if (cardId === null || !existsSync(busPath))
-    return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return events(db, { card: cardId, types: [GATE_RUN] }).map(row => row.data)
-  }
-  finally {
-    db.close()
-  }
+export function busGateRunPayloads(cardId: number | null, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): unknown[] {
+  return cardId === null ? [] : catalogs.read<unknown[]>(busPath, [], catalog => catalog.gateRunsOf(cardId))
 }
 
-function drainedBeforeReading(worktree: string, busPath: string | undefined): void {
+function drainedBeforeReading(worktree: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath: string | undefined): void {
   try {
-    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), busPath)
+    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), catalogs, busPath)
   }
   catch {}
 }
 
-export function greenGateOfCard(worktree: string, cardId: number | null, busPath?: string): string | null {
-  drainedBeforeReading(worktree, busPath)
-  return greenGateOn(worktree, () => busGateRunPayloads(cardId, busPath))
+export function greenGateOfCard(worktree: string, cardId: number | null, catalogs: CheckCatalogs, busPath?: string): string | null {
+  drainedBeforeReading(worktree, catalogs, busPath)
+  return greenGateOn(worktree, () => busGateRunPayloads(cardId, catalogs, busPath))
 }
 
 export function recordedGreenLine(tree: string): string {
   return `prepush: green — a green gate is already recorded on this tree (${tree}); the gate does not run again on the same tree, and the push may go.`
 }
 
-export function sessionRecord(log: (line: string) => void, root: string = REPO_ROOT, busPath?: string): (run: GateRun) => void {
+export function sessionRecord(log: (line: string) => void, root: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath?: string): (run: GateRun) => void {
   const spool = path.join(root, GATE_RUN_SPOOL)
-  return run => log(recordGateRun(run, new Date().toISOString(), busPath, spool))
+  return run => log(recordGateRun(run, new Date().toISOString(), catalogs, busPath, spool))
 }
 
 export interface PrepushParts {
@@ -480,34 +524,16 @@ export interface PrepushParts {
   card: (read: Git, graph: Graph) => BranchCard | null
   testText: (test: string) => string
   exists: (file: string) => boolean
-  lint: (files: readonly string[]) => SpawnSyncReturns<string>
+  lint: (files: readonly string[]) => ProgramResult
+  contractBump?: () => ProgramResult
   suite: Omit<Suite, 'log' | 'record'>
   log: (line: string) => void
   root: string
+  catalogs: Pick<CheckCatalogs, 'write'>
   busPath?: string
   map?: LayerMap
-  mutations?: MutationsOfChange
   tree?: () => string | null
   recordedGreen?: (tree: string, card: BranchCard | null) => boolean
-}
-
-export function guardedRunner(root: string, runTest: RunTest = vitestRun, guard: MutationGuard = new MutationGuard()): MutationRunner<MatrixMutation> {
-  return async (mutations, ceilingMs) => {
-    const timer = setTimeout(() => guard.abandon(), ceilingMs)
-    try {
-      return await runMatrix({ full: null, layers: [{ layer: 'gate', tests: [], mutations: [...mutations] }], skipped: [] }, root, runTest, guard)
-    }
-    finally {
-      clearTimeout(timer)
-    }
-  }
-}
-
-export async function processMutationGate(changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null, testText: (test: string) => string, root: string): Promise<MutationGate> {
-  const guard = new MutationGuard()
-  holdSignalsUntilRestored(guard)
-  const budget = seconds === null ? {} : { budget: { seconds, weights: readTestWeights(root) } }
-  return mutationGate({ matrix: () => busMatrix(changed, graph, testText), run: guardedRunner(root, vitestRun, guard), witnesses, changed, root, ...budget })
 }
 
 export async function prepush(parts: PrepushParts): Promise<number> {
@@ -515,7 +541,6 @@ export async function prepush(parts: PrepushParts): Promise<number> {
   let round: string | null
   let card: BranchCard | null
   let head: string
-  let graph: Graph
   try {
     round = roundOf(parts.argv)
     const clean = cleanTreeGate(parts.git)
@@ -526,7 +551,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     const base = gateBase(parts.git, round, parts.ci)
     parts.log(`prepush: the diff from ${base.why}`)
     const changed = changesSince(parts.git, base.sha)
-    graph = changed.length === 0 ? new Map() : parts.cruise()
+    const graph: Graph = changed.length === 0 ? new Map() : parts.cruise()
     card = parts.card(parts.git, graph)
     selection = gateSelection(changed, graph, card, parts.testText, parts.map, SESSION_LISTS, baseTextOf(parts.git, base.sha))
     head = parts.git(['rev-parse', 'HEAD']).trim()
@@ -548,10 +573,15 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     parts.log(recordedGreenLine(tree))
     return 0
   }
-  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.busPath), tree)
+  if (parts.contractBump !== undefined) {
+    const bumped = contractBumpGate(parts.contractBump())
+    parts.log(bumped.lines.join('\n'))
+    if (bumped.code !== 0)
+      return bumped.code
+  }
+  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.catalogs, parts.busPath), tree)
   const ran: GateOutcome[] = []
-  const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) })
-  const code = tested === 0 ? await mutationStep(selection.changed, graph, card, parts, selection.skipped?.budget) : tested
+  const code = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
   ran.forEach(outcome => record({ ...outcome, verdict: verdictOfCode(code) }))
   return code
 }
@@ -574,25 +604,30 @@ function recordedGreenOn(parts: Pick<PrepushParts, 'recordedGreen'>, tree: strin
   }
 }
 
-export function recordedGreenOfTree(busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
-  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, busPath), tree)
+export function recordedGreenOfTree(catalogs: CheckCatalogReader, busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
+  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, catalogs, busPath), tree)
 }
 
-export function processParts(queue: Queue): PrepushParts {
+function machineOverloaded(): boolean {
+  return machineSessions(() => false).overload() !== null
+}
+
+export function processParts(queue: Queue, catalogs: CheckCatalogs): PrepushParts {
   return {
     argv: process.argv.slice(2),
     git,
     ci: new GhCiRuns(),
     cruise,
-    card: cardOfBranch,
+    card: (read, graph) => cardOfBranch(read, graph, catalogs),
     testText: readTest,
     exists: existsSync,
-    lint: eslint,
-    suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue },
+    lint: files => eslint(files),
+    contractBump: () => contractBump(),
+    suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue, overloaded: machineOverloaded },
     log: line => console.log(line),
     root: REPO_ROOT,
-    mutations: (changed, graph, witnesses, seconds) => processMutationGate(changed, graph, witnesses, seconds, readTest, REPO_ROOT),
+    catalogs,
     tree: () => workingTreeHash(REPO_ROOT),
-    recordedGreen: recordedGreenOfTree(),
+    recordedGreen: recordedGreenOfTree(catalogs),
   }
 }

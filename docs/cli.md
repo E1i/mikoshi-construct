@@ -60,6 +60,8 @@ it changed other files, and nothing at all where it changed none.
 | `--review <provider>` | `none` | `claude` adds the label-triggered review workflow. It needs a `CODE_REVIEW_API_KEY` secret. |
 | `--review-model <model>` | `claude-sonnet-5` | The model that review workflow runs. |
 | `--lanes <count>` | `3` | How many parallel lanes the bus runs, a whole number from 1 up, recorded as `lanes` in `construct.json`. |
+| `--mutations <ci\|off>` | `ci` in a new project | `ci` adds the workflow that runs the mutations, `off` leaves it out. Never asked. See [Mutations in the CI](#mutations-in-the-ci). |
+| `--mutation-minutes <n>` | `15` | How many minutes the mutations of one pull request may take, a whole number from 1 up. |
 | `--yes`, `-y` | `false` | Ask nothing. Take the defaults and skip the confirmation. |
 | `--dry-run` | `false` | Print the plan and write nothing. |
 
@@ -140,8 +142,8 @@ already on disk. The same changed count decides whether the run names a next ste
 lines cannot disagree.
 
 A second `init` asks nothing `construct.json` already answers. The preset, the agent target, the
-project name, the code-review provider and the number of parallel lanes are all recorded there, so a
-re-run reads them and names them in the configuration block instead of putting the same five
+project name, the code-review provider, the number of parallel lanes and the mutations are all recorded
+there, so a re-run reads them and names them in the configuration block instead of putting the same
 questions again. A flag still
 overrides any of them, and the change is reported like any other change to a recorded value. The one
 question that survives is the confirmation before writing — it authorises this run, which no record
@@ -189,6 +191,30 @@ npx mikoshi-construct init --yes --preset node-backend --review claude --review-
 Adds `.github/workflows/claude-review.yml`, which runs when you put the `claude-review` label on a
 pull request. Add a `CODE_REVIEW_API_KEY` secret to the repository or the workflow will not start.
 
+### Mutations in the CI
+
+```bash
+npx mikoshi-construct init --yes --preset node-backend --mutation-minutes 30
+```
+
+The first `init` writes `.github/workflows/mutations.yml`, named `Mutations`, and asks nothing about it.
+The workflow runs [`construct-mutations`](#construct-mutations) through `npx`, at the version of the
+package that wrote the file:
+
+- `mutations` runs on every pull request, on the lines it changes, for the recorded number of minutes.
+- `night` runs on a schedule on the default branch and finishes what the pull requests left unchecked.
+  Started by hand on the default branch, it also takes a range of merged pull requests, such as `12-40`.
+
+The workflow only reads the repository and needs no secret of yours. No other job needs it, so no merge
+waits for it.
+
+`--mutations off` records `off` and writes no workflow. Where `construct.json` already exists, `init`
+keeps what it says, and a record without `mutations` stays off until you give `--mutations ci`.
+
+A `.github/workflows/mutations.yml` that already exists is left alone and reported with `=`. So after you
+change the minutes, run `construct sync --apply`: it brings the file the construct wrote up to the record
+and to the installed version. After you switch to `off`, delete the file yourself.
+
 ### What init records in construct.json
 
 `construct.json` is the record of the run that wrote it. `manifestVersion` is an integer naming the
@@ -209,7 +235,9 @@ it is read and never written back.
 | `policy` | The workspace import policy as structure, not as rendered source: one entry per package directory naming what it may import. What a run renders into `eslint.config.mjs` follows this, never the other way round. |
 | `discovery` | Where each marker lives, and who wrote it. |
 | `lanes` | How many parallel lanes the bus runs. A record without it reads as `3`. |
+| `mutations` | Whether the CI runs the mutations and for how long: `{ "run": "ci", "minutes": 15 }`. `run` is `ci` or `off`; `minutes` is the time of one pull request, a whole number from 1 up. A record without it, or with another value in either field, reads as `off`. `sync` offers the workflow only where `run` is `ci`. |
 | `serve` | How the repository brings its server up: `command`, `url` and `readyTimeoutMs`. `init` writes the preset's default: `pnpm dev` on `http://localhost:3000/` for `node-backend` and `monorepo`, on `http://localhost:5173/` for `node-frontend`, each with a timeout of `30000`. `node-library` has no server and writes none. A later `init` keeps a declared `serve`; one with an empty command, a URL that does not parse or a timeout that is not a positive whole number is dropped on read. |
+| `visual` | The visual adapter: which changes of this repository change only how it looks. `name` is its name, `styles` the globs of its style files, `markup` the globs of its template markup, and `logic` the regular expressions that mark an expression, a condition or a handler in a changed line of that markup. The repository declares it by hand; `init` writes none, and a later `init` keeps it. One with no name, no path, markup without a `logic` pattern or a pattern that does not compile is dropped on read. With no adapter no change is visual-only. See [A visual-only card](#a-visual-only-card). |
 
 ```json
 {
@@ -827,7 +855,8 @@ This version changes the knowledge half of the contract:
 ## construct sync
 
 Replays today's templates for the preset `construct.json` recorded, with the variables it recorded,
-and classifies every path the construct owns against the tree as it is now. Without `--apply` it
+adds the frontend rules when the repository carries a web package, whatever the preset, and
+classifies every path the construct owns against the tree as it is now. Without `--apply` it
 prints the classification and writes nothing — not a file, not the manifest it read, so a person can
 look at what would happen before anything happens. With `--apply` it writes the paths the construct
 can prove it owns, and nothing else.
@@ -1001,7 +1030,7 @@ construct mutate judge --id M2 --report m2.json
 | Subcommand | Options | What it does |
 |---|---|---|
 | `mutate judge --baseline` | `--report <file>`, `--format <vitest-json\|junit-xml>`, `--json` | Records a well-formed report in which nothing failed as `.construct/mutations/baseline.json`, with the report's run start time. A red, empty or unreadable report is refused and nothing is written. |
-| `mutate apply` | `--from <file>`, `--id <id>`, `--json` | Applies the line with that id: one `find` → `replace` in one file, after copying the original to `.construct/mutations/<id>.orig` and recording `<id>.json` (the file's sha256 before and after, `appliedAt`, the prediction). |
+| `mutate apply` | `--from <file>`, `--id <id>`, `--json` | Applies the line with that id: one `find` → `replace` in one file, each side in backticks or in double quotes, which are read as a JSON string where `\n` is a line break, after copying the original to `.construct/mutations/<id>.orig` and recording `<id>.json` (the file's sha256 before and after, `appliedAt`, the prediction). |
 | `mutate judge` | `--id <id>`, `--report <file>`, `--format <vitest-json\|junit-xml>`, `--card <n>`, `--json` | Restores the file from the copy, compares it byte for byte, deletes the record and the copy, then reads the outcome from the report. A report in which no test ran (none listed, or every one skipped) is refused as `report-no-test`, and so is a report in which the test named in the prediction was skipped while others passed (`named-test-skipped`): a witness that cannot fail counts for nothing. The file is still restored, and nothing is recorded. With `--card`, it then records the verdict in the bus (below). |
 
 `--format` names how `--report` is written, and defaults to `vitest-json`: Vitest's own `--reporter=json
@@ -1139,55 +1168,84 @@ when no words were given. On a refusal and on `2` nothing is written.
 ## construct limit
 
 The machine-wide limits every bus on this machine reads, kept in `limit.json` in the machine directory
-(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). The one limit it writes so far is
-`quiet`: `--quiet on` writes `"quiet": true`, `--quiet off` writes `"quiet": false`, and every other
-field already in the file (`sessions`, `loadPerCore`, `workers`) is kept as it was. A file with no
-`quiet`, or no file at all, reads as `false`. The window's wake filter is what reads the flag.
+(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). `--quiet on` writes
+`"quiet": true`, `--quiet off` writes `"quiet": false`; a file with no `quiet`, or no file at all, reads
+as `false`, and the window's wake filter is what reads the flag. Every write keeps the fields it was
+not given.
+
+`--sessions`, `--workers`, `--load-per-core` and `--review-model` write `sessions`, `workers`,
+`loadPerCore` and `reviewModel`, and each value that changes is a `machine.limit` event on the bus:
+who changed it, the key, the value it was and the value it became, and the time. The published
+`construct` reaches no bus, so for these four it writes nothing and names `construct-intake limit`, the
+factory's build of the same command, which takes the same flags, writes `limit.json` and logs each
+change: `owner` when run from a terminal, `miko` when run inside a window session (as
+`pnpm bus:request limit` is). The review model lives in `limit.json`; `CONSTRUCT_REVIEW_MODEL`, when set
+and not empty, overrides it.
 
 ```bash
 construct limit --quiet on
+construct-intake limit --sessions 3 --load-per-core 1.5 --review-model claude-sonnet-5-5
 ```
 
 | Option | Default | What it does |
 |---|---|---|
 | `--quiet <on\|off>` | — | Write `quiet` into `limit.json`: `true` for `on`, `false` for `off`. |
+| `--sessions <n>` | one per four cores | Live card sessions across every bus on this machine; a whole number above 0. |
+| `--workers <n>` | no cap | Bus workers; a whole number above 0. |
+| `--load-per-core <n>` | `1` (`DEFAULT_LOAD_PER_CORE`) | The load per core past which no session starts; a number above 0. |
+| `--review-model <model>` | the client's own | The model review sessions run on. |
 
-Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is missing or is
-neither `on` nor `off`, and nothing is written.
+The board shows the four under DAEMONS as the CONFIG tree: each value with how many are live or busy
+now, or where its default comes from; a default value dashed; and the last three changes from the
+`machine.limit` events, the newest first, with the earlier ones folded under `OLDER CHANGES · N`. With no `limit.json` it shows `NO limit.json · DEFAULTS`. A row edits nothing
+itself: a click puts `construct-intake limit --<key> <value>` into the board terminal's prompt, unrun.
+
+Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is neither `on` nor
+`off`, a value is not one its key takes, or no bus is wired for the four bus-logged limits, and
+nothing is written.
 
 ## pnpm owner:answer
 
-The owner's answer to one open wait, in this repository: `pnpm owner:answer <Q<N>|#<card>> "<words>"`.
-The command is thin. It says the word `answer <Q<N>|#<card>>: <words>` into the owner channel, as
-[`construct say`](#construct-say) does, writes one `window.request` of kind `owner.answer` naming the
-wait or the card, and prints the request number. bus:run answers that request on its next tick with
-`window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus
-log. The request executor, not the command, reads the bus. It chooses what to do from the kind of the
-wait and the round count of the card's pull request, never from the words:
+The owner's answer to one open wait. A wait takes the number of one of its options: `pnpm owner:answer Q<N> <option> [comment]`.
+The bus makes the move of that option, a chosen `widen` adds the paths of the question, and the comment is kept with the answer and moves nothing. Words in place of the number, or a number that is not there, are refused with the question, its options and the recommended one.
+A wait stored without a question offers two options: 1 closes it and raises a board alarm that hands it to the window, 2 keeps it open. Neither allows, merges, widens or launches anything.
+The command says the answer into the owner channel, as [`construct say`](#construct-say) does, writes one `window.request`, and prints its number. bus:run answers that request on its next tick
+with `window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus log.
 
-- Within the review round limit, it closes the wait. A `decision` or `command` wait on a card is also
-  bound to the card as a decision.
-- Past the round limit, it writes `continue-fixes PR #<N> at <head>: <words>` for the head the bus
-  observed last, bound to the card, then closes the wait. A decision in force with the same words
-  is not written twice.
-- A card with several open waits is refused with their ids; answer one by its id.
-- A card with no open wait, within its limit, moves nothing. The refusal names why (the card ended,
-  the bus already moves it, it stands stopped, or nothing of it runs) and the move that would act on
-  it.
+- A pull request past its review rounds asks a question that names the pull request and its head:
+  - accept writes `allow-merge PR #<N> at <head>` bound to the card and queues the merge task;
+  - one more round writes `continue-fixes PR #<N> at <head>` bound to the card;
+  - cut the rest into a new card, offered where the findings allow a cut, and close it hand the move to the window.
+- When the head has moved since the question, the answer is refused with the new head named, and no decision is written.
 - A request without the matching owner word in the channel is refused and moves nothing.
 
+`pnpm owner:answer '#<card>' <action> [comment]` moves a card. The action is one exact word: `launch` queues its launch,
+`takeover` hands it to the window, `stop` ends its live session and keeps its tree, and `drop`, which needs a comment
+as its reason, drops the card for good: it leaves the lanes, the backlog and the board, stays in the history, and its
+number is never given out again. A drop is refused for a card that has ended and for a card with a live session,
+which is stopped first. A sentence in place of the action is refused with the list of actions and the open waits of the card.
+
+`pnpm owner:answer decide '#<card>' "<words>"` records the owner's decision bound to the card and moves nothing; the decision ends with the card.
+`pnpm owner:answer decide --standing "<words>"` records a standing rule, which lives until another decision supersedes it.
+Words with neither a card nor `--standing` nor a term at their end (`· until <YYYY-MM-DDTHH:MMZ>`) are refused, and the refusal prints the ready command.
+An answer to a wait that names no card closes the wait and records no decision; the outcome prints the command that keeps the words as a standing rule.
+
 ```bash
-pnpm owner:answer Q336 "close it with D-524"
-pnpm owner:answer '#1743' "go on with the fixes"
+pnpm owner:answer Q336 1 "the config belongs to this card"
+pnpm owner:answer '#1743' drop "no longer needed"
+pnpm owner:answer decide '#1743' "keep the stop word in the CLI"
+pnpm owner:answer decide --standing "allow-live merge"
 ```
 
 | Option | Default | What it does |
 |---|---|---|
-| `<Q<N>\|#<card>>` | — | The wait, or the card whose one open wait is answered. |
-| `<words>` | — | The owner's words, one argument. |
+| `Q<N> <option> [comment]` | — | The wait, the number of one of its options and a comment. |
+| `#<card> <action> [comment]` | — | The card, one of `launch`, `takeover`, `stop`, `drop`, and a comment. |
+| `decide #<card> <words>` | — | The owner's decision in words, for as long as the card lives. |
+| `decide --standing <words>` | — | A standing rule of the owner, bound to no card. |
 
-Exit `0` when the word and the request are written; `2` when the target or the words are missing, and
-nothing is written.
+Exit `0` when the word and the request are written; `2` when an argument is missing, the wait is not open, the option or the action
+is not one of those listed, or a decision has no end and no `--standing`, and nothing is written.
 
 ## construct-answer
 
@@ -1199,8 +1257,8 @@ with the same codes as [`pnpm owner:answer`](#pnpm-owneranswer). The published `
 answer command and writes nothing into a bus.
 
 ```bash
-construct-answer Q336 "close it with D-524"
-construct-answer '#1743' "go on with the fixes"
+construct-answer Q336 1 "as D-524 says"
+construct-answer '#1743' launch
 ```
 
 ## Exit codes
@@ -1260,11 +1318,12 @@ The full sequence a repository runs when a release lands — report, `--apply`, 
 
 Brings the reasoning-budget discipline — the `/plan` command, the `/implement` skill, the three
 agents and the ladder script — into a repository the construct did not write, without touching a
-tracked file. It writes sixteen carriers, a commit guard and the shell parser the guard reads the command
+tracked file. It writes twenty carriers, a commit guard and the shell parser the guard reads the command
 line through, hides them and the ledger directory through
 `.git/info/exclude`, adds one entry to the untracked `.claude/settings.local.json`, and records what it
 did in `.construct/attach.json`. No `construct.json`, no
-`construct.model.json`, no discovery markers, no harness, lint or CI files. Alias: `jack-in`.
+`construct.model.json`, no discovery markers, no harness, lint or CI files, with one exception: the
+mutations workflow, for the answer `ci`. Alias: `jack-in`.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -1274,9 +1333,11 @@ did in `.construct/attach.json`. No `construct.json`, no
 | `--lanes <count>` | asked, `3` | How many parallel lanes the bus runs, a whole number from 1 up. Recorded as `lanes` in `.construct/attach.json`, never in a `construct.json`; under `--yes` without it, `3`. |
 | `--serve <command>` | none | The command that brings the repository's server up for a browser witness. Recorded as `serve.command` in `.construct/attach.json`, never in a `construct.json`. One of `--serve` and `--serve-url` without the other fails before anything is written, and so does an empty command. |
 | `--serve-url <url>` | none | The `http` or `https` URL that answers once the server is up, recorded as `serve.url`. The witness node waits for it up to the default `readyTimeoutMs` of `30000`; attach takes no timeout flag. |
+| `--mutations <ci\|off>` | asked, `off` | Whether the CI of the repository runs the mutations. `ci` writes `.github/workflows/mutations.yml`, which git sees and a person commits. Recorded as `run` under `mutations` in `.construct/attach.json`; under `--yes` without it, `off`. See [The mutations workflow](#the-mutations-workflow). |
+| `--mutation-minutes <n>` | `15` | How many minutes the mutations of a pull request may take, a whole number from 1 up, recorded as `minutes` beside it. It does not answer the question by itself. |
 | `--yes`, `-y` | `false` | Skip the confirmation. Without `--harness`, nothing is proposed and the harness is recorded as `none`. |
 | `--entry` | `false` | Print the entry protocol and exit `0`; nothing else runs, whatever other flags are given. |
-| `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve` and `--serve-url` are refused with it: the record holds them. |
+| `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve`, `--serve-url`, `--mutations` and `--mutation-minutes` are refused with it: the record holds them. |
 
 ```bash
 npx mikoshi-construct attach --harness "npm test"
@@ -1379,6 +1440,25 @@ machine bus `~/.construct/bus.db`. attach prints it as `Factory:` and records it
 Nothing is deployed when that directory already exists, or when `CONSTRUCT_BUS_DB` names the bus the
 factory runs on: the factory's place is then not attach's.
 
+### The mutations workflow
+
+For the answer `ci` attach writes `.github/workflows/mutations.yml`, the workflow `init` writes, after the
+carriers and before the settings entries. It is the one file outside the exclude block, because a workflow
+git does not see never runs: `git status` shows it, and the report says it is there for a person to
+commit. attach commits nothing. It installs with pnpm and reads the Node version from `.nvmrc`.
+
+attach writes no workflow, says why and records `off` in four cases: a file of that name is already there
+(when git tracks it, the way out it names begins with a commit of its removal);
+git tracks the path though it is not on disk (deleted, or left out by a sparse checkout); `.github` or
+`.github/workflows` is a link or a file and not a plain directory; the git index cannot be read, so
+whether git tracks the path cannot be told. On a remote that is not GitHub attach does not ask, and
+`--mutations ci` records `off` and says that the workflow runs only on GitHub Actions. When the write
+itself fails, attach removes what this run wrote, as for a collision found during the write, and refuses.
+
+An upgrade renews the workflow, tracked by git or not, only while its bytes are the recorded ones, and says
+that a person commits it; an edited or deleted one is named and left. detach removes it only while its
+bytes are the recorded ones and git does not track it.
+
 ### Upgrading the carriers
 
 `construct attach --upgrade` brings an attached repository to the installed version without a detach.
@@ -1426,16 +1506,17 @@ yourself, then run it again. A collision found during the write keeps the output
 1. The exclude block: `.git/info/exclude` gains a `# construct:begin` … `# construct:end` block
    listing `.construct/`, every path attach writes and `.claude/settings.local.json`, one per line.
    When the file does not exist, it is created with only that block and the record says so.
-2. The sixteen carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
+2. The twenty carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
    `.claude/skills/intake/SKILL.md`,
    `.claude/agents/architect.md`, `.claude/agents/harness.md`, `.claude/agents/implementer.md`,
    `scripts/construct/implement.workflow`, `scripts/construct/check-acceptance.mjs`,
-   `scripts/construct/browser-witness.mjs`, `scripts/construct/check-baseline.mjs`,
+   `scripts/construct/browser-witness.mjs`, `scripts/construct/geometry-witness.mjs`, `scripts/construct/check-baseline.mjs`,
    `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
-3. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
+3. For the answer `ci`, [the mutations workflow](#the-mutations-workflow).
+4. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
    is read again at this moment: if it no longer parses, or already carries a guard or window hook
    entry, the files of this run are rolled back and attach refuses.
-4. The record, `.construct/attach.json`.
+5. The record, `.construct/attach.json`.
 
 The carriers and the guard are written exclusively (`wx`), in the order listed above. If one of them appears between
 the collision check and the write, attach does not write over it: it removes the files this run wrote
@@ -1540,9 +1621,11 @@ lists.
 | `attachedVersion` | The CLI version that last wrote the carriers: attach, then each `--upgrade`. A record from before this field reads as unknown, and `doctor` prints it so. |
 | `attachedAt` | ISO timestamp of the run. |
 | `harness` | `{ "command": "<command>", "job": "<check name>" }`, the command passed or chosen, never a default, and `job`, the name of the CI job the chosen candidate was taken from or the one `--required-check` named (absent when neither is known); or the string `"none"` when the owner chose none or nothing was proposed. |
-| `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written. The record itself is not in it. |
+| `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written, and `.github/workflows/mutations.yml` when attach wrote it. The record itself is not in it. |
+| `mutations` | The answer about the mutations, in the shape `construct.json` gives it: `run`, `ci` or `off`, and `minutes`. `off` when attach wrote no workflow. A record without the field reads as `off`. |
 | `push` | `none` by default, or `bus` only by an explicit policy of the repository. Under `none` no bus process commits, pushes or opens a pull request in the repository: `tree-pr` leaves the tree and the report as they are. A record without the field reads as `none`. |
 | `serve` | Present only when attach was given `--serve` and `--serve-url`: `command`, `url` and `readyTimeoutMs`, always `30000`. A browser witness on a URL reads it when `construct.json` at the head declares no `serve`, and a repository with neither is refused. |
+| `visual` | Present only when the repository's owner wrote it here by hand: the visual adapter, in the shape `construct.json` gives it. It is read when `construct.json` declares none, and `--upgrade` keeps it. See [A visual-only card](#a-visual-only-card). |
 | `directories` | The directories that did not exist before and were created, parents first. `.construct/` is not in it. |
 | `excludeCreated` | Whether `.git/info/exclude` was created by this run or already existed. |
 | `ledgerCreated` | Whether `.construct/` was created by this run (`true`) or already existed (`false`). `detach` removes `.construct/` only when this is `true`; a record without the field (written before it existed) does not say, so `.construct/` stays. |
@@ -1582,7 +1665,7 @@ Before it removes anything, detach prints what goes — each daemon run director
 | a construct block in `.git/info/exclude` and no record | refuses: what the block hides cannot be told from yours. Each path in the block is printed marked `on disk` or `not on disk`. Nothing is written | `1` |
 | a record | proceeds; a record without a block makes the block removal a no-op | see below |
 
-### The four file classes
+### The five file classes
 
 With a record, detach reads the tracked set from `.git/index` and classifies every recorded file, in
 this order, taking the first class that matches:
@@ -1591,7 +1674,8 @@ this order, taking the first class that matches:
 |---|---|---|
 | adopted | the path is in the git index (you committed it with `git add -f`) | named, not removed, not counted; its directory stays |
 | already absent | the path is not on disk | named, not removed, not counted |
-| changed | the bytes on disk hash differently from the record | the whole run refuses, listing the changed paths; nothing is removed |
+| edited | the path is `.github/workflows/mutations.yml` and the bytes on disk hash differently from the record | named, not removed, not counted; the run goes on |
+| changed | the bytes of any other path hash differently from the record | the whole run refuses, listing the changed paths; nothing is removed |
 | to remove | the bytes are what attach wrote | removed |
 
 The commit guard entry and the window hook entries in `.claude/settings.local.json` are classed together
@@ -1691,8 +1775,9 @@ followed by any command that rewrites the index.
 One `- path` line per removed path, files then directories; then every adopted, already-absent and
 left-behind path with its label; then one line naming what is not counted — the record, `.construct/`
 once empty if attach created it, and the exclude block; then `Detached. Removed N paths.` where N is the number of files
-and directories actually removed. On the sixteen carriers, the guard and its parser into a repository with none of
-their directories, N is 30: twenty files, nine directories and the settings file attach created.
+and directories actually removed. On the twenty carriers and the five files under `.construct/` into a
+repository with none of their directories, 37 of them are in the repository: twenty-five files, eleven directories and
+the settings file attach created. The data directory under `~/.construct` is counted on top.
 
 Exits `0` when it removed what it could or when nothing is attached, `1` on any refusal.
 
@@ -1790,8 +1875,10 @@ when `agent` is `null` or no transcript under the projects directory carries tha
 
 ### The run ledger
 
-`.construct/runs.jsonl` is the ladder's own journal: one JSON line per `/implement` run, appended by
-step 4 of the `implement` skill. That step is an instruction in a prompt — nothing makes it happen
+`.construct/runs.jsonl` is the ladder's own journal: one JSON line per `/implement` run. Step 4 of
+the `implement` skill gives the record to [`construct-intake run-record`](#construct-run-record), and
+that command writes the line where no bus is wired; where one is, it appends a ladder run event to the
+bus and no line here. That step is an instruction in a prompt — nothing makes it happen
 and nothing notices when it does not — so the ledger is **L0** on the scale `doctor` reports: a
 record nobody is obliged to keep. Read it as a claim to be checked, never as a complete history of
 what ran. Decision 0003 records why it stops there.
@@ -1986,7 +2073,10 @@ the screen, so none of them is silently dropped.
 | `--every <seconds>` | | Redraw every `<seconds>`, re-reading each source; refused with `--json` and with `--prs -`. |
 | `--geek` | `false` | The raw sections of the earlier board in place of the screen. |
 | `--json` | `false` | The raw board as a JSON object (`user-board/1`); it does not read the bus. |
-| `--terminal <port>` | not started | Start the board terminal server on `127.0.0.1:<port>` instead of drawing the board (see below); `0` or no value lets the system choose, and the line it prints names the port taken; refused with `--json`, `--every` and `--prs`. |
+
+With no flag at all, outside a window or card session, `construct board` draws nothing in the terminal: it
+serves the live board and its owner terminal (see [The live board](#the-live-board)). Any flag above, or a
+run inside a window or card session, draws the board as described here.
 
 ```bash
 gh pr list --state all --limit 100 --json number,title,state,createdAt,closedAt,mergedAt,statusCheckRollup | npx mikoshi-construct board --prs -
@@ -2008,13 +2098,17 @@ A run the ladder finished more than 12 hours ago, a run followed by a later run 
 a closed pull request are hidden and shown by `--all`; when any row is hidden the `merged:` line ends with `   (older: --all)`, and with no merged
 pull request it reads `merged: —   (older: --all)`.
 
+Where the mutations are off, the board prints one more line above all this, `mutations are off` and what turns them
+on: the CI records no test gap in this repository. The setting is `mutations` in `construct.json`, else in
+`.construct/attach.json`, and a repository with neither reads as off. For `ci` the board prints no such line.
+
 With nothing open the board prints two lines in place of the table. The first names what was read: the
 ladder runs in `.construct/runs.jsonl` when this repository has `/implement`, and the pull requests,
 or that they were not read together with the `gh` command to run. The second says how to start one in Claude
 Code, or that this repository has no `/implement` and the board lists pull requests only.
 
 `--json` prints one object with `schemaVersion`, `format` (`user-board/1`, the format of this
-output), `summary`, `sources`, `rows` (every row, hidden ones included, as `task`, `path`, `stage`,
+output), `summary`, `mutations` (`ci` or `off`), `sources`, `rows` (every row, hidden ones included, as `task`, `path`, `stage`,
 `state`, `at`, `next`, `tone`, `stale` and `shown`) and `unknown`. `unknown` tallies what could not
 be read, as the keys `.construct/runs.jsonl` (counting 1 when absent, and 1 for each malformed line)
 and `pull requests` (counting 1 when `--prs` is missing or unreadable), and is empty when everything
@@ -2028,19 +2122,95 @@ carries only live cards — those not merged, dropped or closed — and the card
 hours. History is not on it: `pnpm board --all` writes `board-history.html` beside `bus.db` on demand,
 every card included, and prints its path.
 
-### The terminal server
+The Backlog table of the page can be sorted, searched and narrowed. A click on a heading sorts by that column,
+a second click turns the order, and a third brings back the usual order with its groups; unknown and empty
+values stay last both ways. The find field beside the stage chips matches the number, the slug and the contour,
+whatever the case. A click on a contour keeps only the cards of that contour, and a second click releases it.
+The field, the contour and the stage chip narrow together, and a folded group shows its matching cards while the
+field or the contour is on. A column that reads the same for all shown cards, two or more, moves into a line under
+the table and comes back when the cards differ. The browser keeps the view through updates and reloads.
 
-`construct board --terminal <port>` starts a local server for the owner's shell and draws no board. It listens
-on `127.0.0.1` only, and runs until you stop it with Ctrl-C. It refuses to start in a window or card
-session, and refuses with `403` any request that carries a window or card session's marks (the headers
-`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`). It admits a request only with
-`Authorization: Bearer <token>`, the token in `~/.construct-owner/board-terminal.token`, which the first
-start writes for you alone (mode `0600`) and every later start reads, setting a looser file back to
-`0600` (the directory `~/.construct-owner` keeps the mode it had); an empty token file admits nobody,
-and any other request is answered
-`401`. A shell is asked for only by an admitted `POST /shell`, so the server costs nothing until then and
-stays outside the board's own read and render loop. This build carries no terminal yet: `POST /shell`
-answers `501` with `{"shell":"absent"}` and starts nothing.
+The contour of a card is the module that owns most of the files the card touches or creates, by the module
+declarations of the repository the board runs in (`declarations/modules/`). Tests, generated files and changesets
+are not counted, and `+2` beside it counts the other modules, named when you hover over the cell. Where no
+module is declared or none owns a file of the card, the contour is the folder with the most files, and a card
+with no file left to count shows `unknown`. The card window shows the milestone in place of this contour.
+
+Beside the stage chips stands the tab Blind Spots, the name the board gives to test gaps: code that can break
+with no red test. While it is chosen, the panel shows the mutations the CI recorded in place of the cards. One row
+stands for one contour, the module of the changed file or `unknown`, with the most open first: `open` counts the
+mutations that survived the tests, `in pack` names the open card that works them off, `unchecked` counts the
+mutations no run has judged yet, and `closed` counts those a test now catches together with those whose code is
+gone. An unchecked mutation is in no other count. A click on a contour opens its records: the file and line, the
+code and its replacement, the card it came from, and the pack or, for an unchecked one, the reason it was not
+judged. The headings sort this table and its own find field searches the contour, the pack and the records you have
+opened. A test gap is not a card, so no count of the Backlog includes it. With nothing recorded the tab says
+only that: it does not mean that the tests cover everything.
+
+Where the mutations are off, the tab starts with the line `mutations are off` instead: the CI looks for no gap
+in this repository, so an empty tab says nothing about the tests. The line names what turns them on:
+`construct init --mutations ci`, which records the key `mutations` in `construct.json`, or in an attached
+repository `construct detach`, then `construct attach --mutations ci`. Records from an earlier time stay under it.
+
+The tab QUEUE beside it shows the launch lanes in place of the cards. The line over the lanes names each open
+release, how many of its cards are left, and the used launch slots. A lane shows the cards of the open releases and
+the cards that run now, in the order they start: `●` runs, `○` waits, `✕` stopped. A waiting card carries its
+reason: the card and the file it waits for, as the launch node recorded them, or the cards it depends on; hover over
+a reason to read it in full. `next after #<card>` is only its place in the lane, for a card with no recorded reason,
+and the card it names may stand among the old tails. A click on a card opens its window. The lanes with no such card
+stand in one line, `free: <lanes>`. All other cards of the lanes are folded at the bottom under
+`old tails, not in a release · N`, grouped by lane. With no open release the line over the lanes counts the cards
+they hold, every card is shown, and neither the free lanes nor the old tails have a line. What you fold or open
+yourself stays that way. The cards at the state `queue` have no chip of their own: they stand under `all`, and the
+find field reaches them there.
+
+### The live board
+
+`construct board` with no flag serves the live board — the `board.html` beside `bus.db` and its
+`board-*.js` files — and the owner terminal from one local server on `127.0.0.1`, on a port the system
+chooses, prints the address and opens it in your browser (`open` on macOS, `xdg-open` on Linux; on another
+system open it yourself): `http://127.0.0.1:<port>/board.html?token=<token>`. The address
+carries the token, so keep it to yourself; the page reads it once and takes it out of the address bar. When
+a live board already answers to your token on the port recorded in
+`~/.construct-owner/board-terminal.port`, it asks that server for its version. A server of the same or a newer
+version stays, and its board is opened; an older one is stopped, its terminals end with it, and this version
+starts in its place on its own port. A server too old to name its version cannot be stopped this way: the new
+one takes its place in the port file, and the old one runs until you stop it. The server runs until you stop
+it with Ctrl-C or until a newer version takes over, which ends it with exit 0. The factory's keep-alive runs the same server from the installed
+package, with the way to the bus that a drop needs (`dist/scripts/cli/board-server-root.js`), as a daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
+exit, and a minute after an exit 0, which means a live board already answers, so it takes over once that board stops; the daemon never opens a browser, and its output goes nowhere, so its address and token are written to no log.
+
+The server refuses with `403` any request that carries a window or card session's marks (the headers
+`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`), and does not start in a window
+or card session at all. It admits a request only with `Authorization: Bearer <token>`, the token in
+`~/.construct-owner/board-terminal.token`, which the first start writes for you alone (mode `0600`) and
+every later start reads, setting a looser file back to `0600` (the directory `~/.construct-owner` keeps the
+mode it had); an empty token file admits nobody, and any other request is answered `401`. The page, its
+`board-*.js` files and the xterm assets (the xterm script and stylesheet, its fit addon and the two Martian Mono
+fonts of the terminal) are served only same-origin (`Host` exactly `127.0.0.1:<port>`) and
+only with the token in the address or the cookie that address sets.
+
+`board.html` on disk never carries the token, so a window or card session that reads it learns nothing it
+could use. Opened from disk, its terminal shows **open the live board** in place of `«+»`, and a click on it
+names `construct board`. On the live page `«+»` opens a terminal tab: an admitted `POST /shell` opens your
+default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
+is answered `501` and the page names the install line. On macOS and Linux it is a login shell (`-l`), so it reads
+your profile files; unless `NO_COLOR` is set, it gets `CLICOLOR=1` and `COLORTERM=truecolor`, each only where you
+have not set it. The terminal wears the colours of the board and the Martian Mono font, which the server itself
+serves; when the font does not load, the terminal opens in the monospace font of the board.
+
+The dialog of a card that has not ended carries a drop control with a required reason, shown only on a live page
+that holds the token. It names the open cards that depend on this one; they do not stop the drop. The control
+posts to `POST /drop`, behind the same checks as `POST /shell`, which writes the same word and request as
+`construct-answer '#<card>' drop "<reason>"` to the bus the page shows and waits up to 15 seconds for the bus.
+The dialog then shows the answer: dropped, not answered yet, or refused with the reason. Only the board the
+factory keeps up can drop a card: a server you start with `construct board` answers `501`, writes nothing, and
+the dialog says so.
+
+With more than one live bus on the machine the header line shows `[v]`. A click turns it into `[^]` and opens a
+tree of the buses under it: `●` marks the one this tab shows, `○` the others, each with its open owner waits,
+grey at 0 and red above it. A click on a row, or the arrows and Enter, switches the tab to that bus; Esc
+folds the tree.
 
 ## construct graph
 
@@ -2197,7 +2367,7 @@ It runs no model and no `gh`.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--draft <file\|->` | — | The sliced cards, `{ "cards": [ … ] }`, from a file or stdin. Required. |
+| `--draft <file\|->` | — | The sliced cards and the choices they rest on, `{ "choices": [ … ], "choicesChecked": "…", "cards": [ … ] }`, from a file or stdin. Required. |
 | `--taken <file\|->` | — | The pull request and issue numbers already taken, separated by whitespace, from a file or stdin. Required. |
 | `--parking <dir>` | `~/.construct/parking` | Where the cards are written, outside the repository. |
 | `--dir <dir>` | `.` | The repository the `touches`, `creates` and witness checks read. Never written. |
@@ -2218,7 +2388,25 @@ exist; an entry is `<path>` or `<path> (<kind>)`, the kind `ghosts` or `plain`, 
 for a new file under `scripts/ladder/` in place of a row in `architecture/ghosts-files.md`; an entry
 of any other form is refused, and `--admit` marks it `unclear:`), `number` and `unclear` (a list of `{ "field", "reason" }`). `depends` and `blocks` name
 another card of the draft by its `name` or an existing card as `#<id>`; a card another one depends on
-gets the matching `blocks` entry.
+gets the matching `blocks` entry. A card of size `L` also needs `whole`, the reason it cannot be cut,
+written into the card as its `whole:` line; without it the draft is refused, and so are an `--admit` of an
+`L` card whose text has no `whole:` line and an `--amend` of one that edits more than its priority. An
+amend of the priority alone changes neither size nor text and is not checked for it.
+
+**Choices are declared.** A draft carries `choices`, the list of every choice it makes, each
+`{ "question", "options", "answer", "by" }`: the question, at least two options, the answer and who gave
+it. `answer` and `by` come together, and both are left out while the choice is open. The field is
+required, and an empty list needs `choicesChecked`, a sentence saying what was checked, such as
+`"read the module boundaries; no new import between modules"`. A draft with no `choices`, or with an
+empty list and no such sentence, is refused. The limit: intake cannot prove that a declared empty list is
+true. It holds what the draft names as open, and a choice the draft states as a fact passes.
+
+**An open choice is asked once.** A choice with no `answer`, and any `unclear` field of any card, holds
+the whole draft: nothing is admitted, no file is written, and the exit is `3`. The command prints every
+open choice with its options, and a bus-wired run opens one owner wait that lists them all; the same
+draft run again names the same wait. Write each answer into the draft — `answer` and `by` on the choice,
+the settled value in place of the unclear field — and run the command again. `--dry-run` prints the open
+choices with the same exit and opens no wait.
 
 **Witness fields and runs.** Beside text, `witnesses` takes a list of fields, and a draft holds either
 fields or text in one card, never both. The card then carries each list as one line of JSON, with no
@@ -2237,7 +2425,7 @@ line works as before. A field takes these keys and no other:
 | `proves` | What the witness proves, in words. |
 
 `runs`, optional, lists what the card runs: test paths, trailing `/**` globs, and `layer:<id>` entries,
-each naming a layer of `scripts/core/layer-map.json` and standing for the tests of that layer. A card
+each naming a layer of `scripts/core/quality/layer-map.json` and standing for the tests of that layer. A card
 with no `runs` field runs the tests of the layers of its touches. The older `Runs: <path>, <path>` line
 is read the same way. A `touches` entry that `runs` also names does not count towards launch overlap
 between two cards, and a changed test that `runs` covers is not outside the card. An entry that is no
@@ -2249,9 +2437,9 @@ malformed field.
 with both paths from the repository root: the importing file and the file it imports. It is a draft
 field only and is not written into the parking card. Intake maps each import to its boundary row with the
 module ownership of `contract/factory.json` that the ratchet's boundary report uses, and every row whose
-count after the added imports exceeds its count in `contract/ratchet.json` becomes an `unclear:` line
-on `touches` naming the row, its count now and after, and the from and to files, so the card stays
-`who: window` until a person re-places it. A row a new pair of modules opens counts from zero. A
+count after the added imports exceeds its count in `contract/ratchet.json` becomes an unclear field
+on `touches` naming the row, its count now and after, and the from and to files, so the draft is held
+until a person re-places the change. A row a new pair of modules opens counts from zero. A
 repository with no `contract/ratchet.json` or `contract/factory.json` measures nothing; an entry that is
 not `{ from, to }` refuses the draft.
 
@@ -2259,10 +2447,29 @@ A later admission or `--amend` admits a changed field with no decision in four c
 a name the old `test` matches or gains a name where it had none, a named test moves to another file, the
 run gains or loses a `!` with the opposite expectation, or `base` goes from `pass` to `fail`. Any other
 change that leaves no field stating the old result is held as an owner wait: a changed `head`, a `base`
-that goes from `fail` to `pass`, a `test` the old one does not match, a removed field. The wait names the
-witness by card and id, and the decision that lifts it says `разрешить понижение свидетеля #N W1`;
-`#N W11` or another card's `W1` lifts nothing. On a card with fields, `--witness` takes
+that goes from `fail` to `pass`, a `test` the old one does not match, a removed field. Each weakened witness is a wait of its own, `W<event>` or `W<event>.<n>`
+when several are asked, answered by the number of an option: allow the weaker witness or keep the old one. Words allow nothing, and intake asks no witness again while its answer is in force.
+A decision that says `разрешить понижение свидетеля #N W1` lifts it too; `#N W11` or another card's `W1` lifts nothing. On a card with fields, `--witness` takes
 `<id>=<the witness field as JSON>`.
+
+**Red on the base is run.** Before a bus-wired run such as `pnpm intake` records a card, every witness
+field whose `base` is `fail` or `exit:N` runs on a throwaway tree of `origin/main` of the repository
+`--dir` names, in the environment of the witness node: `CI=true`, no colour, and no mark of the window or agent session that started the
+intake. A draft, `--admit` and an `--amend` that changes the command or the `base` of a witness go the
+same way; a witness the card was already admitted with is not run again. A witness that exits `0` there
+refuses the admission, and the refusal names the witness and the fix: declare it `base: pass`, or name
+another test. A witness whose test file or test name is not on the base is red by absence and does not
+run; in a test file that computes titles, such as one with `it.each`, a name not written there is run, as is a
+`-t` pattern with regular expression operators in the witness's own `run`, and is red by absence once its filter selects no test. A missing `origin/main`, a failed install, a missing command, a filter that matches no test the
+base holds, or a run past 20 minutes is no verdict: the refusal says so. Every refusal admits nothing. `--dry-run`, a card
+held for confirmation, and a text `Witnesses:` list run nothing.
+
+**A path closed to sessions is refused.** At the same place a bus-wired run refuses a card with
+`who: shift` whose `touches` or `creates` reach a path the client lets no card session write, such as
+`.claude/skills/**` or `node_modules/**`; a glob that covers such a path reaches it too. A draft, `--admit`, `--amend` and
+the window's `bus:request amend` go the same way, and nothing is admitted. The refusal names the paths and
+the fix: take them out, or give the card to the window with `who: window`. A card with `who: window` is not
+refused, and neither is a path under `.claude/hooks`, which the owner patch flow carries.
 
 **Numbers.** Card numbers are shared with pull requests and issues, so the cards take the next numbers
 after every number taken in the parking directory and in `--taken`. Without `--taken` the command
@@ -2284,7 +2491,7 @@ already touches a test. A row applies only in a repository that keeps the file t
 `tests/`), and a companion is added only where it exists. These corrections need no confirmation. A path with no single
 candidate, a `#<id>` that is neither parked, done nor merged, and a witness with no backticked command, a
 command that is not on `PATH`, or a command `bash -n -c` rejects (the line names the witness and the
-shell's message) are marked `unclear:` and kept. A kind outside the grammar is still
+shell's message) are unclear fields, and they hold the draft as an open choice does. A kind outside the grammar is still
 refused.
 
 **Corrected is confirmed.** When any card carries a correction, nothing is parked by default: the
@@ -2298,7 +2505,7 @@ corrections in advance: the cards are parked at once. When a caller wires a bus 
 corrections it accepted — and `bodySha`, the digest of the card's `touches` line and its text below its
 header, the task and its witnesses. The bus is the record: closed and merged cards, numbers,
 admissions and amendments are read from it alone, and intake reads no journal file. The published CLI
-has no bus and records nothing beyond the parked file. A bus-wired run writes no parking file and lays no lane directory: the card's text travels in its `card.admitted` alone, the bus lays its lane, and `pnpm intake --export` below is how that text reaches a file. A confirmed card keeps the `who` of the draft, unless it is held for the window by an `unclear:` line or by the split signal below.
+has no bus and records nothing beyond the parked file. A bus-wired run writes no parking file and lays no lane directory: the card's text travels in its `card.admitted` alone, the bus lays its lane, and `pnpm intake --export` below is how that text reaches a file. A confirmed card keeps the `who` of the draft, unless it is held for the window by the split signal below.
 
 **Too big to take whole.** Before a card is parked, intake counts four signals of complexity from its
 `touches` and its `unclear:` lines: more than 6 `touches` entries or more than 2 areas (mechanism,
@@ -2349,8 +2556,11 @@ then. `--dry-run` prints the card it would admit. A first admission whose `depen
 is parked, done or known to the bus, and is not merged, is not admitted: before any confirmation is
 asked, the file stays as it is, a bus-wired run appends a `card.waiting` naming those
 cards, and the exit is `3`; `--dry-run` reports the same wait with the same exit and writes nothing; run
-`--admit` again once they merge. A `depends` on a card that is neither parked, known to the bus, done nor
-merged does not wait: the card is admitted with an `unclear:` mark. An amend of an admitted card never waits.
+`--admit` again once they merge. A first admission of a card with an `unclear:` line, or with a field the
+check cannot settle, such as a `depends` on a card that is neither parked, known to the bus, done nor
+merged, is not admitted either: the open points are printed, a bus-wired run opens one owner wait for all
+of them, and the exit is `3`, also under `--dry-run`, which opens no wait. An amend of an admitted card
+waits for neither.
 
 **Moving a parked card.** `construct intake --move <#N> --to <dir>` moves a parked card between the
 parking root and its direct subdirectories (`--parking` names the root; `--to` is a subdirectory of it,
@@ -2416,13 +2626,14 @@ repeatable), `--owner-words <text>`, appended verbatim as `Owner, verbatim: "<te
 `--depends +#<N>,-#<N>`. The bus runs the checks of `--admit`, recomputes `risk:` and `runs:`, keeps the
 card in its lane and then runs the lane check; no file is written, and `--export` stays a read. A
 correction the checks would make waits for `--auto-confirm`; a refused edit or a witness downgrade
-admits nothing and is answered with `request.refused` and its reason.
+admits nothing and is answered with `request.refused` and its reason. A changed witness that is red on the
+base runs there first, as in `pnpm intake`, for at most 2 minutes; past that the refusal names
+`pnpm intake --amend`, which has 20.
 
-**Unclear is written down.** A missing `contour` becomes `ladder` and a missing `decision` of an
-`implement` card becomes `owner`, and each default is written into the card as an `unclear:` line under
-the witnesses, beside every entry of the draft's own `unclear` list. A card with any `unclear:` line is
-written with `who: window`, so the shift does not take it until a person settles it. A missing field
-with no default refuses the draft.
+**Unclear is not admitted.** A missing `contour` becomes `ladder` and a missing `decision` of an
+`implement` card becomes `owner`, and each default is an unclear field beside every entry of the draft's
+own `unclear` list. Any of them holds the draft as an open choice does, until the field is written in the
+draft. A missing field with no default refuses the draft.
 
 **Read back at the start.** `pnpm task:start <branch> --card "<card>" [--parking <dir>]` reads the
 card's `touches` from `<dir>/<id>.md`, `~/.construct/parking` by default, into the `CONTRACT` of the
@@ -2435,12 +2646,52 @@ the move still holds; a card none of whose admissions carries a `bodySha` is not
 `"schema":2`; the one `ghosts:launch` writes carries no `schema` and stays version 1.
 
 One refused card refuses the whole draft and nothing is written. Exit `0` when the cards were written
-or printed, `1` when the draft was refused, `2` when corrections wait for a person's confirmation.
+or printed, `1` when the draft was refused, `2` when corrections wait for a person's confirmation, `3`
+when open choices wait for an answer.
+
+### A visual-only card
+
+A repository that declares a `visual` adapter in `construct.json`, or in `.construct/attach.json` when it is attached,
+says which of its changes change only how it looks:
+
+```json
+{
+  "manifestVersion": 6,
+  "visual": {
+    "name": "my-site",
+    "styles": ["styles/**"],
+    "markup": ["templates/**/*.html"],
+    "logic": ["\\{\\{", "\\bif=", "\\bon[a-z]+="]
+  }
+}
+```
+
+When every path a drafted card touches or creates is inside the adapter, tests, the changeset and generated files
+aside, and one of its witnesses runs `geometry-witness.mjs`, intake adds one derived line to its body, starting with
+`visual:`. The line names the local gate, the repository's style lint and the affected tests, and the geometry witness.
+The full quality stays in CI, and the contour stays `cheap` or `ladder`. A card without that witness gets no
+line. `--admit` writes no such line into a body that lacks it.
+
+No code reads the line back, so one written by hand changes nothing. The review node judges the recorded diff again, with the adapter the base
+declares, so a change cannot widen its own. The review reads the before and after shots and the diff, and runs nothing,
+only when all of these hold; otherwise it is the ordinary one:
+
+- every changed path is inside the adapter, and no changed line of markup matches a `logic` pattern;
+- the changed lines of every such path can be read: a binary file, a symlink or a mode change cannot;
+- the witness node recorded green on that head for a card with a geometry witness;
+- the newest run under `.construct/browser` in the card's tree holds whole before and after pairs, taken at that head
+  after the last edit of the changed files.
+
+So run the geometry witness after the last edit, in the card's tree, with its default folder for shots. The shots never
+enter the diff: the pull request names their folder, and the review records the folder it read in `depth_why`. The
+verdict, required CI and the merge are those of any other card.
+
+A pattern is matched against one line at a time, so list a pattern for each way an expression can begin, continue or end.
 
 ## construct-intake
 
 A bin of its own beside `construct`: `construct intake` with its card events wired to the repository's
-bus, `dist/scripts/intake/intake.js`. It takes the same flags, writes the same parking cards, and records
+bus, `dist/scripts/cli/intake-root.js`. It takes the same flags, writes the same parking cards, and records
 every admit, slice and move on the bus `construct-factory` runs over (`~/.construct/<repo-id>/`, or
 the one `CONSTRUCT_BUS_DB` names), so the factory can launch the card.
 
@@ -2455,10 +2706,47 @@ exits `1`. `--dry-run` is refused the same way, for `--draft` and for `--admit`:
 preview of the write and numbers against the same cards, which it cannot read without the bus. From the checkout of mikoshi-construct itself the same command is
 `pnpm intake`.
 
+## construct-mutations
+
+A bin of its own beside `construct`, `dist/scripts/cli/mutations-root.js`, for the CI of your
+repository. It changes your code one small mutation at a time, runs the tests that load the changed
+file, and records each mutation no test noticed.
+
+```bash
+construct-mutations pr --out <directory> [--minutes <n>]
+construct-mutations night --out <directory> [--range <first-last>]
+```
+
+The project is the root of the git repository the command is started in. Vitest and TypeScript are
+loaded from that project, so both must be installed there.
+
+- **`pr`** judges the lines a pull request changes. It compares the checked-out merge commit with its
+  first parent, so check out the merge commit GitHub makes for the pull request with a depth of at least
+  2. It writes `mutation-survivors.json`; upload it as the artifact `mutation-survivors`.
+- **`night`** runs on the default branch and finishes what the pull requests left unchecked. It reads the
+  `mutation-survivors` artifacts of the merged pull requests and the `mutations-night` artifact of the
+  night before with `gh`, which needs a token that reads actions and pull requests, and the full git
+  history for `--range`. It writes `mutations-night.json`; upload it as the artifact `mutations-night`.
+
+| Flag | Meaning |
+|---|---|
+| `--out <directory>` | Where the file is written. Required; made when it does not exist. |
+| `--minutes <n>` | `pr` only: how long the run may take, a whole number from 1 up, 15 by default. A mutation that did not fit is recorded as unchecked. |
+| `--range <first-last>` | `night` only: merged pull requests whose mutations are generated again and judged, such as `12-40`. |
+
+The process that runs your tests does not get the token `gh` reads: `GH_TOKEN`, `GITHUB_TOKEN` and their
+enterprise forms are removed from its environment.
+
+Exit `0` when the run ended and wrote its file, also when mutations survived; `1` when it could not
+finish, such as a checkout that is no merge commit or a `gh` that did not answer, and then no file is
+written; `2` when an argument is not one of the forms above, the directory is in no git repository, or
+Vitest or TypeScript is missing in the project, with one line that names it. From the checkout of
+mikoshi-construct itself the same command is `pnpm mutations`.
+
 ## construct-factory
 
 A bin of its own beside `construct`, not a subcommand: the CLI starts no process, and this command
-is the factory's entry, `dist/scripts/supervisor/start.js`. Run it in the root of your repository.
+is the factory's entry, `dist/scripts/supervisor/start-root.js`. Run it in the root of your repository.
 
 ```bash
 construct-factory
@@ -2479,13 +2767,38 @@ Then it installs the keep-alive. On macOS that is a launchd agent,
 `dev.mikoshi.factory.<repository>-<hash>.plist` in the `Library/LaunchAgents` of your home, loaded into your login
 session with `launchctl bootstrap`: it runs the factory starter in your repository with the `PATH`
 of the shell you ran the command from and `CONSTRUCT_BUS_DB` set to the bus it started on, at login and within 20 s of the starter exiting. An agent
-already installed with the same content and loaded is left as it is. Elsewhere no agent is installed,
+already installed with the same content and loaded is left as it is; otherwise the command enables the
+agent, also one you disabled with `launchctl disable`, unloads a loaded one, loads it, and prints in one
+line which of these it did. Elsewhere no agent is installed,
 and after a restart of the machine you run `construct-factory` again. In the checkout of
 mikoshi-construct itself no agent is installed: its keep-alive is the agent
 `scripts/supervisor/launchd/dev.mikoshi.bus.plist`, which its owner installs by hand. From that checkout
 the same command is `pnpm factory:start`, and it starts each process as `pnpm --silent <script>`.
 
 To remove the agent: `launchctl bootout gui/$(id -u)/<label>` and delete its file.
+
+### The GitHub account
+
+By default the factory writes to GitHub under the active `gh` account, and follows `gh auth switch`.
+Choose an account to keep it on one, whichever is active:
+
+```bash
+construct-factory --gh-account <login>
+construct-factory --gh-account none
+```
+
+The choice is recorded as `CONSTRUCT_GH_ACCOUNT` in the keep-alive agent of the repository you run it
+in, and the agent is reloaded, so a running factory restarts on it; a factory that was not started
+stays stopped. In the checkout of mikoshi-construct the agent is the one its owner installs: install it
+before choosing an account, and `pnpm bus:agent --apply` keeps the choice. `none` clears it. An account
+an earlier version recorded by itself counts as chosen until you clear it. Where no launchd exists
+nothing is recorded: start the factory with `CONSTRUCT_GH_ACCOUNT` in its environment.
+
+Every `gh` call the factory makes itself then carries the token `gh` holds for that account, and so do
+the launch, answer, review and ladder sessions it starts. Resumed card sessions and the `git` pushes of
+the nodes do not: they still follow the active account. When `gh` holds no token of the chosen account,
+the call fails with `gh holds no token of <login>; gh auth login as <login>` and is not made under
+another account. A write GitHub answers with 404 names the account it ran under and this flag.
 
 ### Modes
 
@@ -2495,7 +2808,7 @@ next tick.
 
 ```bash
 construct-factory --mode window
-construct-factory --mode ghost-protocol [--hours <n>]
+construct-factory --mode ghost-protocol [--hours <n>] [--scope merge|merge+decisions]
 construct-factory --live <worker>
 construct-factory --shadow <worker>
 ```
@@ -2506,11 +2819,16 @@ construct-factory --shadow <worker>
 - **GHOST PROTOCOL**. Every worker is switched on, and the merge worker merges under the owner's
   window shard. The switch needs an unused owner word carrying the shard's term,
   `ghost-protocol <n>h` (`6h` without `--hours`), written with [`construct say`](#construct-say). It
-  uses that word, records a window shard of scope `merge` until the term ends, and switches; when
+  uses that word, records a window shard of scope `merge+decisions` until the term ends, and switches; when
   `bus/workers.json` cannot be written it revokes that shard and leaves the word unused. Without
   the word it switches nothing, exits `1` and prints the ready command,
   `construct say "ghost-protocol 6h" && construct-factory --mode ghost-protocol`. At the end of
   the term the supervisor switches the factory back to WINDOW on its next tick, with no command.
+
+  With `--scope merge` the shard covers merges only, and the owner word names that scope:
+  `construct say "ghost-protocol 6h merge" && construct-factory --mode ghost-protocol --scope merge`.
+  Neither word opens the other's shard: the one said for the other scope is refused and stays unused.
+  `--scope merge+decisions` is the same as no `--scope`.
 
 The mode is read from the workers switched on, not stored beside them: a set that matches neither
 mode, after switching one worker on or off by hand, is no mode. In both modes the launch worker
@@ -2520,8 +2838,8 @@ A worker's queue goes live the same way: `--live <worker>` needs an unused owner
 `allow-live <worker>` from `construct say`, and `--shadow <worker>` returns it to shadow without one.
 
 Exit `0` when the factory was started or was already running and the keep-alive is in place or does
-not apply, or when the mode or queue was switched; `1` when a process did not start, `launchctl`
-refused the agent, a switch found no unused owner word, or `bus/workers.json` could not be read or
+not apply, or when the mode or queue was switched or the GitHub account recorded; `1` when a process
+did not start, `launchctl` refused the agent, there was no keep-alive to record the account in, a switch found no unused owner word, or `bus/workers.json` could not be read or
 written, naming which; `2` when an argument is not
 one of the forms above.
 

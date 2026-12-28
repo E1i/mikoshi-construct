@@ -1,49 +1,48 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Lease } from './bus-fake.js'
+import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { importJournal } from '../../intake/import.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { mergedCards, all as pullRequests } from '../../core/pr/pr-readings.js'
+import * as legacy from '../../intake/import.js'
+import { intakeWritesOf } from '../../intake/intake-repository.js'
+import { windowGateRule } from '../../nodes/answer/answer-prompts.js'
+import { AnswerWithdrawn, claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
 import { gitCardDiff } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { AMEND_KEEPS_CHANGES, earlierVerdict, REVIEW_RULES_VERSION } from '../../nodes/review/review-executor.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { reviewPrompt } from '../../nodes/review/reviewer.js'
-import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
-import { changesRoundsOf } from '../../policy/round-limit-decision.js'
+import { reviewPrompt } from '../../nodes/review/review-prompt.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { answerParts, busProjections, candidateRules, cardTransitions, witnessParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
-import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
-import { benchNetWatch } from './net-watch-bench.js'
-import { detectReview } from './review-detection.js'
+import { asking } from '../nodes/question-report.js'
+import { answerCandidatesOf, answerExecutorOf } from './answer-detection.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
+import { cardBody, sha } from './github-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { mergeCandidatesOf } from './merge-detection.js'
+import { AMEND_KEEPS_CHANGES, earlierVerdictOf, REVIEW_NODE_WIRING, REVIEW_RULES_VERSION } from './review-detection.js'
+import { changesRoundsOf } from './rules-on.js'
+import { witnessCandidatesOf } from './witness-detection.js'
+
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const REVIEW = { rejection: Rejection, ...REVIEW_NODE_WIRING, cards: cardTransitionsOnTheFake() }
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
+const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const OWNER_QUESTION = 'may the card also touch .claude/settings.json?'
@@ -68,20 +67,22 @@ function scratch(prefix: string): string {
   return root
 }
 
-function reviewBus(): { db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, tick: () => void } {
-  const db = openBus(path.join(scratch('bus-reviewloop-'), 'bus.db'))
-  const gitHub = new FakeGitHub()
-  const clock = new Clock()
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
-  let first = true
-  const tick = (): void => {
-    if (!first)
-      clock.advance(TICK_MS)
-    first = false
-    busTick.run()
-    detectReview({ db, gitHub, clock })
-  }
-  return { db, gitHub, clock, tick }
+type ReviewBench = Pick<MergeBench, 'db' | 'gitHub' | 'clock' | 'tick'>
+
+function reviewBus(): ReviewBench {
+  const bench = liveBench()
+  roots.push(path.dirname(bench.busPath))
+  return bench
+}
+
+function importJournal(db: DatabaseSync, journal: string): void {
+  legacy.importJournal(intakeWritesOf(db, IMPORT_BUS), journal)
+}
+
+function memoryBus(): DatabaseSync {
+  const db = openBus(':memory:')
+  registerFakeQueueFunctions(Rejection, db, mergedCards)
+  return db
 }
 
 function intakeLine(cardId: number, bodySha: string): string {
@@ -92,8 +93,8 @@ function leaseOf(pr: number, head: string, taskKeyText: string): Lease {
   return { taskKey: taskKeyText, queue: 'review', cardId: pr + 100, pr, head, leaseGen: 1, actor: 'worker:review:worker-1' }
 }
 
-function reviewWorker(db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, pr: number, review: () => { verdict: 'changes' | 'pass', findings: string[] }): ReviewWorker {
-  return new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+function reviewWorker({ db, gitHub, clock }: ReviewBench, pr: number, review: () => { verdict: 'changes' | 'pass', findings: string[] }): ReviewWorkerOnFakeStore {
+  return new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
     gitHub.pulls.get(pr)!.review = status.state
   }, reviewer: async () => ({ ...review(), session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
 }
@@ -131,7 +132,7 @@ function questionUnderShard(made: ReturnType<typeof mergeBench>, answerer: Answe
   const stop = Number((made.db.prepare(`SELECT max(id) AS id FROM events WHERE type = ?`).get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: 905, stop })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), dirty, shardDecider: () => ({ answer: 'finish inside the touches' }) })
+  const executor = answerExecutorOf({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), dirty, shardDecider: () => ({ answer: 'finish inside the touches' }) })
   return async () => executor.answer(leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!)
 }
 
@@ -144,8 +145,8 @@ describe('the review loop', () => {
     appendEvent(db, { ts: NOW, type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: 1150, pr: 1050, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:${first}:1`, payload: { head: sha('a'), verdict: 'changes', reviewer_session: 'reviewer-1', findings: [finding] }, legacy: false })
 
     const lease = leaseOf(1050, sha('a'), again)
-    expect(earlierVerdict(db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
-    expect(earlierVerdict(db, leaseOf(1050, sha('a'), first))).toBeNull()
+    expect(earlierVerdictOf(db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
+    expect(earlierVerdictOf(db, leaseOf(1050, sha('a'), first))).toBeNull()
     const prompt = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'a re-review', since: sha('a'), reviewed: sha('a'), findings: [finding] }, '/tree', '/verdict.json')
     expect(prompt).toContain('Report no new finding against the code')
     expect(prompt).toContain(`Earlier finding: ${finding}`)
@@ -164,7 +165,7 @@ describe('the review loop', () => {
     made.tick()
 
     expect(answerTasksOf(made.db, 1160)).toEqual([{ task_key: leased.taskKey, state: 'leased' }])
-    expect(answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).filter(task => task.cardId === 1160)).toEqual([])
+    expect(answerCandidatesOf(made.db, made.clock.now().toISOString()).filter(task => task.cardId === 1160)).toEqual([])
     made.close()
   })
 
@@ -191,6 +192,7 @@ describe('the review loop', () => {
       available: () => true,
       remoteHead: () => sha('a'),
       newSession: () => 'card-session-1',
+      now: Date.now,
       publish: () => {},
       held: () => false,
       spawn: async () => {
@@ -206,7 +208,7 @@ describe('the review loop', () => {
   it('a card on review when the cycle changes finishes without intervention', async () => {
     const { db, gitHub, clock, tick } = reviewBus()
     const verdicts: ('changes' | 'pass')[] = ['changes', 'pass']
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(931)!.review = status.state
     }, reviewer: async () => ({ verdict: verdicts.shift()!, findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
     gitHub.open({ number: 931, body: cardBody(931) })
@@ -222,8 +224,9 @@ describe('the review loop', () => {
   })
 
   it('a pass on the same head under the same pull request and card bodies keeps the changes verdict', async () => {
-    const { db, gitHub, clock, tick } = reviewBus()
-    const worker = reviewWorker(db, gitHub, clock, 931, () => ({ verdict: 'pass', findings: [] }))
+    const bench = reviewBus()
+    const { db, gitHub, tick } = bench
+    const worker = reviewWorker(bench, 931, () => ({ verdict: 'pass', findings: [] }))
     gitHub.open({ number: 931, body: cardBody(931) })
     tick()
     earlierRound(db, queuedReviewKey(db), 0, 'changes', ['a finding'])
@@ -234,9 +237,10 @@ describe('the review loop', () => {
   })
 
   it('a finding closed on a head is not reopened on that same head', async () => {
-    const { db, gitHub, clock, tick } = reviewBus()
+    const bench = reviewBus()
+    const { db, gitHub, tick } = bench
     const reviews = [{ verdict: 'changes' as const, findings: ['closed earlier'] }, { verdict: 'changes' as const, findings: ['closed earlier', 'still open'] }]
-    const worker = reviewWorker(db, gitHub, clock, 931, () => reviews.shift()!)
+    const worker = reviewWorker(bench, 931, () => reviews.shift()!)
     gitHub.open({ number: 931, body: cardBody(931) })
     tick()
     const other = taskKey({ queue: 'review', cardId: 1031, pr: 931, head: sha('a'), input: { prBody: prBodySha(cardBody(931)), cardBody: 'eeee5555' } })
@@ -285,6 +289,7 @@ describe('the review loop', () => {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
       ciLog: (_card, head) => {
         logsRead.push(head)
@@ -292,7 +297,7 @@ describe('the review loop', () => {
       },
     })
     const cardTrees: CardTreeTools = { home: worktree, exists: existsSync, branchOf: () => `feat/card-${cardId}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
+    const executor = answerExecutorOf({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${cardId}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${cardId}`, base: sha('1') }, legacy: false })
     made.gitHub.open({ number: pr, required: 'failure', failed: ['vitest 4/4'], ...review })
     const answer = async (): Promise<AnswerOutcome> => {
@@ -340,23 +345,23 @@ describe('the review loop', () => {
     made.tick()
     made.tick()
 
-    expect(changesRoundsOf(made.db, 1062)).toBe(0)
+    expect(changesRoundsOf(made.db, RULE_READS, 1062)).toBe(0)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
-    expect(mergeCandidates(made.db, made.clock.now().toISOString(), candidateRules()).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
+    expect(mergeCandidatesOf(made.db, made.clock.now().toISOString()).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
     made.close()
   })
 
   it('a card with no PR gets a witness task on main', () => {
-    const db = openBus(':memory:')
+    const db = memoryBus()
     const text = parkingFileText({ card: '#1170 done-on-main [implement/netwatch/S/cheap/auto] · depends — · blocks —', branch: 'feat/done-on-main', touches: ['done.txt'], continue: 'stop', who: 'shift', body: 'Write done.txt.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main' })
     appendEvent(db, { ts: NOW, type: 'main.advanced', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'main.advanced:m', payload: { sha: sha('d'), touches_mechanics: false }, legacy: false })
     appendEvent(db, { ts: NOW, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: 1170, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1170`, payload: { card: '#1170', lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
     reduce(db, 'pending', busProjections())
-    expect(witnessCandidates(db, NOW, witnessParts()).filter(task => task.cardId === 1170)).toEqual([])
+    expect(witnessCandidatesOf(db, NOW).filter(task => task.cardId === 1170)).toEqual([])
 
     appendEvent(db, { ts: NOW, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1170, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1170`, payload: { session: 's', worktree: '/tree', branch: 'feat/done-on-main', base: sha('1') }, legacy: false })
     reduce(db, 'pending', busProjections())
-    expect(witnessCandidates(db, NOW, witnessParts()).filter(task => task.cardId === 1170)).toMatchObject([{ queue: 'witness', cardId: 1170, head: sha('d') }])
+    expect(witnessCandidatesOf(db, NOW).filter(task => task.cardId === 1170)).toMatchObject([{ queue: 'witness', cardId: 1170, head: sha('d') }])
     db.close()
   })
 
@@ -365,7 +370,7 @@ describe('the review loop', () => {
     const requests: AnswerRequest[] = []
     const asked = questionUnderShard(made, async (request) => {
       requests.push(request)
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: requests.length === 1 ? OWNER_QUESTION : null }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: requests.length === 1 ? asking(OWNER_QUESTION, { kind: 'claude-config' }) : null }
     }, () => false)
 
     expect(await asked()).toMatchObject({ kind: 'decided' })
@@ -379,7 +384,7 @@ describe('the review loop', () => {
   it('a question asked again after a shard decision holds for the window', async () => {
     const made = mergeBench()
     const again = 'may the card also touch .claude/agents/review.md?'
-    const asked = questionUnderShard(made, async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: again }), () => false)
+    const asked = questionUnderShard(made, async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking(again, { kind: 'claude-config' }) }), () => false)
 
     expect(await asked()).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: expect.stringContaining(again) as unknown })
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
@@ -391,7 +396,7 @@ describe('the review loop', () => {
     let calls = 0
     const asked = questionUnderShard(made, async () => {
       calls += 1
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: calls === 1 ? sha('a') : sha('b'), owner: calls === 1 ? OWNER_QUESTION : null }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: calls === 1 ? sha('a') : sha('b'), owner: calls === 1 ? asking(OWNER_QUESTION, { kind: 'claude-config' }) : null }
     }, () => false, ['scripts/core/lease.ts'])
 
     const outcome = await asked()
@@ -424,7 +429,7 @@ describe('the review executor records the verdict its findings carry', () => {
   async function rounds(cardDiff: (head: string) => string, played: readonly Round[]): Promise<{ recorded: Record<string, unknown>, drips: Record<string, unknown>[] }> {
     const bench = liveBench()
     const session: { verdict: 'pass' | 'changes', findings: string[] } = { verdict: 'pass', findings: [] }
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: session.verdict, findings: session.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', cardDiff, dripSources: DRIP_SOURCES })
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: session.verdict, findings: session.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', cardDiff, dripSources: DRIP_SOURCES })
     try {
       for (const round of played) {
         session.verdict = round.verdict

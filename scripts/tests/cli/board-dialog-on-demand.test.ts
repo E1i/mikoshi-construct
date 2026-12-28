@@ -1,20 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { BOARD_DATA_FILE, boardProjection, renderShell } from '../../cli/board-page.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 import { dialogFileOf, dialogScript } from '../../cli/board-page/sections.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { boardMemory, boardOnTheFake } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-29T08:00:00.000Z')
 const TICK_MS = 10_000
 const CARDS = [6100, 6101, 6102]
 const EDITED_PROSE = 'prose the drill-down of this card alone shows'
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const NAMES = JSON.parse(/window\.BOARD_NAMES = (\{.*\});\n/.exec(renderShell('0.0.0', TICK_MS))![1]!) as Record<string, unknown>
 const roots: string[] = []
 
@@ -169,7 +174,7 @@ describe('a drill-down is rendered on demand', () => {
     const db = openBus(busPath)
     CARDS.forEach(card => admit(db, card))
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(root, 'handoff.md'))
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, TICK_MS, files, path.join(root, 'handoff.md'))
     projection.project(NOW)
     const names = [...CARDS.map(card => `card-${card}`), 'handoff', 'decisions']
     for (const name of names)
@@ -188,6 +193,30 @@ describe('a drill-down is rendered on demand', () => {
     expect(files.renamed.slice(moved).filter(file => names.some(name => file === dialogFileOf(root, name)))).toEqual([dialogFileOf(root, `card-${CARDS[0]}`)])
     expect(dialogOf(files.texts.get(dialogFileOf(root, `card-${CARDS[0]}`))!, `card-${CARDS[0]}`)).toContain(EDITED_PROSE)
     expect(files.texts.get(path.join(root, BOARD_DATA_FILE))).not.toContain(EDITED_PROSE)
+    db.close()
+  })
+
+  it('a card whose dependents change gets its dialog rebuilt at the next tick, though no event touched it', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'board-dialog-on-demand-'))
+    roots.push(root)
+    const busPath = path.join(root, 'bus.db')
+    const db = openBus(busPath)
+    CARDS.forEach(card => admit(db, card))
+    const [needed, dependent] = [CARDS[0]!, CARDS[1]!]
+    const files = new MemoryFiles()
+    const projection = boardProjection(boardOnTheFake(db), boardMemory(), busPath, TICK_MS, files, path.join(root, 'handoff.md'))
+    const line = `<p data-drop-dependents>${PLAIN_LORE.boardCardDrop.dependents([`#${dependent}`])}</p>`
+    const shownAfter = (tick: number): unknown => {
+      touch(db, dependent, tick * TICK_MS - 1)
+      projection.project(new Date(NOW.getTime() + tick * TICK_MS))
+      return dialogOf(files.texts.get(dialogFileOf(root, `card-${needed}`))!, `card-${needed}`)
+    }
+    projection.project(NOW)
+    expect(shownAfter(1)).not.toContain('data-drop-dependents')
+    db.prepare('UPDATE card_bodies SET card_line = ? WHERE card_id = ?').run(`#${dependent} task-${dependent} [implement/construct/S/cheap/auto] · depends #${needed} · blocks —`, dependent)
+    expect(shownAfter(2)).toContain(line)
+    db.prepare('UPDATE cards SET state = ? WHERE card_id = ?').run('merged', dependent)
+    expect(shownAfter(3)).not.toContain('data-drop-dependents')
     db.close()
   })
 

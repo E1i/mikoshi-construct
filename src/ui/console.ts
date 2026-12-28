@@ -1,7 +1,7 @@
-import type { Lore } from './lore.js'
+import type { Lore } from './lore/index.js'
 import type { Theme } from './theme.js'
 import process from 'node:process'
-import { BANNER, LORE, PLAIN_LORE } from './lore.js'
+import { BANNER, LORE, PLAIN_LORE } from './lore/index.js'
 
 export interface Ui {
   theme: Theme

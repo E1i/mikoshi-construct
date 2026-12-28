@@ -1,6 +1,6 @@
 import type { DiscoveryMarker, Manifest } from '../../manifest.js'
 import path from 'node:path'
-import { factsTheRepositoryEstablishes } from '../../detect/facts.js'
+import { detectExisting } from '../../detect/existing.js'
 import { DISCOVERY_MARKERS } from '../../manifest.js'
 import { FileReadings } from './readings.js'
 
@@ -50,7 +50,7 @@ export function markerFileFor(root: string, manifest: Manifest, marker: Discover
   const decided = manifest.vars?.compositionDir
   if (decided != null && decided !== '')
     return decided
-  return factsTheRepositoryEstablishes(root).compositionDir ?? recordedFile
+  return detectExisting(root).compositionDir ?? recordedFile
 }
 
 export function missingDiscovery(root: string, manifest: Manifest, readings: FileReadings = new FileReadings(root)): DiscoveryMarker[] {

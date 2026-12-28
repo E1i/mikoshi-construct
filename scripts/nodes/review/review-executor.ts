@@ -1,15 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../../core/db.js'
-import type { EventRow, EventsQuery } from '../../core/events-query.js'
-import type { EventPayload } from '../../core/events.js'
-import type { AfterFailure, CardTransitions, Lease, SUPERSEDED_LEASE } from '../../core/lease.js'
-import type { LimitRule, RoundReview } from '../../policy/round-limit-decision.js'
+import type { EventPayload } from '../../core/events/events.js'
+import type { BusAfterFailure, BusEventDraft, BusEventRow, BusLease } from '../../core/ports/bus-contract.js'
+import type { VerdictRecords } from '../../core/pr/pull-request-records.js'
+import type { ReviewReadings, ReviewRepository } from '../../core/repositories/review-repository.js'
+import type { RoundReview } from '../../core/repositories/rule-repository.js'
+import type { LimitRule } from '../../policy/round-limit-decision.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { CardDiffSource, Carried } from './carried-verdict.js'
-import type { TestSource } from './depth-sources.js'
+import type { Lease, TestSource } from './depth-sources.js'
 import type { RecutOutcome, RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
 import type { Denial, VerdictWord } from './record-verdict.js'
@@ -18,33 +18,31 @@ import type { HeldTree, LeftoverTree, Review, Reviewer } from './reviewer.js'
 import type { LimitWait, TailIntake } from './tail-card.js'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
-import { cardBodyText } from '../../core/card-bodies.js'
-import { closedWaitIds } from '../../core/card-reads.js'
-import { appendEvent, inTransaction, openBusWait } from '../../core/db.js'
-import { events, latest } from '../../core/events-query.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, REVIEW_TREE_ORPHANED, ROUND_EXTENDED } from '../../core/events.js'
-import { REVIEW_ROUNDS, reviewInputOfKey } from '../../core/identifiers.js'
-import { completeTask, failTask, releaseTask, StaleLease, supersedeLease } from '../../core/lease.js'
-import { TREE_LEFT } from '../../core/node.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, REVIEW_TREE_ORPHANED, ROUND_EXTENDED } from '../../core/events/events.js'
 import { allFindingsRepeat } from '../../policy/repeat-finding.js'
-import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS, REVIEWS_OF_A_PR } from '../../policy/round-limit-decision.js'
-import { activeDecisionsShard } from '../../policy/shards.js'
+import { cutOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
-import { gitCardDiff, gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
+import { gitCardDiff, gitChangedFiles, gitTestSource, provenWitnesses, widenedByTheReview } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
-import { PREFIX, REVIEW_BAR_LINE, REVIEW_CEILING, REVIEW_CEILING_MINUTES, ReviewFailed, withBusFindings } from './reviewer.js'
-import { limitWaitOf, mutationOnlyFindings } from './tail-card.js'
+import { REVIEW_BAR_LINE, withBusFindings } from './review-prompt.js'
+import { PREFIX, REVIEW_CEILING_MINUTES } from './review-session.js'
+import { REVIEW_CEILING, ReviewFailed } from './reviewer.js'
+import { acceptedMarks, findingsThatCount, findingsThatKeepChanges, limitWaitOf, mutationOnlyFindings, notesNeverMakeChanges } from './tail-card.js'
 
 const CI_NOT_READY = 'ci_not_ready'
 export const REVIEW_FAILED = 'review_failed'
 
 export const PRE_SESSION_LIMIT_MS = 5 * 60_000
 export const PLAN_STEP = 'plan'
+
+type VerdictReadings = Pick<ReviewReadings, 'verdictsOn'>
+
+type KeyedReadings = Pick<ReviewReadings, 'verdictsOn' | 'inputOfKey'>
 
 export type ReviewDenial = Denial | { kind: 'technical', reason: typeof REVIEW_CEILING, detail: string }
 
@@ -106,9 +104,9 @@ const STALE_HEAD = 'stale_head'
 export { REVIEW_ROUNDS_SPENT }
 export const ROUND_LIMIT_REACHED = 'round_limit_reached'
 export const SPAWNS_NO_SESSION = 'spawns-no-session'
-export const REVIEW_RULES_VERSION = 3
+export const REVIEW_RULES_VERSION = 5
 export const REVIEW_RULES_FILE = '.claude/agents/review.md'
-export const REVIEW_RULES_SHA = 'eb1f7a6f297465dc86437f2f4d64c6de76d1782178f6cb7fcaa2b79a77cb56e1'
+export const REVIEW_RULES_SHA = '3f98fcbfa472d0c6f729fc90e223597f245b79441fd46338985a3d7f27573c1c'
 
 export function reviewRulesSha(rulesFileText: string): string {
   return createHash('sha256').update(`${rulesFileText}\n${REVIEW_BAR_LINE}`).digest('hex')
@@ -117,13 +115,13 @@ export function reviewRulesSha(rulesFileText: string): string {
 export type Step
   = | { kind: 'idle' }
     | { kind: 'recorded', taskKey: string, verdict: VerdictWord, depth: ReviewDepth, model?: string }
-    | { kind: 'denied', taskKey: string, denial: ReviewDenial, next: AfterFailure | typeof SUPERSEDED_LEASE }
+    | { kind: 'denied', taskKey: string, denial: ReviewDenial, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
     | { kind: 'waiting', taskKey: string, detail: string }
 
 export interface ExecutorParts {
-  db: DatabaseSync
-  cards: CardTransitions
+  reviews: ReviewRepository
+  verdicts: VerdictRecords<Lease['queue']>
   gitHub: GitHub
   publish: StatusPublisher
   reviewer: Reviewer
@@ -173,21 +171,21 @@ function strings(value: unknown): string[] {
 
 const CHANGES = 'changes'
 
-function verdictsOn(db: DatabaseSync, pr: number | null, query: Pick<EventsQuery, 'head' | 'newestFirst'> = {}): EventRow[] {
-  return pr === null ? [] : events(db, { ...query, types: [REVIEW_RECORDED], pr })
+function verdictsOn(reviews: VerdictReadings, pr: number | null, query?: Parameters<ReviewReadings['verdictsOn']>[1]): BusEventRow[] {
+  return pr === null ? [] : reviews.verdictsOn(pr, query)
 }
 
-function ownVerdictKey(lease: Lease): string {
+function ownVerdictKey(lease: BusLease): string {
   return `${REVIEW_RECORDED}:${lease.taskKey}:`
 }
 
-function earlierVerdictRow(db: DatabaseSync, lease: Lease): EventRow | undefined {
+function earlierVerdictRow(reviews: VerdictReadings, lease: BusLease): BusEventRow | undefined {
   if (lease.pr === null || lease.head === null)
     return undefined
-  return verdictsOn(db, lease.pr, { newestFirst: true }).find(verdict => !verdict.dedupe_key.startsWith(ownVerdictKey(lease)))
+  return verdictsOn(reviews, lease.pr, { newestFirst: true }).find(verdict => !verdict.dedupe_key.startsWith(ownVerdictKey(lease)))
 }
 
-function verdictOfRow(row: EventRow | undefined): EarlierVerdict | null {
+function verdictOfRow(row: BusEventRow | undefined): EarlierVerdict | null {
   if (row === undefined)
     return null
   const payload = row.data ?? {}
@@ -196,8 +194,8 @@ function verdictOfRow(row: EventRow | undefined): EarlierVerdict | null {
     : null
 }
 
-export function earlierVerdict(db: DatabaseSync, lease: Lease): EarlierVerdict | null {
-  return verdictOfRow(earlierVerdictRow(db, lease))
+export function earlierVerdict(reviews: VerdictReadings, lease: BusLease): EarlierVerdict | null {
+  return verdictOfRow(earlierVerdictRow(reviews, lease))
 }
 
 export function planned(planner: ReviewPlanner, lease: Lease, earlier: EarlierVerdict | null): ReviewPlan {
@@ -209,46 +207,60 @@ export function planned(planner: ReviewPlanner, lease: Lease, earlier: EarlierVe
   }
 }
 
-export function recordLeftovers(db: DatabaseSync, actor: string, ts: string, leftovers: LeftoverTree[]): void {
+export function recordLeftovers(reviews: Pick<ReviewReadings, 'append' | 'treeLeft'>, actor: string, ts: string, leftovers: LeftoverTree[]): void {
   for (const tree of leftovers) {
-    const event: BusEvent = tree.left === null
+    const event: BusEventDraft = tree.left === null
       ? { ts, type: ARTIFACT_REMOVED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:review:${tree.path}`, payload: { path: tree.path, by: actor }, legacy: false }
-      : { ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${TREE_LEFT}:${tree.path}:${actor}`, payload: { reason: TREE_LEFT, path: tree.path, detail: tree.left }, legacy: false }
-    appendEvent(db, event)
+      : { ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${reviews.treeLeft}:${tree.path}:${actor}`, payload: { reason: reviews.treeLeft, path: tree.path, detail: tree.left }, legacy: false }
+    reviews.append(event)
   }
 }
 
 export const AMEND_KEEPS_CHANGES = 'A pass cannot lift a changes verdict on the same head and pull request body: the amend of the card changed no code. Push a new head.'
 
-function changesUnderTheSameBodies(db: DatabaseSync, lease: Lease): boolean {
-  const input = reviewInputOfKey(lease.taskKey)
+function changesUnderTheSameBodies(reviews: KeyedReadings, lease: Lease): boolean {
+  const input = reviews.inputOfKey(lease.taskKey)
   if (input?.prBody === undefined || lease.pr === null || lease.head === null)
     return false
-  return verdictsOn(db, lease.pr, { head: lease.head }).filter(row => row.data?.verdict === CHANGES).some((row) => {
-    const earlier = reviewInputOfKey(taskKeyOfVerdict(row.dedupe_key))
+  return verdictsOn(reviews, lease.pr, { head: lease.head }).filter(row => row.data?.verdict === CHANGES).some((row) => {
+    const earlier = reviews.inputOfKey(taskKeyOfVerdict(row.dedupe_key))
     return earlier?.prBody === input.prBody && earlier.cardBody === input.cardBody
   })
 }
 
-function keptChanges(db: DatabaseSync, lease: Lease, review: Review): Review {
-  return review.verdict === 'pass' && changesUnderTheSameBodies(db, lease)
+function keptChanges(reviews: KeyedReadings, lease: Lease, review: Review): Review {
+  return review.verdict === 'pass' && changesUnderTheSameBodies(reviews, lease)
     ? { ...review, verdict: 'changes', findings: [AMEND_KEEPS_CHANGES] }
     : review
 }
 
-function closedOnTheHead(db: DatabaseSync, lease: Lease): Set<string> {
-  const rounds = verdictsOn(db, lease.pr, { head: lease.head ?? undefined }).map(row => new Set(strings(row.data?.findings)))
+function closedOnTheHead(reviews: VerdictReadings, lease: Lease): Set<string> {
+  const rounds = verdictsOn(reviews, lease.pr, { head: lease.head ?? undefined }).map(row => new Set(strings(row.data?.findings)))
   return new Set(rounds.slice(0, -1).flatMap((listed, at) => [...listed].filter(finding => !rounds[at + 1]!.has(finding))))
 }
 
-function notReopened(db: DatabaseSync, lease: Lease, review: Review): Review {
+function notReopened(reviews: VerdictReadings, lease: Lease, review: Review): Review {
   if (review.verdict !== 'changes' || lease.pr === null || lease.head === null)
     return review
-  const closed = closedOnTheHead(db, lease)
+  const closed = closedOnTheHead(reviews, lease)
   const findings = review.findings.filter(finding => !closed.has(finding))
   if (findings.length === review.findings.length)
     return review
   return findings.length === 0 ? { ...review, verdict: 'pass', findings } : { ...review, findings }
+}
+
+function withAcceptedMarks({ review, plan, unreached }: Reviewed): Review {
+  return notesNeverMakeChanges({ ...review, outsideTouches: acceptedMarks(review, plan.outside, unreached) })
+}
+
+function clearedByMarks(readings: readonly Review[]): boolean {
+  return readings.some(review => (review.outsideTouches ?? []).length > 0 && (review.verdict === 'pass' || mutationOnlyFindings(review) !== null))
+}
+
+function pathsToWiden(review: Review, plan: ReviewPlan): string[] {
+  const blocking = findingsThatKeepChanges(review)
+  const held = (plan.outside?.held ?? []).filter(file => !blocking.some(finding => finding.includes(file)))
+  return [...new Set([...(review.outsideTouches ?? []).map(mark => mark.path), ...held])]
 }
 
 interface Tailed {
@@ -258,11 +270,7 @@ interface Tailed {
 
 interface RoundLimit {
   rule: LimitRule
-  event: BusEvent
-}
-
-function extendedBefore(db: DatabaseSync, cardId: number): boolean {
-  return latest(db, { types: [ROUND_EXTENDED], card: cardId }) !== null
+  event: BusEventDraft
 }
 
 export interface ChangesRound {
@@ -271,14 +279,14 @@ export interface ChangesRound {
   findings: string[]
 }
 
-export function earlierChangesRounds(db: DatabaseSync, lease: Lease): ChangesRound[] {
-  return verdictsOn(db, lease.pr, { newestFirst: true })
+export function earlierChangesRounds(reviews: VerdictReadings, lease: BusLease): ChangesRound[] {
+  return verdictsOn(reviews, lease.pr, { newestFirst: true })
     .filter(row => row.head !== lease.head && row.data?.verdict === CHANGES)
     .map(row => ({ head: row.head, key: row.dedupe_key, findings: strings(row.data?.findings) }))
 }
 
-function earlierRoundsFindings(db: DatabaseSync, lease: Lease): string[][] {
-  return earlierChangesRounds(db, lease).map(round => round.findings)
+function earlierRoundsFindings(reviews: VerdictReadings, lease: Lease): string[][] {
+  return earlierChangesRounds(reviews, lease).map(round => round.findings)
 }
 
 export interface DripSources {
@@ -289,7 +297,7 @@ export interface DripSources {
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 export function gitDripSources(repo: string): DripSources {
-  const { changed } = gitDepthSources(repo, '', () => null)
+  const changed = gitChangedFiles(repo)
   return { changed, files: head => changed(EMPTY_TREE, head) }
 }
 
@@ -338,9 +346,9 @@ function taskKeyOfVerdict(dedupeKey: string): string {
   return dedupeKey.split(':').slice(1, -1).join(':')
 }
 
-function descriptionChangedSince(lease: Lease, previous: ChangesRound): boolean {
-  const now = reviewInputOfKey(lease.taskKey)?.prBody
-  const then = reviewInputOfKey(taskKeyOfVerdict(previous.key))?.prBody
+function descriptionChangedSince(reviews: Pick<ReviewReadings, 'inputOfKey'>, lease: Lease, previous: ChangesRound): boolean {
+  const now = reviews.inputOfKey(lease.taskKey)?.prBody
+  const then = reviews.inputOfKey(taskKeyOfVerdict(previous.key))?.prBody
   return now === undefined || then === undefined || now !== then
 }
 
@@ -361,7 +369,7 @@ function inputFields(prompts: string | undefined, plan: ReviewPlan, input: Sessi
   return 'prompt_sha' in stored && plan.depth === 'diff' ? { ...stored, since: plan.since } : stored
 }
 
-function orphaned(ts: string, actor: string, lease: Lease, tree: string, detail: string): BusEvent {
+function orphaned(ts: string, actor: string, lease: Lease, tree: string, detail: string): BusEventDraft {
   return { ts, type: REVIEW_TREE_ORPHANED, actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${REVIEW_TREE_ORPHANED}:${tree}`, payload: { path: tree, detail }, legacy: false }
 }
 
@@ -374,7 +382,7 @@ export class ReviewExecutor {
 
   async review(lease: Lease): Promise<Step> {
     if (this.parts.clearLeftovers !== undefined)
-      recordLeftovers(this.parts.db, lease.actor, this.ts(), this.parts.clearLeftovers())
+      recordLeftovers(this.parts.reviews, lease.actor, this.ts(), this.parts.clearLeftovers())
     const stale = freshDenial(this.parts.gitHub, lease, () => this.parts.clock().getTime(), this.parts.requiredCheck())
     if (stale?.kind === 'technical' && stale.reason === CI_NOT_READY)
       return this.waiting(lease, stale.detail)
@@ -390,7 +398,7 @@ export class ReviewExecutor {
       return this.settle(lease, attempt.outcome)
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (this.parts.reviews.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       throw error
     }
@@ -401,12 +409,12 @@ export class ReviewExecutor {
   }
 
   private preSession(lease: Lease): ReviewPlan | Promise<ReviewPlan> {
-    const { db, clock } = this.parts
+    const { reviews, clock } = this.parts
     const say = this.parts.say ?? console.log
     const started = clock().getTime()
     say(preSessionStartLine(lease))
     const abort = new AbortController()
-    const plan = startedPlan(this.parts.plan, lease, earlierVerdict(db, lease), abort.signal)
+    const plan = startedPlan(this.parts.plan, lease, earlierVerdict(reviews, lease), abort.signal)
     if (!(plan instanceof Promise)) {
       say(preSessionEndLine(lease, clock().getTime() - started))
       return plan
@@ -427,14 +435,14 @@ export class ReviewExecutor {
   }
 
   private async reviewed(lease: Lease, isolation: Held | null): Promise<Attempt> {
-    const { db, clock } = this.parts
+    const { reviews, clock } = this.parts
     const prepared = this.preSession(lease)
     const plan = prepared instanceof Promise ? await prepared : prepared
     const unreached = this.unreachedOnTheHead(lease)
     try {
       const started = clock().getTime()
-      const card = cardBodyText(db, lease.cardId)
-      const review = await this.parts.reviewer(lease, withBusFindings(plan, unreached === null ? [] : [unreached]), card, provenWitnesses(db, lease, card, this.parts.testSource ?? gitTestSource(process.cwd())))
+      const card = reviews.bodyOf(lease.cardId)
+      const review = await this.parts.reviewer(lease, withBusFindings(plan, unreached === null ? [] : [unreached]), card, provenWitnesses(reviews, lease, card, this.parts.testSource ?? gitTestSource(process.cwd())))
       return { outcome: { review, plan, ms: clock().getTime() - started, isolation, card, unreached }, held: review.tree ?? null }
     }
     catch (error) {
@@ -458,40 +466,44 @@ export class ReviewExecutor {
     }
   }
 
-  private ceilingAlarm(lease: Lease, ts: string): BusEvent {
+  private ceilingAlarm(lease: Lease, ts: string): BusEventDraft {
     return { ts, type: BOARD_ALARM, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${REVIEW_CEILING}:${lease.taskKey}`, payload: { reason: REVIEW_CEILING, task_key: lease.taskKey, detail: windowRouteLine(lease) }, legacy: false }
   }
 
   private released(lease: Lease, held: HeldTree): void {
     const left = held.release()
     if (left !== null)
-      appendEvent(this.parts.db, orphaned(this.ts(), lease.actor, lease, held.path, left))
+      this.parts.reviews.append(orphaned(this.ts(), lease.actor, lease, held.path, left))
   }
 
   private settle(lease: Lease, reviewed: Reviewed | ReviewDenial): Step {
-    const { db, gitHub, publish, clock, requiredCheck } = this.parts
+    const { reviews, verdicts, gitHub, publish, clock, requiredCheck } = this.parts
     if ('kind' in reviewed)
       return this.denied(lease, reviewed)
-    const marked = this.markedDrip(lease, reviewed.review)
-    const judged = withUnreached(notReopened(db, lease, marked.review), reviewed.unreached)
-    const earlier = this.carriedFrom(lease, [withUnreached(reviewed.review, reviewed.unreached), judged])
-    const { review, tailCard } = earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
+    const read = withAcceptedMarks(reviewed)
+    const marked = this.markedDrip(lease, read)
+    const judged = withUnreached(notesNeverMakeChanges(notReopened(reviews, lease, marked.review)), reviewed.unreached)
+    const earlier = this.carriedFrom(lease, [withUnreached(read, reviewed.unreached), judged])
+    const mergedOnlySince = [read.verdict, judged.verdict, earlier?.verdict].includes(CHANGES) ? this.mergedOnlySince(lease) : null
+    const unanswered = mergedOnlySince === null || earlier?.verdict === 'pass' ? null : this.unansweredRound(lease, read, judged, mergedOnlySince)
+    const { review, tailCard } = this.settledReview(lease, judged, unanswered, earlier)
     const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
-    const outcome = recordVerdict(db, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
+    const outcome = recordVerdict(verdicts, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
     if (outcome.kind === 'denied')
       return this.denied(lease, outcome.denial)
-    const repeats = this.repeatsAnEarlierRound(lease, review)
-    const limit = this.roundLimit(lease, review, repeats)
+    const counted = { ...review, findings: findingsThatCount(review) }
+    const repeats = this.repeatsAnEarlierRound(lease, counted)
+    const limit = mergedOnlySince === null ? this.roundLimit(lease, counted, repeats) : null
     const drip = earlier === null ? marked.drip : []
-    completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...(limit === null ? [] : [limit.event])])
+    reviews.completeTask(this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard, mergedOnlySince?.head ?? null), ...this.dripEvents(lease, drip), ...widenedByTheReview(reviews, this.ts(), lease, pathsToWiden(read, plan)), ...(limit === null ? [] : [limit.event])])
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
-    if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null) {
-      const line = repeats ? repeatStopLine(lease.pr) : roundLimitLine(lease.pr, REVIEW_ROUNDS)
+    if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null && lease.head !== null) {
+      const line = repeats ? repeatStopLine(lease.pr) : roundLimitLine(lease.pr, reviews.reviewRounds)
       if (limit.rule.kind !== 'park')
         this.noted(lease.pr, line)
-      const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
-      const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, line }, outcome)
+      const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: counted.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
+      const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, head: lease.head, line, repeats, blocking: findingsThatKeepChanges(counted), offersACut: cutOf(reviewed.card ?? '', counted.findings) !== null }, outcome)
       if (wait !== null)
         this.choiceAtTheLimit(lease, wait)
     }
@@ -499,17 +511,49 @@ export class ReviewExecutor {
   }
 
   private carriedFrom(lease: Lease, readings: readonly Review[]): Carried | null {
-    const earlier = recordedVerdictOf(earlierVerdictRow(this.parts.db, lease)?.data)
-    const now = { head: lease.head, cardBody: reviewInputOfKey(lease.taskKey)?.cardBody ?? null, rulesVersion: REVIEW_RULES_VERSION, readings: readings.map(review => review.findings) }
-    return carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
+    const earlier = recordedVerdictOf(earlierVerdictRow(this.parts.reviews, lease)?.data)
+    const now = { head: lease.head, cardBody: this.parts.reviews.inputOfKey(lease.taskKey)?.cardBody ?? null, rulesVersion: REVIEW_RULES_VERSION, readings: readings.map(review => review.findings) }
+    const carried = carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
       console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier?.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
     })
+    return carried?.verdict === CHANGES && clearedByMarks(readings) ? null : carried
+  }
+
+  private mergedOnlySince(lease: Lease): BusEventRow | null {
+    const previous = verdictsOn(this.parts.reviews, lease.pr, { newestFirst: true }).find(row => row.head !== lease.head)
+    if (previous === undefined || previous.head === null || lease.head === null)
+      return null
+    const cardDiff = this.parts.cardDiff ?? gitCardDiff(process.cwd())
+    try {
+      return cardDiff(previous.head) === cardDiff(lease.head) ? previous : null
+    }
+    catch (error) {
+      console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${previous.head} and ${lease.head} could not be compared, so this round counts: ${error instanceof Error ? error.message : String(error)}`)
+      return null
+    }
+  }
+
+  private unansweredRound(lease: Lease, read: Review, judged: Review, previous: BusEventRow): Review | null {
+    const { reviews } = this.parts
+    const asked = strings(previous.data?.findings)
+    const sameCard = (previous.data?.card_body ?? null) === (reviews.inputOfKey(lease.taskKey)?.cardBody ?? null)
+    const judgedOnThisHead = earlierVerdictRow(reviews, lease)?.head === lease.head
+    if (previous.data?.verdict !== CHANGES || asked.length === 0 || !sameCard || judgedOnThisHead || mutationOnlyFindings(read) !== null || clearedByMarks([read, judged]))
+      return null
+    const fresh = judged.findings.filter(finding => !asked.includes(finding) && !allFindingsRepeat([finding], [asked]))
+    return { ...judged, verdict: CHANGES, findings: [...asked, ...fresh] }
+  }
+
+  private settledReview(lease: Lease, judged: Review, unanswered: Review | null, earlier: Carried | null): Tailed {
+    if (unanswered !== null)
+      return { review: unanswered, tailCard: null }
+    return earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
   }
 
   private withTail(lease: Lease, review: Review): Tailed {
-    const { db, tail } = this.parts
+    const { reviews, tail } = this.parts
     const mutations = tail === undefined ? null : mutationOnlyFindings(review)
-    const passed = keptChanges(db, lease, mutations === null ? review : { ...review, verdict: 'pass' })
+    const passed = keptChanges(reviews, lease, mutations === null ? review : { ...review, verdict: 'pass' })
     if (mutations === null || tail === undefined || passed.verdict !== 'pass')
       return { review: passed, tailCard: null }
     try {
@@ -534,7 +578,7 @@ export class ReviewExecutor {
     const unmarked: Marked = { review, drip: [] }
     if (review.verdict !== 'changes' || lease.pr === null || lease.head === null)
       return unmarked
-    const rounds = earlierChangesRounds(this.parts.db, lease)
+    const rounds = earlierChangesRounds(this.parts.reviews, lease)
     const previous = rounds[0]
     if (previous === undefined || previous.head === null)
       return unmarked
@@ -551,7 +595,7 @@ export class ReviewExecutor {
   private dripRound(lease: Lease, from: string, head: string, previous: ChangesRound): DripRound | null {
     const sources = this.parts.dripSources ?? gitDripSources(process.cwd())
     try {
-      return { changed: new Set(sources.changed(from, head)), tracked: trackedSuffixes(sources.files(head)), descriptionChanged: descriptionChangedSince(lease, previous) }
+      return { changed: new Set(sources.changed(from, head)), tracked: trackedSuffixes(sources.files(head)), descriptionChanged: descriptionChangedSince(this.parts.reviews, lease, previous) }
     }
     catch (error) {
       console.error(`${PREFIX}PR #${lease.pr}: the diff since the previous changes round at ${from} could not be read, so every finding of this round counts: ${error instanceof Error ? error.message : String(error)}`)
@@ -559,7 +603,7 @@ export class ReviewExecutor {
     }
   }
 
-  private dripEvents(lease: Lease, drip: readonly string[]): BusEvent[] {
+  private dripEvents(lease: Lease, drip: readonly string[]): BusEventDraft[] {
     return drip.map(finding => ({
       ts: this.ts(),
       type: REVIEW_DRIP,
@@ -576,26 +620,26 @@ export class ReviewExecutor {
   private repeatsAnEarlierRound(lease: Lease, review: Review): boolean {
     if (review.verdict !== 'changes' || lease.pr === null)
       return false
-    return allFindingsRepeat(review.findings.filter(finding => finding !== AMEND_KEEPS_CHANGES), earlierRoundsFindings(this.parts.db, lease)) && !this.followsAnOwnerAmend(lease, review)
+    return allFindingsRepeat(review.findings.filter(finding => finding !== AMEND_KEEPS_CHANGES), earlierRoundsFindings(this.parts.reviews, lease)) && !this.followsAnOwnerAmend(lease, lease.pr, review)
   }
 
-  private followsAnOwnerAmend(lease: Lease, review: Review): boolean {
-    const { db } = this.parts
-    const reviews = db.prepare(REVIEWS_OF_A_PR).all(lease.pr) as unknown as RoundReview[]
-    const amended = new Set((db.prepare(BODIES_OWNER_AMENDED_FOR_A_PR).all(lease.pr) as { body: string }[]).map(row => row.body))
-    return ownerAmendedSinceThePreviousReview([...reviews, this.roundReview(lease, review)], reviews.length, amended)
+  private followsAnOwnerAmend(lease: Lease, pr: number, review: Review): boolean {
+    const { reviews } = this.parts
+    const rounds = reviews.roundsOf(pr)
+    return ownerAmendedSinceThePreviousReview([...rounds, this.roundReview(lease, review)], rounds.length, reviews.bodiesOwnerAmendedFor(pr))
   }
 
   private roundReview(lease: Lease, review: Review): RoundReview {
-    return { head: lease.head, verdict: review.verdict, card_body: reviewInputOfKey(lease.taskKey)?.cardBody ?? null }
+    return { head: lease.head, verdict: review.verdict, card_body: this.parts.reviews.inputOfKey(lease.taskKey)?.cardBody ?? null }
   }
 
   private roundLimit(lease: Lease, review: Review, repeats: boolean): RoundLimit | null {
     if (lease.pr === null)
       return null
-    const before = changesRoundsOf(this.parts.db, lease.pr)
-    const rounds = changesRoundsOf(this.parts.db, lease.pr, this.roundReview(lease, review))
-    if (before >= REVIEW_ROUNDS || (rounds < REVIEW_ROUNDS && !repeats))
+    const { reviews } = this.parts
+    const before = reviews.changesRoundsOf(lease.pr)
+    const rounds = reviews.changesRoundsOf(lease.pr, this.roundReview(lease, review))
+    if (before >= reviews.reviewRounds || (rounds < reviews.reviewRounds && !repeats))
       return null
     const rule = this.limitRule(lease, review, repeats)
     if (rule.kind === 'extend')
@@ -604,18 +648,18 @@ export class ReviewExecutor {
   }
 
   private limitRule(lease: Lease, review: Review, repeats: boolean): LimitRule {
-    const { db, clock } = this.parts
+    const { reviews, clock } = this.parts
     const rule = limitRuleOf({
-      decisionsShard: activeDecisionsShard(db, clock()) !== null,
+      decisionsShard: reviews.decisionsShardActive(clock()),
       findings: review.findings,
       survivingMutations: review.survivingMutations ?? [],
-      previous: earlierRoundsFindings(db, lease)[0] ?? [],
-      extendedBefore: extendedBefore(db, lease.cardId),
+      previous: earlierRoundsFindings(reviews, lease)[0] ?? [],
+      extendedBefore: reviews.roundExtendedOn(lease.cardId),
     })
     return repeats && rule.kind === 'extend' ? { kind: 'owner' } : rule
   }
 
-  private extended(lease: Lease, { findings, previous }: Extract<LimitRule, { kind: 'extend' }>): BusEvent {
+  private extended(lease: Lease, { findings, previous }: Extract<LimitRule, { kind: 'extend' }>): BusEventDraft {
     return {
       ts: this.ts(),
       type: ROUND_EXTENDED,
@@ -629,7 +673,7 @@ export class ReviewExecutor {
     }
   }
 
-  private spent(lease: Lease, review: Review, rounds: number): BusEvent {
+  private spent(lease: Lease, review: Review, rounds: number): BusEventDraft {
     return {
       ts: this.ts(),
       type: REVIEW_ROUNDS_SPENT,
@@ -643,7 +687,7 @@ export class ReviewExecutor {
     }
   }
 
-  private spentOnARepeat(lease: Lease, review: Review, rounds: number): BusEvent {
+  private spentOnARepeat(lease: Lease, review: Review, rounds: number): BusEventDraft {
     const spent = this.spent(lease, review, rounds)
     return { ...spent, dedupeKey: `${spent.dedupeKey}:${REPEAT_FINDINGS}:${lease.head}`, payload: { state: REPEAT_FINDINGS, pr: lease.pr, rounds, findings: review.findings } }
   }
@@ -668,16 +712,16 @@ export class ReviewExecutor {
   }
 
   private choiceAtTheLimit(lease: Lease, { lift, ...wait }: LimitWait): void {
-    const { db } = this.parts
+    const { reviews } = this.parts
     try {
-      inTransaction(db, () => openBusWait(db, closedWaitIds(db), this.ts(), lease.actor, { ...wait, lift }))
+      reviews.inTransaction(() => reviews.openOwnerWait(this.ts(), lease.actor, { ...wait, lift }))
     }
     catch (error) {
       console.error(`${PREFIX}PR #${wait.pr}: the owner wait at the round limit was not opened, the bus event ${REVIEW_ROUNDS_SPENT} holds the stop: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
-  private recorded(lease: Lease, { review, plan, ms, isolation }: Reviewed, drip: readonly string[], tailCard: number | null = null): BusEvent {
+  private recorded(lease: Lease, { review, plan, ms, isolation }: Reviewed, drip: readonly string[], tailCard: number | null, mergedOnlySince: string | null): BusEventDraft {
     return {
       ts: this.ts(),
       type: REVIEW_RECORDED,
@@ -686,20 +730,21 @@ export class ReviewExecutor {
       pr: lease.pr,
       head: lease.head,
       dedupeKey: `${REVIEW_RECORDED}:${lease.taskKey}:${lease.leaseGen}`,
-      payload: { head: lease.head, card_body: reviewInputOfKey(lease.taskKey)?.cardBody ?? null, verdict: review.verdict, [RULES_VERSION_KEY]: REVIEW_RULES_VERSION, depth: plan.depth, depth_why: plan.why, review_ms: ms, reviewer_session: review.session, model: review.model, ...review.cache, findings: review.findings, ...(drip.length === 0 ? {} : { drip }), ...(tailCard === null ? {} : { tail_card: tailCard }), ...treeFields(review), ...isolationFields(isolation), ...inputFields(this.parts.prompts, plan, review.input) },
+      payload: { head: lease.head, card_body: this.parts.reviews.inputOfKey(lease.taskKey)?.cardBody ?? null, verdict: review.verdict, [RULES_VERSION_KEY]: REVIEW_RULES_VERSION, depth: plan.depth, depth_why: plan.why, review_ms: ms, reviewer_session: review.session, model: review.model, ...review.cache, findings: review.findings, ...(drip.length === 0 ? {} : { drip }), ...(tailCard === null ? {} : { tail_card: tailCard }), ...(mergedOnlySince === null ? {} : { merge_only_since: mergedOnlySince }), ...treeFields(review), ...isolationFields(isolation), ...inputFields(this.parts.prompts, plan, review.input) },
       legacy: false,
     }
   }
 
   private waiting(lease: Lease, detail: string): Step {
-    releaseTask(this.parts.db, this.parts.cards, this.ts(), lease, CI_NOT_READY)
+    this.parts.reviews.releaseTask(this.ts(), lease, CI_NOT_READY)
     return { kind: 'waiting', taskKey: lease.taskKey, detail }
   }
 
   private denied(lease: Lease, denial: ReviewDenial): Step {
+    const { reviews, silentMs } = this.parts
     const ts = this.ts()
     const reason = denial.kind === 'technical' ? denial.reason : denial.rule
-    const event: BusEvent = {
+    const event: BusEventDraft = {
       ts,
       type: POLICY_DENIED,
       actor: 'policy',
@@ -711,13 +756,13 @@ export class ReviewExecutor {
       legacy: false,
     }
     if (RELEASE_REASONS.has(reason)) {
-      releaseTask(this.parts.db, this.parts.cards, ts, lease, reason, [event])
+      reviews.releaseTask(ts, lease, reason, [event])
       return { kind: 'denied', taskKey: lease.taskKey, denial, next: 'queued' }
     }
     if (reason === STALE_HEAD)
-      return { kind: 'denied', taskKey: lease.taskKey, denial, next: supersedeLease(this.parts.db, this.parts.cards, ts, lease, [event]) }
+      return { kind: 'denied', taskKey: lease.taskKey, denial, next: reviews.supersedeLease(ts, lease, [event]) }
     const atTheCeiling = reason === REVIEW_CEILING
-    const next = failTask(this.parts.db, this.parts.cards, ts, lease, { reason, withdraw: denial.kind === 'authority' || atTheCeiling }, this.parts.silentMs, [event, ...(atTheCeiling ? [this.ceilingAlarm(lease, ts)] : [])])
+    const next = reviews.failTask(ts, lease, { reason, withdraw: denial.kind === 'authority' || atTheCeiling }, silentMs, [event, ...(atTheCeiling ? [this.ceilingAlarm(lease, ts)] : [])])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 }

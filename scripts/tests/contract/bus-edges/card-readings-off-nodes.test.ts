@@ -19,7 +19,9 @@ const NODES_IMPORTERS = [
   'scripts/nodes/merge/merge-executor.ts',
   'scripts/nodes/merge/merge-candidates.ts',
   'scripts/nodes/launch/lane-assign.ts',
+  'scripts/nodes/launch/card-lives.ts',
   'scripts/nodes/launch/launch-candidates.ts',
+  'scripts/nodes/launch/launch-holds.ts',
   'scripts/nodes/launch/launch-root.ts',
   'scripts/nodes/restart/restart-executor.ts',
   'scripts/nodes/restart/role.ts',
@@ -50,7 +52,7 @@ describe('card-readings is off the nodes importers', () => {
       `export { closedWaitIds } from '../../../core/card-readings.js'`,
       `import {\n  downgradeWaitOpenOn,\n} from '../../../core/card-readings.js'`,
       `import '../../../core/card-readings.js'`,
-      `import { cardReadsOf } from '../../../core/card-reads.js'`,
+      `import { cardReadsOf } from '../../../core/card/card-reads.js'`,
     ].join('\n')
     expect(cardReadingsImportsOf('scripts/nodes/answer/duties/sample.ts', sample)).toHaveLength(4)
   })

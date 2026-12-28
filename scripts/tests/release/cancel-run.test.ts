@@ -1,4 +1,4 @@
-import type { GhSpawned } from '../../ports/gh.js'
+import type { GhSpawned } from '../../ports/gh-account.js'
 import { describe, expect, it } from 'vitest'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { downloadStageRecord, requestCancel, runIdentityFrom } from '../../release/cancel-run.js'

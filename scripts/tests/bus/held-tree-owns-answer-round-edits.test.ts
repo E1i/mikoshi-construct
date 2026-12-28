@@ -1,13 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract, BusEventRow } from '../../core/bus-contract.js'
+import type { BusContract, BusEventRow } from '../../core/ports/bus-contract.js'
 import type { CardStart } from '../../nodes/launch/launch-executor.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { TreeFile } from '../../nodes/launch/session-journal.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { cardSessionsIn } from '../../core/card-bodies.js'
-import { CARD_STARTED, CARD_STOPPED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { cardSessionsIn } from '../../core/card/card-bodies.js'
+import { CARD_STARTED, CARD_STOPPED, SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeClient } from '../client/claude-client.js'
 
@@ -81,6 +81,7 @@ function continuation(changed: string[]): CardStart {
     base: () => 'b'.repeat(40),
     spawnDetached: () => 4242,
     pgidOf: pid => pid,
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: () => {},
     uuid: () => 'sess-next',
     envOf: () => ({}),
@@ -92,7 +93,7 @@ function continuation(changed: string[]): CardStart {
     treeFile: file => TREE_FILES[path.relative(TREE, file)] ?? null,
     freshen: () => ({ kind: 'kept', why: 'the fake tree is not a git tree' }),
   }
-  return new ShiftCardStarter({ launchDir: LAUNCH_DIR, treePr: 'true' }, ports).start({ cardId: CARD, lane: 'lane-1', continueIn: { worktree: TREE, base: null } })
+  return new ShiftCardStarter({ launchDir: LAUNCH_DIR, treePr: 'true' }, ports, {}).start({ cardId: CARD, lane: 'lane-1', continueIn: { worktree: TREE, base: null } })
 }
 
 describe('the held tree guard and an answer round that stopped without card.answered', () => {

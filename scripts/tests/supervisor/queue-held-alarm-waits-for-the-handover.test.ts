@@ -1,19 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { QueueStarter } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { BOARD_ALARM } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { HANDOVER_DEADLINE_MS, QUEUE_HELD, refusedForAHeldQueue } from '../../core/lease.js'
-import { BusRead } from '../../ports/bus-read.js'
+import { BOARD_ALARM } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { DRAIN_LIMIT_MS, GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
-import { livesIn } from '../../supervisor/supervisor.js'
+import { DRAIN_LIMIT_MS } from '../../supervisor/generation-handover.js'
+import { livesIn } from '../../supervisor/process-groups.js'
+import { GenerationHandover, recordRestarted } from '../bus/bound-supervisor.js'
+import { busOnFakeStore, HANDOVER_DEADLINE_MS, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 const OLD_GENERATION = '4e73c46f'.padEnd(40, '0')
 const NEW_GENERATION = '2f6c1f38'.padEnd(40, '0')
@@ -65,11 +68,11 @@ class Machine {
       this.rows.delete(running.pid)
     }
     const lives = (): ReturnType<ReturnType<typeof livesIn>> => livesIn(new InMemoryProcessTable({ rows: [...this.rows.values()] }))()
-    return { step: new GenerationHandover(this.db, lives, () => atMs, stop, () => handed), stopped }
+    return { step: new GenerationHandover(LEASE_HOLDER_BUS, this.db, lives, () => atMs, stop, () => handed), stopped }
   }
 
   alarms(): number {
-    return new BusRead(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
+    return slicesOf(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
   }
 }
 
@@ -79,7 +82,7 @@ function afterAMerge(): Machine {
   const machine = new Machine()
   machine.started(HOLDER, HOLDER_PID, OLD_GENERATION, HOLDER_STARTED)
   machine.started('worker:supervisor:new', SUPERVISOR_PID, NEW_GENERATION, iso(HANDED_AT))
-  recordRestarted(machine.db, iso(HANDED_AT), NEW_GENERATION)
+  recordRestarted(LEASE_HOLDER_BUS, machine.db, iso(HANDED_AT), NEW_GENERATION)
   return machine
 }
 

@@ -1,140 +1,164 @@
 import type { Graph } from './layers.js'
-import type { SizedBudget } from './select.js'
+import type { Mutant, MutantGenerator } from './mutants/generate.js'
+import type { MutantResult, MutantTask } from './mutants/run.js'
+import type { SurvivingMutant, UncheckedMutant } from './mutants/survivors.js'
 import type { TestWeights } from './shard.js'
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
+import { FACTORY_FOLDERS, FACTORY_ROOT } from '../core/layout/factory-paths.js'
+import { generatorOf } from '../core/layout/generated-files.js'
+import { isTest, reverseGraph } from './layers.js'
+import { applied, DROP_BRANCH, DROP_OPTIONAL_GROUP } from './mutants/generate.js'
+import { survivorOf } from './mutants/survivors.js'
 import { weightOf } from './shard.js'
 
-export const MUTATION_CEILING_MS = 120_000
-export const RUNS_PER_MUTATION = 2
 export const UNCHECKED = 'mutations unchecked'
-export const INTERRUPTED = 'the run was interrupted'
-export const SURVIVED_HEADER = 'prepush: red — a mutation on a file this change touches survived; the push does not happen. Make a test kill it in this session and run the gate again:'
+export const TIME_RAN_OUT = 'the time of the run ended before it was judged'
+export const NO_REASON_GIVEN = 'it was not judged and gave no reason'
+export const SURVIVED_HEADER = 'mutations survived — no test file that imports the changed code kills them. They hold no merge: the bus records each of them after it.'
 
-export interface MutationGate { lines: string[], code: number }
+export type ChangedCode = ReadonlyMap<string, ReadonlySet<number>>
 
-export interface MutationBudget { seconds: number, weights: TestWeights }
-
-export interface GateMutation { readonly file: string, readonly killedBy: string | null, readonly find: string | null, readonly operator: string }
-
-export interface GateMatrix<M extends GateMutation> { readonly full: string | null, readonly layers: readonly { readonly mutations: readonly M[] }[] }
-
-export interface GateResult<M extends GateMutation> { mutation: M, outcome: string, why: string | null }
-
-export type MutationRunner<M extends GateMutation> = (mutations: readonly M[], ceilingMs: number) => Promise<GateResult<M>[]>
-
-export interface MutationGateParts<M extends GateMutation> {
-  matrix: () => GateMatrix<M>
-  run: MutationRunner<M>
-  witnesses: readonly string[]
-  changed: readonly string[]
-  root: string
-  ceilingMs?: number
-  budget?: MutationBudget
+export interface JudgeParts {
+  read: (file: string) => string
+  testsOf: (file: string) => readonly string[]
+  weights: TestWeights
+  run: (tasks: readonly MutantTask[]) => Promise<MutantResult[]>
 }
 
-export type MutationsOfChange = (changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null) => Promise<MutationGate>
-
-export interface MutationStepParts {
-  mutations?: MutationsOfChange
-  log: (line: string) => void
+export interface MutationGateParts extends JudgeParts {
+  changed: ChangedCode
+  generator: Pick<MutantGenerator, 'mutantsOf'>
 }
 
-export interface FittedMutations<M extends GateMutation> { kept: M[], cut: M[], seconds: number }
-
-export function changedMutations<M extends GateMutation>(matrix: GateMatrix<M>, changed: readonly string[]): M[] {
-  const touched = new Set(changed)
-  return matrix.layers.flatMap(layer => layer.mutations).filter(mutation => mutation.killedBy !== null && touched.has(mutation.file))
+export interface MutationReading {
+  judged: number
+  survivors: SurvivingMutant[]
+  unchecked: UncheckedMutant[]
+  lines: string[]
 }
 
-export function mutationSeconds(mutation: GateMutation, weights: TestWeights): number {
-  return mutation.killedBy === null ? 0 : RUNS_PER_MUTATION * weightOf(mutation.killedBy, weights)
+export interface FoundMutant { file: string, mutant: Mutant, nights: number }
+interface Candidate extends FoundMutant { tests: readonly string[] }
+export interface Judged { candidate: Candidate, result: MutantResult }
+
+const MUTATED_CODE = new RegExp(`^(?:${FACTORY_ROOT}|src)/.+\\.[cm]?[jt]s$`)
+const DECLARATIONS_ONLY = /\.d\.[cm]?ts$/
+const SHOWN_CHARACTERS = 80
+const REGEX_LOSSES: Readonly<Record<string, string>> = { [DROP_BRANCH]: 'the branches', [DROP_OPTIONAL_GROUP]: 'the optional groups' }
+
+export const OPERATOR_GROUPS: readonly (readonly string[])[] = [
+  [
+    'code:condition-true',
+    'code:condition-false',
+    'code:===',
+    'code:!==',
+    'code:<',
+    'code:<=',
+    'code:>',
+    'code:>=',
+    'code:&&',
+    'code:||',
+    'code:??',
+    'code:drop-not',
+    'code:drop-statement',
+    'code:drop-call',
+    'code:swap-call',
+  ],
+  ['code:+', 'code:-', 'code:number', 'code:boolean'],
+  [DROP_BRANCH, DROP_OPTIONAL_GROUP],
+]
+
+export function isMutated(file: string): boolean {
+  return MUTATED_CODE.test(file) && !DECLARATIONS_ONLY.test(file) && !isTest(file) && !file.startsWith(`${FACTORY_FOLDERS.tests[0]}/`) && generatorOf(file) === null
 }
 
-export function remainingSeconds(budget: SizedBudget | undefined): number | null {
-  return budget === undefined ? null : Math.max(0, budget.limit - budget.seconds)
-}
-
-export function fitMutations<M extends GateMutation>(mutations: readonly M[], witnesses: readonly string[], budget: MutationBudget): FittedMutations<M> {
-  const named = new Set(witnesses)
-  const rank = (mutation: M): number => mutation.killedBy !== null && named.has(mutation.killedBy) ? 0 : 1
-  const ordered = mutations.map((mutation, at) => ({ mutation, at })).sort((a, b) => rank(a.mutation) - rank(b.mutation) || mutationSeconds(a.mutation, budget.weights) - mutationSeconds(b.mutation, budget.weights) || a.at - b.at)
-  const kept: M[] = []
-  const cut: M[] = []
-  let seconds = 0
-  for (const { mutation } of ordered) {
-    const cost = mutationSeconds(mutation, budget.weights)
-    if (seconds + cost > budget.seconds) {
-      cut.push(mutation)
-      continue
+export function testsOfChange(graph: Graph, isTestFile: (file: string) => boolean = isTest): MutationGateParts['testsOf'] {
+  const importers = reverseGraph(graph)
+  return (file) => {
+    const seen = new Set([file])
+    let step = [file]
+    while (step.length > 0) {
+      step = [...new Set(step.flatMap(each => importers.get(each) ?? []))].filter(each => !seen.has(each))
+      const tests = step.filter(isTestFile)
+      if (tests.length > 0)
+        return tests.sort()
+      step.forEach(each => seen.add(each))
     }
-    kept.push(mutation)
-    seconds += cost
+    return []
   }
-  return { kept, cut, seconds }
 }
 
-function lineOf(root: string, mutation: GateMutation): number | null {
-  const target = path.join(root, mutation.file)
-  if (mutation.find === null || !existsSync(target))
-    return null
-  const text = readFileSync(target, 'utf8')
-  const at = text.indexOf(mutation.find)
-  return at === -1 ? null : text.slice(0, at).split('\n').length
+function clipped(text: string): string {
+  const line = text.replaceAll(/\s+/g, ' ').trim()
+  return line.length > SHOWN_CHARACTERS ? `${line.slice(0, SHOWN_CHARACTERS)}…` : line
 }
 
-export function survivorLine(root: string, mutation: GateMutation): string {
-  const line = lineOf(root, mutation)
-  return `survived: ${mutation.file}:${line ?? '?'} ${mutation.operator}`
+function placeOf({ file, mutant }: Candidate): string {
+  return `${file}:${mutant.line} ${mutant.operator}`
 }
 
-function unchecked(reason: string): MutationGate {
-  return { lines: [`${UNCHECKED}: ${reason}`], code: 0 }
+function gapOf({ file, mutant }: Candidate): string {
+  return `${file}:${mutant.gap.start}-${mutant.gap.end}`
 }
 
-function ceilingMsOf<M extends GateMutation>(parts: MutationGateParts<M>): number {
-  return parts.ceilingMs ?? (parts.budget === undefined ? MUTATION_CEILING_MS : parts.budget.seconds * 1000)
+function lossesOf(candidates: readonly Candidate[]): string {
+  const regex = Object.entries(REGEX_LOSSES).flatMap(([operator, name]) => {
+    const lost = candidates.filter(({ mutant }) => mutant.operator === operator).map(({ mutant }) => clipped(mutant.was.replace(/^\||\|$/, '')))
+    return lost.length === 0 ? [] : [`${name} ${lost.join(' ¦ ')}`]
+  })
+  const code = candidates.filter(({ mutant }) => REGEX_LOSSES[mutant.operator] === undefined).map(({ mutant }) => `${mutant.operator} (${clipped(mutant.was)} → ${clipped(mutant.text)})`)
+  return [...(regex.length === 0 ? [] : [`the regular expression without ${regex.join(' and ')}`]), ...code].join('; ')
 }
 
-function cutLine(cut: readonly GateMutation[], budget: MutationBudget): string[] {
-  return cut.length === 0 ? [] : [`${UNCHECKED}: ${cut.length} mutations on the changed files did not fit the ${Math.round(budget.seconds)} s the session gate's budget leaves after its tests; review checks them`]
+function survivedLines(survived: readonly Candidate[]): string[] {
+  const gaps = new Map<string, Candidate[]>()
+  for (const candidate of survived)
+    gaps.set(gapOf(candidate), [...gaps.get(gapOf(candidate)) ?? [], candidate])
+  return [...gaps.values()].map(gap => `survived: ${gap[0]!.file}:${Math.min(...gap.map(({ mutant }) => mutant.line))} ${lossesOf(gap)}`)
 }
 
-function fitted<M extends GateMutation>(mutations: readonly M[], parts: MutationGateParts<M>): { kept: readonly M[], cut: string[] } {
-  if (parts.budget === undefined)
-    return { kept: mutations, cut: [] }
-  const fit = fitMutations(mutations, parts.witnesses, parts.budget)
-  return { kept: fit.kept, cut: cutLine(fit.cut, parts.budget) }
+export function rankOf(operator: string): number {
+  const place = OPERATOR_GROUPS.findIndex(group => group.includes(operator))
+  return place === -1 ? OPERATOR_GROUPS.length : place
 }
 
-export async function mutationGate<M extends GateMutation>(parts: MutationGateParts<M>): Promise<MutationGate> {
-  let built: GateMatrix<M>
-  try {
-    built = parts.matrix()
+function turnOf({ mutant, nights }: FoundMutant): number {
+  return rankOf(mutant.operator) - nights / (nights + 1)
+}
+
+function generated({ changed, generator, read }: MutationGateParts): FoundMutant[] {
+  return [...changed].flatMap(([file, lines]) => generator.mutantsOf(read(file), lines, file).map((mutant): FoundMutant => ({ file, mutant, nights: 0 })))
+}
+
+function taskOf(candidate: Candidate, parts: JudgeParts): MutantTask {
+  const { file, mutant, tests } = candidate
+  return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: turnOf(candidate), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
+}
+
+export function reasonOf({ why }: MutantResult): string {
+  if (why === null)
+    return TIME_RAN_OUT
+  return why === '' ? NO_REASON_GIVEN : why
+}
+
+export async function judgeMutants(found: readonly FoundMutant[], parts: JudgeParts): Promise<Judged[]> {
+  const testsOf = new Map([...new Set(found.map(({ file }) => file))].map(file => [file, parts.testsOf(file)]))
+  const candidates = found.map((each): Candidate => ({ ...each, tests: testsOf.get(each.file)! })).sort((a, b) => turnOf(a) - turnOf(b))
+  const results = await parts.run(candidates.map(candidate => taskOf(candidate, parts)))
+  return candidates.map((candidate, at): Judged => ({ candidate, result: results[at]! }))
+}
+
+export async function mutationGate(parts: MutationGateParts): Promise<MutationReading> {
+  const judged = await judgeMutants(generated(parts), parts)
+  const survived = judged.filter(({ result }) => result.outcome === 'survived').map(({ candidate }) => candidate)
+  const unchecked = judged.filter(({ result }) => result.outcome === 'unchecked')
+  const leftOf = ({ file, mutant }: Candidate): SurvivingMutant => survivorOf(file, parts.read(file), mutant)
+  return {
+    judged: judged.length - unchecked.length,
+    survivors: survived.map(leftOf),
+    unchecked: unchecked.map(({ candidate, result }) => ({ ...leftOf(candidate), reason: reasonOf(result) })),
+    lines: [
+      ...(survived.length === 0 ? [] : [SURVIVED_HEADER, ...survivedLines(survived)]),
+      ...(unchecked.length === 0 ? [] : [`${UNCHECKED}: ${unchecked.length}`, ...unchecked.map(({ candidate, result }) => `${placeOf(candidate)}${result.why === null ? '' : ` — ${result.why}`}`)]),
+    ],
   }
-  catch (error) {
-    return unchecked(`the check catalog could not be read: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  if (built.full !== null)
-    return unchecked(`the change reaches a full run (${built.full}), which has no layered mutations`)
-  const { kept, cut } = fitted(changedMutations(built, parts.changed), parts)
-  if (kept.length === 0)
-    return { lines: cut, code: 0 }
-  const results = await parts.run(kept, ceilingMsOf(parts))
-  const survivors = results.filter(result => result.outcome === 'survived').map(result => survivorLine(parts.root, result.mutation))
-  const ceiling = results.some(result => result.why === INTERRUPTED)
-    ? [`${UNCHECKED}: the ${kept.length} mutations on the changed files did not fit under ${Math.round(ceilingMsOf(parts) / 1000)} s; review checks them`]
-    : []
-  if (survivors.length > 0)
-    return { lines: [SURVIVED_HEADER, ...survivors, ...cut, ...ceiling], code: 1 }
-  return { lines: [...cut, ...ceiling], code: 0 }
-}
-
-export async function mutationStep(changed: readonly string[], graph: Graph, card: { witnesses: readonly string[] } | null, parts: MutationStepParts, budget?: SizedBudget): Promise<number> {
-  if (card === null || parts.mutations === undefined)
-    return 0
-  const gate = await parts.mutations(changed, graph, card.witnesses, remainingSeconds(budget))
-  if (gate.lines.length > 0)
-    parts.log(gate.lines.join('\n'))
-  return gate.code
 }

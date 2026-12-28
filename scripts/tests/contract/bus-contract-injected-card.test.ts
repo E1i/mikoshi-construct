@@ -7,8 +7,8 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const MODULE_FILES = 'contract/module-files.json'
 const BUS = 'bus'
 const PORTS = 'ports'
-const BUS_CONTRACT = 'scripts/core/bus-contract.ts'
-const CARD_RECORD_ON_THE_BUS = ['scripts/core/card-automaton.ts', 'scripts/core/card-bodies.ts']
+const BUS_CONTRACT = 'scripts/core/ports/bus-contract.ts'
+const CARD_RECORD_ON_THE_BUS = ['scripts/core/card/card-automaton.ts', 'scripts/core/card/card-bodies.ts']
 const OWNED = JSON.parse(readFileSync(path.join(ROOT, MODULE_FILES), 'utf8')) as Record<string, string[]>
 const BUS_FILES = new Set(OWNED[BUS])
 

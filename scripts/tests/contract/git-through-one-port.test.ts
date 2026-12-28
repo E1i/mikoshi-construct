@@ -6,7 +6,7 @@ import { SYNC_COMMANDS } from '../../ports/git.js'
 
 const ROOT = process.cwd()
 const NODE_DIRECTORIES = ['scripts/nodes/launch', 'scripts/nodes/answer', 'scripts/nodes/review', 'scripts/nodes/close']
-const PORT_USERS = ['scripts/ports/card-tree.ts']
+const PORT_USERS = ['scripts/nodes/answer/card-tree.ts']
 const PORT_MODULE = 'scripts/ports/git.ts'
 const PORT_CALLS = ['syncThroughPort(', 'throughGitPort(']
 const SYNC = SYNC_COMMANDS.join('|')
@@ -34,7 +34,7 @@ function importedBindings(file: string, text: string): Set<string> {
     const module = path.relative(ROOT, path.resolve(ROOT, path.dirname(file), from!.replace(/\.js$/, '.ts')))
     let exported: Set<string>
     try {
-      exported = module === PORT_MODULE ? new Set(['portGit']) : boundIn(readFileSync(path.join(ROOT, module), 'utf8'))
+      exported = module === PORT_MODULE ? new Set(['retriedGit']) : boundIn(readFileSync(path.join(ROOT, module), 'utf8'))
     }
     catch {
       continue

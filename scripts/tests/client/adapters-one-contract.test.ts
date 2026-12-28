@@ -1,10 +1,12 @@
-import type { Capabilities, ClientAdapter, ClientGuarantees, Invocation, Refusal, SessionPolicy, SessionReading, SessionSpec } from '../../ports/client/contract.js'
+import type { Capabilities, ClientAdapter, ClientGuarantees, Invocation, Refusal, Role, SessionPolicy, SessionReading, SessionSpec } from '../../ports/client/contract.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CLIENT_ENV_PREFIXES, clientHome, transcriptFile } from '../../ports/client/claude/adapter.js'
+import { policyOf } from '../../policy/role-contract.js'
+import { CLIENT_ENV_PREFIXES } from '../../ports/client/claude/adapter.js'
+import { clientHome, transcriptFile } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { claudeClient } from './claude-client.js'
 
@@ -12,7 +14,7 @@ const SESSION = 'sess-1642'
 const PROMPT = 'Review this change.'
 const STDERR_TEXT = 'the client could not start'
 const CODEX_W1 = path.join(import.meta.dirname, 'fixtures', 'codex-w1.jsonl')
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
+const CLIENT_DEFAULT: SessionPolicy = { ...policyOf('review'), mcpOff: false }
 
 interface Spot {
   root: string
@@ -151,6 +153,23 @@ it('the table holds both adapters, the selected one and codex, each once', () =>
   expect(new Set(ROWS.map(row => row.adapter.id)).size).toBe(ROWS.length)
 })
 
+it('the second client runs and refuses the same role contracts as before', () => {
+  const refusals: Record<Role, string> = {
+    launch: 'the role launch writes its tree',
+    answer: 'the role answer writes its tree',
+    review: 'does not guarantee: mcpOff',
+    ladder: 'the role ladder writes its tree',
+    ghost: 'the role ghost writes its tree',
+    window: 'opens no window',
+  }
+  for (const [role, reason] of Object.entries(refusals) as [Role, string][]) {
+    const asked = aSpec(aSpot(), { role, policy: policyOf(role) })
+    expect(codexAdapter.invocation(asked), role).toEqual({ kind: 'refused', reason: expect.stringContaining(reason) })
+    const withMcp = codexAdapter.invocation({ ...asked, policy: { ...asked.policy, mcpOff: false } })
+    expect(isRefusal(withMcp), role).toBe(role !== 'review')
+  }
+})
+
 describe.each(ROWS.map(row => [row.adapter.id, row] as const))('the %s adapter passes the ClientAdapter contract', (_id, { adapter, completedStream }) => {
   it('declares its id and every capability', () => {
     expect(adapter.id.trim()).not.toBe('')
@@ -172,7 +191,7 @@ describe.each(ROWS.map(row => [row.adapter.id, row] as const))('the %s adapter p
   })
 
   it('runs the ladder role exactly when it declares the ladder', () => {
-    const result = adapter.invocation(aSpec(aSpot(), { role: 'ladder' }))
+    const result = adapter.invocation(aSpec(aSpot(), { role: 'ladder', policy: policyOf('ladder') }))
     if (adapter.capabilities.ladder)
       expectInvocation(result, 'ladder start')
     else

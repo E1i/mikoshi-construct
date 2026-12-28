@@ -9,7 +9,7 @@ import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { discoveryProvenance, MARKER_AUTHORSHIP, markerAuthorship } from '../src/commands/doctor/provenance.js'
 import { buildManifest, DISCOVERY_MARKERS, readManifest, sha256, upgradeManifest, writeManifest } from '../src/manifest.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { manifestResult } from './doctor-manifest-result.js'
 

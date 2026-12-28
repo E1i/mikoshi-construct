@@ -1,0 +1,2 @@
+{"key":"src/commands/detach/index.ts","value":{"constants":["DETACH_EXIT: Record<DetachResult['status'], number>"],"functions":{},"reexports":[],"types":{}}}
+{"key":"src/commands/doctor/index.ts","value":{"constants":[],"functions":{},"reexports":["DOCTOR_EXIT"],"types":{}}}

@@ -1,8 +1,11 @@
 import type { Dirent } from 'node:fs'
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import type { OwnerPaths } from '../../card/owner-paths.js'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { TestCoverage } from '../../card/covering-tests.js'
-import { unresolvedCommandWord } from './command-word.js'
+import { ownerPathsOf } from '../../card/owner-paths.js'
+import { isExecutableFile, unresolvedCommandWord } from '../command-on-path.js'
 
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules'])
 const CURRENT_DIRECTORY_PREFIX = './'
@@ -23,16 +26,6 @@ function isFile(file: string): boolean {
   }
 }
 
-function isExecutableFile(file: string): boolean {
-  try {
-    accessSync(file, constants.X_OK)
-    return statSync(file).isFile()
-  }
-  catch {
-    return false
-  }
-}
-
 function entriesOf(directory: string): Dirent[] {
   try {
     return readdirSync(directory, { withFileTypes: true })
@@ -40,6 +33,11 @@ function entriesOf(directory: string): Dirent[] {
   catch {
     return []
   }
+}
+
+export function ownerPathsIn(directory: string): OwnerPaths | undefined {
+  const file = path.join(directory, OWNER_MERGES)
+  return existsSync(file) ? ownerPathsOf(readFileSync(file, 'utf8')) : undefined
 }
 
 export class DirectoryFacts implements RepositoryFacts {

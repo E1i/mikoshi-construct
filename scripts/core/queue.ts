@@ -7,15 +7,15 @@ import type { IncrementalProjection } from './watermark.js'
 import { BACKFILL_SOURCE, isFullSha, MAIN_BRANCH } from '../ports/identifier-shapes.js'
 import { appendEvent, inTransaction } from './db.js'
 import { dependencyWaitOf, mergedCardsBinding, mergedWithTheArchive } from './dependency-wait.js'
-import { events } from './events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
+import { events, latestEventIdWhere } from './events-query.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIVE_SOURCE, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events/events.js'
+import { afterTheLastRevive, QUEUE_ACTOR, QUEUED, WITHDRAWN } from './events/stored-event.js'
 import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
-import { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
 import { payloadOf, reject } from './stored.js'
 import { inStates as tasksInStates } from './tasks-query.js'
 import { lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
 
-export { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
+export { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './events/stored-event.js'
 
 export const LEASE_MS = 30 * 60_000
 export const SESSION_HELD_QUEUES: readonly Queue[] = ['review']
@@ -123,7 +123,7 @@ const A_SUPERSEDED_ANSWER_WITHIN_ITS_LEASE = `
   LIMIT 1
 `
 
-const DEPENDENCY_WAIT = dependencyWaitOf({ admitted: CARD_ADMITTED, backfillSource: BACKFILL_SOURCE, mergeDone: MERGE_DONE, prClosed: PR_CLOSED, prOpened: PR_OPENED, prObserved: PR_OBSERVED, settledUpdateStates: [COMPLETED, WITHDRAWN, STOPPED], verified: CARD_VERIFIED })
+const DEPENDENCY_WAIT = dependencyWaitOf({ admitted: CARD_ADMITTED, backfillSource: BACKFILL_SOURCE, mergeDone: MERGE_DONE, prClosed: PR_CLOSED, prOpened: PR_OPENED, prObserved: PR_OBSERVED, reviveSource: REVIVE_SOURCE, settledUpdateStates: [COMPLETED, WITHDRAWN, STOPPED], verified: CARD_VERIFIED })
 
 export const { unmerged: A_DEPENDENCY_UNMERGED, updateDue: A_DEPENDENCY_UPDATE_DUE, held: HELD_BY_A_DEPENDENCY } = DEPENDENCY_WAIT
 
@@ -166,7 +166,7 @@ export function mergeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]
 }
 
 export function mergeCandidateRowsWithoutPass(db: DatabaseSync, prs: readonly CandidatePr[], mergedCards: readonly number[]): Candidate[] {
-  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked'])
+  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked', 'behind'])
 }
 
 const LATEST = 'id DESC LIMIT 1'
@@ -265,7 +265,7 @@ const VERIFICATIONS = `SELECT pr, card_id, max(json_type(payload, '$.sharedBy') 
 
 export function closeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]): Candidate[] {
   const merged = new Map(prs.filter(pr => pr.state === 'merged' && pr.card_id !== null && pr.head !== null).map(pr => [pr.pr, pr]))
-  const closed = new Set((db.prepare(`SELECT card_id FROM events WHERE type = '${CARD_CLOSED}' AND card_id IS NOT NULL`).all() as { card_id: number }[]).map(row => Number(row.card_id)))
+  const closed = new Set((db.prepare(`SELECT card_id FROM events AS closed WHERE closed.type = '${CARD_CLOSED}' AND closed.card_id IS NOT NULL AND ${afterTheLastRevive({ admitted: CARD_ADMITTED, reviveSource: REVIVE_SOURCE }, 'closed.id', 'closed.card_id', latestEventIdWhere)}`).all() as { card_id: number }[]).map(row => Number(row.card_id)))
   return (db.prepare(VERIFICATIONS).all() as { pr: number, card_id: number, shared: number }[]).flatMap((row) => {
     const pr = merged.get(Number(row.pr))
     return pr !== undefined && (Number(row.card_id) === pr.card_id || row.shared === 1) && !closed.has(Number(row.card_id)) ? [{ pr: pr.pr, card_id: Number(row.card_id), head: pr.head }] : []
@@ -278,30 +278,7 @@ export function latestTurnOf(card: string): string {
   return `(SELECT id FROM events AS turn WHERE turn.card_id = ${card} AND turn.legacy = 0 AND (${CARD_TURNS}) ORDER BY turn.id DESC LIMIT 1)`
 }
 
-export const ASKS_TO_WIDEN_THE_TOUCHES = `EXISTS (
-  SELECT 1 FROM json_each(stop.payload, '$.widen') AS widen WHERE widen.type = 'text' AND widen.value != ''
-)`
-
-const THE_TURN_BEFORE_THE_STOP = `(
-  SELECT id FROM events AS turn WHERE turn.card_id = stop.card_id AND turn.legacy = 0 AND (${CARD_TURNS}) AND turn.id < stop.id
-  ORDER BY turn.id DESC LIMIT 1
-)`
-
-const ASKED_THE_SAME_QUESTION_JUST_BEFORE = `EXISTS (
-  SELECT 1 FROM events AS before WHERE before.id = ${THE_TURN_BEFORE_THE_STOP} AND before.type = '${CARD_STOPPED}'
-    AND json_extract(before.payload, '$.reason') = '${QUESTION_AGENT}'
-    AND json_extract(before.payload, '$.detail') IS json_extract(stop.payload, '$.detail')
-)`
-
-export const ADMITTED_AFTER_THE_STOP = `EXISTS (
-  SELECT 1 FROM events AS admitted WHERE admitted.type = '${CARD_ADMITTED}' AND admitted.legacy = 0 AND admitted.card_id = stop.card_id AND admitted.id > stop.id
-)`
-
-export const THE_WINDOW_AMENDS_THE_CARD_FIRST = `((${ASKS_TO_WIDEN_THE_TOUCHES} OR ${ASKED_THE_SAME_QUESTION_JUST_BEFORE}) AND NOT ${ADMITTED_AFTER_THE_STOP})`
-
 export const LAUNCH_STOP_WITH_NO_PULL_REQUEST = `${CARD_STOPPED}:no-pull-request:`
-
-export const A_LAUNCH_STOP_WITH_NO_PULL_REQUEST = `(stop.pr IS NULL AND substr(stop.dedupe_key, 1, ${LAUNCH_STOP_WITH_NO_PULL_REQUEST.length}) = '${LAUNCH_STOP_WITH_NO_PULL_REQUEST}')`
 
 export const DOWNGRADE_WAIT_OPEN = 'downgrade_wait_open'
 

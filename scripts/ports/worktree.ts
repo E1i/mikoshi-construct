@@ -1,10 +1,10 @@
-import type { ProcessCwds } from './client/contract.js'
-import type { GitRunner } from './git.js'
+import type { GitCommand, GitRunner } from './git.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processGit } from './git.js'
+import { ownNativeFiles } from './native-files.js'
 import { witnessEnv } from './session.js'
 
 export const TECHNOLOGY_WORDS = ['git', 'pnpm', 'shell'] as const
@@ -21,17 +21,21 @@ const TAIL_LINES = 20
 const FROZEN_INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 const LOCKLESS_INSTALL_ARGS = ['install', '--prefer-offline']
 const LOCKFILE = 'pnpm-lock.yaml'
-const FETCH_MAIN_OVER_HTTPS = ['-c', 'url.https://github.com/.insteadOf=git@github.com:', '-c', 'url.https://github.com/.insteadOf=ssh://git@github.com/', 'fetch', 'origin', 'main']
+export const FETCH_MAIN_OVER_HTTPS = ['-c', 'url.https://github.com/.insteadOf=git@github.com:', '-c', 'url.https://github.com/.insteadOf=ssh://git@github.com/', 'fetch', 'origin', 'main']
 const UNABLE_TO_CREATE = /unable to create file (.+?): /g
 const ADD_FOUND_ANOTHER_CUT = /already exists/
 export const FREE_TREES = '.free'
+export const LEAVING_TREES = '.leaving'
+const GIT_POINTER = /^gitdir:(.+)$/m
+const LOCK = 'locked'
+const MOVING = 'the tree pool is moving this tree\n'
+const LONGEST_MOVE_MS = 10 * 60 * 1000
 const CLEAN_ALL_BUT_INSTALLED = ['clean', '-fdxq', '-e', 'node_modules']
 const LINK_FROM_THE_SHARED_STORE = '--config.packageImportMethod=hardlink'
+const START_NO_BUILD = '--ignore-scripts'
 const NEVER_INDEX_MARKER = '.metadata_never_index'
 
 export const FREE_TREE_CAPACITY = 8
-
-export type GitRun = (cwd: string, args: string[]) => string
 
 export function realShell(command: string, cwd: string): ShellResult {
   const result = spawnSync('bash', ['-c', command], { cwd, env: witnessEnv(), encoding: 'utf8', maxBuffer: SHELL_BUFFER })
@@ -120,8 +124,19 @@ export function stageSketch(tree: string, base: string, sketchSha: string): void
   gitIn(tree, ['read-tree', '-m', '-u', base, sketchSha])
 }
 
-export function pnpmInstall(cwd: string, args: string[]): void {
+function linkedInstall(cwd: string, args: string[]): void {
   execFileSync('pnpm', [...args, LINK_FROM_THE_SHARED_STORE], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+export function pnpmInstall(cwd: string, args: string[]): void {
+  try {
+    linkedInstall(cwd, args)
+  }
+  catch {
+    ownNativeFiles(cwd)
+    linkedInstall(cwd, [...args, START_NO_BUILD])
+  }
+  ownNativeFiles(cwd)
 }
 
 export function freeTreeHome(tree: string): string {
@@ -132,37 +147,104 @@ function realOrAsWritten(where: string): string {
   return existsSync(where) ? realpathSync(where) : where
 }
 
-export function liveSessionHolds(tree: string, cwds: () => ProcessCwds): boolean {
-  const read = cwds()
-  if (read.kind === 'unreadable')
-    return true
-  const real = realOrAsWritten(tree)
-  return read.cwds.some(cwd => cwd === real || cwd.startsWith(`${real}${path.sep}`))
+export function realSpelling(file: string): string {
+  return existsSync(file) ? realpathSync(file) : path.join(realSpelling(path.dirname(file)), path.basename(file))
 }
 
-function freeTreesIn(git: GitRun, repo: string, home: string): string[] {
-  const inside = realOrAsWritten(home)
+export function treeText(worktree: string, file: string): string | null {
+  const where = path.join(worktree, file)
+  return existsSync(where) ? readFileSync(where, 'utf8') : null
+}
+
+function registeredTrees(git: GitCommand, repo: string): string[] {
   return git(repo, ['worktree', 'list', '--porcelain'])
     .split('\n')
     .filter(line => line.startsWith('worktree '))
     .map(line => line.slice('worktree '.length))
-    .filter(tree => existsSync(tree) && path.dirname(realpathSync(tree)) === inside)
 }
 
-export function parkTree(git: GitRun, repo: string, tree: string, capacity: number): string | null {
+function freeTreesIn(registered: readonly string[], home: string): string[] {
+  const inside = realOrAsWritten(home)
+  return registered.filter(tree => path.dirname(realOrAsWritten(tree)) === inside && existsSync(tree))
+}
+
+export function gitDirOf(tree: string): string | null {
+  const pointer = path.join(tree, '.git')
+  const found = lstatSync(pointer, { throwIfNoEntry: false })
+  if (found === undefined || found.isDirectory())
+    return found === undefined ? null : pointer
+  const named = GIT_POINTER.exec(treeText(tree, '.git') ?? '')?.[1]?.trim()
+  return named === undefined ? pointer : realOrAsWritten(path.resolve(tree, named))
+}
+
+function moveStartedAt(lock: string): number | null {
+  try {
+    return readFileSync(lock, 'utf8') === MOVING ? statSync(lock).mtimeMs : null
+  }
+  catch {
+    return null
+  }
+}
+
+export function forgetDeadMove(gitDir: string, startedBefore = Number.POSITIVE_INFINITY): void {
+  const lock = path.join(gitDir, LOCK)
+  const startedAt = moveStartedAt(lock)
+  if (startedAt !== null && startedAt < startedBefore)
+    rmSync(lock, { force: true })
+}
+
+export function forgetDeadMoves(git: GitCommand, repo: string): void {
+  const records = path.join(git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'worktrees')
+  if (!existsSync(records))
+    return
+  for (const record of readdirSync(records))
+    forgetDeadMove(path.join(records, record), Date.now() - LONGEST_MOVE_MS)
+}
+
+function movedSafeFromPrune(git: GitCommand, repo: string, from: string, to: string): boolean {
+  if (existsSync(to))
+    return false
+  const gitDir = gitDirOf(from)
+  if (gitDir === null) {
+    renameSync(from, to)
+    return true
+  }
+  const lock = path.join(gitDir, LOCK)
+  writeFileSync(lock, MOVING, { flag: 'wx' })
+  try {
+    git(repo, ['worktree', 'move', '--force', '--force', from, to])
+    return true
+  }
+  finally {
+    rmSync(lock, { force: true })
+  }
+}
+
+function moved(git: GitCommand, repo: string, from: string, to: string): boolean {
+  try {
+    return movedSafeFromPrune(git, repo, from, to)
+  }
+  catch {
+    return false
+  }
+}
+
+export function parkTree(git: GitCommand, repo: string, tree: string, capacity: number): string | null {
   const home = freeTreeHome(tree)
-  if (freeTreesIn(git, repo, home).length >= capacity)
+  const registered = registeredTrees(git, repo)
+  if (freeTreesIn(registered, home).length >= capacity)
     return null
   mkdirSync(home, { recursive: true })
   const parked = path.join(home, path.basename(tree))
+  if (registered.includes(realSpelling(parked)))
+    return null
   git(tree, ['reset', '--hard', '-q'])
   git(tree, ['checkout', '-q', '--detach'])
   git(tree, CLEAN_ALL_BUT_INSTALLED)
-  git(repo, ['worktree', 'move', tree, parked])
-  return parked
+  return moved(git, repo, tree, parked) ? parked : null
 }
 
-function settled(git: GitRun, tree: string, settle: (tree: string) => void): boolean {
+function settled(git: GitCommand, tree: string, settle: (tree: string) => void): boolean {
   try {
     settle(tree)
     git(tree, CLEAN_ALL_BUT_INSTALLED)
@@ -173,19 +255,16 @@ function settled(git: GitRun, tree: string, settle: (tree: string) => void): boo
   }
 }
 
-function moved(git: GitRun, repo: string, from: string, to: string): boolean {
-  try {
-    git(repo, ['worktree', 'move', from, to])
-    return true
-  }
-  catch {
-    return false
-  }
+export function takeParkedTree(git: GitCommand, repo: string, parked: string, target: string): boolean {
+  return moved(git, repo, parked, target)
 }
 
-export function takeFreeTree(git: GitRun, repo: string, target: string, settle: (tree: string) => void): boolean {
-  for (const free of freeTreesIn(git, repo, freeTreeHome(target))) {
-    if (!moved(git, repo, free, target))
+export function takeFreeTree(git: GitCommand, repo: string, target: string, settle: (tree: string) => void): boolean {
+  const registered = registeredTrees(git, repo)
+  if (registered.includes(realSpelling(target)))
+    return false
+  for (const free of freeTreesIn(registered, freeTreeHome(target))) {
+    if (!takeParkedTree(git, repo, free, target))
       continue
     if (settled(git, target, settle))
       return true
@@ -242,7 +321,7 @@ export class InMemoryTrees implements TreeDeps {
     this.held = new Set(state.held)
   }
 
-  readonly git: GitRun = (cwd, args) => this.runner.read(cwd, args)
+  readonly git: GitCommand = (cwd, args) => this.runner.read(cwd, args)
 
   readonly install = (cwd: string, args: string[]): void => {
     this.installs.push({ cwd, args: [...args] })
@@ -388,15 +467,15 @@ function reuseFreeTree(deps: TreeDeps, repo: string, worktree: string, branch: s
 
 export type FreshTree = { kind: 'fresh', base: string } | { kind: 'kept', why: string } | { kind: 'refused', why: string }
 
-function commitsOverMain(git: GitRun, worktree: string): number {
+function commitsOverMain(git: GitCommand, worktree: string): number {
   return Number(git(worktree, ['rev-list', '--count', 'origin/main..HEAD']).trim())
 }
 
-function trackedChanges(git: GitRun, worktree: string): boolean {
+function trackedChanges(git: GitCommand, worktree: string): boolean {
   return git(worktree, ['status', '--porcelain', '--untracked-files=no']).trim() !== ''
 }
 
-export function freshenCardTree(git: GitRun, worktree: string): FreshTree {
+export function freshenCardTree(git: GitCommand, worktree: string): FreshTree {
   try {
     git(worktree, FETCH_MAIN_OVER_HTTPS)
   }
@@ -414,6 +493,70 @@ export function freshenCardTree(git: GitRun, worktree: string): FreshTree {
   }
   catch (error) {
     return { kind: 'kept', why: `${worktree} was not brought to origin/main: ${gitMessage(error)}` }
+  }
+}
+
+export interface UnfinishedMerge {
+  startedAt: number
+  conflicted: string[]
+  own: string[]
+}
+
+const MERGE_HEAD = 'MERGE_HEAD'
+const CONFLICTS_LEFT = 1
+const CONFLICT_LABEL = /^(<{7}|\|{7}|>{7}) .*$/gm
+
+function pathsIn(output: string): string[] {
+  return output.split('\0').filter(each => each !== '')
+}
+
+function mergedByGit(git: GitRunner, worktree: string, main: string): { tree: string, conflicted: string[] } {
+  const asked = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', main]
+  const answered = (output: string): { tree: string, conflicted: string[] } => {
+    const [tree = '', ...conflicted] = pathsIn(output)
+    return { tree, conflicted }
+  }
+  try {
+    return answered(git.read(worktree, asked, { maxBuffer: SHELL_BUFFER }))
+  }
+  catch (error) {
+    const { status, stdout } = error as { status?: unknown, stdout?: unknown }
+    if (status !== CONFLICTS_LEFT || typeof stdout !== 'string')
+      throw error
+    return answered(stdout)
+  }
+}
+
+function leftWithItsMarkers(git: GitRunner, worktree: string, tree: string, file: string): boolean {
+  const unlabelled = (text: string): string => text.replace(CONFLICT_LABEL, '$1')
+  try {
+    const merged = git.readBytes(worktree, ['cat-file', 'blob', `${tree}:${file}`], SHELL_BUFFER).toString('latin1')
+    return unlabelled(merged) === unlabelled(readFileSync(path.join(worktree, file), 'latin1'))
+  }
+  catch {
+    return false
+  }
+}
+
+export function unfinishedMergeOfMain(worktree: string, git: GitRunner = processGit): UnfinishedMerge | null {
+  const listed = (args: string[]): string[] => pathsIn(git.read(worktree, args, { maxBuffer: SHELL_BUFFER }))
+  const differingFrom = (tree: string): Set<string> => new Set(listed(['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', tree]))
+  try {
+    const record = git.read(worktree, ['rev-parse', '--path-format=absolute', '--git-path', MERGE_HEAD]).trim()
+    const heads = readFileSync(record, 'utf8').split('\n').filter(line => line !== '')
+    const main = heads[0]
+    if (main === undefined || heads.length > 1 || !git.succeeds(worktree, ['merge-base', '--is-ancestor', main, 'origin/main']))
+      return null
+    const merged = mergedByGit(git, worktree, main)
+    const [fromMain, fromMerged] = [differingFrom(main), differingFrom(merged.tree)]
+    const untracked = new Set(listed(['ls-files', '--others', '--exclude-standard', '-z']))
+    const withMarkers = new Set(merged.conflicted.filter(file => fromMain.has(file) && leftWithItsMarkers(git, worktree, merged.tree, file)))
+    const own = [...differingFrom('HEAD')].filter(file => !untracked.has(file) && (!fromMain.has(file) || !fromMerged.has(file) || withMarkers.has(file)))
+    const unmerged = listed(['diff', '--name-only', '--diff-filter=U', '-z'])
+    return { startedAt: statSync(record).mtimeMs, conflicted: [...new Set([...unmerged, ...withMarkers])].sort(), own }
+  }
+  catch {
+    return null
   }
 }
 

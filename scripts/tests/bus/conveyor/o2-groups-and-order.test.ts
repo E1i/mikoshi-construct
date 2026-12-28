@@ -1,28 +1,38 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { EventType } from '../../../core/events.js'
+import type { EventType } from '../../../core/events/events.js'
 import type { OverlapDeclarations } from '../../../core/order/overlap.js'
 import type { OrderEventSource } from '../../../core/order/turn.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { busFacts } from '../../../../src/commands/board/index.js'
+import { boardFacts } from '../../../../src/commands/board/bus.js'
 import { screenLines } from '../../../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../../../src/ui/lore.js'
-import { BUS_CONTRACT } from '../../../core/bus-adapter.js'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { readDeclarations } from '../../../core/declarations.js'
-import { declaredPayload, MAIN_ADVANCED, PR_OBSERVED, PR_OPENED, PR_ORDERED, TASK_ENQUEUED, TASK_LEASED, WINDOW_REQUEST } from '../../../core/events.js'
+import { PLAIN_LORE } from '../../../../src/ui/lore/index.js'
+import { declaredPayload, MAIN_ADVANCED, PR_OBSERVED, PR_OPENED, PR_ORDERED, TASK_ENQUEUED, TASK_LEASED, WINDOW_REQUEST } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { readDeclarations } from '../../../core/layout/declarations.js'
 import { groupOf } from '../../../core/order/group.js'
 import { overlapDeclarationsOf, overlaps } from '../../../core/order/overlap.js'
-import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, readOrder, turnOf } from '../../../core/order/turn.js'
-import { BusRead } from '../../../ports/bus-read.js'
-import { busOrderTick, cardReadsOfTheBus } from '../../../supervisor/composition.js'
-import { superviseUntilReplaced } from '../../../supervisor/supervisor.js'
+import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, prOrderTickAt, readOrder, turnOf } from '../../../core/order/turn.js'
+import { cardBodyReadsOf } from '../../../core/repositories/card-body-repository.js'
+import { cardContract } from '../../../intake/card-contract.js'
+import { PREFIX } from '../../../supervisor/bg.js'
 import { dispatchRequest } from '../../../window/requests/index.js'
 import { requestOf } from '../../../window/window-requests.js'
+import { BOARD_PAGE_BUS } from '../board-on-fake.js'
+import { superviseUntilReplacedOn } from '../bound-supervisor.js'
+import { busOnFakeStore, fakeReviewLaunch, slicesOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../merge-bench.js'
+import { contract } from '../merge-detection.js'
 import { benchNetWatch } from '../net-watch-bench.js'
+import { requestRepositoryOn } from '../window-requests-on.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch('', ''), () => '')
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const roots: string[] = []
 
@@ -38,7 +48,15 @@ const DECLARATIONS = 'declarations/'
 type Bus = ReturnType<typeof openBus>
 
 function busEvents(db: DatabaseSync): OrderEventSource {
-  return orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never))
+  return orderEventsFrom((type, fields, after) => slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
+}
+
+function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
+  return prOrderTickAt(contract, db, root, PREFIX, busEvents(db), () => cardBusOnTheFake(db).openOwnerWaits(), card => cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), card)?.touches ?? null)
+}
+
+function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {
+  return boardFacts(BOARD_PAGE_BUS.board, db, now)
 }
 
 function observedBus(pulls: { number: number, files: string[] }[]): { db: Bus, declarations: OverlapDeclarations } {
@@ -114,14 +132,14 @@ describe('conveyor O2: the order runs in the bus, on the board and through the w
     appendEvent(db, { ts: '2026-11-14T00:00:01Z', type: MAIN_ADVANCED, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'o2:main', payload: { sha: 'f'.repeat(40), paths: ['docs/x.md'], pathsTruncated: false, touches_mechanics: false }, legacy: false })
     const printed: string[] = []
     let ticks = 0
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], get ownCodeBehind() {
         ticks += 1
         return ticks > 2 ? 'sha' : null
       } } as never,
       keeper: { step: () => [] } as never,
       order: busOrderTick(db, root),
-      relaunch: { busDir: '', start: () => ({ stdout: [], stderr: [], exitCode: 0 }) },
+      relaunch: { busDir: '', env: {}, start: () => ({ stdout: [], stderr: [], exitCode: 0 }) },
       print: line => printed.push(line),
       pause: async () => {},
     })
@@ -137,7 +155,7 @@ describe('conveyor O2: the order runs in the bus, on the board and through the w
       { number: 1003, files: ['templates/base/a-new-template.md'] },
     ])
     order(db, 1002)
-    new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-14T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
+    new PrOrderTick(contract, db, busEvents(db), () => '2026-11-14T00:00:30Z', () => declarations, '', () => cardBusOnTheFake(db).openOwnerWaits()).step()
     const facts = busFacts(db, new Date('2026-11-14T00:01:00Z'))
     expect(facts.groups).toEqual([
       { prs: [1001], modules: ['docs'], turn: null },
@@ -166,7 +184,7 @@ describe('conveyor O2: the order runs in the bus, on the board and through the w
     appendEvent(db, { ts: '2026-11-14T00:00:03Z', type: TASK_ENQUEUED, actor: 'policy', cardId: 32, pr: 3002, head: null, dedupeKey: 'o2:merge:enqueued', payload: { task_key: 'merge:32:3002:x', queue: 'merge' }, legacy: false })
     appendEvent(db, { ts: '2026-11-14T00:00:04Z', type: TASK_LEASED, actor: 'policy', cardId: 32, pr: 3002, head: null, dedupeKey: 'o2:merge:leased', payload: { task_key: 'merge:32:3002:x', queue: 'merge', lease_gen: 1 }, legacy: false })
     const touches = (card: number): readonly string[] | null => card === 33 ? ['docs/guide/shared.md'] : null
-    new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-14T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits(), touches).step()
+    new PrOrderTick(contract, db, busEvents(db), () => '2026-11-14T00:00:30Z', () => declarations, '', () => cardBusOnTheFake(db).openOwnerWaits(), touches).step()
     expect(busFacts(db, new Date('2026-11-14T00:01:00Z')).groups).toEqual([{ prs: [3001, 3002, 3003], modules: ['docs'], turn: 3002 }])
     db.close()
   })
@@ -181,9 +199,9 @@ describe('conveyor O2: the order runs in the bus, on the board and through the w
     const payload = requestOf(['order.move', '--pr', '2002', '--before', '2001'])
     expect(payload).toEqual({ kind: 'order.move', pr: 2002, before: 2001 })
     expect(declaredPayload(WINDOW_REQUEST, payload!)).toEqual(payload)
-    const outcome = dispatchRequest({ db, now: () => '2026-11-14T00:02:00Z', bus: BUS_CONTRACT } as never, 'order.move', 9001, payload!)
+    const outcome = dispatchRequest({ now: () => '2026-11-14T00:02:00Z', bus: requestRepositoryOn(db, WINDOW_REQUEST_BUS) } as never, 'order.move', 9001, payload!)
     expect(outcome.done).toBe(true)
-    const moved = new BusRead(db).slice(PR_ORDERED, ['before', 'by'] as never)
+    const moved = slicesOf(db).slice(PR_ORDERED, ['before', 'by'] as never)
     expect(moved.at(-1)).toMatchObject({ pr: 2002, fields: { before: 2001, by: 'window' } })
     const folded = readOrder(busEvents(db), declarations)
     expect(folded.ranks).toEqual([2002, 2001])

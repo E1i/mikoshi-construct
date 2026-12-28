@@ -1,14 +1,20 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { BUS_HEAL_HELD, BUS_HEALED } from '../../scripts/core/events.js'
+import { BUS_HEAL_HELD, BUS_HEALED } from '../../scripts/core/events/events.js'
+import { Rejection } from '../../scripts/core/events/stored-event.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { healAt } from '../../src/commands/board/heal.js'
-import { BOARD_BUS, printBoard, readBoard } from '../../src/commands/board/index.js'
+import { printBoard, readBoard } from '../../src/commands/board/index.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const NOW = new Date('2026-11-03T16:40:00.000Z')
 const HEALED_AT = '2026-11-03T16:00:00.000Z'
@@ -35,7 +41,7 @@ function busWith(events: { type: string, ts: string, payload: Record<string, unk
 function boardLines(file: string): string[] {
   const lines: string[] = []
   const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
+  printBoard(ui, readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
   return lines
 }
 

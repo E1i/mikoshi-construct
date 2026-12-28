@@ -1,4 +1,4 @@
 {
   "worker": "witness",
-  "path": "scripts/nodes/witness/witness-worker.ts"
+  "path": "scripts/nodes/witness/witness-root.ts"
 }

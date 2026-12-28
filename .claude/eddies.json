@@ -5,7 +5,7 @@
   "cardContextLineBySize": {
     "XS": 150000,
     "S": 150000,
-    "M": 150000,
+    "M": 300000,
     "L": 500000
   },
   "sessionSpend": 3000000,

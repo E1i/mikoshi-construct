@@ -1,4 +1,4 @@
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { LedgerEntry } from './ledger.js'
 import type { Band } from './sample.js'
 import type { CostSource } from './source.js'

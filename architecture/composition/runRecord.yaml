@@ -11,7 +11,8 @@ description: >-
   the published CLI does not write to it: the record goes, as one `ladder.run` event with its card
   from `CONSTRUCT_CARD` or the leading `#N` of the task and its dedupe key the sha of the payload,
   through the `ladderRun` port that the factory bin `construct-intake run-record` wires in
-  (`busLadderRun` in `scripts/intake/intake.ts`), so a repeated call adds no second event; with no
+  (`busLadderRun` in `scripts/cli/intake-root.ts`, which binds the bus contract into the factory of
+  the same name in `scripts/intake/intake.ts`), so a repeated call adds no second event; with no
   port the command refuses and names the bus. The readers follow the same choice: `runSourceOf` in
   `scripts/ladder/ledger.ts` reads the card's `ladder.run` event where a bus is wired, and the tree's
   file line where none is or where the bus holds no run of the card after the mark, so a step 4 that
@@ -46,7 +47,7 @@ nodes:
     boundary: adapter
   - id: event
     label: busLadderRun · construct-intake run-record appends the ladder.run event, dedupe by payload sha
-    path: scripts/intake/intake.ts
+    path: scripts/cli/intake-root.ts
     boundary: adapter
   - id: held
     label: no port · refused, the bus named

@@ -1,47 +1,64 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../../core/lease.js'
-import type { NodeStep, NodeSupply, ProcessIdentity } from '../../../core/node.js'
-import type { QueuedTask } from '../../../core/queue.js'
 import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from '../../../nodes/launch/launch-executor.js'
-import type { RowIdentity } from '../../../ports/process-table.js'
+import type { ProcessTable, RowIdentity } from '../../../ports/process-table.js'
 import type { DetachedLaunch, RunningProcess } from '../../../supervisor/bg.js'
+import type { Lease, NodeStep, NodeSupplyOnFakeStore, QueuedTask } from '../bus-fake.js'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
-import { judgeHolders, leaseNext, leaseQueued } from '../../../core/lease.js'
-import { ChildLog, GENERATION_VARIABLE, INSTANCE_VARIABLE, instanceOf, Node, recordWorkerIdentity, UNHANDED } from '../../../core/node.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { keyOf, queueTask } from '../../../core/queue.js'
-import { reduce } from '../../../core/reducer.js'
-import { realAnswererTools } from '../../../nodes/answer/answerer.js'
+import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE } from '../../../core/layout/bus-path.js'
+import { FACTORY_WORKERS } from '../../../core/layout/factory-paths.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
+import { machineProcesses } from '../../../core/quality/machine-sessions.js'
+import { realAnswererTools } from '../../../nodes/answer/answerer-tools.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
-import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
-import { realReviewStart } from '../../../nodes/review/reviewer.js'
+import { psIdentity, psPgid, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../../nodes/witness/witness-worker.js'
-import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
+import { identityOf, InMemoryProcessTable, OsProcessTable, StoredProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
-import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, recordSpawned, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
-import { busProjections, cardTransitions, nodeSupply, recordOwnStart, reviewLaunch, workerIdentity } from '../../../supervisor/composition.js'
+import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
+import { ownStart } from '../../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { generationEnv, ownIdentity, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { detachedChildIdentity, generationEnv, ownIdentity, sameStart, snapshotIdentities, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
-import { eventsOf, mergeBench } from '../merge-bench.js'
+import { recordingStart, recordSpawned } from '../bound-supervisor.js'
+import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { reviewStartOnTheFake } from '../review-detection.js'
+import { WITNESS_NODE_WIRING } from '../witness-detection.js'
+
+const { appendEvent, judgeHolders, leaseNext, leaseQueued, openBus, queueTask, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ChildLog, instanceOf } = LAUNCH_BUS
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const table = new OsProcessTable()
+const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart: () => ownStart(Date.now), ownIdentity: () => ownIdentity(table), uuid: randomUUID })
+const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities(new StoredProcessTable(machineProcesses())) })
+const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
+const WITNESS = {
+  rejection: Rejection,
+  supply: nodeSupply(),
+  ...WITNESS_NODE_WIRING,
+  identity: detachedChildIdentity(new StoredProcessTable(machineProcesses())),
+}
+
+type SessionLog = InstanceType<typeof ChildLog>
+type ProcessIdentity = NonNullable<ReturnType<typeof ownIdentity>>
 
 const roots: string[] = []
 const dbs: DatabaseSync[] = []
 const groups: number[] = []
-const table = new OsProcessTable()
 const GENERATION = 'a'.repeat(40)
 const WORKER_START_MS = 60_000
 
@@ -90,11 +107,35 @@ function sameIdentity(record: Record<string, unknown>, row: RowIdentity): boolea
   return record.pid === row.pid && record.lstart === row.lstart
 }
 
+const STAND_IN_STARTED = 'Mon Dec  7 10:00:00 2026'
+const HIGHEST_PID = 99_999
+
+const everyPidListed: ProcessTable = {
+  snapshot: () => ({ readable: true, rows: Array.from({ length: HIGHEST_PID + 1 }, (_, pid) => ({ pid, ppid: 1, pgid: pid, started: STAND_IN_STARTED, command: 'sleep 120' })) }),
+  clientCwds: () => ({ kind: 'listed' as const, cwds: [] }),
+  cpuSample: () => '',
+}
+
+describe('k1a: recordingStart is the start that records a spawned worker', () => {
+  it('a launch started through recordingStart() leaves the spawnedActor WORKER_STARTED row on the bus', () => {
+    const { busDir, busPath, db } = bus()
+    const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
+    const launch = workerLaunches(reviewLaunch(() => [])).restart
+    const result = recordingStart(LEASE_HOLDER_BUS, { argv: ['nohup', 'sleep', '120'], table: everyPidListed, now: Date.now })(launch, busDir, env, noProcesses)
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    const spawned = Number(result.stdout[0])
+    groups.push(spawned)
+    const parent = started(db).find(record => record.pid === spawned)
+    expect(parent).toMatchObject({ pid: spawned, pgid: spawned, generation: GENERATION, lstart: new Date(STAND_IN_STARTED).toISOString() })
+    expect(parent!.worker).toBe(spawnedActor(launch.script, String(parent!.instance)))
+  })
+})
+
 describe('k1a [needs ps]: a worker started through startDetached records its identity', () => {
   it('a worker started through startDetached records its identity', async () => {
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
-    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses)
+    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { now: Date.now, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned, table, Date.now) })
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -113,8 +154,8 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
       throw new Error('the table broke')
     }, clientCwds: () => ({ kind: 'listed' as const, cwds: [] }), cpuSample: () => '' }
     const { busPath } = bus()
-    expect(recordSpawned({ [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken)).toBe(false)
-    expect(recordSpawned({}, 'bus:run', handed, process.pid)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken, Date.now)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, {}, 'bus:run', handed, process.pid, table, Date.now)).toBe(false)
     expect(handed).toEqual({ [INSTANCE_VARIABLE]: 'instance-1', [GENERATION_VARIABLE]: GENERATION })
     expect(handedIdentity({})[GENERATION_VARIABLE]).toBe(UNHANDED)
   })
@@ -122,14 +163,14 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('the spawned actor is one appendEvent admits', () => {
     const { busPath, db } = bus()
     const handed = handedIdentity({}, 'instance-2')
-    expect(recordSpawned({ [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid)).toBe(true)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, table, Date.now)).toBe(true)
     expect(started(db)[0]).toMatchObject({ worker: 'worker:bus-run:instance-2', pid: process.pid })
   })
 })
 
 const WITNESS_CARD = 1927
 
-class WitnessNodeOnOneLease extends WitnessNode {
+class WitnessNodeOnOneLease extends WitnessNodeOnFakeStore {
   async handleOne(lease: Lease): Promise<unknown> {
     return this.handle(lease)
   }
@@ -159,7 +200,7 @@ describe('k1a [needs ps]: a witness command records its start and its true exit'
     const lease = leaseQueued(db, TS, keyOf(task), 'worker:witness:k1a')!
     const seen: { identity: RowIdentity | null, tree: string | null } = { identity: null, tree: null }
     const turns = new SetupTurns()
-    await new WitnessNodeOnOneLease({
+    await new WitnessNodeOnOneLease(WITNESS, {
       db,
       clock: () => new Date(TS),
       session: 'k1a',
@@ -193,7 +234,7 @@ class RealSessionStarter implements CardStarter {
 
   constructor(private readonly root: string) {}
 
-  readonly identify = (pid: number): ProcessIdentity | null => ShiftCardStarter.prototype.identify(pid)
+  readonly identify = (pid: number): ProcessIdentity | null => psIdentity(pid, table)
 
   start(_card: QueuedCard, ended?: ChildExit): CardStart {
     const pid = spawnDetached({ command: 'sh', args: ['-c', 'sleep 1; exit 5'], cwd: this.root, env: process.env, input: '', log: path.join(this.root, 'session.log'), ended: (exit, signal) => {
@@ -202,7 +243,7 @@ class RealSessionStarter implements CardStarter {
     } })
     groups.push(pid)
     this.identity = identityOf(table.snapshot(), pid)
-    return { kind: 'started', card: { session: 'session-k1a', worktree: this.root, branch: 'feat/k1a', base: 'f'.repeat(40), pid, pgid: psPgid(pid) } }
+    return { kind: 'started', card: { session: 'session-k1a', worktree: this.root, branch: 'feat/k1a', base: 'f'.repeat(40), pid, pgid: psPgid(pid, table) } }
   }
 
   stop(card: StartedCard): void {
@@ -214,7 +255,7 @@ function launchBench(identity?: (pid: number) => RowIdentity | null) {
   const bench = mergeBench()
   const root = tempRoot('k1a-launch-')
   const starter = new RealSessionStarter(root)
-  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1e9, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(identity === undefined ? {} : { identity }) })
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: () => ({ bavail: 1e9, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(identity === undefined ? {} : { identity }) })
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: LAUNCH_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LAUNCH_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${LAUNCH_CARD}` }, legacy: false })
   bench.tick()
   const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:k1a')!
@@ -279,7 +320,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath }
     const restart = workerLaunches(reviewLaunch(() => [])).restart
     const busRunStandIn = ['nohup', 'sleep', '120']
-    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn } : {}))
+    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { now: Date.now, argv: busRunStandIn, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned, table, Date.now) } : { now: Date.now, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned, table, Date.now) }))
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const leaders = result.stdout.map(Number).filter(Number.isInteger)
     groups.push(...leaders)
@@ -306,7 +347,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
   })
 })
 
-class IdleNode extends Node<NodeStep> {
+class IdleNode extends NodeOnFakeStore {
   protected candidates(): QueuedTask[] {
     return []
   }
@@ -327,18 +368,18 @@ describe('k1a [needs ps]: every record writer', () => {
   it('node.identity takes pgid and lstart only from a table row of its own pid', () => {
     const { db } = bus()
     const own: ProcessIdentity = { pid: process.pid, pgid: 77, lstart: '2026-11-14T08:00:00.000Z' }
-    const supply = (identity: ProcessIdentity): NodeSupply => ({ ...nodeSupply(), ownIdentity: () => identity })
-    const parts = { db, clock: () => new Date(TS), session: 's', mode: 'shadow' as const, env: { [INSTANCE_VARIABLE]: 'n-1' }, silentMs: SILENT_MS }
+    const supply = (identity: ProcessIdentity): NodeSupplyOnFakeStore => ({ ...nodeSupply(), ownIdentity: () => identity })
+    const parts = { rejection: Rejection, db, clock: () => new Date(TS), session: 's', mode: 'shadow' as const, env: { [INSTANCE_VARIABLE]: 'n-1' }, silentMs: SILENT_MS }
     const proven = new IdleNode('merge', { ...parts, self: { pid: process.pid, started: TS }, supply: supply(own) }).identity()
     expect(proven).toMatchObject({ pid: process.pid, pgid: 77, lstart: own.lstart, instance: 'n-1', generation: UNHANDED, started: TS })
     const foreign = new IdleNode('merge', { ...parts, self: { pid: process.pid, started: TS }, supply: supply({ ...own, pid: process.pid + 1 }) }).identity()
     expect(foreign).toMatchObject({ pgid: null, lstart: TS })
   })
 
-  it('composition.workerIdentity proves its row by pid and reads the real table by default', () => {
+  it('composition.workerIdentity proves its row by pid through the reader it is given', () => {
     const start = { pid: process.pid, started: TS }
-    const own = ownIdentity()!
-    expect(workerIdentity('worker:restart:r', start, { [INSTANCE_VARIABLE]: 'r-1' })).toMatchObject({ pid: process.pid, pgid: own.pgid, lstart: own.lstart, instance: 'r-1' })
+    const own = ownIdentity(table)!
+    expect(workerIdentity('worker:restart:r', start, { [INSTANCE_VARIABLE]: 'r-1' }, () => ownIdentity(table))).toMatchObject({ pid: process.pid, pgid: own.pgid, lstart: own.lstart, instance: 'r-1' })
     expect(workerIdentity('worker:restart:r', { pid: 1, started: TS }, {}, () => own)).toMatchObject({ pgid: null, lstart: TS })
     expect(tableIdentity(table)(process.pid)).toEqual(own)
   })
@@ -346,7 +387,7 @@ describe('k1a [needs ps]: every record writer', () => {
 
 const FAKE_IDENTITY = (pid: number): ProcessIdentity => ({ pid, pgid: pid, lstart: TS })
 
-function childLogOn(db: DatabaseSync, identity: (pid: number) => ProcessIdentity | null = FAKE_IDENTITY): ChildLog {
+function childLogOn(db: DatabaseSync, identity: (pid: number) => ProcessIdentity | null = FAKE_IDENTITY): SessionLog {
   return new ChildLog(write => write(db), identity, () => new Date(TS), { [INSTANCE_VARIABLE]: 'i-child', [GENERATION_VARIABLE]: GENERATION })
 }
 
@@ -384,8 +425,8 @@ describe('k1a: the answer, review and continued sessions record their child', ()
 
   it('the real answer and review tools carry a child log, and the node supply carries the identity reader the witness worker hands on', () => {
     const { busPath } = bus()
-    expect(realAnswererTools(claudeClient, busPath, () => null).children).toBeInstanceOf(ChildLog)
-    expect(realReviewStart(busPath).children).toBeInstanceOf(ChildLog)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null, process.env, new InMemoryProcessTable({}), () => new Date()).children).toBeInstanceOf(FakeChildLog)
+    expect(reviewStartOnTheFake(busPath).children).toBeInstanceOf(FakeChildLog)
     expect(nodeSupply().identityOf).toBeTypeOf('function')
   })
 
@@ -400,7 +441,7 @@ describe('k1a: the answer, review and continued sessions record their child', ()
       identify: FAKE_IDENTITY,
     }
     const from: StartedCard = { session: 'first', worktree: '/trees/1927', branch: 'feat/k1a', base: 'f'.repeat(40), pid: 5050, pgid: 5050, contour: 'cheap' }
-    expect(continuedAndRecorded(db, 'worker:launch:k1a', 'card.started:1927:x', continuer, { cardId: 1927, lane: 'lane-a' }, from).kind).toBe('started')
+    expect(continuedAndRecorded(LAUNCH_BUS.launches(db), process.env, 'worker:launch:k1a', 'card.started:1927:x', continuer, { cardId: 1927, lane: 'lane-a' }, from).kind).toBe('started')
     ends[0]!(2, null)
     expect(eventsOf(db, CHILD_STARTED)).toEqual([expect.objectContaining({ pid: 5151, kind: 'launch', task_key: 'continued:card.started:1927:x', tree: '/trees/1927' })])
     expect(eventsOf(db, CHILD_ENDED)).toEqual([expect.objectContaining({ pid: 5151, task_key: 'continued:card.started:1927:x', exit: 2 })])

@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { engramFile } from '../scripts/core/factory-paths.js'
+import { engramFile } from '../scripts/core/layout/factory-paths.js'
 import { ATTACH_RECORD_FILE, runAttach, SETTINGS_FILE } from '../src/commands/attach/index.js'
 import { daemonAllowRules, engramRules } from '../src/commands/attach/settings.js'
 import { askDetach } from '../src/commands/detach/index.js'

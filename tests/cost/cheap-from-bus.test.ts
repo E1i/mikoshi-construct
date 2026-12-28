@@ -3,14 +3,16 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
 import { ghostLines } from '../../scripts/core/bus-history.js'
 import { busCardReads } from '../../scripts/core/bus-readings.js'
 import { openBus } from '../../scripts/core/db.js'
-import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED } from '../../scripts/core/events.js'
-import { ladderRunMark, readLadderOutcome } from '../../scripts/ladder/ledger.js'
+import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED, WINDOW_HEARTBEAT } from '../../scripts/core/events/events.js'
+import { ladderRunMark, ladderRunsOf, readLadderOutcome } from '../../scripts/ladder/ledger.js'
 import { cardTurnsOf, endedCards, ladderRunPayloads, legacyLinePayloads, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
 import { cheapRows, projectKey, readCheapClasses, readCheapTasks } from '../../src/commands/cost/index.js'
 import { readLedger } from '../../src/commands/cost/ledger.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { busCard, writeBus, writeLegacy } from '../cost-bus.js'
 
 const WINDOW_TREE = '/work/main'
@@ -51,12 +53,12 @@ describe('cost cheap reads the bus', () => {
     })])
     writeLegacy(bus, [...windowTasks.flatMap(windowLines), CARD_CLOSE_IN_JOURNAL])
 
-    const reading = readCheapClasses(path.join(root(), 'no-shifts'), projects, bus)
+    const reading = readCheapClasses(path.join(root(), 'no-shifts'), projects, bus, BOARD_BUS)
     expect(reading.classes.map(({ forecast, notes }) => ({ forecast, notes }))).toEqual([
       { forecast: { kind: 'none', taskClass: 'implement/M', n: 1 }, notes: [] },
       { forecast: { kind: 'forecast', taskClass: 'implement/S', n: 5, tokens: 3000, minutes: 6 }, notes: [] },
     ])
-    const { tasks } = readCheapTasks(path.join(root(), 'no-shifts'), bus)
+    const { tasks } = readCheapTasks(path.join(root(), 'no-shifts'), bus, BOARD_BUS)
     expect(cheapRows(tasks, 'implement/M', projects)).toEqual([{ task: '90', tokens: 300 + 200, minutes: 10 }])
   })
 })
@@ -186,7 +188,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('ended cards match ENDED_CARDS, a merge of a PR linked to its card only in prs included', () => {
     withBus(bus, (db) => {
-      const ended = endedCards(db)
+      const ended = endedCards(BOARD_BUS, db)
       expect(ended).toEqual(plain(db.prepare(ENDED_CARDS_SQL).all()))
       expect(ended.map(row => [row.card_id, row.end_type, row.ended])).toEqual([
         [7, PR_CLOSED, at(6)],
@@ -201,7 +203,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
   })
 
   it('construct cost times a card whose merged PR is linked only in prs', () => {
-    expect(readBusTasks(bus).find(task => task.task === String(MERGED_THROUGH_PRS_ONLY))).toEqual({
+    expect(readBusTasks(BOARD_BUS, bus).find(task => task.task === String(MERGED_THROUGH_PRS_ONLY))).toEqual({
       task: String(MERGED_THROUGH_PRS_ONLY),
       taskClass: 'implement/M',
       sessions: [{ id: 's7', project: expect.any(String) }, { id: 'a7', project: expect.any(String) }],
@@ -223,7 +225,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
       expect(runs).toEqual((db.prepare(LEDGER_EVENTS_SQL).all(LADDER_RUN) as { payload: string }[]).map(row => row.payload))
       expect(runs.map(run => (JSON.parse(run) as { run: string }).run)).toEqual(['wf_live', 'wf_legacy', 'wf_other_card'])
     })
-    expect(readLedger(path.dirname(bus), bus).entries.map(entry => entry.run)).toEqual(['wf_live', 'wf_legacy', 'wf_other_card'])
+    expect(readLedger(path.dirname(bus), BOARD_BUS, bus).entries.map(entry => entry.run)).toEqual(['wf_live', 'wf_legacy', 'wf_other_card'])
   })
 
   it('legacy lines match LEGACY_LINES and hold no live line', () => {
@@ -232,7 +234,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
       expect(lines).toEqual((db.prepare(LEGACY_LINES_SQL).all() as { payload: string }[]).map(row => row.payload))
       expect(lines.some(line => line.includes('wf_live') || line.includes('"ghost":"live"'))).toBe(false)
     })
-    expect(readLegacyLines<{ ghost?: string }>(bus).filter(line => line.ghost !== undefined)).toEqual([{ ghost: 'legacy' }])
+    expect(readLegacyLines<{ ghost?: string }>(BOARD_BUS, bus).filter(line => line.ghost !== undefined)).toEqual([{ ghost: 'legacy' }])
   })
 
   it('ghost lines match GHOST_LINES', () => {
@@ -242,7 +244,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
   })
 
   it('the ladder mark and the last run of a card match LAST_EVENT_ID and LAST_RUN_OF_CARD', () => {
-    const source = { kind: 'bus' as const, busPath: bus, card: LADDER_CARD, runsPath: path.join(path.dirname(bus), 'no-runs.jsonl') }
+    const source = { kind: 'bus' as const, busPath: bus, card: LADDER_CARD, runsPath: path.join(path.dirname(bus), 'no-runs.jsonl'), runs: ladderRunsOf(BUS_CONTRACT) }
     const lastId = withBus(bus, db => Number((db.prepare(LAST_EVENT_ID_SQL).get() as { id: number }).id))
     expect(ladderRunMark(source)).toEqual({ event: lastId, line: 0 })
     const runs = withBus(bus, db => (db.prepare(LEDGER_EVENTS_SQL).all(LADDER_RUN) as { payload: string }[]).length)
@@ -253,5 +255,27 @@ describe('the owner readings of cost and ladder return what the SQL they replace
       expect(outcome.run).toBe(expected === undefined ? null : (JSON.parse(expected.payload) as { run: string }).run)
     }
     expect(readLadderOutcome(source, { event: 0, line: 0 }).run).toBe('wf_legacy')
+  })
+})
+
+describe('the liveness port reads the newest event of a type', () => {
+  const LOCKED = 'database is locked'
+
+  it('a bus with no events table reads as no event', () => {
+    const bus = path.join(root(), 'bus.db')
+    writeFileSync(bus, '')
+    expect(BOARD_BUS.readOnly.newestAt(bus, WINDOW_HEARTBEAT)).toBeNull()
+  })
+
+  it('a bus whose read fails for any other reason throws, not reads as offline', () => {
+    const bus = path.join(root(), 'bus.db')
+    const holder = new DatabaseSync(bus)
+    try {
+      holder.exec('CREATE TABLE events (id INTEGER); BEGIN EXCLUSIVE')
+      expect(() => BOARD_BUS.readOnly.newestAt(bus, WINDOW_HEARTBEAT)).toThrow(LOCKED)
+    }
+    finally {
+      holder.close()
+    }
   })
 })

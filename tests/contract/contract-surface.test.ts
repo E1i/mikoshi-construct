@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { requiredChange } from '../../scripts/contract/semantic-diff.js'
-import { headCommands, refusalCode, undeclared, unknownFlagRefusals } from '../../scripts/contract/surface.js'
+import { headCommands, refusalCode, unknownFlagRefusals } from '../../scripts/contract/surface-observed.js'
+import { undeclared } from '../../scripts/contract/surface.js'
 import { FAILED_EXIT } from '../../src/failure.js'
 import { fixtureSurface, reading } from './surface-fixture.js'
 
@@ -134,8 +135,8 @@ describe('contract/surface.json declares every flag, json form and unknown-flag 
   it('probes every command but an alias with the unknown flag last, and records the code it exits with', () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-probe-')))
     try {
-      mkdirSync(path.join(root, 'node_modules/tsx/dist'), { recursive: true })
-      writeFileSync(path.join(root, 'node_modules/tsx/dist/cli.mjs'), 'const args = process.argv.slice(3)\nprocess.exit(args.at(-1) === \'--undeclared-flag-probe\' ? args.length : 0)\n')
+      mkdirSync(path.join(root, 'src'))
+      writeFileSync(path.join(root, 'src/cli.ts'), 'const args = process.argv.slice(2)\nprocess.exit(args.at(-1) === \'--undeclared-flag-probe\' ? args.length : 0)\n')
       const commands: Record<string, CommandSurface> = { 'doctor': { flags: {} }, 'inspect': { aliasOf: 'doctor' }, 'mutate apply': { flags: {} } }
       expect(unknownFlagRefusals({ root, holdsHeadInvariants: false }, commands)).toEqual({ 'doctor': 2, 'mutate apply': 3 })
     }

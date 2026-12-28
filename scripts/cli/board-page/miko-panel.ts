@@ -1,8 +1,14 @@
-import type { Daemon, WindowGrants } from './daemon-catalog.js'
+import type { ConfigTreeWords } from '../../../src/ui/limit-lore.js'
+import type { ConfigReading } from './config-tree.js'
+import type { Daemon, DaemonEntry, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants } from './daemon-catalog.js'
+import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
+import { printedTerm } from '../../policy/shards.js'
+import { cardDropScript } from './card-drop-script.js'
+import { CONFIG_COMMAND, configCell } from './config-tree.js'
+import { boardServerDaemon, DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants, withBuiltIn } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
 
 export interface MikoWords {
@@ -72,9 +78,11 @@ export interface DaemonWords {
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
   boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
-  boardDaemonState: (loaded: boolean) => string
+  boardDaemonState: (state: Daemon['state']) => string
   boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
+  boardTerminal: { daemon: string }
+  boardConfigTree: ConfigTreeWords
 }
 
 export interface DaemonsReading {
@@ -93,12 +101,425 @@ export interface MikoPanelParts<Window = unknown> {
   hint: string
   idle: string | null
   bay?: MikoBay
+  terminal?: MikoTerminal
 }
+
+export interface TerminalWords {
+  ptyInstall: string
+  newTerminal: string
+  noShell: string
+  noneRunning: { before: string, after: string }
+  needsPty: (install: string) => string
+  unreachable: (command: string) => string
+  shellFailed: (reason: string) => string
+  xtermMissing: string
+  title: string
+  link: { live: string, reconnecting: string, lost: (reason: string) => string, unanswered: string, taken: string }
+  closeTab: string
+  openLive: string
+  offline: (command: string) => string
+  helpHead: string
+  help: readonly { term: string, line: string, note?: string }[]
+}
+
+export interface MikoTerminal {
+  folder: string
+  startCommand: string
+  words: TerminalWords
+}
+
+export function folderLabel(folder: string): string {
+  return path.basename(folder) || folder
+}
+
+export function mikoTerminal(folder: string, words: TerminalWords, startCommand: string): MikoTerminal {
+  return { folder: folderLabel(folder), startCommand, words }
+}
+
+export const TERMINAL_ID = 'miko-terminal'
+export const TERMINAL_TREE = 'miko-terminal'
+export const TERMINAL_ADD = '+'
+export const TERMINAL_CLOSE = '×'
+const NO_SHELL_STATUS = 501
+export const REASON_MARK = '{reason}'
+export const RESIZE_PREFIX = '\\u0000resize:'
+export const ALIVE_PREFIX = '\\u0000alive'
+export const EXIT_CLOSE_CODE = 4000
+export const TAKEN_CLOSE_CODE = 4001
+export const CLOSE_PREFIX = '\\u0000close'
+export const LINK_SILENCE_MS = 12_000
+export const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000]
+
+export interface TerminalNames {
+  shell: string
+  protocol: string
+  tokenParameter: string
+  tokenKey: string
+  shellsKey: string
+}
+
+export const TERMINAL_TOKEN_KEY = 'construct-board:token'
+export const TERMINAL_SHELLS_KEY = 'construct-board:shells'
+
+export const TERMINAL_NAMES: TerminalNames = { shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER, tokenKey: TERMINAL_TOKEN_KEY, shellsKey: TERMINAL_SHELLS_KEY }
+
+export const XTERM_ASSETS = XTERM_ROUTES
+
+export const TERMINAL_FONT = 'Martian Mono'
+export const CYRILLIC_RANGE = 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116'
+const MONO_STACK_TOKEN = '--font-mono'
+
+export const TERMINAL_THEME = {
+  background: '--void',
+  foreground: '--ok',
+  cursor: '--amber',
+  black: '--off',
+  red: '--signal',
+  green: '--ok-bright',
+  yellow: '--amber',
+  blue: '--terminal-blue',
+  magenta: '--terminal-magenta',
+  cyan: '--daemon-on',
+  white: '--text',
+  brightBlack: '--dim',
+  brightRed: '--signal',
+  brightGreen: '--ok-bright',
+  brightYellow: '--amber',
+  brightBlue: '--terminal-blue',
+  brightMagenta: '--terminal-magenta',
+  brightCyan: '--daemon-on',
+  brightWhite: '--text',
+}
+
+export const TERMINAL_SCRIPT = String.raw`;(() => {
+  const names = window.BOARD_NAMES
+  const terminal = { xterm: null, tabs: [], pending: new Set(), token: null }
+  const served = names.terminal && /^https?:$/.test(location.protocol)
+  const tabStore = () => {
+    try {
+      return window.sessionStorage || null
+    }
+    catch {
+      return null
+    }
+  }
+  if (served) {
+    const query = new URLSearchParams(location.search)
+    terminal.token = query.get(names.terminal.tokenParameter)
+    query.delete(names.terminal.tokenParameter)
+    const store = tabStore()
+    if (terminal.token !== null) {
+      try {
+        store && store.setItem(names.terminal.tokenKey, terminal.token)
+      }
+      catch {}
+      history.replaceState(history.state, '', location.pathname + (query.toString() === '' ? '' : '?' + query) + location.hash)
+    }
+    else if (store) {
+      try {
+        terminal.token = store.getItem(names.terminal.tokenKey)
+      }
+      catch {}
+    }
+  }
+  const endpoint = served && terminal.token ? { shell: location.origin + names.terminal.shell, socket: location.origin.replace(/^http/, 'ws') + names.terminal.shell + '/', protocols: [names.terminal.protocol, terminal.token], token: terminal.token } : null
+  const blockOf = target => target.closest && target.closest('[data-terminal]')
+  const why = (block, line) => {
+    const plate = block.querySelector('[data-terminal-why]')
+    if (plate)
+      plate.textContent = line
+  }
+  const loadScript = src => new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = src
+    script.onload = resolve
+    script.onerror = reject
+    document.head.appendChild(script)
+  })
+  const loadFonts = async (assets) => {
+    try {
+      const faces = [
+        new FontFace('${TERMINAL_FONT}', 'url(' + assets.fontLatin + ')', { weight: '400' }),
+        new FontFace('${TERMINAL_FONT}', 'url(' + assets.fontCyrillic + ')', { weight: '400', unicodeRange: '${CYRILLIC_RANGE}' }),
+      ]
+      const settled = await Promise.allSettled(faces.map(face => face.load()))
+      if (settled.every(({ status }) => status === 'fulfilled'))
+        faces.forEach(face => document.fonts.add(face))
+    }
+    catch {}
+  }
+  const appearance = () => {
+    const styles = getComputedStyle(document.documentElement)
+    const token = name => styles.getPropertyValue(name).trim()
+    const theme = Object.fromEntries(Object.entries(${JSON.stringify(TERMINAL_THEME)}).map(([slot, name]) => [slot, token(name)]))
+    return { theme, fontFamily: '"${TERMINAL_FONT}", ' + token('${MONO_STACK_TOKEN}') }
+  }
+  const loadXterm = () => {
+    if (terminal.xterm !== null)
+      return terminal.xterm
+    const assets = names.xterm
+    const style = document.createElement('link')
+    style.rel = 'stylesheet'
+    style.href = assets.style
+    document.head.appendChild(style)
+    terminal.xterm = (async () => {
+      await Promise.all([loadScript(assets.script), loadScript(assets.fit), loadFonts(assets)])
+      if (!window.Terminal || !window.FitAddon || !window.FitAddon.FitAddon)
+        throw new Error(assets.fit)
+      return { Terminal: window.Terminal, FitAddon: window.FitAddon.FitAddon }
+    })()
+    return terminal.xterm
+  }
+  const remember = () => {
+    const store = tabStore()
+    try {
+      store && store.setItem(names.terminal.shellsKey, JSON.stringify(terminal.tabs.filter(tab => tab.link !== 'lost').map(tab => tab.id)))
+    }
+    catch {}
+  }
+  const remembered = () => {
+    const store = tabStore()
+    try {
+      const ids = JSON.parse((store && store.getItem(names.terminal.shellsKey)) || '[]')
+      return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []
+    }
+    catch {
+      return []
+    }
+  }
+  const refit = (tab) => {
+    if (tab.screen.hidden || !tab.screen.clientWidth || !tab.screen.clientHeight)
+      return
+    tab.fit.fit()
+  }
+  const sendSize = tab => tab.link === 'live' && tab.socket.send('${RESIZE_PREFIX}' + tab.shell.cols + ',' + tab.shell.rows)
+  const LINK_WORDS = { live: 'linkLive', reconnecting: 'linkReconnecting', lost: 'linkLost' }
+  const linked = (block, tab, state, reason) => {
+    tab.link = state
+    tab.label.setAttribute('data-terminal-link', state)
+    tab.label.title = block.dataset[LINK_WORDS[state]].replace('${REASON_MARK}', reason || '')
+    if (state === 'lost')
+      remember()
+  }
+  const show = (block, chosen) => {
+    terminal.tabs.forEach((tab) => {
+      tab.label.setAttribute('aria-selected', String(tab === chosen))
+      tab.screen.hidden = tab !== chosen
+    })
+    block.toggleAttribute('data-terminal-live', terminal.tabs.length > 0)
+    if (chosen)
+      refit(chosen)
+  }
+  const release = (socket) => {
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onclose = null
+    try {
+      socket.close()
+    }
+    catch {}
+  }
+  const close = (block, tab) => {
+    terminal.tabs = terminal.tabs.filter(other => other !== tab)
+    clearTimeout(tab.silence)
+    if (tab.socket)
+      release(tab.socket)
+    tab.socket = null
+    tab.observer && tab.observer.disconnect()
+    tab.label.remove()
+    tab.screen.remove()
+    remember()
+    show(block, terminal.tabs[terminal.tabs.length - 1])
+  }
+  const connect = (block, tab) => {
+    if (!terminal.tabs.includes(tab))
+      return
+    const socket = new WebSocket(endpoint.socket + tab.id, endpoint.protocols)
+    tab.socket = socket
+    const heard = () => {
+      clearTimeout(tab.silence)
+      tab.silence = setTimeout(() => dropped(block, tab, socket, {}), ${LINK_SILENCE_MS})
+    }
+    socket.onopen = () => {
+      tab.tries = 0
+      linked(block, tab, 'live')
+      heard()
+      refit(tab)
+      sendSize(tab)
+    }
+    socket.onmessage = (event) => {
+      heard()
+      if (event.data !== '${ALIVE_PREFIX}')
+        tab.shell.write(event.data)
+    }
+    socket.onclose = event => dropped(block, tab, socket, event || {})
+  }
+  const dropped = (block, tab, socket, event) => {
+    if (tab.socket !== socket)
+      return
+    clearTimeout(tab.silence)
+    tab.socket = null
+    if (event.code === ${EXIT_CLOSE_CODE})
+      return close(block, tab)
+    release(socket)
+    if (event.code === ${TAKEN_CLOSE_CODE})
+      return linked(block, tab, 'lost', block.dataset.linkTaken)
+    const delays = ${JSON.stringify(RECONNECT_DELAYS_MS)}
+    if (tab.tries >= delays.length)
+      return linked(block, tab, 'lost', event.reason || block.dataset.linkUnanswered)
+    linked(block, tab, 'reconnecting')
+    setTimeout(() => connect(block, tab), delays[tab.tries++])
+  }
+  const end = (block, tab) => {
+    if (tab.link === 'live')
+      return tab.socket.send('${CLOSE_PREFIX}')
+    close(block, tab)
+    const socket = new WebSocket(endpoint.socket + tab.id, endpoint.protocols)
+    socket.onopen = () => socket.send('${CLOSE_PREFIX}')
+  }
+  const attachTab = async (block, id) => {
+    if (terminal.pending.has(id) || terminal.tabs.some(tab => tab.id === id))
+      return
+    terminal.pending.add(id)
+    let xterm
+    try {
+      xterm = await loadXterm()
+    }
+    catch {
+      terminal.xterm = null
+      return why(block, block.dataset.xtermMissing)
+    }
+    finally {
+      terminal.pending.delete(id)
+    }
+    const label = document.createElement('span')
+    label.className = 'tab'
+    label.textContent = block.dataset.folder
+    const shut = document.createElement('span')
+    shut.className = 'shut'
+    shut.textContent = '${TERMINAL_CLOSE}'
+    shut.title = block.dataset.closeTitle
+    shut.dataset.terminalClose = ''
+    label.appendChild(shut)
+    const screen = document.createElement('div')
+    block.querySelector('[data-terminal-screens]').appendChild(screen)
+    block.querySelector('[data-terminal-add]').before(label)
+    if (!block.hasAttribute('data-terminal-keys')) {
+      block.setAttribute('data-terminal-keys', '')
+      block.addEventListener('keydown', event => event.stopPropagation())
+    }
+    const shell = new xterm.Terminal({ cursorBlink: true, ...appearance() })
+    const fit = new xterm.FitAddon()
+    shell.loadAddon(fit)
+    shell.open(screen)
+    const tab = { id, label, screen, shell, fit, socket: null, link: 'connecting', tries: 0, silence: 0, observer: null }
+    shell.onData(data => tab.link === 'live' && tab.socket.send(data))
+    shell.onResize(() => sendSize(tab))
+    if (typeof ResizeObserver === 'function') {
+      tab.observer = new ResizeObserver(() => refit(tab))
+      tab.observer.observe(screen)
+    }
+    terminal.tabs.push(tab)
+    remember()
+    show(block, tab)
+    connect(block, tab)
+  }
+  const failed = (block, reason) => why(block, block.dataset.shellFailed.replace('${REASON_MARK}', reason))
+  const open = async (block) => {
+    let opened
+    try {
+      opened = await fetch(endpoint.shell, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token } })
+    }
+    catch {
+      return why(block, block.dataset.unreachable)
+    }
+    if (opened.status === ${NO_SHELL_STATUS})
+      return why(block, block.dataset.needsPty)
+    const answered = await opened.json().catch(() => null)
+    if (!opened.ok || answered === null || typeof answered.id !== 'string')
+      return failed(block, (answered && answered.reason) || String(opened.status))
+    await attachTab(block, answered.id)
+  }
+  const reattach = async (block) => {
+    for (const id of remembered())
+      await attachTab(block, id)
+  }
+  const liven = () => {
+    document.querySelectorAll('[data-terminal]:not([data-terminal-served])').forEach((block) => {
+      block.setAttribute('data-terminal-served', '')
+      const add = block.querySelector('[data-terminal-add]')
+      if (add) {
+        add.textContent = add.dataset.liveAdd
+        add.title = block.dataset.liveTitle
+      }
+      why(block, block.dataset.liveWhy)
+      reattach(block).catch(error => failed(block, error.message))
+    })
+  }
+  document.addEventListener('toggle', ({ target }) => {
+    if (!target || !target.hasAttribute || !target.hasAttribute('data-terminal-fold') || !target.open)
+      return
+    const tab = terminal.tabs.find(other => !other.screen.hidden)
+    if (tab)
+      refit(tab)
+  }, true)
+${cardDropScript(REASON_MARK)}
+  if (endpoint !== null) {
+    const serve = () => {
+      liven()
+      offerDrops()
+    }
+    serve()
+    if (typeof MutationObserver === 'function')
+      new MutationObserver(serve).observe(document.body, { childList: true, subtree: true })
+  }
+  document.addEventListener('click', (event) => {
+    const row = event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')
+    if (!row)
+      return
+    const block = document.getElementById('${TERMINAL_ID}')
+    const tab = terminal.tabs.find(other => !other.screen.hidden)
+    if (!tab || tab.link !== 'live')
+      return block && why(block, row.getAttribute('${CONFIG_COMMAND}'))
+    tab.socket.send(row.getAttribute('${CONFIG_COMMAND}'))
+    tab.shell.focus()
+  })
+  document.addEventListener('keydown', (event) => {
+    const row = (event.key === 'Enter' || event.key === ' ') && event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')
+    if (!row)
+      return
+    event.preventDefault()
+    row.click()
+  })
+  document.addEventListener('click', (event) => {
+    const block = blockOf(event.target)
+    if (!block)
+      return
+    event.stopPropagation()
+    const label = event.target.closest('.tab')
+    const chosen = label && terminal.tabs.find(tab => tab.label === label)
+    if (chosen && event.target.closest('[data-terminal-close]'))
+      return end(block, chosen)
+    if (chosen && chosen.link === 'lost') {
+      chosen.tries = 0
+      linked(block, chosen, 'reconnecting')
+      connect(block, chosen)
+    }
+    if (chosen)
+      return show(block, chosen)
+    if (!event.target.closest('[data-terminal-add]'))
+      return
+    if (endpoint === null)
+      return why(block, block.dataset.offline)
+    open(block).catch(error => failed(block, error.message))
+  }, true)
+})()`
 
 export interface MikoBay {
   mode: MikoMode
   daemons: DaemonsReading
   lore: DaemonWords
+  config?: ConfigReading
 }
 
 export const ATTACH_RECORD = '.construct/attach.json'
@@ -124,16 +545,14 @@ export function mikoMode(root: string, exists: (file: string) => boolean, home: 
   return { hijacked: exists(path.join(root, ATTACH_RECORD)), path: homeShort(root, home) }
 }
 
-export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home)): MikoBay {
-  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(daemonCatalog(root, DISK_CATALOG, home), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore }
+export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, config: ConfigReading | undefined, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home), builtIn: readonly DaemonEntry[] = [boardServerDaemon(lore.boardTerminal.daemon)]): MikoBay {
+  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(withBuiltIn(daemonCatalog(root, DISK_CATALOG, home), builtIn), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore, config }
 }
 
-function runs(daemon: Daemon): boolean {
-  return daemon.installed && daemon.loaded
-}
+const PROCESS_ATTRIBUTE = 'data-process'
 
-function daemonState(daemon: Daemon): string {
-  return runs(daemon) ? 'loaded' : 'sleep'
+export function processNames(lore: Pick<DaemonWords, 'boardDaemonState'>): { attribute: string, words: Record<'loaded' | 'sleep', string> } {
+  return { attribute: PROCESS_ATTRIBUTE, words: { loaded: lore.boardDaemonState('loaded'), sleep: lore.boardDaemonState('sleep') } }
 }
 
 function installedMark(daemon: Daemon): string {
@@ -154,40 +573,44 @@ function paneId(daemon: Daemon): string {
 }
 
 function daemonPane(daemon: Daemon, lore: DaemonWords): string {
-  const mutations = daemon.mutations.map(mutation => `<li>${escaped(mutation)}</li>`).join('')
-  return `<span class="daemon-pane" id="${paneId(daemon)}" role="tooltip" data-daemon-pane="${escaped(daemon.daemon)}" data-state="${daemonState(daemon)}"${installedMark(daemon)}><span class="pane-name">${escaped(daemon.daemon)}</span><span class="pane-tag">${escaped(lore.boardDaemonState(runs(daemon)))}</span><span class="pane-description"${daemon.description === null ? ' data-none' : ''}>${escaped(daemon.description ?? lore.boardDaemonPane.noDescription)}</span><span class="pane-head">${escaped(lore.boardDaemonPane.mutations(daemon.mutations.length))}</span><ul class="pane-mutations">${mutations}</ul></span>`
+  const mutations = daemon.kind === 'process'
+    ? ''
+    : `<span class="pane-head">${escaped(lore.boardDaemonPane.mutations(daemon.mutations.length))}</span><ul class="pane-mutations">${daemon.mutations.map(mutation => `<li>${escaped(mutation)}</li>`).join('')}</ul>`
+  return `<span class="daemon-pane" id="${paneId(daemon)}" role="tooltip" data-daemon-pane="${escaped(daemon.daemon)}" data-state="${daemon.state}"${installedMark(daemon)} popover="manual"><span class="pane-name">${escaped(daemon.daemon)}</span><span class="pane-tag">${escaped(lore.boardDaemonState(daemon.state))}</span><span class="pane-description"${daemon.description === null ? ' data-none' : ''}>${escaped(daemon.description ?? lore.boardDaemonPane.noDescription)}</span>${mutations}</span>`
 }
 
 function daemonSlot(daemon: Daemon, lore: DaemonWords): string {
-  return `<span class="sd-mini daemon-slot" data-daemon-slot="${escaped(daemon.daemon)}" data-state="${daemonState(daemon)}"${installedMark(daemon)} tabindex="0" aria-describedby="${paneId(daemon)}"><i class="led"></i>${sdCard(daemon)}${daemonPane(daemon, lore)}</span>`
+  return `<span class="sd-mini daemon-slot" data-daemon-slot="${escaped(daemon.daemon)}" data-state="${daemon.state}"${installedMark(daemon)} tabindex="0" aria-describedby="${paneId(daemon)}"><i class="led"></i>${sdCard(daemon)}${daemonPane(daemon, lore)}</span>`
 }
 
 function daemonRow(daemon: Daemon, lore: DaemonWords): string {
-  const state = daemonState(daemon)
+  const { state } = daemon
+  const face = `${daemonSlot(daemon, lore)}<span class="nm">${escaped(daemon.daemon)}</span><span class="tagd" data-state="${state}">${escaped(lore.boardDaemonState(state))}</span>`
+  if (daemon.kind === 'process')
+    return `<li class="daemon-row" ${PROCESS_ATTRIBUTE}="${escaped(daemon.daemon)}"><details><summary class="dsum" data-state="${state}">${face}</summary></details></li>`
   const mutations = daemon.mutations.map(mutation => `<li><span class="mut">${escaped(mutation)}</span></li>`).join('')
-  const summary = `<summary class="dsum" data-state="${state}">${daemonSlot(daemon, lore)}<span class="nm">${escaped(daemon.daemon)}</span><span class="tagd" data-state="${state}">${escaped(lore.boardDaemonState(runs(daemon)))}</span><span class="d">${escaped(lore.boardDaemonPane.count(daemon.mutations.length))}</span></summary>`
-  return `<li class="daemon-row"><details>${summary}<ul class="daemon-mutations">${mutations}</ul></details></li>`
+  return `<li class="daemon-row"><details><summary class="dsum" data-state="${state}">${face}<span class="d">${escaped(lore.boardDaemonPane.count(daemon.mutations.length))}</span></summary><ul class="daemon-mutations">${mutations}</ul></details></li>`
 }
 
 function daemonsHead(daemons: readonly Daemon[], lore: DaemonWords): string {
-  const loaded = daemons.filter(runs).length
+  const loaded = daemons.filter(daemon => daemon.state === 'loaded').length
   const none = loaded === 0 ? `<span class="none-chip">${escaped(lore.boardDaemonsHead.loaded(loaded))}</span>` : ''
   return `<summary class="daemons-head"><span class="head-d">${escaped(lore.boardDaemonsHead.title)}</span><span class="daemons-chip">${escaped(lore.boardDaemonsHead.installed(daemons.length))}</span>${none}</summary>`
 }
 
-export function daemonsCell(reading: DaemonsReading, lore: DaemonWords): string {
+export function daemonsCell(reading: DaemonsReading, lore: DaemonWords, config = ''): string {
   const { daemons } = reading
   const body = daemons.length === 0
     ? `<div class="svc-line daemons-unread">${escaped(lore.boardDaemonsUnread(reading.reader, reading.loadedIn))}</div>`
     : `<ul class="daemon-rows" style="--_chars: ${longestName(daemons)}">${daemons.map(daemon => daemonRow(daemon, lore)).join('')}</ul>`
-  return `<div class="miko-daemons dtree bevel"><details open>${daemonsHead(daemons, lore)}${body}</details></div>`
+  return `<div class="miko-daemons dtree bevel"><details open>${daemonsHead(daemons, lore)}${body}</details>${config}</div>`
 }
 
 const KILOBYTE = 1_024
 const THOUSAND = 1_000
 const MINUTES_PER_HOUR = 60
 const MINUTE_MS = 60_000
-const CLOCK_WIDTH = 2
+const TERM_TO_THE_MINUTE = 'YYYY-MM-DDTHH:mm'.length
 const CRAWLER_NUMBER_WIDTH = 2
 const PART_JOIN = ' · '
 const SCOPE_JOIN = /\s*\+\s*/g
@@ -217,9 +640,8 @@ export class HandoffTokens {
   }
 }
 
-function clock(stamp: string): string {
-  const at = new Date(stamp)
-  return [at.getHours(), at.getMinutes()].map(part => String(part).padStart(CLOCK_WIDTH, '0')).join(':')
+function termToTheMinute(stamp: string): string {
+  return printedTerm(stamp).slice(0, TERM_TO_THE_MINUTE).replace('T', ' ')
 }
 
 export function spanLeft(until: string, now: string): string {
@@ -263,7 +685,7 @@ export function shardRow(shard: MikoShard | null, now: string, words: MikoTreeLo
   if (shard === null)
     return row(words.shard, `<span><span class="none-chip">${escaped(words.noShard)}</span> ${dim(`${PART_JOIN.trimStart()}${words.noShardLine}`)}</span>`)
   const scope = shard.scope.replace(SCOPE_JOIN, ' + ')
-  return row(words.shard, `<span><span class="scope-chip">${escaped(scope)}</span> ${dim(`${PART_JOIN.trimStart()}${words.ends}`)} <b>${clock(shard.until)}</b> ${dim(`${PART_JOIN.trimStart()}${words.left(spanLeft(shard.until, now))}`)}</span>`)
+  return row(words.shard, `<span><span class="scope-chip">${escaped(scope)}</span> ${dim(`${PART_JOIN.trimStart()}${words.ends}`)} <b>${termToTheMinute(shard.until)}</b> ${dim(`${PART_JOIN.trimStart()}${words.left(spanLeft(shard.until, now))}`)}</span>`)
 }
 
 function skillsRow(skills: readonly string[], words: MikoTreeLore): string {
@@ -325,9 +747,26 @@ function mikoTree<Window>(parts: MikoPanelParts<Window>): string {
   return `<div class="mtree miko-tree">${tree(MIKO_ROOT_TREE, true, rootSummary(parts, first !== undefined), children, ` class="root-sum"${parts.words.plainTitle}`)}</div>`
 }
 
+function helpRows(words: TerminalWords): string {
+  return words.help.map(row => `<dt>${escaped(row.term)}</dt><dd>${escaped(row.line)}${row.note === undefined ? '' : ` <i>${escaped(`${PART_JOIN.trimStart()}${row.note}`)}</i>`}</dd>`).join('')
+}
+
+export function terminalBlock(terminal: MikoTerminal): string {
+  const { words } = terminal
+  const live = `${words.noneRunning.before} ${TERMINAL_ADD} ${words.noneRunning.after}`
+  const link = `data-link-live="${escaped(words.link.live)}" data-link-reconnecting="${escaped(words.link.reconnecting)}" data-link-lost="${escaped(words.link.lost(REASON_MARK))}" data-link-unanswered="${escaped(words.link.unanswered)}" data-link-taken="${escaped(words.link.taken)}" data-close-title="${escaped(words.closeTab)}"`
+  const data = `data-folder="${escaped(terminal.folder)}" data-needs-pty="${escaped(words.needsPty(words.ptyInstall))}" data-unreachable="${escaped(words.unreachable(terminal.startCommand))}" data-shell-failed="${escaped(words.shellFailed(REASON_MARK))}" data-xterm-missing="${escaped(words.xtermMissing)}" data-offline="${escaped(words.offline(terminal.startCommand))}" data-live-why="${escaped(live)}" data-live-title="${escaped(words.newTerminal)}" ${link}`
+  const bar = `<div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="${escaped(words.openLive)}" data-terminal-add data-live-add="${TERMINAL_ADD}">${escaped(words.openLive)}</span></div>`
+  const off = `<div class="tty-off" data-terminal-off><span class="flatline-stamp">${escaped(words.noShell)}</span><span data-terminal-why>${escaped(words.offline(terminal.startCommand))}</span></div>`
+  const help = `<div class="help"><span class="help-head">${escaped(words.helpHead)}</span><dl>${helpRows(words)}</dl></div>`
+  const block = `<div class="tty2 tty bevel" id="${TERMINAL_ID}" data-terminal ${data}><div class="tty-main">${bar}${off}<div class="tty-screens" data-terminal-screens></div></div>${help}</div>`
+  return `<details class="ttree" open data-tree="${TERMINAL_TREE}" data-terminal-fold><summary><span class="head-t">${escaped(words.title)}</span></summary>${block}</details>`
+}
+
 export function mikoPanel<Window>(parts: MikoPanelParts<Window>): string {
   const { bay } = parts
   const mode = bay === undefined ? '' : ` data-mode="${bay.mode.hijacked ? 'hijack' : 'init'}"`
-  const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore)
-  return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoTree(parts)}${daemons}</div>`
+  const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore, bay.config === undefined ? '' : configCell(bay.config, bay.lore.boardConfigTree))
+  const terminal = parts.terminal === undefined ? '' : terminalBlock(parts.terminal)
+  return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoTree(parts)}${daemons}${terminal}</div>`
 }

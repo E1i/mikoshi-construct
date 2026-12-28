@@ -1,8 +1,8 @@
-import type { CardEvent, CardEventReads, CardEventRow, CardEventsQuery } from '../../core/card-reads.js'
+import type { CardEvent, CardEventReads, CardEventRow, CardEventsQuery } from '../../core/card/card-reads.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { aCardInStates, aDowngradeWaitOpenOn, cardBodiesWhere, cardPriorityOf, cardReadsOf, closedWaitIds, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-reads.js'
-import { CARD_ANSWERED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { aCardInStates, aDowngradeWaitOpenOn, cardBodiesWhere, cardPriorityOf, cardReadsOf, closedWaitIds, notACardOf } from '../../core/card/card-reads.js'
+import { CARD_ANSWERED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events/events.js'
 
 const TABLES = `
   CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER NOT NULL);
@@ -82,6 +82,21 @@ describe('the card reads shape the card tables and the events the bus passes in'
     expect(reads.openOwnerWaits().map(wait => [wait.id, wait.need, wait.decision, wait.lifter])).toEqual([
       ['Q2', 'merge', null, 'owner'],
       ['Q10', 'decision', 'D-9', 'window'],
+    ])
+  })
+
+  it('the command an open owner wait shows is built from the asked one when it is read', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, opened_at) VALUES
+      ('Q1', 'decision', 'a', NULL, 1, NULL, 'open', '${TS}'),
+      ('Q2', 'merge', 'b', NULL, 2, 20, 'open', '${TS}'),
+      ('Q3', 'command', 'c', 'pnpm intake --admit 3', 3, NULL, 'open', '${TS}'),
+      ('Q4', 'command', 'd', 'pnpm run x', 4, NULL, 'open', '${TS}')`)
+    expect(cardReadsOf(db, noEvents()).openOwnerWaits().map(wait => wait.command)).toEqual([
+      'construct-answer Q1 <option> [comment]',
+      'merge PR #20 (owner)',
+      'pnpm intake --admit 3',
+      'construct-answer Q4 <option> [comment]',
     ])
   })
 
@@ -313,15 +328,5 @@ describe('the card fragments a queue source splices into its candidate query rea
     db.exec(`INSERT INTO events (id, type, card_id, payload) VALUES (10, '${CARD_WAITING}', 4, '{"reason":"${WITNESS_DOWNGRADE}"}'), (20, '${CARD_WAITING}', 5, '{"reason":"other"}'), (30, '${CARD_WAITING}', 6, '{"reason":"${WITNESS_DOWNGRADE}"}')`)
     db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES ('Q1', 'decision', 'a', 4, 'open', '${TS}', 10), ('Q2', 'decision', 'b', 5, 'open', '${TS}', 20), ('Q3', 'decision', 'c', 6, 'closed', '${TS}', 30)`)
     expect([4, 5, 6].map(card => holds(db, aDowngradeWaitOpenOn(String(card), eventsWhere)))).toEqual([true, false, false])
-  })
-
-  it('the latest question stops come with the pr of their card, stopless cards left out', () => {
-    const db = tables()
-    db.exec(EVENTS_TABLE)
-    db.exec(`INSERT INTO cards VALUES (4, 'stopped', 31, 5), (5, 'stopped', NULL, 6)`)
-    db.exec(`INSERT INTO events (id, type, card_id, payload) VALUES (1, '${CARD_STOPPED}', 4, '{"reason":"question.agent"}'), (2, '${CARD_STOPPED}', 5, '{"reason":"other"}'), (3, '${CARD_STOPPED}', 7, '{"reason":"question.agent"}')`)
-    const latestTurnOf = (card: string): string => `(SELECT max(turn.id) FROM events AS turn WHERE turn.card_id = ${card})`
-    const rows = db.prepare(`SELECT stop.card_id, cards.pr FROM ${latestQuestionStopsWithTheirCard(latestTurnOf, eventsWhere)} ORDER BY stop.card_id`).all()
-    expect(rows.map(row => ({ ...row }))).toEqual([{ card_id: 4, pr: 31 }, { card_id: 7, pr: null }])
   })
 })

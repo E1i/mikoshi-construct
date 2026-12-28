@@ -1,16 +1,20 @@
-import type { BusReader } from '../src/commands/board/bus.js'
+import type { BoardBusReader } from '../src/commands/board/bus.js'
 import type { Theme } from '../src/ui/theme.js'
 import type { SeedCard } from './board/bus-fixture.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { ciOfChecks as ciOf } from '../src/ci-state.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 import { BOARD_FORMAT, boardJson, IMPLEMENT_SKILL, printBoard, rawSectionsAsked, readBoard, STALE_HOURS } from '../src/commands/board/index.js'
-import { ciOfChecks as ciOf } from '../src/commands/ci/state.js'
+import { DEFAULT_MUTATIONS, MANIFEST_FILE } from '../src/manifest.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { subagent, writeBus } from './board/bus-fixture.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')
 const HOUR = 3_600_000
@@ -23,6 +27,7 @@ function ago(milliseconds: number): string {
 
 function repository(options: { implement?: boolean } = {}): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'construct-board-'))
+  writeFileSync(path.join(dir, MANIFEST_FILE), JSON.stringify({ mutations: DEFAULT_MUTATIONS }))
   if (options.implement === true) {
     mkdirSync(path.join(dir, path.dirname(IMPLEMENT_SKILL)), { recursive: true })
     writeFileSync(path.join(dir, IMPLEMENT_SKILL), '')
@@ -58,7 +63,7 @@ interface RenderOptions {
   all?: boolean
   staleHours?: number
   theme?: Theme
-  bus?: BusReader
+  bus?: BoardBusReader
   version?: string
   mode?: string
   geek?: boolean
@@ -67,7 +72,7 @@ interface RenderOptions {
 function render(dir: string, options: RenderOptions = {}): string[] {
   const lines: string[] = []
   const ui = createUi(options.theme ?? resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(dir, { all: options.all ?? false, staleHours: options.staleHours ?? 4, prs: options.prs, readStdin: NO_STDIN, now: NOW, bus: options.bus, version: options.version, mode: options.mode, geek: options.geek }))
+  printBoard(ui, readBoard(dir, BOARD_BUS, { all: options.all ?? false, staleHours: options.staleHours ?? 4, prs: options.prs, readStdin: NO_STDIN, now: NOW, bus: options.bus, version: options.version, mode: options.mode, geek: options.geek }))
   return lines
 }
 
@@ -84,12 +89,12 @@ function card(id: number, state: string, lane: string | null, name: string): See
   return { id, state, lane, line: `card: #${id} ${name}` }
 }
 
-function busAt(file: string): BusReader {
+function busAt(file: string): BoardBusReader {
   return busReaderAt(file, () => NOW)
 }
 
 function json(dir: string, prs?: string): ReturnType<typeof boardJson> {
-  return boardJson(readBoard(dir, { all: false, staleHours: 4, prs, readStdin: NO_STDIN, now: NOW }))
+  return boardJson(readBoard(dir, BOARD_BUS, { all: false, staleHours: 4, prs, readStdin: NO_STDIN, now: NOW }))
 }
 
 function cells(line: string): string[] {
@@ -195,7 +200,7 @@ describe('construct board', () => {
     const without = repository()
     const file = prsFile(withSkill, [])
     const tail = (lines: string[]): string[] => lines.filter(line => line.startsWith('nothing open') || line.startsWith('Miko chooses') || line.startsWith('This repository'))
-    expect(tail(render(withSkill, { prs: file }))).toEqual(['nothing open — no ladder runs in .construct/runs.jsonl and no open pull requests.', 'Miko chooses how each task runs: herself in the window, handed to the Operator, or through Ghost Protocol. With autonomy and delegation on, ask in chat and the mechanism does the rest.'])
+    expect(tail(render(withSkill, { prs: file }))).toEqual(['nothing open — no ladder runs in .construct/runs.jsonl and no open pull requests.', 'Miko chooses how each task runs: herself in the window or through Ghost Protocol. With autonomy and delegation on, ask in chat and the mechanism does the rest.'])
     expect(tail(render(without, { prs: file }))).toEqual(['nothing open — no open pull requests.', 'This repository has no /implement, so the board lists pull requests only.'])
     expect(tail(render(withSkill))[0]).toBe(`nothing open — no ladder runs in .construct/runs.jsonl; pull requests not read: ${command} | construct board --prs -`)
     expect(tail(render(without))[0]).toBe(`nothing open — pull requests not read: ${command} | construct board --prs -`)
@@ -215,7 +220,7 @@ describe('construct board', () => {
     const all = lines.filter(line => line.startsWith('\u2502')).slice(1).map(line => line.split('\u2502').slice(1, -1).map(cell => cell.trim()))
     expect(all.find(row => row[0] === 'alpha')!.slice(5)).toEqual(['expect not recorded in .construct/runs.jsonl', 'tokens 120000, seconds 840'])
     expect(all.find(row => row[0] === '#7 seven')!.slice(5)).toEqual(['—', '—'])
-    expect(json(dir, file).rows).toEqual(boardJson(readBoard(dir, { all: false, staleHours: 4, prs: file, readStdin: NO_STDIN, now: NOW })).rows)
+    expect(json(dir, file).rows).toEqual(boardJson(readBoard(dir, BOARD_BUS, { all: false, staleHours: 4, prs: file, readStdin: NO_STDIN, now: NOW })).rows)
     expect(Object.keys((json(dir, file).rows as Array<Record<string, unknown>>)[0]!)).toEqual(['task', 'path', 'stage', 'state', 'at', 'next', 'tone', 'stale', 'shown'])
   })
 

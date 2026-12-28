@@ -1,25 +1,37 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { HolderProcess, HolderStart, Lease } from '../../core/lease.js'
+import type { BusHolderProcess as HolderProcess } from '../../core/ports/bus-contract.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { HolderStart, Lease } from './bus-fake.js'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { BOARD_ALARM, TASK_EXPIRED, WORKER_STARTED } from '../../core/events.js'
-import { completeTask, HOLDER_DEAD, HOLDER_UNPROVEN, judgeHolders, LEASE_MS, leaseNext, leaseQueued, leaseWhileFree, recordWorkerStarted, releaseTask, renewLease, SAME_START_MS, StaleLease, WORKER_HUNG } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { BOARD_ALARM, TASK_EXPIRED, WORKER_STARTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { InMemoryProcessTable, OsProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
-import { LivenessJudge } from '../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busDrain, BusSupervisor, freeLeasesOf, lstartToIso, psStartOf } from '../../supervisor/supervisor.js'
+import { lstartToIso, psStartOf } from '../../supervisor/process-groups.js'
+import { SAME_START_MS } from '../../supervisor/recorded-worker.js'
+import { BusSupervisor } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busDrainOn, freeLeasesOf, LivenessJudge } from './bound-supervisor.js'
+import { busOnFakeStore, fakeReviewLaunch, HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, leaseHoldersOnFakeStore, supervisorProcessBusOnFakeStore, WORKER_HUNG } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from './merge-bench.js'
+
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
+const { judgeHolders } = SUPERVISOR_PROCESS_BUS.supervisor
+const { StaleLease } = LAUNCH_BUS
+const { completeTask, leaseNext, leaseQueued, leaseWhileFree, openBus, recordWorkerStarted, releaseTask, renewLease } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
 
 const roots: string[] = []
 
@@ -62,7 +74,7 @@ function bench(): Bench {
     recordWorkerStarted(db, ts(), worker, holder)
     return holder
   }
-  const judge = new LivenessJudge(db, () => STARTED_AT + clock.now, () => () => false, async () => [], { startOf: pid => startOf(pid), cards: cardTransitions() })
+  const judge = new LivenessJudge(LEASE_HOLDER_BUS, db, () => STARTED_AT + clock.now, () => () => false, async () => [], { startOf: pid => startOf(pid), cards: cardTransitions() })
   return { db, clock, ts, processes, startOf, start, judge }
 }
 
@@ -237,15 +249,15 @@ describe('a lease whose holder process is dead is freed at once', () => {
   })
 
   it.skipIf(PS_REFUSED_HERE)('ps reads this running process with a start time within SAME_START_MS of its own', () => {
-    const read = psStartOf(process.pid)
+    const read = psStartOf(process.pid, new OsProcessTable())
     expect(read.state).toBe('running')
     const started = read.state === 'running' ? Date.parse(read.started) : Number.NaN
-    expect(Math.abs(started - Date.parse(ownStart().started))).toBeLessThan(SAME_START_MS)
+    expect(Math.abs(started - Date.parse(ownStart(Date.now).started))).toBeLessThan(SAME_START_MS)
   })
 
   it.skipIf(PS_REFUSED_HERE)('a pid whose process has exited reads as gone', () => {
     const exited = spawnSync(process.execPath, ['-e', '']).pid
-    expect(psStartOf(exited)).toEqual({ state: 'gone' })
+    expect(psStartOf(exited, new OsProcessTable())).toEqual({ state: 'gone' })
   })
 
   it('a pid absent from a readable snapshot reads as gone, and an unreadable snapshot as unreadable', () => {
@@ -255,7 +267,7 @@ describe('a lease whose holder process is dead is freed at once', () => {
 
   it('a live pid that ps cannot read is unreadable, never gone', () => {
     vi.stubEnv('PATH', '')
-    expect(psStartOf(process.pid)).toEqual({ state: 'unreadable' })
+    expect(psStartOf(process.pid, new OsProcessTable())).toEqual({ state: 'unreadable' })
   })
 })
 
@@ -265,7 +277,7 @@ describe('the restart drain waits only for the leases of live holders', () => {
     const lease = leaseWhileFree(b.db, b.ts(), mergeTask, holder.worker, 1)!
     if (holder.dies)
       b.processes.delete(holder.pid)
-    const merge = workerLaunches(reviewLaunch(() => [])).merge
+    const merge = workerLaunches(REVIEW_LAUNCH).merge
     let alive: RunningProcess[] = [{ pid: 600, args: `node pnpm.cjs --silent ${launchName(merge)} --on` }]
     let head = OLD_MAIN
     const supervisor = new BusSupervisor({
@@ -275,8 +287,8 @@ describe('the restart drain waits only for the leases of live holders', () => {
       stop: async (instance) => {
         alive = alive.filter(candidate => candidate.pid !== instance.pid)
       },
-      freeLeases: stopped => freeLeasesOf(b.db, cardTransitions(), b.ts(), stopped),
-      drain: busDrain(b.db, b.ts, pid => b.startOf(pid)),
+      freeLeases: stopped => freeLeasesOf(LEASE_HOLDER_BUS, b.db, cardTransitions(), b.ts(), stopped),
+      drain: busDrainOn(SUPERVISOR_PROCESS_BUS, b.db, b.ts, pid => b.startOf(pid)),
       processes: () => alive,
       mainSince: () => [{ id: 1, sha: NEW_MAIN }],
       code: {

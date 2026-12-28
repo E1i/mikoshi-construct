@@ -1,15 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { WindowPresenceRepository } from '../core/repositories/window-presence-repository.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import { WINDOW_WHO } from '../../src/card/parking.js'
-import { busCardReads } from '../core/bus-readings.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { cardReadsOf } from '../core/card-reads.js'
-import { openBus } from '../core/db.js'
-import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/adapter.js'
+import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/transcript.js'
 import { processGit } from '../ports/git.js'
-import { cardTree } from '../ports/worktree-home.js'
 import { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts } from './agents-journal.js'
 import { SESSION_VARIABLE } from './window-requests.js'
 
@@ -160,7 +154,7 @@ export function windowPresenceOf(home: string, root: string, session: string): W
   return { crawlers: windowCrawlersOf(root, transcript, agentsFileText(root), session), skills: text === null ? [] : skillsOf(text) }
 }
 
-export function liveAgentsOf(root: string, env: NodeJS.ProcessEnv = process.env, stopped: Set<string> = new Set()): string[] {
+export function liveAgentsOf(root: string, env: NodeJS.ProcessEnv, stopped: Set<string> = new Set()): string[] {
   const session = env[SESSION_VARIABLE]
   let text: string
   try {
@@ -191,10 +185,9 @@ function dirtinessOf(tree: string): string | null {
   }
 }
 
-export function openCardTreesOf(db: DatabaseSync, env: NodeJS.ProcessEnv, busPath: string): string[] {
-  const ended = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
-  const open = cardReadsOf(db, busCardReads(db)).cardsOfWho(WINDOW_WHO).filter(card => card.state !== null && !ended.has(card.state))
-  return open.map(card => cardTree(env, busPath, String(card.id))).filter(tree => existsSync(tree))
+export interface CardTreesOfTheBus {
+  open: (busPath: string) => Pick<WindowPresenceRepository, 'openCardsOf'> & { close: () => void }
+  treeOf: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
 }
 
 export function dirtyTreesOf(trees: string[]): string[] {
@@ -204,12 +197,12 @@ export function dirtyTreesOf(trees: string[]): string[] {
   })
 }
 
-export function dirtyOpenCardTrees(env: NodeJS.ProcessEnv, busPath: string): string[] {
-  const db = openBus(busPath)
+export function dirtyOpenCardTrees(bus: CardTreesOfTheBus, env: NodeJS.ProcessEnv, busPath: string): string[] {
+  const presence = bus.open(busPath)
   try {
-    return dirtyTreesOf(openCardTreesOf(db, env, busPath))
+    return dirtyTreesOf(presence.openCardsOf(WINDOW_WHO).map(card => bus.treeOf(env, busPath, String(card))).filter(tree => existsSync(tree)))
   }
   finally {
-    db.close()
+    presence.close()
   }
 }

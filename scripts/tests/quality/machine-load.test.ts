@@ -1,29 +1,39 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { SessionStart } from '../../nodes/launch/launch-worker.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { SessionStart } from '../../nodes/launch/session-continuation.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, PR_OPENED } from '../../core/events.js'
-import { MACHINE_DIR_VARIABLE, MACHINE_POLL_MS, MachineSessions, setMachineLimit } from '../../core/machine-sessions.js'
-import { MACHINE_OVERLOADED, MACHINE_OVERLOADED_MARK, timeoutUnderLoadOutside } from '../../core/observations.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, PR_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_POLL_MS, MachineSessions, setMachineLimit } from '../../core/quality/machine-sessions.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { joinSession, LOCK_DIR_VARIABLE, LOG_FILE, OVERLOAD_WAIT_MS, sessionWorkers, withQualityLock } from '../../quality/lock.js'
-import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+import { questionBlock } from '../nodes/question-report.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } = LAUNCH_BUS
 
 const CARD = 1768
+const [MACHINE_OVERLOADED_MARK] = machineOverloadedLine(CARD, '', '').split(`: the gate of card #${CARD}`) as [string]
 const TOUCHES = ['scripts/nodes/launch/**']
 const OUTSIDE_TIMEOUT = 'prepush timed out under machine load in scripts/tests/supervisor/stalled-sessions.test.ts, outside the touches; the witnesses are green'
 const INSIDE_TIMEOUT = 'prepush timed out under machine load in scripts/nodes/launch/launch-worker.ts; the witnesses are green'
+const redOf = (file: string): string => `outside the change: ${file} > holds — Test timed out in 5000ms.; CI judges`
+const OUTSIDE_RED = redOf('scripts/tests/supervisor/stalled-sessions.test.ts')
+const INSIDE_RED = redOf('scripts/nodes/launch/launch-worker.ts')
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -60,12 +70,12 @@ class RetryingStarter implements CardStarter, SessionContinuer {
 
 interface LoadBench {
   made: MergeBench
-  node: LaunchNode
+  node: LaunchNodeOnFakeStore
   starter: RetryingStarter
   published: number[]
 }
 
-async function sessionThatAsked(question: string, publishes: boolean): Promise<LoadBench> {
+async function sessionThatAsked(question: string, publishes: boolean, gate = OUTSIDE_RED): Promise<LoadBench> {
   const made = mergeBench()
   benches.push(made)
   const machineDir = mkdtempSync(path.join(tmpdir(), 'machine-load-'))
@@ -74,15 +84,15 @@ async function sessionThatAsked(question: string, publishes: boolean): Promise<L
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}`, text, textSha: textSha(text) }, legacy: false })
   made.tick()
   const starter = new RetryingStarter()
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+  const exited: ProcessControl = { commandLine: () => null, signalGroup: () => {} }
   const published: number[] = []
   const publish = (_card: StartedCard, start: SessionStart): void => {
     published.push(start.cardId)
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:shift:1', cardId: start.cardId, pr: 9768, head: null, dedupeKey: `${PR_OPENED}:${start.cardId}:9768`, payload: { pr: 9768 }, legacy: false })
   }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a timeout\nquestion: ${question}\n`, committed: () => false, ...(publishes ? { publish } : {}), machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a timeout\n${gate}\n${questionBlock(question)}\n`, committed: () => false, greenGate: () => 'a-green-tree', ...(publishes ? { publish } : {}), machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   return { made, node, starter, published }
 }
@@ -117,7 +127,7 @@ describe('a timeout under machine load', () => {
   })
 
   it('a timeout on a path inside the touches stays a question for the owner', async () => {
-    const { made, node, published } = await sessionThatAsked(INSIDE_TIMEOUT, true)
+    const { made, node, published } = await sessionThatAsked(INSIDE_TIMEOUT, true, INSIDE_RED)
 
     expect(node.stopOverdue()).toEqual([CARD])
     made.tick()
@@ -127,14 +137,19 @@ describe('a timeout under machine load', () => {
     expect(published).toEqual([])
   })
 
-  it('names a timeout under load only when it says both, on paths all outside the touches', () => {
+  it('takes the verdict of the gate, never the words of the question alone', () => {
     const outside = (paths: readonly string[]): string[] => paths.filter(file => !file.startsWith('scripts/nodes/launch/'))
-    expect(timeoutUnderLoadOutside(OUTSIDE_TIMEOUT, outside)).toBe(true)
-    expect(timeoutUnderLoadOutside('таймаут под нагрузкой: scripts/tests/ci/select.test.ts', outside)).toBe(true)
-    expect(timeoutUnderLoadOutside(INSIDE_TIMEOUT, outside)).toBe(false)
-    expect(timeoutUnderLoadOutside('prepush timed out in scripts/tests/ci/select.test.ts', outside)).toBe(false)
-    expect(timeoutUnderLoadOutside('the machine is under load; scripts/tests/ci/select.test.ts fails an assertion', outside)).toBe(false)
-    expect(timeoutUnderLoadOutside('prepush timed out under machine load', outside)).toBe(false)
+    const verdict = (question: string, gate: string): boolean => timeoutUnderLoadOutside(question, outside, gate)
+    expect(verdict(OUTSIDE_TIMEOUT, OUTSIDE_RED)).toBe(true)
+    expect(verdict('таймаут под нагрузкой: stalled-sessions', OUTSIDE_RED)).toBe(true)
+    expect(verdict('stalled-sessions: timeout; may the bus push?', OUTSIDE_RED)).toBe(true)
+    expect(verdict('', OUTSIDE_RED)).toBe(true)
+    expect(verdict(OUTSIDE_TIMEOUT, '')).toBe(false)
+    expect(verdict(INSIDE_TIMEOUT, INSIDE_RED)).toBe(false)
+    expect(verdict(OUTSIDE_TIMEOUT, `${OUTSIDE_RED}\n${INSIDE_RED}`)).toBe(false)
+    expect(verdict(OUTSIDE_TIMEOUT, `${OUTSIDE_RED}\nfailed: scripts/tests/ci/select.test.ts > holds — AssertionError`)).toBe(false)
+    expect(verdict('scripts/tests/ci/select.test.ts timed out under load', OUTSIDE_RED)).toBe(false)
+    expect(verdict('stalled-sessions timed out; does the owner want the flag renamed?', OUTSIDE_RED)).toBe(false)
   })
 })
 
@@ -171,10 +186,10 @@ describe('the worker budget and the starts read the load of the machine', () => 
     let busy = CORES * 2
     const machine = new MachineSessions(scratch(), () => false, CORES, made.clock.now, { read: () => ({ busy, cores: CORES }) })
     const starter = new RetryingStarter()
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, machine, lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, machine, lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const once = async (): Promise<void> => {
       const controller = new AbortController()
-      await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+      await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
       made.tick()
     }
 

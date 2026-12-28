@@ -35,7 +35,7 @@ describe('hand-written boundary code for events is forbidden by lint', () => {
   it('a payload read through payloadOf and the generated declaredPart is not a hand reader', async () => {
     const source = [
       'import type { StoredEvent } from \'../../core/stored.js\'',
-      'import { declaredPart, REVIEW_RECORDED } from \'../../core/events.js\'',
+      'import { declaredPart, REVIEW_RECORDED } from \'../../core/events/events.js\'',
       'import { payloadOf } from \'../../core/stored.js\'',
       'export const verdictOf = (event: StoredEvent): unknown => declaredPart(REVIEW_RECORDED, payloadOf(event)).verdict',
       '',

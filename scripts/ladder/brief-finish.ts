@@ -1,12 +1,10 @@
 import type { ShiftTask } from '../../src/card/task-file.js'
 import type { SignalStyle } from '../../src/ui/signal.js'
-import type { unsatisfiedDependencies } from '../core/card-automaton.js'
+import type { OpenTaskStarts } from '../core/repositories/task-start-repository.js'
 import type { PnpmResult } from './install.js'
 import { writeFileSync } from 'node:fs'
 import { briefEffort, EXPECT_LINE_INDEX, parseExpect } from './expect.js'
 import { parseSketch } from './sketch.js'
-
-export type TaskStartContract = Parameters<typeof unsatisfiedDependencies>[0]
 
 export interface TaskStartFlags {
   card: string
@@ -15,7 +13,7 @@ export interface TaskStartFlags {
 }
 
 export interface TaskStartDeps {
-  contract: TaskStartContract
+  starts: OpenTaskStarts
   flags: TaskStartFlags
   cwd: string
   git: (cwd: string, args: string[]) => string

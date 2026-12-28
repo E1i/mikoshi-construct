@@ -1,25 +1,50 @@
-import type { Lease } from '../../core/lease.js'
-import type { Answered, AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { Lease } from '../../nodes/answer/answer-source.js'
+import type { Answered, AnswerRequest } from '../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_STARTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events.js'
-import { expireLeases, LEASE_MS, RENEW_MS } from '../../core/lease.js'
-import { queueTask } from '../../core/queue.js'
-import { openDatabase } from '../../core/sqlite.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { AnswerNode, priorityOf } from '../../nodes/answer/answer-worker.js'
+import { NOT_MINE, notMine } from '../../core/card/card-automaton.js'
+import { bodyNotFoldedYet } from '../../core/card/card-bodies.js'
+import { CARD_STARTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { headOf, all as pullRequests } from '../../core/pr/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, priorityOf, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { SLOTS, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { AnswerNodeOnFakeStore, busOnFakeStore, LEASE_MS, nodeSupplyOnFakeStore, RENEW_MS } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, expireLeases, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const CARDS = cardTransitionsOnTheFake()
+const ANSWER_WIRING = {
+  rejection: Rejection,
+  supply: { ...nodeSupplyOnFakeStore(CARDS, pullRequests), timers: globalThis },
+  declared: ANSWER_NODE,
+  scopeOf: answerScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => answerCandidatesOf(db, ts),
+  executor: AnswerExecutor,
+  cards: CARDS,
+  contract: BUS_CONTRACT,
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), cardId), 'answer'),
+  headOf,
+  bodyNotFoldedYet,
+  sourceOf: answerSourceOf,
+  leaseOrder: answerLeaseOrderAmong,
+  lineOf: answerStepLine,
+  reasons: { notMine: NOT_MINE, staleHead: STALE_ANSWER_HEAD, verdictNotRecorded: VERDICT_NOT_RECORDED, amendNotFolded: AMEND_NOT_FOLDED },
+} as const
 
 const PUSHED = sha('e')
 
@@ -59,8 +84,8 @@ function slotsBench() {
     cards,
     inFlight,
     answered,
-    node: (slots: number) => new AnswerNode({ liveSession: () => null, silentMs: SILENT_MS, ...parts, answerer, env: { [slotsVariable('answer')]: String(slots) } }),
-    prompted: (runs: AnswerRun[]) => new AnswerNode({ liveSession: () => null, silentMs: SILENT_MS, ...parts, env: { [slotsVariable('answer')]: '1' }, answerer: claudeAnswerer(path.join(trees, 'answers'), {
+    node: (slots: number) => new AnswerNodeOnFakeStore(ANSWER_WIRING, { liveSession: () => null, silentMs: SILENT_MS, ...parts, answerer, env: { [slotsVariable('answer')]: String(slots) } }),
+    prompted: (runs: AnswerRun[]) => new AnswerNodeOnFakeStore(ANSWER_WIRING, { liveSession: () => null, silentMs: SILENT_MS, ...parts, env: { [slotsVariable('answer')]: '1' }, answerer: claudeAnswerer(path.join(trees, 'answers'), {
       client: claudeClient,
       cardText,
       available: () => true,
@@ -70,6 +95,7 @@ function slotsBench() {
         return 0
       },
       newSession: () => 'new-session-1',
+      now: Date.now,
       publish: () => {},
     }) }),
     whenInFlight: (count: number): Promise<void> => {
@@ -99,7 +125,7 @@ function slotsBench() {
   }
 }
 
-function runUntil(node: AnswerNode, done: () => boolean): Promise<void> {
+function runUntil(node: AnswerNodeOnFakeStore, done: () => boolean): Promise<void> {
   const controller = new AbortController()
   return node.run({
     pause: async () => {
@@ -228,7 +254,7 @@ describe('answer slots', () => {
     }
 
     bench.db.exec('PRAGMA busy_timeout = 0')
-    const other = openDatabase(bench.busPath)
+    const other = new DatabaseSync(bench.busPath)
     other.exec('BEGIN IMMEDIATE')
     await beat()
     other.exec('ROLLBACK')
@@ -242,7 +268,7 @@ describe('answer slots', () => {
     expect(eventsOf(bench.db, 'task.renewed')).toHaveLength(1)
 
     bench.clock.advance(LEASE_MS + 1)
-    expect(expireLeases(bench.db, cardTransitions(), bench.clock.now().toISOString(), SILENT_MS)).toEqual([key])
+    expect(expireLeases(bench.db, CARDS, bench.clock.now().toISOString(), SILENT_MS)).toEqual([key])
     await beat()
     await beat()
     expect(eventsOf(bench.db, 'task.renewed')).toHaveLength(1)

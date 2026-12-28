@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BUS_DB_VARIABLE, DECISIONS_FILE, repoHome, repoIdOf } from '../scripts/core/bus-path.js'
-import { decisionsRefusals } from '../scripts/policy/decisions/decisions.js'
+import { BUS_DB_VARIABLE, repoHome, repoIdOf } from '../scripts/core/layout/bus-path.js'
+import { DECISIONS_FILE, decisionsRefusals } from '../scripts/policy/decisions/decisions.js'
 import { mergePolicy } from '../scripts/policy/policy.js'
 import { OWNER_DECISIONS_HEADER, writeOwnerDecisionsBeside } from '../src/commands/attach/index.js'
 import { runInit } from '../src/commands/init.js'
@@ -44,6 +44,14 @@ function decisionsFileFor(dir: string, home: string): string {
 
 function read(dir: string, file: string): string {
   return readFileSync(path.join(dir, file), 'utf8')
+}
+
+function expectTheBusCarriesTheGitWork(claude: string): void {
+  const prose = claude.replace(/\s+/g, ' ')
+  expect(prose).toContain('the bus commits, pushes and opens the pull request, and under a shard it merges what the merge policy allows')
+  expect(prose).toContain('The coordinating window does none of these itself: it asks the bus through `miko request <kind>`')
+  expect(prose).toContain('implementer inside `/implement` never commits')
+  expect(prose).not.toMatch(/window (?:and the factory )?(?:commit|push|merge)/)
 }
 
 function mergeFacts(ownerMergesText: string, files: string[]): MergeFacts {
@@ -100,6 +108,20 @@ describe('init carries the files the factory reads', () => {
     const claude = read(dir, 'CLAUDE.md')
     expect(claude).toContain('Who commits:')
     expect(claude).toContain(`(${OWNER_MERGES})`)
+  })
+
+  it('the init CLAUDE.md says the bus commits, pushes and merges under a shard and the window asks it by request', async () => {
+    const dir = gitRepository()
+    expect(await initInto(dir, scratch('construct-home-'))).toBe('done')
+    expectTheBusCarriesTheGitWork(read(dir, 'CLAUDE.md'))
+  })
+
+  it('the CLAUDE.md block for an existing repository says the bus commits, pushes and merges under a shard and the window asks it by request', async () => {
+    const dir = gitRepository()
+    writeFileSync(path.join(dir, 'package.json'), '{ "name": "svc" }\n')
+    writeFileSync(path.join(dir, 'CLAUDE.md'), '# svc\n')
+    expect(await initInto(dir, scratch('construct-home-'))).toBe('done')
+    expectTheBusCarriesTheGitWork(read(dir, 'CLAUDE.md'))
   })
 })
 

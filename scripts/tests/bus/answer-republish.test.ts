@@ -1,25 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { Answerer } from '../../nodes/answer/answerer-contract.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBusWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { answerParts, cardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER, REVIVE_SOURCE } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore, openBusWaitOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const openBusWait = openBusWaitOnFakeStore(Rejection)
 
 const CARD = 2113
 const OPENED_PR = 9850
@@ -64,11 +64,11 @@ function answeredCardWithNoPullRequest(condition: Condition = () => {}): Strande
   const answerer: Answerer = async () => {
     throw new Error('a stranded card is published without an answer session')
   }
-  const candidates = (): number[] => answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).map(task => task.cardId)
+  const candidates = (): number[] => answerCandidatesOf(made.db, made.clock.now().toISOString()).map(task => task.cardId)
   const liveTasks = (): string[] => liveTasksOf(made.db)
   const answer = async (publish: () => void, dirty = false): Promise<AnswerOutcome> => {
     const lease: Lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => dirty, liveSession: () => null, publishing: { committed: () => true, publish } })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => dirty, liveSession: () => null, publishing: { committed: () => true, publish } })
     return executor.answer(lease)
   }
   return { made, candidates, liveTasks, answer }
@@ -93,11 +93,17 @@ const anOpenPullRequest: Condition = (made) => {
 }
 
 const anOpenOwnerWait: Condition = (made) => {
-  openBusWait(made.db, cardReadsOfTheBus(made.db).closedWaitIds(), made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD} asks: which way`, card: CARD })
+  openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD} asks: which way`, card: CARD })
 }
 
 const aLiveTask: Condition = (made) => {
   queueTask(made.db, made.clock.now().toISOString(), { queue: 'witness', cardId: CARD, head: sha('c') })
+}
+
+const droppedAndRevived: Condition = (made) => {
+  const ts = made.clock.now().toISOString()
+  appendEvent(made.db, { ts, type: CARD_DROPPED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:${CARD}`, payload: { lane: 'dropped', reason: 'superseded' }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:revive:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', source: REVIVE_SOURCE }, legacy: false })
 }
 
 describe('an answered card the answer round left with no pull request', () => {
@@ -151,7 +157,7 @@ describe('an answered card the answer round left with no pull request', () => {
 
     expect(publish).toHaveBeenCalledTimes(1)
     expect(outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: expect.stringContaining(`card #${CARD} was answered at ${sha('b')} with no pull request`) })
-    expect(cardReadsOfTheBus(bench.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardBusOnTheFake(bench.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 
   it('a stranded card leased on a head other than the answered one is not published', async () => {
@@ -173,6 +179,16 @@ describe('an answered card the answer round left with no pull request', () => {
     expect(bench.candidates()).not.toContain(CARD)
   })
 
+  it('a dropped card that is revived publishes only an answer given after the revive', () => {
+    expect(answeredCardWithNoPullRequest(droppedAndRevived).liveTasks()).not.toContain(STRANDED_TASK)
+
+    const again = answeredCardWithNoPullRequest((made) => {
+      droppedAndRevived(made)
+      answeredAgainTo(sha('c'))(made)
+    })
+    expect(again.liveTasks()).toContain(`answer:${CARD}:-:${sha('c')}`)
+  })
+
   it('a pull request opened after the lease keeps the answer node from republishing the card', async () => {
     const bench = answeredCardWithNoPullRequest()
     const publish = vi.fn()
@@ -183,7 +199,7 @@ describe('an answered card the answer round left with no pull request', () => {
     expect(publish).not.toHaveBeenCalled()
     expect(outcome.kind).not.toBe('published')
     expect(outcome.kind).not.toBe('stopped')
-    expect(cardReadsOfTheBus(bench.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
+    expect(cardBusOnTheFake(bench.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
   })
 })
 

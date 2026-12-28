@@ -1,6 +1,8 @@
 import path from 'node:path'
-import { DECISIONS_FILE } from '../../core/bus-path.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { consumerDecisionCommand, STANDING_FLAG } from '../../core/command-registry/consumer-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
+
+export const DECISIONS_FILE = 'owner-decisions.md'
 
 export function decisionsFileOf(busPath: string): string {
   return path.join(path.dirname(busPath), DECISIONS_FILE)
@@ -9,17 +11,21 @@ export function decisionsFileOf(busPath: string): string {
 export const PREFIX = '[decisions] '
 export const WRITER_MARKER = 'decisions:add'
 export const OWNER_SOURCE = '[owner]'
-export const DECISION_FORMAT = `- D-N · <date> — <decision> [· supersedes D-K D-L] [· card #A #B] [· until <YYYY-MM-DDTHH:MMZ>] [· ${WRITER_MARKER}] [· superseded-by D-M]`
+const STANDING_MARK = 'standing'
+export const DECISION_FORMAT = `- D-N · <date> — <decision> [· supersedes D-K D-L] [· card #A #B] [· release <plan id>] [· ${STANDING_MARK}] [· until <YYYY-MM-DDTHH:MMZ>] [· ${WRITER_MARKER}] [· superseded-by D-M]`
 export const SPENT_MARK_OF_THE_OLD_FILES = 54
 export const NEW_FILE_HEADER = `# Owner decisions\n\nA projection of the decisions table in the bus, rebuilt by the bus. Add a decision with ${pnpmCommand(WRITER_MARKER)}.\n`
 
 const TERM = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?Z'
+const PLAN_ID = '\\w[\\w.-]*'
 const FIELD_PATTERNS: Record<string, string> = {
   'D-N': 'D-(?<number>[1-9]\\d*)',
   'D-M': 'D-(?<supersededBy>[1-9]\\d*)',
   '<date>': '\\d{4}-\\d{2}-\\d{2}(?: ~\\d{2}:\\d{2}Z)?',
   '<decision>': '(?<body>\\S.*?)',
   '#A #B': '(?<cards>#[1-9]\\d*(?: #[1-9]\\d*)*)',
+  '<plan id>': `(?<release>${PLAN_ID})`,
+  [STANDING_MARK]: `(?<standing>${STANDING_MARK})`,
   '<YYYY-MM-DDTHH:MMZ>': `(?<until>${TERM})`,
   [WRITER_MARKER]: `(?<written>${WRITER_MARKER})`,
   'D-K D-L': '(?<supersedes>D-[1-9]\\d*(?: D-[1-9]\\d*)*)',
@@ -62,6 +68,8 @@ export interface Decision {
   text: string
   body: string
   cards: number[]
+  release: string | null
+  standing: boolean
   term: Term
   written: boolean
   supersedes: number[]
@@ -88,6 +96,8 @@ function decisionOf(text: string, line: number): Decision | null {
     text,
     body: groups.body!,
     cards: groups.cards === undefined ? [] : groups.cards.split(' ').map(card => Number(card.slice(1))),
+    release: groups.release ?? null,
+    standing: groups.standing !== undefined,
     term: termOf(groups.body!, groups.until),
     written: groups.written !== undefined,
     supersedes: groups.supersedes === undefined ? [] : groups.supersedes.split(' ').map(reference => Number(reference.slice(2))),
@@ -138,10 +148,6 @@ export function inForce(decisions: readonly Decision[], now: Date = new Date()):
   return decisions.filter(decision => decision.supersededBy === null && !retired.has(decision.number) && !lapsed(decision.term, now))
 }
 
-export function spentByCards(decisions: readonly Decision[], settled: (card: number) => boolean): Decision[] {
-  return inForce(decisions).filter(decision => decision.cards.length > 0 && decision.cards.every(settled))
-}
-
 export function visibleToCard(decision: { cards: readonly number[] }, card: number | null): boolean {
   return card === null || decision.cards.length === 0 || decision.cards.includes(card)
 }
@@ -165,50 +171,20 @@ export function namesCard(decision: { cards: readonly number[], text: string }, 
     || (pr !== null && numbersIn(decision.text, PR_IN_TEXT).includes(pr))
 }
 
-export function outOfForceLines(decisions: readonly Decision[], now: Date, settled: (card: number) => boolean): Set<number> {
-  const termRan = decisions.filter(decision => decision.supersededBy === null && !decision.term.unread && lapsed(decision.term, now))
-  return new Set([...termRan, ...spentByCards(decisions, settled)].map(decision => decision.line))
-}
-
-export function settleSupersedes(text: string, archive = ''): string {
-  const { decisions } = parseDecisions(text)
-  const retiredBy = new Map<number, number>()
-  for (const decision of [...parseDecisions(archive).decisions, ...decisions]) {
-    for (const target of decision.supersedes) {
-      if (target < decision.number && !retiredBy.has(target))
-        retiredBy.set(target, decision.number)
-    }
-  }
-  return markSuperseded(text, new Map(decisions
-    .filter(decision => decision.supersededBy === null && retiredBy.has(decision.number))
-    .map(decision => [decision.line, retiredBy.get(decision.number)!])))
-}
-
-function markSuperseded(text: string, byLine: ReadonlyMap<number, number>): string {
-  if (byLine.size === 0)
-    return text
-  return text.split('\n').map((raw, index) => {
-    const replacement = byLine.get(index + 1)
-    return replacement === undefined ? raw : `${raw.trimEnd()} · superseded-by D-${replacement}`
-  }).join('\n')
-}
-
 function offFormatRefusals(lines: readonly OffFormatLine[]): string[] {
   return lines.map(({ line, numbered }) => `${PREFIX}line ${line}: ${numbered ? 'a decision off the format' : 'a decision without D-N'}; every decision is ${DECISION_FORMAT}`)
 }
 
 export function supersedingWayOut(number: number): string {
-  return `pnpm ${WRITER_MARKER} --supersedes D-${number} "${OWNER_SOURCE} <what D-${number} says now>" retires every record of D-${number}`
+  return `pnpm ${WRITER_MARKER} --supersedes D-${number} ${STANDING_FLAG} "${OWNER_SOURCE} <what D-${number} says now>" retires every record of D-${number}`
 }
 
-function repeatedNumberRefusals(decisions: readonly Decision[], archived: ReadonlySet<number>): string[] {
+function repeatedNumberRefusals(decisions: readonly Decision[]): string[] {
   const seen = new Map<number, number>()
   const refusals: string[] = []
   for (const decision of decisions) {
     const first = seen.get(decision.number)
-    if (archived.has(decision.number))
-      refusals.push(`${PREFIX}D-${decision.number}: on line ${decision.line} and in the archive; a number names one decision; ${supersedingWayOut(decision.number)}`)
-    else if (first === undefined)
+    if (first === undefined)
       seen.set(decision.number, decision.line)
     else
       refusals.push(`${PREFIX}D-${decision.number}: on line ${first} and line ${decision.line}; a number names one decision; ${supersedingWayOut(decision.number)}`)
@@ -216,24 +192,16 @@ function repeatedNumberRefusals(decisions: readonly Decision[], archived: Readon
   return refusals
 }
 
-function nextUnarchived(previous: number, archived: ReadonlySet<number>): number {
-  let next = previous + 1
-  while (archived.has(next))
-    next += 1
-  return next
-}
-
-function orderRefusals(decisions: readonly Decision[], archived: ReadonlySet<number>): string[] {
+function orderRefusals(decisions: readonly Decision[]): string[] {
   const seen = new Set<number>()
   const refusals: string[] = []
   let previous = 0
   for (const decision of decisions) {
-    if (seen.has(decision.number) || archived.has(decision.number))
+    if (seen.has(decision.number))
       continue
     seen.add(decision.number)
-    const expected = nextUnarchived(previous, archived)
-    if (decision.number !== expected)
-      refusals.push(`${PREFIX}D-${decision.number} on line ${decision.line}: expected D-${expected}; numbers run 1..n in file order`)
+    if (decision.number < previous)
+      refusals.push(`${PREFIX}D-${decision.number} on line ${decision.line}: after D-${previous}; numbers only rise in file order`)
     previous = decision.number
   }
   return refusals
@@ -248,8 +216,8 @@ function unmarkedRefusals(decisions: readonly Decision[]): string[] {
     .map(decision => `${PREFIX}D-${decision.number} on line ${decision.line}: no ${WRITER_MARKER} marker after D-${firstWritten.number}, which has one; append a decision with pnpm ${WRITER_MARKER}`)
 }
 
-function supersedingRefusals(decisions: readonly Decision[], archived: ReadonlySet<number>): string[] {
-  const numbers = new Set([...decisions.map(decision => decision.number), ...archived])
+function supersedingRefusals(decisions: readonly Decision[]): string[] {
+  const numbers = new Set(decisions.map(decision => decision.number))
   return decisions.flatMap((decision) => {
     if (decision.supersededBy === null)
       return []
@@ -261,14 +229,11 @@ function supersedingRefusals(decisions: readonly Decision[], archived: ReadonlyS
   })
 }
 
-function supersedesRefusals(decisions: readonly Decision[], archived: ReadonlySet<number>): string[] {
-  const numbers = new Set([...decisions.map(decision => decision.number), ...archived])
+function supersedesRefusals(decisions: readonly Decision[]): string[] {
   return decisions.flatMap(decision => decision.supersedes.flatMap((target) => {
     if (target === decision.number)
       return [`${PREFIX}D-${decision.number}: supersedes itself`]
-    if (target > decision.number)
-      return [`${PREFIX}D-${decision.number}: supersedes D-${target}, a later number; a decision retires only an earlier one`]
-    return numbers.has(target) ? [] : [`${PREFIX}D-${decision.number}: supersedes D-${target}, which is not in the file`]
+    return target > decision.number ? [`${PREFIX}D-${decision.number}: supersedes D-${target}, a later number; a decision retires only an earlier one`] : []
   }))
 }
 
@@ -292,16 +257,15 @@ function untilRefusals(decisions: readonly Decision[]): string[] {
     .map(decision => `${PREFIX}D-${decision.number} on line ${decision.line}: an until that does not read as · until <YYYY-MM-DDTHH:MMZ> at the end of the decision; it is not in force`)
 }
 
-export function decisionsRefusals(text: string, archive = ''): string[] {
+export function decisionsRefusals(text: string): string[] {
   const { decisions, offFormat } = parseDecisions(text)
-  const archived = new Set(parseDecisions(archive).decisions.map(decision => decision.number))
   return [
     ...offFormatRefusals(offFormat),
-    ...repeatedNumberRefusals(decisions, archived),
-    ...orderRefusals(decisions, archived),
+    ...repeatedNumberRefusals(decisions),
+    ...orderRefusals(decisions),
     ...unmarkedRefusals(decisions),
-    ...supersedingRefusals(decisions, archived),
-    ...supersedesRefusals(decisions, archived),
+    ...supersedingRefusals(decisions),
+    ...supersedesRefusals(decisions),
     ...duplicateInForceRefusals(decisions),
     ...untilRefusals(decisions),
   ]
@@ -312,28 +276,52 @@ export function stampOf(now: Date): string {
   return `${iso.slice(0, 10)} ~${iso.slice(11, 16)}Z`
 }
 
-export function cardTail(cards: readonly number[]): string {
+function cardTail(cards: readonly number[]): string {
   return cards.length === 0 ? '' : ` · card ${[...new Set(cards)].map(card => `#${card}`).join(' ')}`
 }
 
-export function untilTail(until: string | null): string {
+function untilTail(until: string | null): string {
   return until === null ? '' : ` · until ${until}`
+}
+
+export interface DecisionTails {
+  cards: readonly number[]
+  release: string | null
+  standing: boolean
+  until: string | null
+}
+
+function tailsOf({ cards, release, standing, until }: DecisionTails): string {
+  return `${cardTail(cards)}${release === null ? '' : ` · release ${release}`}${standing ? ` · ${STANDING_MARK}` : ''}${untilTail(until)}`
+}
+
+export function writtenLine(number: number, at: Date, record: string, tails: DecisionTails): string {
+  return `- D-${number} · ${stampOf(at)} — ${record}${tailsOf(tails)} · ${WRITER_MARKER}`
+}
+
+export function hasNoEnd(record: string, tails: DecisionTails): boolean {
+  const decision = parseDecisions(writtenLine(1, new Date(0), record, tails)).decisions[0] ?? { ...tails, term: { until: tails.until, unread: false } }
+  return decision.cards.length === 0 && decision.release === null && !decision.standing && decision.term.until === null && !decision.term.unread
+}
+
+export function noEndRefusal(command: string): string {
+  return `the decision names no card, no release and no term, so nothing would end it; when it is a standing rule, mark it: ${command}; nothing written`
 }
 
 export interface DecisionRow {
   number: number
   text: string
   cards: number[]
+  release: string | null
+  standing: boolean
   until: string | null
-  inForce: boolean
   written: boolean
   recordedAt: string
-  supersededBy: number | null
 }
 
 export interface ProjectedDecisions {
   file: string
-  archive: string
+  refusals: string[]
 }
 
 export function withoutSource(text: string): string {
@@ -345,16 +333,16 @@ function heldLineSays(held: Decision | undefined, row: DecisionRow): held is Dec
     && held.supersededBy === null
     && withoutSource(boundText(held)) === withoutSource(row.text)
     && JSON.stringify(held.cards) === JSON.stringify(row.cards)
+    && held.release === row.release
+    && held.standing === row.standing
 }
 
 function renderedLine(row: DecisionRow): string {
   const words = row.text.replace(TRAILING_UNTIL, '')
-  const body = row.written ? `${OWNER_SOURCE} ${withoutSource(words)}` : words
-  return `- D-${row.number} · ${stampOf(new Date(row.recordedAt))} — ${body}${cardTail(row.cards)}${untilTail(row.until)}${row.written ? ` · ${WRITER_MARKER}` : ''}`
-}
-
-function archivedLine(line: string, row: DecisionRow | undefined, marked: boolean): string {
-  return marked || row === undefined || row.supersededBy === null ? line : `${line} · superseded-by D-${row.supersededBy}`
+  const at = new Date(row.recordedAt)
+  return row.written
+    ? writtenLine(row.number, at, `${OWNER_SOURCE} ${withoutSource(words)}`, row)
+    : `- D-${row.number} · ${stampOf(at)} — ${words}${tailsOf(row)}`
 }
 
 function preambleOf(text: string): string {
@@ -364,46 +352,19 @@ function preambleOf(text: string): string {
   return preamble === '' ? NEW_FILE_HEADER : `${preamble}\n`
 }
 
-export function projectDecisions(rows: readonly DecisionRow[], file: string, archive: string, archiveHeader: string): ProjectedDecisions {
-  const projected = projectionOf(rows, file, archive, archiveHeader)
-  return decisionsRefusals(projected.file, projected.archive).length === 0 ? projected : { file, archive }
+export function projectDecisions(rows: readonly DecisionRow[], file: string): ProjectedDecisions {
+  const projected = projectionOf(rows, file)
+  const refusals = decisionsRefusals(projected)
+  return { file: refusals.length === 0 ? projected : file, refusals }
 }
 
-function sameWords(decision: Decision, row: DecisionRow | undefined): boolean {
-  return row !== undefined && withoutSource(boundText(decision)) === withoutSource(row.text)
-}
-
-function archiveWithout(archive: string, inForce: ReadonlyMap<number, DecisionRow>): string {
-  return archive.split('\n').filter((line) => {
-    const [decision] = parseDecisions(line).decisions
-    return decision === undefined || !sameWords(decision, inForce.get(decision.number))
-  }).join('\n')
-}
-
-function projectionOf(rows: readonly DecisionRow[], file: string, heldArchive: string, archiveHeader: string): ProjectedDecisions {
-  const archive = archiveWithout(heldArchive, new Map(rows.filter(row => row.inForce).map(row => [row.number, row])))
-  const { decisions: lines, offFormat } = parseDecisions(file)
-  const fileLines = file.split(/\r?\n/)
-  const held = new Map(lines.map(decision => [decision.number, decision]))
-  const byNumber = new Map(rows.map(row => [row.number, row]))
-  const inArchive = new Set(parseDecisions(archive).decisions.map(decision => decision.number))
-  const archiveLines = new Set(archive.split('\n'))
-  const inForceLines = rows.filter(row => row.inForce).sort((a, b) => a.number - b.number).map((row) => {
+function projectionOf(rows: readonly DecisionRow[], file: string): string {
+  const held = new Map(parseDecisions(file).decisions.map(decision => [decision.number, decision]))
+  const lines = [...rows].sort((a, b) => a.number - b.number).map((row) => {
     const line = held.get(row.number)
     return heldLineSays(line, row) ? line.text : renderedLine(row)
   })
-  const leavingTheFile = lines
-    .filter(decision => byNumber.get(decision.number)?.inForce !== true && !inArchive.has(decision.number))
-    .map(decision => archivedLine(decision.text, byNumber.get(decision.number), decision.supersededBy !== null))
-  const neverInTheFile = rows
-    .filter(row => !row.inForce && !held.has(row.number) && !inArchive.has(row.number))
-    .map(row => archivedLine(renderedLine(row), row, false))
-  const offFormatLines = offFormat.map(({ line }) => fileLines[line - 1]!.trim()).filter(line => !archiveLines.has(line))
-  const moved = [...leavingTheFile, ...neverInTheFile, ...offFormatLines]
-  return {
-    file: `${preambleOf(file)}${inForceLines.length === 0 ? '' : `\n${inForceLines.join('\n')}\n`}`,
-    archive: moved.length === 0 ? archive : `${archive === '' ? archiveHeader : archive.replace(/\n*$/, '\n')}${moved.join('\n')}\n`,
-  }
+  return `${preambleOf(file)}${lines.length === 0 ? '' : `\n${lines.join('\n')}\n`}`
 }
 
 export function decisionsFindings(text: string): string[] {
@@ -414,6 +375,10 @@ export function decisionsFindings(text: string): string[] {
 }
 
 export function decisionCommand(words: string, cards: readonly number[] = []): string {
+  return consumerDecisionCommand(words, cards)
+}
+
+export function checkoutDecisionCommand(words: string, cards: readonly number[] = []): string {
   return pnpmCommand(WRITER_MARKER, ...cards.map(card => `--card #${card}`), `"${OWNER_SOURCE} ${words}"`)
 }
 

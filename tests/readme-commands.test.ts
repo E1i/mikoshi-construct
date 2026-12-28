@@ -9,7 +9,7 @@ function read(file: string): string {
 }
 
 function subCommandLines(): string[] {
-  const lines = read('src/program.ts').split('\n')
+  const lines = read('src/command-tree.ts').split('\n')
   const program = lines.findIndex(line => line.startsWith('export function createMain'))
   const opens = lines.findIndex((line, index) => index > program && line.includes('subCommands: {'))
   if (opens === -1)

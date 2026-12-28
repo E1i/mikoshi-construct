@@ -1,21 +1,32 @@
 import type { GitHubPut } from '../../../ports/github.js'
 import type { MergeBench } from '../merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../../core/db.js'
-import { MERGE_DONE, REVIEW_RECORDED } from '../../../core/events.js'
-import { reviewInputOf } from '../../../core/identifiers.js'
-import { completeTask, leaseNext } from '../../../core/lease.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { keyOf, queueTask } from '../../../core/queue.js'
-import { mergeCandidates } from '../../../nodes/merge/merge-candidates.js'
-import { MergeNode } from '../../../nodes/merge/merge-worker.js'
-import { updateCandidates } from '../../../nodes/update/update-candidates.js'
-import { recordDecision } from '../../../policy/decisions/index.js'
-import { candidateRules, cardTransitions, updateParts } from '../../../supervisor/composition.js'
-import { reviewCandidates } from '../../../supervisor/derive-queues.js'
+import { MERGE_DONE, REVIEW_RECORDED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from '../bus-fake.js'
+import { recordDecision } from '../decisions-on.js'
 import { cardBody, sha } from '../github-fake.js'
-import { eventsOf, mergeBench } from '../merge-bench.js'
+import { benchOverlaps, BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { MERGE_NODE_WIRING, mergeCandidatesOf } from '../merge-detection.js'
+import { reviewCandidatesOf } from '../review-detection.js'
+import { updateCandidatesOf } from '../update-detection.js'
+
+const { reviewInputOf } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const CARDS = cardTransitionsOnTheFake()
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  ...MERGE_NODE_WIRING,
+  cards: CARDS,
+  overlaps: benchOverlaps,
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+}
 
 const benches: MergeBench[] = []
 
@@ -37,7 +48,7 @@ const HEAD = sha('a')
 
 interface Line {
   bench: MergeBench
-  merge: MergeNode
+  merge: MergeNodeOnFakeStore
   ts: () => string
 }
 
@@ -46,15 +57,15 @@ function line(): Line {
   benches.push(bench)
   const ts = (): string => bench.clock.now().toISOString()
   appendEvent(bench.db, { ts: ts(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1, pr: 1, head: sha('f'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('f'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-  recordDecision(bench.db, { ts: ts(), decisionId: 1, text: '[owner] allow-live merge', cards: [] })
+  recordDecision(bench.db, { ts: ts(), decisionId: 1, text: '[owner] allow-live merge', cards: [] }, DECISION_EVENT_READS)
   const put: GitHubPut = (endpoint, fields) => bench.gitHub.put(endpoint, fields)
-  const merge = new MergeNode({ silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, clock: bench.clock.now, mode: 'live', env: {}, put, session: 'merge-1', run: null })
+  const merge = new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, clock: bench.clock.now, mode: 'live', env: {}, put, session: 'merge-1', run: null })
   bench.gitHub.open({ number: PR, head: HEAD, review: 'success', files: ['docs/guide/o4-decided.md'], body: `${cardBody(PR)}\n\n${COUNT_LINE}` })
   bench.tick()
   return { bench, merge, ts }
 }
 
-async function once(node: MergeNode): Promise<void> {
+async function once(node: MergeNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -68,7 +79,7 @@ function stateOf(bench: MergeBench, key: string): unknown {
 }
 
 function decide(line: Line, decisionId: number): void {
-  recordDecision(line.bench.db, { ts: line.ts(), decisionId, text: `[owner] card #${CARD}: read this before it merges`, cards: [CARD] })
+  recordDecision(line.bench.db, { ts: line.ts(), decisionId, text: `[owner] card #${CARD}: read this before it merges`, cards: [CARD] }, DECISION_EVENT_READS)
 }
 
 function reviewed(line: Line): void {
@@ -79,7 +90,7 @@ describe('conveyor O4: a decision scoped to a card supersedes its merge and upda
   it('scenario 05: after decision.recorded scope:[card] while a merge is queued with a carried pass, the PR is not merged until a review under the decision key, then merged', async () => {
     const o4 = line()
     const { bench } = o4
-    const [carried] = mergeCandidates(bench.db, o4.ts(), candidateRules())
+    const [carried] = mergeCandidatesOf(bench.db, o4.ts())
     expect(carried).toMatchObject({ queue: 'merge', cardId: CARD, pr: PR, head: HEAD })
     expect(keyOf(carried!)).not.toContain(':decision-')
     expect(queueTask(bench.db, o4.ts(), carried!)).toBe(true)
@@ -88,14 +99,14 @@ describe('conveyor O4: a decision scoped to a card supersedes its merge and upda
     bench.tick()
 
     expect(stateOf(bench, keyOf(carried!))).toBe('superseded')
-    expect(mergeCandidates(bench.db, o4.ts(), candidateRules())).toEqual([])
-    expect(reviewCandidates(bench.db, o4.ts(), candidateRules())).toEqual([expect.objectContaining({ queue: 'review', pr: PR, head: HEAD })])
+    expect(mergeCandidatesOf(bench.db, o4.ts())).toEqual([])
+    expect(reviewCandidatesOf(bench.db, o4.ts())).toEqual([expect.objectContaining({ queue: 'review', pr: PR, head: HEAD })])
     await once(o4.merge)
     expect(merged(bench)).toEqual([])
 
     reviewed(o4)
     bench.tick()
-    expect(mergeCandidates(bench.db, o4.ts(), candidateRules()).map(keyOf)).toEqual([`${keyOf(carried!)}:decision-${DECISION}`])
+    expect(mergeCandidatesOf(bench.db, o4.ts()).map(keyOf)).toEqual([`${keyOf(carried!)}:decision-${DECISION}`])
     await once(o4.merge)
 
     expect(merged(bench)).toEqual([PR])
@@ -109,21 +120,21 @@ describe('conveyor O4: a decision scoped to a card supersedes its merge and upda
     const review = { queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD, input: reviewInputOf(prBody, null) }
     queueTask(bench.db, o4.ts(), review)
     const lease = leaseNext(bench.db, pullRequests(bench.db), o4.ts(), 'review', 'worker:review:reviewer-1')!
-    completeTask(bench.db, cardTransitions(), o4.ts(), lease, [])
+    completeTask(bench.db, CARDS, o4.ts(), lease, [])
     expect(stateOf(bench, keyOf(review))).toBe('completed')
 
     decide(o4, DECISION)
     bench.tick()
     expect(stateOf(bench, keyOf(review))).toBe('queued')
     const again = leaseNext(bench.db, pullRequests(bench.db), o4.ts(), 'review', 'worker:review:reviewer-1')!
-    completeTask(bench.db, cardTransitions(), o4.ts(), again, [])
+    completeTask(bench.db, CARDS, o4.ts(), again, [])
     bench.tick()
     expect(stateOf(bench, keyOf(review))).toBe('completed')
 
     reviewed(o4)
     bench.tick()
     expect(stateOf(bench, keyOf(review))).toBe('completed')
-    const afterThePass = reviewCandidates(bench.db, o4.ts(), candidateRules()).filter(task => task.pr === PR)
+    const afterThePass = reviewCandidatesOf(bench.db, o4.ts()).filter(task => task.pr === PR)
     expect(afterThePass.map(keyOf)).toEqual([keyOf(review)])
     expect(afterThePass.map(task => queueTask(bench.db, o4.ts(), task))).toEqual([false])
     expect(stateOf(bench, keyOf(review))).toBe('completed')
@@ -142,6 +153,6 @@ describe('conveyor O4: a decision scoped to a card supersedes its merge and upda
     bench.tick()
 
     expect(stateOf(bench, keyOf(update))).toBe('superseded')
-    expect(updateCandidates(bench.db, o4.ts(), updateParts()).every(task => task.decision === DECISION + 1)).toBe(true)
+    expect(updateCandidatesOf(bench.db, o4.ts()).every(task => task.decision === DECISION + 1)).toBe(true)
   })
 })

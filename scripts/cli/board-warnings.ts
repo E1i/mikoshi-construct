@@ -1,22 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
-import type { StopRow } from '../core/card-hold.js'
+import type { HoldReads, StopRow } from '../core/card/card-hold.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
-import { boardFacts } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
-import { outsideTouchesStopsOn } from '../core/card-hold.js'
-import { BY_CARD, EITHER_JOURNAL, lastPer } from '../core/events-query.js'
-import { all as everyPr } from '../core/pr-readings.js'
-import { holdReason, plannedStalls, questionReleasedLine, questionReleasedOverlaps, unexplainedStall } from '../nodes/launch/launch-candidates.js'
+import type { WindowOverhead } from '../window/board.js'
+import type { BoardPageRepository } from './board-page/bus-port.js'
+import { outsideTouchesStopsOn } from '../core/card/card-hold.js'
+import { holdReason, questionReleasedLine, unexplainedStall } from '../nodes/launch/launch-holds.js'
+import { ownerWaitingLine } from '../nodes/launch/owner-waiting-pr.js'
 import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
 import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
-import { overheadReadingOf, overheadWarningLines } from '../window/board.js'
-import { holdsReadBy, IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
+import { holdsReadBy } from '../window/watch-holds.js'
+import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
 import { rerunModeOf } from './check-catalog.js'
 
@@ -88,19 +86,12 @@ function underOlderRules(verdict: RecordedVerdict | null): boolean {
   return verdict === null || verdict.rulesVersion === null || verdict.rulesVersion < REVIEW_RULES_VERSION
 }
 
-const OPEN = 'open'
-const PASS = 'pass'
-
-function openPassHeads(db: DatabaseSync): { pr: number, head: string }[] {
-  return everyPr(db).flatMap(row => row.state === OPEN && row.verdict_on_head === PASS && row.head !== null ? [{ pr: row.pr, head: row.head }] : [])
+export function outsideTouchesStopsReadBy(holds: HoldReads, stops: readonly StopRow[]): Map<number, string> {
+  return outsideTouchesStopsOn(holdsReadBy(holds), stops)
 }
 
-export function outsideTouchesStopsReadBy(db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
-  return outsideTouchesStopsOn(holdsReadBy(db), stops)
-}
-
-export function stalePassCountOf(db: DatabaseSync): number {
-  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(db, row.pr, row.head))).length, 0)
+export function stalePassCountOf(board: Pick<BoardPageRepository, 'openPasses' | 'events'>): number {
+  return readOr(() => board.openPasses().filter(({ pr, head }) => underOlderRules(recordedVerdictOn(board.events, pr, head))).length, 0)
 }
 
 export function boardWarnings(readings: WarningReadings): BoardWarning[] {
@@ -128,36 +119,19 @@ export function openPrLimitOf(env: NodeJS.ProcessEnv): number | null {
   return readOr<number | null>(() => slotsOf(LAUNCH_GATE_SLOTS, env), null)
 }
 
-export function openPrCountOf(db: DatabaseSync): number {
-  return readOr(() => windowOpenPrs(db).length, 0)
+export function openPrCountOf(board: Pick<BoardPageRepository, 'openPullRequests'>): number {
+  return readOr(() => windowOpenPrs(board).length, 0)
 }
 
-interface LastEventRow {
-  card_id: number
-  id: number
-  type: string
-  ts: string
-}
-
-function lastEventsOfCardsInFlight(db: DatabaseSync): LastEventRow[] {
-  const inFlight = BOARD_BUS.cardReads(db).stateEventsOfCardsIn(IN_FLIGHT_CARDS)
-  if (inFlight.size === 0)
-    return []
-  const from = Math.min(...inFlight.values())
-  return lastPer(db, BY_CARD, { since: from - 1, withCard: true, legacy: EITHER_JOURNAL })
-    .flatMap(row => row.card_id !== null && inFlight.has(row.card_id) ? [{ card_id: row.card_id, id: row.id, type: row.type, ts: row.ts }] : [])
-    .sort((a, b) => a.id - b.id)
-}
-
-export function stallLines(db: DatabaseSync, pulse: string | null, now: Date): string[] {
-  const rows = readOr(() => lastEventsOfCardsInFlight(db), [])
-  const cards = rows.map(row => ({ cardId: Number(row.card_id), lastEventId: Number(row.id), lastType: row.type, lastTs: row.ts }))
+export function stallLines(board: Pick<BoardPageRepository, 'lastEventsOfCardsIn'>, pulse: string | null, now: Date): string[] {
+  const cards = readOr(() => board.lastEventsOfCardsIn(IN_FLIGHT_CARDS), []).map(({ cardId, id, type, ts }) => ({ cardId, lastEventId: id, lastType: type, lastTs: ts }))
   return stalledOf(cards, pulse ?? undefined, now.getTime()).map(stall => stallLine(stall, now.getTime()))
 }
 
-export function plannedStallLines(db: DatabaseSync, now: Date): string[] {
-  const stalls = readOr(() => plannedStalls(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(db, now), [])]
+export function plannedStallLines(board: Pick<BoardPageRepository, 'launch'>, overhead: WindowOverhead, now: Date): string[] {
+  const { launch } = board
+  const stalls = readOr(() => launch.planned(now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
+  return [...stalls, ...readOr(() => launch.released(now.getTime()), []).map(questionReleasedLine), ...readOr(() => launch.ownerWaiting(now.getTime()), []).map(ownerWaitingLine), ...readOr(() => overhead.warningLinesAt(now), [])]
 }
 
 function protectionStrict(meter: Meter): boolean {
@@ -195,6 +169,6 @@ export function savingOff(env: NodeJS.ProcessEnv, main: MainUpToDate): boolean {
   return readOr(() => rerunModeOf(env) === 'by-layers' && main.required(), false)
 }
 
-export function overheadBusFacts(db: DatabaseSync, now: Date): BusFacts {
-  return boardFacts({ ...BOARD_BUS, overhead: overheadReadingOf }, db, now)
+export function overheadBusFacts(board: Pick<BoardPageRepository, 'facts'>, overhead: WindowOverhead, now: Date): BusFacts {
+  return board.facts(now, at => overhead.readingAt(at))
 }

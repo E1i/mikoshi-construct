@@ -1,16 +1,15 @@
 import type { ParsedFile } from '../../scripts/contract/factory/walk.js'
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../scripts/contract/factory/by-concept.js'
 import { cardGrammarFiles } from '../../scripts/contract/factory/card.js'
 import { boundarySection, namesImportedAcross } from '../../scripts/contract/factory/ports.js'
 import { parsedFiles } from '../../scripts/contract/factory/walk.js'
-import { EVENT_PAYLOADS, RESTART_MISSED } from '../../scripts/core/events.js'
-import { RESTART_MISSED as INBOX_RESTART_MISSED } from '../../scripts/core/inbox.js'
+import { RESTART_MISSED as INBOX_RESTART_MISSED } from '../../scripts/core/decisions/inbox.js'
+import { EVENT_PAYLOADS, RESTART_MISSED } from '../../scripts/core/events/events.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const RECORDED = path.join(REPO_ROOT, 'contract', 'factory.json')
 const SOURCE_SUFFIX = /\.js$/
 const LABEL_CONSTANT = /^(?:export )?const [A-Z_]+_(?:PREFIX|HEADER|HEADING|FIELD) = '([A-Z]?[a-z]+(?:,? [a-z]+)*): ?'$/gm
 const LABELLED_LINE = /^(?:export )?const [A-Z_]+ = \/\^\(?([a-z|]+)\)?:/gm
@@ -32,7 +31,7 @@ interface Recorded {
 }
 
 function recorded(): Recorded {
-  return JSON.parse(readFileSync(RECORDED, 'utf8')) as Recorded
+  return recordedFactory(REPO_ROOT) as Recorded
 }
 
 function parsed(file: string, text: string): ParsedFile {

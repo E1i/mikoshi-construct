@@ -1,8 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardTransitions, HolderReading } from '../core/lease.js'
+import type { BusCardTransitions, BusHolderReading } from '../core/ports/bus-contract.js'
+import type { WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { DetachedLaunch } from './bg.js'
-import { CHILD_ENDED, SIGNAL_SENT, TASK_EXPIRED, TASK_RENEWED } from '../core/events.js'
-import { expireLeasesHeldBy, leasesHeldBy, RESTART_CUT, SUPERVISOR_RENEWS } from '../core/lease.js'
+import { CHILD_ENDED, SIGNAL_SENT, TASK_EXPIRED, TASK_RENEWED } from '../core/events/events.js'
+import { RESTART_CUT, SUPERVISOR_RENEWS } from '../core/ports/bus-contract.js'
 import { PREFIX } from './bg.js'
 import { holderLines } from './generation-handover.js'
 import { SILENT_MS } from './liveness-sites.js'
@@ -12,10 +12,10 @@ export function workerKindsOf(launches: DetachedLaunch[]): string[] {
   return launches.map(launch => launch.script.replace(/^bus:/, '')).filter(isBusWorker)
 }
 
-export function freeLeasesOf(db: DatabaseSync, cards: CardTransitions, ts: string, stopped: DetachedLaunch[]): string[] {
+export function freeLeasesOf(workers: Pick<WorkerRepository, 'leasesHeldBy' | 'expireLeasesHeldBy'>, cards: BusCardTransitions, ts: string, stopped: DetachedLaunch[]): string[] {
   const kinds = workerKindsOf(stopped)
-  const held = leasesHeldBy(db, kinds)
-  const freed = expireLeasesHeldBy(db, cards, ts, kinds, SILENT_MS)
+  const held = workers.leasesHeldBy(kinds)
+  const freed = workers.expireLeasesHeldBy(cards, ts, kinds, SILENT_MS)
   const kept = held.filter(key => !freed.includes(key))
   return [
     ...freed.length === 0 ? [] : [`${PREFIX}freed the leases of the stopped workers at once as ${TASK_EXPIRED}: ${freed.join(', ')}`],
@@ -23,7 +23,7 @@ export function freeLeasesOf(db: DatabaseSync, cards: CardTransitions, ts: strin
   ]
 }
 
-export function judgedLeaseLines(reading: HolderReading): string[] {
+export function judgedLeaseLines(reading: BusHolderReading): string[] {
   const renewed = reading.renewed ?? []
   const returned = reading.returned ?? []
   return [

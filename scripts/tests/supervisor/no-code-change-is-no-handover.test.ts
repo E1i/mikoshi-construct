@@ -1,22 +1,27 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
+import type { QueueStarter } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, MAIN_ADVANCED } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { codeHandedSinceStart, HANDOVER_DEADLINE_MS, openDrain, QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
-import { BusRead } from '../../ports/bus-read.js'
+import { BOARD_ALARM, MAIN_ADVANCED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
-import { GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
-import { livesIn, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { livesIn } from '../../supervisor/process-groups.js'
+import { WorkerKeeper } from '../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { GenerationHandover, recordRestarted, recordWorkerDown } from '../bus/bound-supervisor.js'
+import { busOnFakeStore, drainsOnFakeStore, fakeReviewLaunch, HANDOVER_DEADLINE_MS, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, codeHandedSinceStart, openBus, queueHeldByGeneration, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const { openDrain } = drainsOnFakeStore(Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 
 const HOLDER_GENERATION = '32225ac7'.padEnd(40, '0')
 const REACHED = 'fc68fb04'.padEnd(40, '0')
@@ -70,7 +75,7 @@ class Bus {
   }
 
   alarms(): number {
-    return new BusRead(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
+    return slicesOf(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
   }
 
   refused(atMs: number, attempt = 1): string | null {
@@ -79,7 +84,7 @@ class Bus {
   }
 
   keeperStarts(): number {
-    const merge = workerLaunches(reviewLaunch(() => [])).merge
+    const merge = workerLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)).merge
     const clock = { now: ADVANCED_AT }
     let starts = 0
     const start = (launch: DetachedLaunch): BgResult => {
@@ -93,7 +98,7 @@ class Bus {
       processes: () => [],
       reduce: () => [],
       journal: () => {},
-      down: down => recordWorkerDown(this.db, iso(clock.now), down),
+      down: down => recordWorkerDown({ appendEvent }, this.db, iso(clock.now), down),
       held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(this.db, kind, REACHED, this.identityOf)),
       now: () => clock.now,
     })
@@ -111,7 +116,7 @@ class Bus {
       this.rows.delete(running.pid)
     }
     const lives = (): ReturnType<ReturnType<typeof livesIn>> => livesIn(new InMemoryProcessTable({ rows: [...this.rows.values()] }))()
-    await new GenerationHandover(this.db, lives, () => atMs, stop, () => REACHED).step()
+    await new GenerationHandover(LEASE_HOLDER_BUS, this.db, lives, () => atMs, stop, () => REACHED).step()
     return stopped
   }
 }
@@ -138,7 +143,7 @@ describe('a generation main reached with no change to bus code is no handover', 
 })
 
 describe('a main advance that changes bus code still hands over', () => {
-  const restartedOntoTheReachedCode = (bus: Bus): void => recordRestarted(bus.db, iso(ADVANCED_AT), REACHED)
+  const restartedOntoTheReachedCode = (bus: Bus): void => recordRestarted(LEASE_HOLDER_BUS, bus.db, iso(ADVANCED_AT), REACHED)
   const drainedTheMergeNode = (bus: Bus): void => openDrain(bus.db, iso(ADVANCED_AT), REACHED, iso(ADVANCED_AT + HANDOVER_DEADLINE_MS), 'merge', HOLDER_GENERATION)
 
   for (const [name, changed] of [['a restart onto the reached code', restartedOntoTheReachedCode], ['a drain of the merge node', drainedTheMergeNode]] as const) {
@@ -161,14 +166,14 @@ describe('a main advance that changes bus code still hands over', () => {
 
   it('a restart recorded before the holder started is no change to the holder\'s code', () => {
     const bus = new Bus()
-    recordRestarted(bus.db, iso(ADVANCED_AT), REACHED)
+    recordRestarted(LEASE_HOLDER_BUS, bus.db, iso(ADVANCED_AT), REACHED)
     bus.started('worker:merge:later', HOLDER_PID + 1, HOLDER_GENERATION, iso(ADVANCED_AT + 2 * MINUTE))
     expect(codeHandedSinceStart(bus.db, 'merge', { worker: 'worker:merge:later', generation: HOLDER_GENERATION })).toBe(false)
   })
 
   it('a restart onto the holder\'s own generation after it started is no change to the holder\'s code: it keeps the queue', () => {
     const bus = new Bus()
-    recordRestarted(bus.db, iso(ADVANCED_AT), HOLDER_GENERATION)
+    recordRestarted(LEASE_HOLDER_BUS, bus.db, iso(ADVANCED_AT), HOLDER_GENERATION)
     expect(codeHandedSinceStart(bus.db, 'merge', { worker: HOLDER, generation: HOLDER_GENERATION })).toBe(false)
     expect(queueHeldByGeneration(bus.db, 'merge', REACHED, bus.identityOf)).toBe(true)
   })

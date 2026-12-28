@@ -1,5 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
-
 export interface CardCondition {
   state: string
   condition: string
@@ -11,11 +9,9 @@ export interface CardAutomaton {
   conditions: readonly CardCondition[]
 }
 
-export type CardsSelected = (db: DatabaseSync, ts: string) => readonly (number | null)[]
-
-export interface NodeCandidates {
+export interface NodeSelection {
   node: string
-  selects: CardsSelected
+  selects: (ts: string) => readonly (number | null)[]
 }
 
 export interface ConditionSelection extends CardCondition {
@@ -26,8 +22,8 @@ export function conditionKey(condition: CardCondition): string {
   return `${condition.state}/${condition.condition}`
 }
 
-export function selectingNodes(db: DatabaseSync, ts: string, candidates: readonly NodeCandidates[], card: number): string[] {
-  return [...new Set(candidates.filter(node => node.selects(db, ts).includes(card)).map(node => node.node))]
+export function selectingNodes(selections: readonly NodeSelection[], ts: string, card: number): string[] {
+  return [...new Set(selections.filter(node => node.selects(ts).includes(card)).map(node => node.node))]
 }
 
 function inWork(automaton: CardAutomaton): string[] {

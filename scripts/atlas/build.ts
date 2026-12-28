@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runAtlas } from '../../src/atlas/index.js'
 import { docsFileOf } from '../../src/atlas/switch.js'
+import { repositoryFilesAt } from '../../src/detect/repository-files.js'
 import { readModel } from '../../src/model/write.js'
 import { processGit } from '../ports/git.js'
 
@@ -25,7 +26,7 @@ export function buildAtlas(root: string): AtlasBuild {
   git(root, 'commit', '-qm', 'fixture')
   const { page } = runAtlas({ dir: root, home: path.join(path.dirname(root), 'home'), attached: false })
   const docs = path.join(path.dirname(page), docsFileOf(page))
-  const model = readModel(root)
+  const model = readModel(repositoryFilesAt(root))
   if (model == null)
     throw new Error(`${root}: the Atlas was built and its Engram cannot be read back`)
   return {

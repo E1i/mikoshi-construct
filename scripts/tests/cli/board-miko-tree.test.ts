@@ -3,14 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
-import { afterEach, describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { HandoffTokens, MIKO_ROOT_TREE, mikoBay, mikoPanel } from '../../cli/board-page/miko-panel.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 import { promptTokens } from '../../ports/client/claude/adapter.js'
 
 const NOW = new Date('2026-12-02T15:02:00.000Z')
 const UNTIL = '2026-12-03T00:55:00.000Z'
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const WINDOW = { role: 'window', task: 'miko' }
 const CTX_BAR = '<div class="edd" data-hot><span class="edd-k">ctx</span><span class="edd-bar" style="--_fill: 17%"></span><span class="edd-v">166k/1M</span></div>'
@@ -24,6 +24,7 @@ const EMPTY: MikoPresence = { model: null, core: 3, status: 'CONTINUE', handoffB
 const roots: string[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -35,14 +36,9 @@ function scratch(): string {
 }
 
 function panel(presence: MikoPresence, hijacked = true): string {
-  const bay = mikoBay(scratch(), [], LORE, file => hijacked && file.endsWith('attach.json'), '')
+  const bay = mikoBay(scratch(), [], LORE, undefined, file => hijacked && file.endsWith('attach.json'), '')
   const parts: MikoPanelParts<typeof WINDOW> = { windows: [WINDOW], bars: () => ({ ctx: CTX_BAR, spent: SPENT_BAR }), presence, now: NOW.toISOString(), words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null, bay }
   return mikoPanel(parts)
-}
-
-function localClock(stamp: string): string {
-  const at = new Date(stamp)
-  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
 }
 
 function rowOf(html: string, key: string): string {
@@ -75,8 +71,9 @@ describe('the Miko block as a tree', () => {
     expect(STYLE).toContain('.none-chip { padding: 0 0.35rem; border: 1px dashed var(--off);')
   })
 
-  it('shard shows the scope chip, the end in local time and what is left', () => {
-    expect(rowOf(panel(FULL), 'shard')).toBe(`<div class="row"><span class="k">shard</span><span><span class="scope-chip">merge + decisions</span> <span class="d">· ends</span> <b>${localClock(UNTIL)}</b> <span class="d">· 9h 53m left</span></span></div></li>`)
+  it('shard shows the scope chip, the end with its date in local time and what is left', () => {
+    vi.stubEnv('TZ', 'Asia/Bangkok')
+    expect(rowOf(panel(FULL), 'shard')).toBe('<div class="row"><span class="k">shard</span><span><span class="scope-chip">merge + decisions</span> <span class="d">· ends</span> <b>2026-12-03 07:55</b> <span class="d">· 9h 53m left</span></span></div></li>')
   })
 
   it('with no shard the row reads a dashed NO SHARD chip', () => {

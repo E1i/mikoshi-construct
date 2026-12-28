@@ -1,16 +1,20 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
-import { GENERATED_FILES } from '../../core/factory-paths.js'
-import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
-import { mergeBench } from './merge-bench.js'
+import { CARD_ADMITTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { GENERATED_FILES } from '../../core/layout/factory-paths.js'
+import { heldSessionStop } from '../../nodes/launch/launch-holds.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1967
 const TOUCHED = 'scripts/a.ts'
 const FACTORY_TWIN = GENERATED_FILES.factory.path
-const REAL_OUTSIDE = 'scripts/x.ts'
+const REAL_OUTSIDE = 'eslint.config.mjs'
 
 const benches: MergeBench[] = []
 
@@ -32,10 +36,10 @@ function stoppedNaming(paths: string[]): MergeBench {
 
 describe('a generated twin named by an outside-touches stop counts as covered', () => {
   it('an outside-touches stop naming only the factory twin does not hold launch', () => {
-    expect(heldSessionStop(stoppedNaming([FACTORY_TWIN]).db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(stoppedNaming([FACTORY_TWIN]).db), CARD)).toBeNull()
   })
 
   it('the factory twin beside a real outside path still holds launch on that path only', () => {
-    expect(heldSessionStop(stoppedNaming([FACTORY_TWIN, REAL_OUTSIDE]).db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [REAL_OUTSIDE] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(stoppedNaming([FACTORY_TWIN, REAL_OUTSIDE]).db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [REAL_OUTSIDE] })
   })
 })

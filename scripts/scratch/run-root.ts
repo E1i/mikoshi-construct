@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { pidAlive } from '../quality/pid-alive.js'
 
 export const RUN_ROOT_VARIABLE = 'CONSTRUCT_RUN_ROOT'
 export const RUN_ROOT_PREFIX = 'mkr-'
@@ -22,19 +23,15 @@ export interface RunRootOptions {
   isAlive?: (pid: number) => boolean
 }
 
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
 export class RunRootTooLong extends Error {
   constructor(readonly root: string, readonly bytes: number) {
     super(`[run-root] ${root} takes ${bytes} bytes; with ${SOCKET_NAME_RESERVE_BYTES} more for a socket name it passes the ${UNIX_SOCKET_PATH_BYTES}-byte Unix socket path limit, so a tool opening a socket under it would fail with listen EINVAL. Point TMPDIR at a shorter directory.`)
+  }
+}
+
+export class RunRootMissing extends Error {
+  constructor() {
+    super(`[run-root] this process has no run root: ${RUN_ROOT_VARIABLE} names no existing directory. Call openOwnRunRoot() first; it opens a root and removes it when the process exits.`)
   }
 }
 
@@ -44,7 +41,7 @@ export function refuseRootTooLongForASocket(root: string): void {
     throw new RunRootTooLong(root, bytes)
 }
 
-export function reapOrphanRoots(outer: string, alive: (pid: number) => boolean = isAlive): string[] {
+export function reapOrphanRoots(outer: string, alive: (pid: number) => boolean = pidAlive): string[] {
   const orphans = readdirSync(outer).filter((name) => {
     const owner = OWNER_PID.exec(name)?.[1]
     return owner !== undefined && !alive(Number(owner))
@@ -121,8 +118,6 @@ function restore(env: NodeJS.ProcessEnv, name: string, value: string | undefined
     env[name] = value
 }
 
-let ownRoot: RunRoot | undefined
-
 function closeOwnRootOnExit(root: RunRoot): void {
   process.once('exit', () => root.close())
   for (const signal of RELEASING_SIGNALS) {
@@ -133,6 +128,12 @@ function closeOwnRootOnExit(root: RunRoot): void {
   }
 }
 
+export function openOwnRunRoot(options: RunRootOptions = {}): RunRoot {
+  const root = RunRoot.open(options)
+  closeOwnRootOnExit(root)
+  return root
+}
+
 export function inheritedRunRoot(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const inherited = env[RUN_ROOT_VARIABLE]
   return inherited !== undefined && existsSync(inherited) ? inherited : undefined
@@ -140,13 +141,9 @@ export function inheritedRunRoot(env: NodeJS.ProcessEnv = process.env): string |
 
 export function currentRunRoot(env: NodeJS.ProcessEnv = process.env): string {
   const inherited = inheritedRunRoot(env)
-  if (inherited !== undefined)
-    return inherited
-  if (ownRoot === undefined) {
-    ownRoot = RunRoot.open({ env })
-    closeOwnRootOnExit(ownRoot)
-  }
-  return ownRoot.path
+  if (inherited === undefined)
+    throw new RunRootMissing()
+  return inherited
 }
 
 export function scratchDir(prefix: string): string {

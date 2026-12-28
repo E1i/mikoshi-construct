@@ -7,8 +7,13 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const BUS = 'bus'
 const MODULE_FILES = 'contract/module-files.json'
 const SMOKE_ON_VERSION_HEAD = 'scripts/tests/release/smoke-on-version-head.test.ts'
-const MERGE_NODE_TEST = 'scripts/tests/bus/merge-node.test.ts'
+const REAL_MERGE_NODE_TEST = 'scripts/tests/bus/bus-fake-conformance.test.ts'
+const MERGE_ROOT = 'scripts/nodes/merge/merge-root.ts'
 const MEASURE_TIMEOUT = 180_000
+
+function importsOf(test: string): string[] {
+  return buildImportGraph(ROOT, [test, MERGE_ROOT], [test]).map(edge => edge.to)
+}
 
 function pathToTheBusCore(start: string): string[] | null {
   const owned = JSON.parse(readFileSync(path.join(ROOT, MODULE_FILES), 'utf8')) as Record<string, string[]>
@@ -40,7 +45,8 @@ describe('the version smoke tests stand on the bus fake', () => {
     expect(pathToTheBusCore(SMOKE_ON_VERSION_HEAD)).toBeNull()
   }, MEASURE_TIMEOUT)
 
-  it('the merge node stand tests the file gave up still reach the bus core through merge-node.test.ts', () => {
-    expect(pathToTheBusCore(MERGE_NODE_TEST)).not.toBeNull()
+  it('the merge node the file gave up still runs on the bus core, through its root in bus-fake-conformance.test.ts', () => {
+    expect(importsOf(REAL_MERGE_NODE_TEST)).toContain(MERGE_ROOT)
+    expect(pathToTheBusCore(MERGE_ROOT)).not.toBeNull()
   }, MEASURE_TIMEOUT)
 })

@@ -9,7 +9,7 @@ import { MANIFEST_FILE, MANIFEST_VERSION, readManifest } from '../src/manifest.j
 import { BLOCK_END } from '../src/materialize/strategies.js'
 import { ownedSha } from '../src/sync/ownership.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 

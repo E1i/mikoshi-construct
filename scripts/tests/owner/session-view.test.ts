@@ -1,10 +1,14 @@
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_STARTED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { CARD_STARTED, SESSION_HEARTBEAT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { cardSessionOf } from '../../supervisor/expected-time.js'
 import { PREFIX, runOwnerSession, USAGE } from '../../supervisor/session-view.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { mergeBench, roundsOnTheFake } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1938
 const SESSION = 's-1938-answer'
@@ -54,7 +58,7 @@ describe('the owner session view', () => {
     const read: [string, string][] = []
     const out: string[] = []
 
-    expect(runOwnerSession({ args: [`#${CARD}`], coverageFlag: COVERAGE }, bench.db, (tree, session) => {
+    expect(runOwnerSession(roundsOnTheFake(bench.db), { args: [`#${CARD}`], coverageFlag: COVERAGE }, (tree, session) => {
       read.push([tree, session])
       return TRANSCRIPT
     }, NOW, line => out.push(line))).toBe(0)
@@ -78,11 +82,11 @@ describe('the owner session view', () => {
   it('says where the transcript is missing and refuses a word that names no card', () => {
     const bench = room()
     const out: string[] = []
-    expect(runOwnerSession({ args: [String(CARD)], coverageFlag: COVERAGE }, bench.db, () => null, NOW, line => out.push(line))).toBe(0)
+    expect(runOwnerSession(roundsOnTheFake(bench.db), { args: [String(CARD)], coverageFlag: COVERAGE }, () => null, NOW, line => out.push(line))).toBe(0)
     expect(out.at(-1)).toBe(`${PREFIX}no transcript of session ${SESSION} was found for the tree ${TREE}`)
-    expect(cardSessionOf(bench.db, 4040)).toBeNull()
+    expect(cardSessionOf(roundsOnTheFake(bench.db), 4040)).toBeNull()
     const refused: string[] = []
-    expect(runOwnerSession({ args: ['stop'], coverageFlag: COVERAGE }, bench.db, () => null, NOW, line => refused.push(line))).toBe(2)
+    expect(runOwnerSession(roundsOnTheFake(bench.db), { args: ['stop'], coverageFlag: COVERAGE }, () => null, NOW, line => refused.push(line))).toBe(2)
     expect(refused).toEqual([`${PREFIX}${USAGE}`])
   })
 })

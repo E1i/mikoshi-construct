@@ -10,6 +10,8 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures/daemon-adapter')
 const ADAPTER_DIRECTORY = '.construct/daemon/sample'
 const FIELDS = ['extension', 'prepare', 'objects', 'mechanic', 'success']
 const TWINS = ['scripts/construct/daemon.mjs', 'scripts/construct/daemon-adapter.schema.json']
+const DAEMON_SCRIPTS = [...TWINS, 'scripts/construct/daemon-run.mjs', 'scripts/construct/daemon.workflow']
+const MODEL_NAME = /\b(?:claude|opus|sonnet|haiku|fable|gpt|codex|gemini)\b/i
 
 let workspace: string
 
@@ -67,6 +69,27 @@ describe('daemon.mjs check', () => {
     const result = check()
     expect(result.status).toBe(1)
     expect(result.stdout).toContain('unknown field: browser')
+  })
+
+  it('takes a model per role and names no model in the daemon scripts', () => {
+    for (const models of [{}, { command: 'any-name' }, { object: 'any-name' }, { triage: 'any-name' }, { command: 'any-name', object: 'another-name' }]) {
+      writeAdapter({ ...readAdapter(), models })
+      expect(check().stdout).toContain('holds to the contract')
+    }
+    const refused: [unknown, string][] = [
+      [{ judge: 'any-name' }, 'unknown field: models.judge'],
+      [{ command: '' }, 'models.command: must not be empty'],
+      [{ object: 1 }, 'models.object: must be a string'],
+      ['any-name', 'models: must be an object'],
+    ]
+    for (const [models, problem] of refused) {
+      writeAdapter({ ...readAdapter(), models })
+      const result = check()
+      expect(result.status).toBe(1)
+      expect(result.stdout).toContain(problem)
+    }
+    for (const file of DAEMON_SCRIPTS)
+      expect(readFileSync(path.join(REPO_ROOT, file), 'utf8'), file).not.toMatch(MODEL_NAME)
   })
 
   it('refuses an extension without its directory', () => {

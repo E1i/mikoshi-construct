@@ -40,9 +40,31 @@
       "minLength": 1
     },
     "success": {
-      "description": "A command given the object's evidence directory: exit 0 or 1 and one line of reason.",
+      "description": "A command given the object's evidence directory: exit 0 when it holds, 1 when it is false, 3 when it was seen and a person decides, and one line of reason. Any other exit is unobserved.",
       "type": "string",
       "minLength": 1
+    },
+    "models": {
+      "description": "Optional: the model each role of the run uses. A role left out runs on the model args.models names, else on the model of the session.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "The model of the steps that run one command of daemon-run.mjs. The first step, objects, runs before the adapter is read, so it does not see this one.",
+          "type": "string",
+          "minLength": 1
+        },
+        "object": {
+          "description": "The model of the fresh agent of one object.",
+          "type": "string",
+          "minLength": 1
+        },
+        "triage": {
+          "description": "The model of the agent that reads the evidence of an object whose verdict is triage.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   }
 }

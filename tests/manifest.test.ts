@@ -123,6 +123,12 @@ describe('the serve record is what the repository declares', () => {
     expect(repeatedInit(previous).serve).toEqual(DECLARED)
   })
 
+  it('buildManifest keeps the visual adapter the repository declared by hand', () => {
+    const visual = { name: 'sample', styles: ['look/**'], markup: [], logic: [] }
+    expect(repeatedInit({ ...currentManifest(), visual }).visual).toEqual(visual)
+    expect(repeatedInit(currentManifest()).visual).toBeUndefined()
+  })
+
   it('buildManifest writes the default where the previous record declares no serve', () => {
     expect(repeatedInit(currentManifest(), PRESET_DEFAULT).serve).toEqual(PRESET_DEFAULT)
   })

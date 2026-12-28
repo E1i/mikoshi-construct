@@ -1,11 +1,12 @@
+import type { Programs } from '../ports/child-process.js'
 import type { SandboxFailing } from './sandbox-failing.js'
 import type { TraceLine } from './sandbox-refusals.js'
 import type { TestOutcome } from './vitest-report.js'
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { processPrograms } from '../ports/child-process.js'
 import { SANDBOX_FAILING } from './sandbox-failing.js'
 import { refusalsIn, SANDBOX_TRACE_VARIABLE } from './sandbox-refusals.js'
 import { REPO_ROOT, runVitest } from './test-command.js'
@@ -29,6 +30,7 @@ export const SELECTOR_FILES = [
 ]
 
 const TRACE_CONFIG = 'scripts/ci/sandbox-trace.config.ts'
+const LIST_ERRORS_LIMIT = 64 * 1024 * 1024
 const NAME_PLACEHOLDER = /%[sdifjoOc#]|\$[\w.]+/g
 
 export interface Stale { entry: SandboxFailing, why: string }
@@ -97,12 +99,12 @@ export function runTraced(files: readonly string[]): { outcomes: TestOutcome[], 
   }
 }
 
-function collectedInCi(files: readonly string[]): Collected[] | null {
+export function collectedInCi(files: readonly string[], programs: Programs = processPrograms): Collected[] | null {
   const dir = mkdtempSync(path.join(tmpdir(), 'sandbox-list-'))
   try {
     const listed = path.join(dir, 'list.json')
-    const run = spawnSync(process.execPath, [path.join(REPO_ROOT, 'node_modules/vitest/vitest.mjs'), 'list', '--staticParse=false', `--json=${listed}`, ...files], { cwd: REPO_ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
-    if (run.status !== 0 || !existsSync(listed))
+    const { exitCode } = programs.run(process.execPath, [path.join(REPO_ROOT, 'node_modules/vitest/vitest.mjs'), 'list', '--staticParse=false', `--json=${listed}`, ...files], { cwd: REPO_ROOT, output: 'dropped', errors: 'shown', outputLimit: LIST_ERRORS_LIMIT })
+    if (exitCode !== 0 || !existsSync(listed))
       return null
     return (JSON.parse(readFileSync(listed, 'utf8')) as Collected[]).map(test => ({ file: path.relative(REPO_ROOT, test.file), name: test.name }))
   }

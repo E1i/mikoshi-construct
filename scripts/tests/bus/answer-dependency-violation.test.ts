@@ -1,31 +1,35 @@
-import type { Lease } from '../../core/lease.js'
+import type { CardTreeTools } from '../../nodes/answer/card-tree.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, KNOWN_VIOLATIONS, ownerQuestionPath } from '../../nodes/answer/answerer.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { ownerQuestionPath } from '../../nodes/answer/answer-prompts.js'
+import { KNOWN_VIOLATIONS } from '../../nodes/answer/answer-tree-scope.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1759
 const SESSION = 'card-session-1'
 const TOUCHED = 'scripts/a.ts'
-const OTHER = 'scripts/elsewhere.ts'
+const OTHER = 'scripts/release/elsewhere.ts'
 const BASELINE = '[]\n'
 const GROWN = '[{"type":"not-allowed","from":"scripts/a.ts","to":"scripts/b.ts"}]\n'
 const NO_PATH = 'no path without the violation: scripts/a.ts must import scripts/b.ts'
@@ -94,7 +98,7 @@ const findsAPath: Round = (worktree) => {
 }
 
 const saysThereIsNone: Round = (_worktree, ownerQuestion) => {
-  writeFileSync(ownerQuestion, `${NO_PATH}\n`)
+  writeFileSync(ownerQuestion, writtenQuestion(NO_PATH))
 }
 
 interface Answering {
@@ -138,13 +142,14 @@ async function answerWith(rounds: Round[], moves: boolean): Promise<Answering> {
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: () => {
       published += 1
     },
     pending: () => pendingIn(worktree),
   })
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: card => `feat/card-${card}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
   return { made, outcome: await executor.answer(lease), published, prompts, worktree }
 }
 
@@ -170,7 +175,7 @@ describe('an answer that grows the known dependency violations does not publish 
     expect(eventsOf(made.db, CARD_STOPPED).filter(stop => stop.reason === 'question.agent')).toHaveLength(1)
   })
 
-  it('a grown baseline beside another change outside the touches is refused for both, with no second round', async () => {
+  it('a grown baseline beside a change to a reserved path outside the touches is refused for both, with no second round', async () => {
     const both: Round = (worktree) => {
       growsTheBaseline(worktree, '')
       writeFileSync(path.join(worktree, OTHER), 'export const elsewhere = 2\n')

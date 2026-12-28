@@ -1,3 +1,4 @@
+import type { WorkspacePackage } from './report.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -38,6 +39,31 @@ export function declaresPnpmPackages(dir: string): boolean {
   if (inline !== '')
     return false
   return startsBlockSequence(content.slice(match.index + match[0].length))
+}
+
+const WEB_ENTRY_PAGE = 'index.html'
+const WEB_DEPENDENCIES = ['vite', 'vue', 'react-dom', 'preact', 'svelte', 'solid-js', '@angular/core', 'astro', 'next', 'nuxt']
+
+function declaredDependencies(dir: string): Set<string> {
+  try {
+    const { dependencies, devDependencies } = JSON.parse(readIfPresent(path.join(dir, 'package.json')) ?? '{}') as { dependencies?: object, devDependencies?: object }
+    return new Set([...Object.keys(dependencies ?? {}), ...Object.keys(devDependencies ?? {})])
+  }
+  catch {
+    return new Set()
+  }
+}
+
+export function webSignsOf(dir: string): string[] {
+  const declared = declaredDependencies(dir)
+  return [
+    ...existsSync(path.join(dir, WEB_ENTRY_PAGE)) ? [WEB_ENTRY_PAGE] : [],
+    ...WEB_DEPENDENCIES.filter(name => declared.has(name)),
+  ]
+}
+
+export function webPackageDirs(packages: Pick<WorkspacePackage, 'dir' | 'webSigns'>[]): string[] {
+  return packages.filter(pkg => pkg.webSigns.length > 0).map(pkg => pkg.dir)
 }
 
 export function declaresNpmWorkspaces(dir: string): boolean {

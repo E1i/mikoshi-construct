@@ -1,21 +1,25 @@
 import type { CardStart, QueuedCard } from '../../nodes/launch/launch-executor.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
-import type { ProcessTable as ProcessTablePort } from '../../ports/process-table.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
+import type { ProcessTable } from '../../ports/process-table.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STOPPED } from '../../core/events.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { CARD_ADMITTED, CARD_STOPPED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { liveThenStored, recordedPid, recordedPidLives, sessionLifeIn } from '../../supervisor/recorded-worker.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const RECORDED_PID = 4242
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -40,20 +44,20 @@ class OneSessionStarter {
   stop(): void {}
 }
 
-async function launchedWith(cardId: number, pidAlive: (pid: number) => boolean): Promise<{ made: MergeBench, node: LaunchNode }> {
+async function launchedWith(cardId: number, pidAlive: (pid: number) => boolean): Promise<{ made: MergeBench, node: LaunchNodeOnFakeStore }> {
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   made.tick()
-  const groupStillListed: ProcessTable = { commandLine: pid => pid === RECORDED_PID ? `agent session s-${cardId}` : null, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new OneSessionStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: groupStillListed, pidAlive, resulted: () => false, handedOff: () => false, warned: () => false, committed: () => true, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const groupStillListed: ProcessControl = { commandLine: pid => pid === RECORDED_PID ? `agent session s-${cardId}` : null, signalGroup: () => {} }
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new OneSessionStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: groupStillListed, pidAlive, resulted: () => false, handedOff: () => false, warned: () => false, committed: () => true, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   return { made, node }
 }
 
-function tableOf(commands: string[]): ProcessTablePort {
+function tableOf(commands: string[]): ProcessTable {
   return {
     snapshot: () => ({ readable: true, rows: commands.map((command, index) => ({ pid: 100 + index, ppid: 1, pgid: 100 + index, started: 'Mon Nov  9 08:00:00 2026', command })) }),
     clientCwds: () => ({ readable: false, reason: 'not read' }) as never,

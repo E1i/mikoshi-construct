@@ -1,24 +1,31 @@
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep } from '../../core/node.js'
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
+import type { UpdateRun } from '../../nodes/update/update-worker.js'
+import type { Lease, NodeStep } from './bus-fake.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { expireLeases, LEASE_MS, leaseNext } from '../../core/lease.js'
-import { NoLiveVerdict } from '../../core/pr-live-verdict.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
+import { CARD_ADMITTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { UPDATE_NODE } from '../../nodes/node-rows.js'
 import { cleanUpdate, HEAD_READS, UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { runUpdateWorker, UpdateNode } from '../../nodes/update/update-worker.js'
+import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, eventsStampOnFakeStore, FakeNodeRefused, LEASE_MS, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf, updateRepositoriesOnTheFake } from './update-detection.js'
+
+const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const UPDATE_WIRING = { rejection: Rejection, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine }, declared: UPDATE_NODE, scopeOf: updateScopeOf, candidates: updateCandidatesOf, executor: UpdateExecutor, repositoriesOf: updateRepositoriesOnTheFake, lineOf: updateStepLine }
+const STAMP = eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })
+
+async function runUpdateWorker(argv: string[], run: UpdateRun): Promise<number> {
+  const build = (db: DatabaseSync, mode: 'shadow' | 'live'): UpdateNodeOnFakeStore => new UpdateNodeOnFakeStore(UPDATE_WIRING, { ...run, silentMs: SILENT_MS, db, clock: () => new Date(), mode, env: {} })
+  return runSwitchedNodeOnFakeStore(openBus, STAMP, { argv, kind: 'update', busPath: run.busPath, build }, { pause: run.pause })
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -33,7 +40,7 @@ function updateBench() {
   const settle = (): void => {
     settled += 1
   }
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle })
+  const executor = updateExecutorOf({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle })
   return {
     ...bench,
     settled: () => settled,
@@ -102,7 +109,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts())).toEqual([expect.objectContaining({ queue: 'update', cardId: 1062, pr: 962, head: sha('f') })])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString())).toEqual([expect.objectContaining({ queue: 'update', cardId: 1062, pr: 962, head: sha('f') })])
     bench.close()
   })
 
@@ -113,7 +120,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([963, 964])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.pr)).toEqual([963, 964])
     bench.close()
   })
 
@@ -125,7 +132,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([966, 965])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.pr)).toEqual([966, 965])
     bench.close()
   })
 
@@ -136,7 +143,7 @@ describe('the update queue', () => {
     bench.gitHub.open({ number: 969, head: sha('f'), review: 'success', mergeable_state: 'behind', required: 'pending' })
     bench.tick()
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts())).toEqual([])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString())).toEqual([])
     bench.close()
   })
 
@@ -149,7 +156,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([958])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.pr)).toEqual([958])
     bench.close()
   })
 
@@ -308,7 +315,7 @@ describe('the update queue', () => {
   })
 })
 
-async function step(node: UpdateNode): Promise<NodeStep | null> {
+async function step(node: UpdateNodeOnFakeStore): Promise<NodeStep | null> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
   return node.getState().lastStep
@@ -322,10 +329,10 @@ describe('the update worker', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
     const parts = { silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, session: 'worker-1', mode: 'live' as const, env: {} }
-    await expect(step(new UpdateNode(parts))).rejects.toThrow(NoLiveVerdict)
+    await expect(step(new UpdateNodeOnFakeStore(UPDATE_WIRING, parts))).rejects.toThrow(FakeNodeRefused)
 
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1095, pr: 995, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-    const worker = new UpdateNode(parts)
+    const worker = new UpdateNodeOnFakeStore(UPDATE_WIRING, parts)
     expect(await step(worker)).toMatchObject({ kind: 'updated', taskKey: update(995), carry: { carried: 'pass' } })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     bench.close()

@@ -3,17 +3,45 @@
   "layer": "policy",
   "paths": [
     "scripts/policy/policy.ts",
+    "scripts/policy/decisions-drop.ts",
+    "scripts/policy/decisions-in-use.ts",
     "scripts/policy/morse/",
+    "scripts/policy/port-starts.ts",
+    "scripts/policy/question-decider.ts",
     "scripts/policy/repeat-finding.ts",
+    "scripts/policy/role-contract.ts",
     "scripts/policy/round-limit-decision.ts",
+    "scripts/policy/session-question.ts",
     "scripts/policy/shard.ts",
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/",
     "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts",
+    "scripts/policy/witness-denial.ts",
     "scripts/morse/",
-    "scripts/core/push-policy.ts"
+    "scripts/core/rules/push-policy.ts",
+    "scripts/cli/shard-root.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/rules/push-policy.ts",
+    "scripts/policy/decisions-drop.ts",
+    "scripts/policy/decisions-in-use.ts",
+    "scripts/policy/morse/predict.ts",
+    "scripts/policy/morse/rules.ts",
+    "scripts/policy/policy.ts",
+    "scripts/policy/question-decider.ts",
+    "scripts/policy/repeat-finding.ts",
+    "scripts/policy/role-contract.ts",
+    "scripts/policy/round-limit-decision.ts",
+    "scripts/policy/session-question.ts",
+    "scripts/policy/shard.ts",
+    "scripts/policy/shards.ts",
+    "scripts/policy/shredder/glob.ts",
+    "scripts/policy/shredder/reader.ts",
+    "scripts/policy/version-branch.ts",
+    "scripts/policy/widening.ts",
+    "scripts/policy/witness-denial.ts"
+  ]
 }

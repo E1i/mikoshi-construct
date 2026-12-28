@@ -18,6 +18,10 @@ const READERS = [
   'scripts/nodes/launch/report-collect.ts',
   'scripts/nodes/launch/body-amend.ts',
 ]
+const DUTY_DECLARATIONS = [
+  { duty: 'stopEnded', file: 'scripts/nodes/launch/ended-session.ts', declaration: /^ {2}stopEnded\(.*\{$/m },
+  { duty: 'stopOverdue', file: 'scripts/nodes/launch/running-sessions.ts', declaration: /^ {2}stopOverdue\(.*\{$/m },
+]
 const STOP_ENDED_ROUTES = [
   'continueAtContextLine',
   'continueAfterOverspend',
@@ -83,6 +87,16 @@ describe('launch composition model', () => {
     const labels = launchModel().edges.filter(edge => edge.kind === 'route' && pathOf.get(edge.from) === LAUNCH_NODE).map(edge => edge.label ?? '')
     for (const branch of STOP_ENDED_ROUTES)
       expect(labels.some(label => label.includes(branch)), branch).toBe(true)
+  })
+
+  it('the flow model names the file that declares the verdict on an ended session and the watch over the running ones', () => {
+    const { description, nodes } = launchModel()
+    const label = nodes.find(node => node.path === LAUNCH_NODE)?.label
+    for (const { duty, file, declaration } of DUTY_DECLARATIONS) {
+      expect(textOf(file), file).toMatch(declaration)
+      expect(description).toContain(`\`${duty}\` of \`${file}\``)
+      expect(label).toContain(`${duty} in ${path.basename(file)}`)
+    }
   })
 
   it('names no function production code does not call', () => {

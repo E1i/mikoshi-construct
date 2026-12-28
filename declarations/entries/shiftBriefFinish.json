@@ -1,7 +1,7 @@
 {
   "entry": "shiftBriefFinish",
   "group": "runtime",
-  "path": "scripts/ladder/brief-finish-cli.ts",
+  "path": "scripts/ladder/brief-finish-entry.ts",
   "layer": null,
   "lists": []
 }

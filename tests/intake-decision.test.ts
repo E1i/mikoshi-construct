@@ -7,9 +7,10 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { OWNER_MERGES } from '../scripts/policy/touch-scope.js'
+import { ownerPathsOf } from '../src/card/owner-paths.js'
 import { riskOf } from '../src/card/risk.js'
 import { printAdmit, runAdmit } from '../src/commands/intake/admit.js'
-import { NO_OWNER_PATH, ownerPathsOf } from '../src/commands/intake/check.js'
+import { NO_OWNER_PATH } from '../src/commands/intake/check.js'
 import { INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { createUi } from '../src/ui/console.js'
 
@@ -185,10 +186,10 @@ describe('a refused witness downgrade hands the owner the decision admit accepts
     return file
   }
 
-  it('a refused witness downgrade prints the decisions:add command with the exact phrase admit accepts', () => {
+  it('a refused witness downgrade prints the owner answer command with the exact phrase admit accepts', () => {
     const w = world(WITH_WITNESS_FILES)
     const held = amended(w, path.join(path.dirname(w.repo), 'owner-decisions.md'))
-    const command = 'pnpm decisions:add --card #90 "[owner] разрешить понижение свидетелей #90 W1 W2"'
+    const command = 'construct-answer decide #90 "разрешить понижение свидетелей #90 W1 W2"'
     expect(held).toMatchObject({ status: 'ownerWait', downgrades: [FIRST, SECOND], command })
     const lines: string[] = []
     expect(printAdmit(createUi(resolveTheme({ plain: true }), line => lines.push(line)), held)).toBe(INTAKE_EXIT.waiting)
@@ -210,7 +211,7 @@ describe('a refused witness downgrade hands the owner the decision admit accepts
 
 function drafted(w: World, decision: string | undefined, touches: readonly string[]): IntakeResult {
   const draft = path.join(path.dirname(w.repo), 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [{ name: 'drafted-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision, who: 'shift', touches, task: 'Do the thing.', witnesses: ['`pnpm test` passes'] }] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'drafted-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision, who: 'shift', touches, task: 'Do the thing.', witnesses: ['`pnpm test` passes'] }] }))
   return runIntake({ draft, taken: '-', parking: w.parking, dir: w.repo, dryRun: true, autoConfirm: false, readStdin: () => '600' })
 }
 

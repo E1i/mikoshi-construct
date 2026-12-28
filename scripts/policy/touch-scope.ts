@@ -1,10 +1,30 @@
 import type { DerivedReading, DerivedRegistry, DerivedVerdict } from './derived-files.js'
-import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
-import { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
+import type { PlacementGraph } from './placement-growth.js'
+import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/layout/factory-paths.js'
+import { assembleConcepts, sectionOf, UNREGISTERED_TWINS } from '../core/layout/generated-files.js'
+import { allowancesOf, cardAllowancesIn, CHOICE_BESIDE, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
+import { placementGraphOf } from './placement-growth.js'
 
+export { FACTORY_CONCEPT_FOLDER } from '../core/layout/generated-files.js'
+export { allowancesOf, cardAllowancesIn, CHOICE_BESIDE, derivedGrowthLine, derivedRefusalLine, removesEntriesOnly, unallowedGrowth }
 export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
-export { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, removesEntriesOnly, unallowedGrowth }
 export { boundaryRowsOf, placementGraphOf, placementGrowth } from './placement-growth.js'
+
+export type ConceptTexts = Readonly<Record<string, string>>
+
+const PLACEMENT_SECTION = 'modules'
+
+export function placementGraphOfConcepts(concepts: ConceptTexts): PlacementGraph | null {
+  const section = Object.fromEntries(Object.entries(concepts).filter(([file]) => sectionOf(file) === PLACEMENT_SECTION))
+  if (Object.keys(section).length === 0)
+    return null
+  try {
+    return placementGraphOf(JSON.stringify(assembleConcepts(section)))
+  }
+  catch {
+    return null
+  }
+}
 
 export const PREFIX_SUFFIX = '/**'
 export const CHANGESET_COMPANION = `.changeset${PREFIX_SUFFIX}`
@@ -75,7 +95,6 @@ const CORE: readonly (readonly [string, string])[] = [
   ['eslint.config.mjs', ALWAYS_HIGH],
   [OWNER_MERGES, ALWAYS_HIGH],
   [FACTORY_NAMED.busQueue, FACTORY_REASON],
-  [FACTORY_NAMED.busAdmissions, FACTORY_REASON],
   [FACTORY_NAMED.busCloseExecutor, FACTORY_REASON],
   [FACTORY_NAMED.busMergeExecutor, FACTORY_REASON],
   [FACTORY_NAMED.busRoundLimitDecision, FACTORY_REASON],
@@ -374,6 +393,7 @@ export const FOLLOWING_TABLE: readonly FollowingRow[] = [
     const copy = rootCopyOf(touch)
     return copy !== null && entryCovers(copy, file)
   }) },
+  { kind: 'an unregistered twin of a reached source', follows: (file, reach) => UNREGISTERED_TWINS.some(twin => entryCovers(twin.path, file) && reachesAny(reach.touches, twin.sources)) },
   { kind: 'a composition record and its document', follows: reachedRecordFollows },
   { kind: 'a test or a generated file', follows: (file, reach) => isTestOrGenerated(file) && !neverFollows(file, reach) },
 ]

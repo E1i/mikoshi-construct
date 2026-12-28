@@ -1,21 +1,27 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { LaunchNodeParts } from '../../nodes/launch/launch-worker.js'
+import type { LaunchNodeParts } from '../bus/fake/launch.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { TICK_MS } from '../../core/cadence.js'
-import { cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED, CARD_WAITING } from '../../core/events.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { AMENDED_AFTER_START, LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { cardBodyText } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED, CARD_WAITING } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
+import { TICK_MS } from '../../core/session/cadence.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { AMENDED_AFTER_START } from '../../nodes/launch/running-sessions.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1781
 const LANE = 'lane-1'
@@ -58,13 +64,13 @@ class Starter implements CardStarter, SessionContinuer {
   }
 }
 
-function launchNode(made: MergeBench, starter: Starter, extra: Partial<LaunchNodeParts> = {}): LaunchNode {
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, machine: new MachineSessions(scratchDir('launch-latest-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...extra })
+function launchNode(made: MergeBench, starter: Starter, extra: Partial<LaunchNodeParts> = {}): LaunchNodeOnFakeStore {
+  return new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, machine: new MachineSessions(scratchDir('launch-latest-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...extra })
 }
 
-async function runOnce(node: LaunchNode): Promise<void> {
+async function runOnce(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 describe('launch takes the card body from the latest card.admitted, never from a fold behind it', () => {

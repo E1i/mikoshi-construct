@@ -1,0 +1,15 @@
+{
+  "event": "mutation.survived",
+  "constant": "MUTATION_SURVIVED",
+  "payload": [
+    "contract",
+    "file",
+    "line",
+    "module",
+    "operator",
+    "release",
+    "replacement",
+    "run",
+    "source"
+  ]
+}

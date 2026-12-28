@@ -1,13 +1,16 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
-import { knownSiteRatchet } from '../core/known-sites.js'
+import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
+import { knownSiteRatchet } from '../core/layout/known-sites.js'
+import { PID_ALIVE } from '../quality/pid-alive.js'
 
-export { beatsLive, SILENT_MS } from '../core/cadence.js'
+export { beatsLive, SILENT_MS } from '../core/session/cadence.js'
 
 export const KNOWN_LIVENESS_SITES = FACTORY_RUNTIME.knownLivenessSites
 export const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
 export const LIVENESS_RULE = FACTORY_NAMED.livenessSites
+export const SESSION_LIVENESS = 'scripts/ports/session-liveness.ts'
+const LIVENESS_OWNERS = new Set([LIVENESS_JUDGE, LIVENESS_RULE, SESSION_LIVENESS, PID_ALIVE])
 
 const SCANNED_ROOTS = [FACTORY_ROOT, 'src']
 const UNSCANNED = `${FACTORY_FOLDERS.tests[0]}/`
@@ -25,13 +28,13 @@ const PATTERNS: Record<LivenessKind, RegExp> = {
   'pid-file': /\.pid['"`]|\bpid[-_]?file\b/i,
   'kill': /(?<![\w.])kill\(|\bprocess\.kill\(|\bchild\w*\.kill\(|['"`]p?kill['"`\s]|\bkillall\b/,
   'imported-judge': /\bimport\s*\{[^}]*\b(?:alive|isAlive)\b[^}]*\}\s*from\b/,
-  'live-session': /\b(?:function|const|let)\s+(?:liveSession(?!s\b)\w*|isSessionAlive|sessionLiveness)\b/,
+  'live-session': /\b(?:function|const|let)\s+(?:liveSession(?!s\b)\w*|sessionGroupLives|markedSessionRuns|sessionLiveness|isSessionAlive)\b/,
 }
 
 export const { sorted: sortedLivenessSites, unrecorded: unrecordedLivenessSites, stale: staleLivenessSites } = knownSiteRatchet<LivenessSite>(site => `${site.file} ${site.kind}`)
 
 export function livenessSites(sources: ReadonlyMap<string, string>): LivenessSite[] {
-  return sortedLivenessSites([...sources].filter(([file]) => file !== LIVENESS_JUDGE && file !== LIVENESS_RULE).flatMap(([file, text]) =>
+  return sortedLivenessSites([...sources].filter(([file]) => !LIVENESS_OWNERS.has(file)).flatMap(([file, text]) =>
     (Object.keys(PATTERNS) as LivenessKind[]).filter(kind => PATTERNS[kind].test(text)).map(kind => ({ file, kind }))))
 }
 

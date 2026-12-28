@@ -1,11 +1,13 @@
+import type { LauncherStarter, NativeLoader } from './native-files.js'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { browserLabInstalledScript } from '../../src/commands/attach/settings.js'
+import { browserLabInstalledScript } from '../core/layout/factory-paths.js'
 import { processGit } from './git.js'
+import { treeRefusesLine } from './native-files.js'
 import { PREPARE_ENV_KEYS } from './session.js'
 
 export type TreePreparer = (tree: string) => void
@@ -65,6 +67,47 @@ function modulesOfStoreEntry(store: string, entry: string): string {
   return entry === NODE_MODULES ? path.join(store, entry) : path.join(store, entry, NODE_MODULES)
 }
 
+function isLink(entry: string): boolean {
+  return lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+}
+
+function isInside(dir: string, file: string): boolean {
+  return file.startsWith(`${dir}${path.sep}`)
+}
+
+function linksIntoTheLab(link: string, cache: string): boolean {
+  return isInside(cache, readlinkSync(link))
+}
+
+function resolvesOutside(root: string, link: string): boolean {
+  return existsSync(link) && !isInside(root, realpathSync(link))
+}
+
+function linksAmongPackages(modules: string): string[] {
+  return readdirSync(modules, { withFileTypes: true })
+    .filter(entry => entry.name === VIRTUAL_STORE || !entry.name.startsWith('.'))
+    .flatMap((entry) => {
+      const held = path.join(modules, entry.name)
+      return entry.name.startsWith('@') && entry.isDirectory() ? readdirSync(held).map(scoped => path.join(held, scoped)) : [held]
+    })
+    .filter(isLink)
+}
+
+function linksOutOfTheTree(tree: string): string[] {
+  const modules = path.join(tree, NODE_MODULES)
+  if (isLink(modules))
+    return [modules]
+  if (!existsSync(modules))
+    return []
+  const root = realpathSync(tree)
+  const outside = linksAmongPackages(modules).filter(link => resolvesOutside(root, link))
+  const cache = labCache(process.env)
+  if (!existsSync(cache))
+    return outside
+  const realCache = realpathSync(cache)
+  return outside.filter(link => !linksIntoTheLab(link, realCache))
+}
+
 function storeIsBroken(tree: string): boolean {
   const store = path.join(tree, NODE_MODULES, VIRTUAL_STORE)
   if (!existsSync(store))
@@ -84,7 +127,7 @@ function storeIsBroken(tree: string): boolean {
 export function lacksItsPackages(tree: string): boolean {
   if (!existsSync(path.join(tree, LOCKFILE)))
     return false
-  if (!existsSync(path.join(tree, NODE_MODULES)))
+  if (!existsSync(path.join(tree, NODE_MODULES)) || linksOutOfTheTree(tree).length > 0)
     return true
   return directDependencies(tree).some(name => !holdsAPackage(path.join(tree, NODE_MODULES, name))) || storeIsBroken(tree)
 }
@@ -94,23 +137,34 @@ function runInstall(tree: string, args: readonly string[]): void {
 }
 
 export function packagesStayBrokenLine(tree: string): string {
-  return `the packages of ${tree} stay broken after ${PREPARE_TREE.join(' ')} ${RESTORE_PACKAGES}: a direct dependency or a package of node_modules/${VIRTUAL_STORE} is missing`
+  return `the packages of ${tree} stay broken after ${PREPARE_TREE.join(' ')} ${RESTORE_PACKAGES}: a direct dependency or a package of node_modules/${VIRTUAL_STORE} is missing or links outside the tree`
 }
 
-export function prepareTree(tree: string, run: InstallRunner = runInstall): void {
+function brokenAfterInstall(tree: string, load?: NativeLoader, start?: LauncherStarter): string | null {
+  return lacksItsPackages(tree) ? packagesStayBrokenLine(tree) : treeRefusesLine(tree, load, start)
+}
+
+export function prepareTree(tree: string, run: InstallRunner = runInstall, load?: NativeLoader, start?: LauncherStarter): void {
   const plain = PREPARE_TREE.slice(1)
   const forced = lacksItsPackages(tree)
+  for (const link of linksOutOfTheTree(tree))
+    unlinkSync(link)
   run(tree, forced ? [...plain, RESTORE_PACKAGES] : plain)
-  if (!lacksItsPackages(tree))
-    return
-  if (!forced)
+  let broken = brokenAfterInstall(tree, load, start)
+  if (broken !== null && !forced) {
     run(tree, [...plain, RESTORE_PACKAGES])
-  if (lacksItsPackages(tree))
-    throw new Error(packagesStayBrokenLine(tree))
+    broken = brokenAfterInstall(tree, load, start)
+  }
+  if (broken !== null)
+    throw new Error(broken)
 }
 
 function labHome(env: NodeJS.ProcessEnv): string {
   return path.join(env.HOME ?? os.homedir(), '.construct', 'browser-lab')
+}
+
+function labCache(env: NodeJS.ProcessEnv): string {
+  return path.join(labHome(env), 'npm-cache')
 }
 
 function installLabScript(factoryLab: string, env: NodeJS.ProcessEnv): void {
@@ -143,7 +197,7 @@ function packageRoot(binary: string, tool: LabTool): string {
 function linkUnlessTheRepositorysOwn(link: string, target: string, cache: string): void {
   const held = lstatSync(link, { throwIfNoEntry: false })
   if (held !== undefined) {
-    if (!held.isSymbolicLink() || !readlinkSync(link).startsWith(cache))
+    if (!held.isSymbolicLink() || !linksIntoTheLab(link, cache))
       return
     rmSync(link)
   }
@@ -157,7 +211,7 @@ export function preinstallBrowser(tree: string, env: NodeJS.ProcessEnv = process
   const prepared = prepareEnv(env)
   processGit.read(tree, ['check-ignore', '-q', `${NODE_MODULES}/`], { env: prepared })
   const text = readFileSync(factoryLab, 'utf8')
-  const npxEnv = { ...prepared, npm_config_registry: PUBLIC_REGISTRY, npm_config_cache: path.join(labHome(env), 'npm-cache'), npm_config_ignore_scripts: 'true' }
+  const npxEnv = { ...prepared, npm_config_registry: PUBLIC_REGISTRY, npm_config_cache: labCache(env), npm_config_ignore_scripts: 'true' }
   for (const tool of LAB_TOOLS) {
     const spec = tool.declared.exec(text)?.[1]
     if (spec === undefined)
@@ -209,15 +263,33 @@ export function packagesStayBrokenAfterRebuildLine(tree: string, why: string | n
   return `the packages of ${tree} stay broken after the bus reinstalled them and rebuilt its node_modules from nothing, so no session starts on it${why === null ? '' : `: ${why}`}`
 }
 
-export function readyForSession(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null {
+export function readyForSession(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser, load?: NativeLoader, start?: LauncherStarter): string | null {
   const unprepared = prepareBeforeSession(tree, prepare, preinstall)
-  if (!lacksItsPackages(tree))
-    return unprepared
+  if (!lacksItsPackages(tree)) {
+    const refused = treeRefusesLine(tree, load, start)
+    if (refused === null)
+      return unprepared
+    if (!existsSync(path.join(tree, LOCKFILE)))
+      throw new TreePackagesBroken(`${refused}; ${tree} has no ${LOCKFILE} to rebuild it from, so no session starts on it`)
+  }
   rmSync(path.join(tree, NODE_MODULES), { recursive: true, force: true })
   const rebuilt = failureLine(prepare, tree, notPreparedLine)
-  if (lacksItsPackages(tree))
-    throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, rebuilt ?? unprepared))
+  const lacks = lacksItsPackages(tree)
+  const stillRefused = lacks ? null : treeRefusesLine(tree, load, start)
+  if (lacks || stillRefused !== null)
+    throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, stillRefused ?? rebuilt ?? unprepared))
   return unprepared
+}
+
+export interface SessionReadiness { said: string | null, broken: string | null }
+
+export function sessionReadiness(tree: string, prepare?: TreePreparer, load?: NativeLoader, start?: LauncherStarter): SessionReadiness {
+  try {
+    return { said: readyForSession(tree, prepare, undefined, load, start), broken: null }
+  }
+  catch (error) {
+    return { said: null, broken: failureOf(error) }
+  }
 }
 
 export interface TreePackages {

@@ -3,7 +3,7 @@ import { repositoryReport } from '../../../contract/module-graph/report.js'
 import { conflictingCardOf } from '../../../ports/main-merge.js'
 
 const MAIN_MERGE = 'scripts/ports/main-merge.ts'
-const CARD_BODIES = 'scripts/core/card-bodies.ts'
+const CARD_BODIES = 'scripts/core/card/card-bodies.ts'
 const SNAPSHOT = 'scripts/ports/snapshot.ts'
 const ATTACH_RECORD = 'src/commands/attach/record.ts'
 

@@ -1,13 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { openBus } from '../../core/db.js'
-import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/declarations.js'
-import { CARD_ADMITTED } from '../../core/events.js'
-import { busCardEvents, createsOwnerRefusalOf } from '../../intake/bus-intake.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/layout/declarations.js'
+import { createsOwnerRefusalOf } from '../../intake/bus-intake.js'
+import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busCardEvents } from '../bus/intake-on-fake.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const CARD = 1929
 const LINE = `#${CARD} creates-owner [implement/construct/M/cheap/auto] · depends — · blocks —`
@@ -42,9 +48,14 @@ function cardText(touches: readonly string[]): string {
   return `card: ${LINE}\nbranch: feat/creates-owner\ntouches: ${touches.join(', ')}\ncreates: ${NEW_FILE}\ncontinue: stop\nwho: shift\n\nCreate the file.\n`
 }
 
-function admit(w: World, touches: readonly string[]): void {
+function admit(w: World, touches: readonly string[], root: string | null = w.root): void {
   const text = cardText(touches)
-  busCardEvents(w.db, 's1', undefined, w.root)({ type: CARD_ADMITTED, cardId: CARD, ts: TS, dedupeKey: `admit-${CARD}`, payload: { card: LINE, depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
+  busCardEvents(w.db, 's1', undefined, root ?? undefined)({ type: CARD_ADMITTED, cardId: CARD, ts: TS, dedupeKey: `admit-${CARD}`, payload: { card: LINE, depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
+}
+
+function admittedPayload(w: World): Record<string, unknown> {
+  const row = w.db.prepare(`SELECT payload FROM events WHERE type = ? AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD_ADMITTED, CARD) as { payload: string }
+  return JSON.parse(row.payload) as Record<string, unknown>
 }
 
 function admissions(w: World): number {
@@ -64,14 +75,14 @@ function inWorld(modules: readonly typeof UNCOVERED[], act: (w: World) => void):
 describe('a card is admitted only when its touches reach the owner module of every path it creates', () => {
   it('a card creating a path no module declares is refused naming the path', () => {
     inWorld([UNCOVERED], (w) => {
-      expect(() => admit(w, ['scripts/core/declarations.ts'])).toThrow(new RegExp(`Refused: #${CARD} .*${NEW_FILE} resolves to no module; widen ${NEIGHBOUR} to cover it; add ${declarationFileOf(NEIGHBOUR)}, ${MODULE_FILES} to touches`))
+      expect(() => admit(w, ['scripts/core/layout/declarations.ts'])).toThrow(new RegExp(`Refused: #${CARD} .*${NEW_FILE} resolves to no module; widen ${NEIGHBOUR} to cover it; add ${declarationFileOf(NEIGHBOUR)}, ${MODULE_FILES} to touches`))
       expect(admissions(w)).toBe(0)
     })
   })
 
   it('a card that widens the owner module declaration in its touches is admitted', () => {
     inWorld([UNCOVERED, COVERING], (w) => {
-      admit(w, ['scripts/core/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
+      admit(w, ['scripts/core/layout/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
       expect(admissions(w)).toBe(1)
     })
   })
@@ -85,7 +96,7 @@ describe('a card is admitted only when its touches reach the owner module of eve
 
   it('a card creating a path an owner already covers is refused without the module files, naming the module and only that file', () => {
     inWorld([UNCOVERED, COVERING], (w) => {
-      expect(() => admit(w, ['scripts/core/declarations.ts'])).toThrow(`${NEW_FILE} belongs to module ${OWNER}; add ${MODULE_FILES} to touches.`)
+      expect(() => admit(w, ['scripts/core/layout/declarations.ts'])).toThrow(`${NEW_FILE} belongs to module ${OWNER}; add ${MODULE_FILES} to touches.`)
       expect(admissions(w)).toBe(0)
     })
   })
@@ -97,9 +108,21 @@ describe('a card is admitted only when its touches reach the owner module of eve
     })
   })
 
+  it('an admission through the bus port records the closure of its touches and its owner plan on the stored card.admitted, and one with no repository root records neither', () => {
+    inWorld([UNCOVERED, COVERING], (w) => {
+      admit(w, ['scripts/core/layout/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
+      expect(admittedPayload(w)).toMatchObject({ closure: expect.arrayContaining([CHANGESET_COMPANION]) as unknown, ownerPlan: [] })
+    })
+    inWorld([UNCOVERED, COVERING], (w) => {
+      admit(w, ['scripts/core/layout/declarations.ts', OWNER_DECLARATION, MODULE_FILES], null)
+      expect(admittedPayload(w)).not.toHaveProperty('closure')
+      expect(admittedPayload(w)).not.toHaveProperty('ownerPlan')
+    })
+  })
+
   it('a repository with no module declarations admits the card unchecked', () => {
     inWorld([], (w) => {
-      admit(w, ['scripts/core/declarations.ts'])
+      admit(w, ['scripts/core/layout/declarations.ts'])
       expect(admissions(w)).toBe(1)
     })
   })

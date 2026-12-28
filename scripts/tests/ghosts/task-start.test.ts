@@ -3,18 +3,25 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { bodySha, bodyShaWithoutTouches } from '../../../src/commands/intake/confirm.js'
-import { realDeps, TASK_START_FLAGS } from '../../cli/task-start.js'
-import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../../core/events.js'
-import { runTaskStart } from '../../ports/task-start.js'
-import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../ports/worktree-home.js'
+import { realDeps } from '../../cli/task-start.js'
+import { BACKFILL_SOURCE } from '../../core/card/backfill-source.js'
+import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT, writtenBeforeHistoryEnds } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
+import { runTaskStart } from '../../ladder/task-start.js'
 import { slotsOf } from '../../supervisor/scheduler.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore, cardTreeOf, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 import { journalInBus } from './card-started-bus.js'
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const TASK_START_BUS = { ...taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds }), cardTree: cardTreeOf }
 
 const BACKFILL_ACTOR = 'worker:backfill:window'
 const SESSION = '0d538601-aaaa-bbbb-cccc-1234567890ab'
@@ -86,13 +93,13 @@ function newWorld(files: Record<string, string> = {}): World {
   git(repo, ['push', '-q', 'origin', 'main'])
   const bus = path.join(root, 'bus', 'bus.db')
   admit(bus, ADMITTED)
-  journalInBus(bus, [JSON.stringify({ event: 'merge', task: '86', by: 'E1i', commit: 'c0ffee', ts: ADMITTED_TS })])
+  journalInBus(bus, [JSON.stringify({ event: 'merge', task: '86', by: 'E1i', commit: 'c0ffee', ts: ADMITTED_TS })], BUS_CONTRACT)
   return { root, repo, handoff, journal: path.join(handoff, 'ghosts.jsonl'), bus }
 }
 
 function depsOf(world: World, session: string | null = SESSION, installs: [string, string[]][] = []): TaskStartDeps {
   return {
-    contract: BUS_CONTRACT,
+    starts: taskStartsAt(TASK_START_BUS),
     flags: TASK_START_FLAGS,
     cwd: world.repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),
@@ -202,7 +209,7 @@ describe('task:start reads the admission from the bus and writes the start to it
 
   it('a card with no card.admitted is refused even when the journal history holds an intake line for the same card', () => {
     const world = newWorld()
-    journalInBus(world.bus, [JSON.stringify({ event: 'intake', task: '77', card: card(77), confirmation: 'c-77', corrections: [], ts: ADMITTED_TS })])
+    journalInBus(world.bus, [JSON.stringify({ event: 'intake', task: '77', card: card(77), confirmation: 'c-77', corrections: [], ts: ADMITTED_TS })], BUS_CONTRACT)
     const result = runTaskStart(['feat/a7', '--card', card(77)], depsOf(world))
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toEqual([`[task:start] card #77 has no ${CARD_ADMITTED} in the bus ${world.bus}: it was not admitted; admit it through pnpm intake --admit, or pass --without-intake "<reason>" to record an exception; nothing written`])
@@ -451,7 +458,7 @@ describe('w1: task:start cuts the tree and writes the start', () => {
     const busFile = path.join(tmpdir(), 'task-start-real', 'bus.db')
     vi.stubEnv('CONSTRUCT_BUS_DB', busFile)
     vi.stubEnv('CONSTRUCT_WORKTREE_HOME', '')
-    expect(realDeps(claudeClient).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
+    expect(realDeps(TASK_START_BUS, TASK_START_FLAGS, claudeClient).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
     vi.unstubAllEnvs()
   })
 

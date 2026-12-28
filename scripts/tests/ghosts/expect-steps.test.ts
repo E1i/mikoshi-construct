@@ -12,7 +12,7 @@ import { formatExpect } from '../../ladder/expect.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const EXPECT_SAMPLE = path.join(REPO_ROOT, 'scripts/ladder/expect-sample.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const DASH = String.fromCharCode(8212)
 const APPROX = String.fromCharCode(8776)
 
@@ -127,7 +127,7 @@ describe('expect-sample warnings about the step cache', () => {
     const root = emptyRoot()
     mkdirSync(path.join(root, '.construct'))
     writeFileSync(path.join(root, '.construct/steps.jsonl'), `${JSON.stringify({ v: 1, run: 'm1', steps: [] })}\n{broken\n`)
-    const result = spawnSync(process.execPath, [TSX_CLI, EXPECT_SAMPLE, 'R2', '--effort', 'medium', '--journal', path.join(root, 'none.jsonl')], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root } })
+    const result = spawnSync(process.execPath, ['--import', TSX_LOADER, EXPECT_SAMPLE, 'R2', '--effort', 'medium', '--journal', path.join(root, 'none.jsonl')], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root } })
     expect(result.status).toBe(0)
     expect(result.stderr).toBe('step cache line 2 is malformed; skipped\n')
   })

@@ -1,9 +1,12 @@
 import type { LedgerFacts } from '../../cli/board-page/ledger.js'
+import type { LedgerEvent, LedgerQuery } from '../../window/card-overhead.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { ledgerSection } from '../../cli/board-page/ledger.js'
+import { CARD_STARTED, MERGE_DONE, WINDOW_HEARTBEAT } from '../../core/events/events.js'
+import { DayLedger, normMsOf } from '../../window/card-overhead.js'
 
 type Ledger = NonNullable<NonNullable<LedgerFacts['overhead']>['ledger']>
 type LedgerCard = Ledger['cards'][number]
@@ -20,9 +23,13 @@ function session(role: string, spent: number | 'UNREAD'): LedgerSession {
 }
 
 function card(id: number, size: string, factMinutes: number, sessions: LedgerSession[], split: Partial<LedgerCard> = {}): LedgerCard {
-  const planMs = size === 'S' ? 30 * MINUTE_MS : size === 'XS' ? 15 * MINUTE_MS : null
+  const shape = `implement/construct/${size}/cheap/auto`
   const factMs = factMinutes * MINUTE_MS
-  return { card: id, endedAt: '2026-12-05T12:00:00.000Z', shape: `implement/construct/${size}/cheap/auto`, planMs, factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
+  return { card: id, endedAt: '2026-12-05T12:00:00.000Z', shape, planMs: normMsOf(shape), factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
+}
+
+function timed(id: number, size: string, fact: number, work: number, wait: number): LedgerCard {
+  return card(id, size, fact, [], { workMs: work * MINUTE_MS, waitMs: wait * MINUTE_MS })
 }
 
 function busCard(id: number, line: string): LedgerFacts['cards'][number] {
@@ -84,9 +91,9 @@ describe('the ledger under BUS', () => {
     expect(html).toContain('<span style="--_k:var(--wire)">LAUNCH 3.5M</span>')
     expect(html).toContain(`<span>${WORDS.topDriver}</span><b class="am">WAIT 56m`)
     expect(html).toContain('<div class="dv-row"><span class="sz"><b>XS</b> <span>· 1c</span></span><span class="dv-track"><i style="inset-inline-end:50%;inline-size:17%;--_b:var(--ok)"></i></span><span class="v"><b style="color:var(--ok)">-5m</b> (10m / 15m)</span></div>')
-    expect(html).toContain('<i style="inset-inline-start:50%;inline-size:10%;--_b:var(--signal)"></i></span><span class="v"><b style="color:var(--signal)">+6m</b> (36m / 30m)</span>')
-    expect(html).toContain('<span class="dv-track"></span><span class="v">no norm (96m)</span>')
-    expect(html).toContain('main overrun: <b>S cards +20% avg</b>')
+    expect(html).toContain('<i style="inset-inline-end:50%;inline-size:7%;--_b:var(--ok)"></i></span><span class="v"><b style="color:var(--ok)">-4m</b> (26m / 30m)</span>')
+    expect(html).toContain('<i style="inset-inline-start:50%;inline-size:33%;--_b:var(--signal)"></i></span><span class="v"><b style="color:var(--signal)">+20m</b> (50m / 30m)</span>')
+    expect(html).toContain('main overrun: <b>M cards +67% median</b>')
     const drill = drillOf(html)
     expect(drill).toContain('<details data-tree="ledger" open><summary><span class="oh-sub">DRILL DOWN · TOP CARDS BY EDDIES</span>')
     const branches = [...drill.matchAll(/<details data-tree="ledger-(\d+)"( open)?>/g)].map(match => [match[1], match[2] === ' open'])
@@ -95,9 +102,53 @@ describe('the ledger under BUS', () => {
     expect(drill).toContain('<div class="rolerow"><b>answer</b><span>× 2</span>')
   })
 
-  it('a day with no closed card renders no section', () => {
-    const empty = { day: '2026-12-05', through: 1, cards: [], eddies: [{ role: 'window', sessions: 1, unread: 0, spent: 5 }] }
-    expect(ledgerSection(factsOf(empty))).toBe('')
+  it('a size row compares the median without the owner wait with the norm, and one outlier does not move it', () => {
+    const usual = [timed(1, 'S', 60, 20, 24), timed(2, 'S', 90, 30, 57)]
+    const besides = (third: LedgerCard): string => ledgerSection(factsOf({ ...full(), cards: [...usual, third] }))
+    for (const html of [besides(timed(3, 'S', 40, 40, 0)), besides(timed(3, 'S', 4000, 40, 0))]) {
+      expect(html).toContain('<i style="inset-inline-start:50%;inline-size:10%;--_b:var(--signal)"></i></span><span class="v"><b style="color:var(--signal)">+6m</b> (36m / 30m)</span>')
+      expect(html).toContain('main overrun: <b>S cards +20% median</b>')
+    }
+    const workedWhileWaiting = ledgerSection(factsOf({ ...full(), cards: [timed(4, 'S', 50, 40, 45)] }))
+    expect(workedWhileWaiting).toContain('+10m</b> (40m / 30m)')
+  })
+
+  it('a size row shows the medians of the fact, work, owner wait and idle', () => {
+    const cards = [timed(1, 'M', 50, 10, 5), timed(2, 'M', 80, 25, 40), timed(3, 'M', 100, 20, 60)]
+    const parts = '<div class="dn-leg"><span style="--_k:var(--wire)">fact 1h 20m</span><span style="--_k:var(--ok)">work 20m</span><span style="--_k:var(--amber)">owner wait 40m</span><span style="--_k:var(--dim)">idle 20m</span></div>'
+    expect(ledgerSection(factsOf({ ...full(), cards }))).toContain(`(40m / 30m)</span></div>${parts}`)
+    const noNorm = ledgerSection(factsOf({ ...full(), cards: cards.map(each => ({ ...each, planMs: null })) }))
+    expect(noNorm).toContain(`<span class="dv-track"></span><span class="v">no norm (40m)</span></div>${parts}`)
+  })
+
+  it('a board projection on a bus with cost events renders the ledger section on an owner day with no closed card', () => {
+    const now = Date.parse('2026-12-08T17:20:00.000Z')
+    const rows: LedgerEvent[] = [
+      { id: 1, ts: '2026-12-08T15:00:00.000Z', type: CARD_STARTED, card_id: 2860, pr: null, data: {} },
+      { id: 2, ts: '2026-12-08T16:30:00.000Z', type: MERGE_DONE, card_id: 2860, pr: 2340, data: {} },
+      { id: 3, ts: '2026-12-08T17:10:00.000Z', type: WINDOW_HEARTBEAT, card_id: null, pr: null, data: { session: 'w', spent: 5_000, model: 'opus' } },
+    ]
+    const read = (query: LedgerQuery): LedgerEvent[] => {
+      const found = rows.filter(row => query.types.includes(row.type)
+        && (query.card === undefined || row.card_id === query.card)
+        && (query.since === undefined || row.id > query.since)
+        && (query.before === undefined || row.id < query.before)
+        && (query.from === undefined || row.ts >= query.from)
+        && (query.withCard !== true || row.card_id !== null))
+      const ordered = query.newestFirst === true ? [...found].reverse() : found
+      return query.limit === undefined ? ordered : ordered.slice(0, query.limit)
+    }
+    const { ledger } = new DayLedger(read).readingAt(now)
+    expect(ledger.cards).toEqual([])
+    const html = ledgerSection(factsOf(ledger))
+    expect(html).toMatch(/^<section class="oh bevel lg" role="region" aria-label="ledger">/)
+    expect(html).toContain(`<span class="m">today · <b>0</b> cards closed · <b>1</b> sessions · plan vs fact</span>`)
+    expect(html).toContain('<span style="--_k:var(--hijack)">WINDOW 5k</span>')
+    expect(html).not.toContain('NaN')
+    expect(html).not.toContain('Infinity')
+  })
+
+  it('no ledger reading renders no section', () => {
     expect(ledgerSection(factsOf(undefined))).toBe('')
   })
 

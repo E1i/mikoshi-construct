@@ -1,25 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Graph } from '../ci/layers.js'
-import type { LayerMap } from '../core/layer-map.js'
+import type { Catalog, CheckCatalogs, CheckModule, CheckMutation, CheckTest, DocumentRead } from '../core/quality/check-catalog-tables.js'
+import type { LayerMap } from '../core/quality/layer-map.js'
 import type { CardBody } from '../intake/parking-reads.js'
+import type { Programs } from '../ports/child-process.js'
 import type { Meter } from '../ports/meter.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { parseMutationFile } from '../../src/commands/mutate/lines.js'
-import { catalogLayersByTest, catalogModuleLayers, NO_LAYER } from '../ci/card-runs.js'
 import { isTest, selectRun } from '../ci/layers.js'
 import { cruise } from '../ci/select.js'
 import { walksATree } from '../ci/tree-scanners.js'
-import { repositoryRoot } from '../core/built-entry.js'
-import { busHistory, ghostLinesText } from '../core/bus-history.js'
-import { BUS_DB_VARIABLE, BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
-import { FACTORY_FOLDERS } from '../core/factory-paths.js'
-import { DOCS_LAYER, LAYER_MAP, layerOf, layersOf, readLayerMap, recordsOf } from '../core/layer-map.js'
-import { openDatabase } from '../core/sqlite.js'
+import { builtEntry, repositoryRoot } from '../core/layout/built-entry.js'
+import { BUS_DB_VARIABLE, defaultBusPath } from '../core/layout/bus-path.js'
+import { FACTORY_FOLDERS } from '../core/layout/factory-paths.js'
+import { NO_LAYER } from '../core/quality/check-catalog-tables.js'
+import { DOCS_LAYER, LAYER_MAP, layerOf, layersOf, readLayerMap, recordsOf } from '../core/quality/layer-map.js'
 import { cardBodiesOf } from '../intake/parking-reads.js'
+import { outputOf } from '../ports/child-process.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { gitIn, withWorktree } from '../ports/worktree.js'
 
@@ -55,49 +54,6 @@ export const MAIN_TIP = `origin/${MAIN_BRANCH}`
 export const REFUSED_NOT_UP_TO_DATE = 'not_up_to_date'
 
 interface ListedFile { filename?: string, previous_filename?: string }
-
-const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS check_tests (
-    test TEXT PRIMARY KEY,
-    layer TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    what TEXT NOT NULL,
-    witness TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS check_mutations (
-    card INTEGER NOT NULL,
-    id TEXT NOT NULL,
-    operator TEXT NOT NULL,
-    file TEXT NOT NULL,
-    layer TEXT NOT NULL,
-    killed_by TEXT,
-    judged TEXT,
-    find TEXT,
-    replacement TEXT,
-    PRIMARY KEY (card, id)
-  );
-  CREATE TABLE IF NOT EXISTS check_modules (
-    module TEXT PRIMARY KEY,
-    layers TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS check_document_reads (
-    document TEXT NOT NULL,
-    reader TEXT NOT NULL,
-    walked INTEGER NOT NULL,
-    PRIMARY KEY (document, reader, walked)
-  );
-`
-const MUTATION_COLUMNS_ADDED_LATER = ['find', 'replacement']
-
-export interface CheckTest { test: string, layer: string, kind: string, what: string, witness: string }
-
-export interface CheckMutation { card: number, id: string, operator: string, file: string, layer: string, killedBy: string | null, judged: string | null, find: string | null, replacement: string | null }
-
-export interface CheckModule { module: string, layers: string[] }
-
-export interface DocumentRead { document: string, reader: string, walked: boolean }
-
-export interface Catalog { tests: CheckTest[], mutations: CheckMutation[], modules?: CheckModule[], documentReads?: DocumentRead[] }
 
 export interface Brief { card: number, text: string }
 
@@ -316,42 +272,6 @@ export function buildCatalog(sources: CatalogSources): Catalog {
   }
 }
 
-export function missingMutationColumns(db: DatabaseSync): string[] {
-  const present = (db.prepare('PRAGMA table_info(check_mutations)').all() as unknown as { name: string }[]).map(column => column.name)
-  return MUTATION_COLUMNS_ADDED_LATER.filter(name => !present.includes(name))
-}
-
-function addMissingMutationColumns(db: DatabaseSync): void {
-  for (const column of missingMutationColumns(db))
-    db.exec(`ALTER TABLE check_mutations ADD COLUMN ${column} TEXT`)
-}
-
-export function writeCatalog(db: DatabaseSync, catalog: Catalog): void {
-  db.exec(SCHEMA)
-  addMissingMutationColumns(db)
-  db.exec('BEGIN')
-  try {
-    db.exec('DELETE FROM check_tests; DELETE FROM check_mutations; DELETE FROM check_modules; DELETE FROM check_document_reads;')
-    const insertTest = db.prepare('INSERT INTO check_tests (test, layer, kind, what, witness) VALUES (?, ?, ?, ?, ?)')
-    for (const row of catalog.tests)
-      insertTest.run(row.test, row.layer, row.kind, row.what, row.witness)
-    const insertMutation = db.prepare('INSERT OR REPLACE INTO check_mutations (card, id, operator, file, layer, killed_by, judged, find, replacement) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    for (const row of catalog.mutations)
-      insertMutation.run(row.card, row.id, row.operator, row.file, row.layer, row.killedBy, row.judged, row.find, row.replacement)
-    const insertModule = db.prepare('INSERT INTO check_modules (module, layers) VALUES (?, ?)')
-    for (const row of catalog.modules ?? [])
-      insertModule.run(row.module, row.layers.join(','))
-    const insertRead = db.prepare('INSERT OR IGNORE INTO check_document_reads (document, reader, walked) VALUES (?, ?, ?)')
-    for (const row of catalog.documentReads ?? [])
-      insertRead.run(row.document, row.reader, row.walked ? 1 : 0)
-    db.exec('COMMIT')
-  }
-  catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
-}
-
 export function rerunModeOf(env: NodeJS.ProcessEnv): RerunMode {
   const given = env[RERUN_VARIABLE]
   if (given === undefined || given === '')
@@ -360,12 +280,6 @@ export function rerunModeOf(env: NodeJS.ProcessEnv): RerunMode {
   if (mode === undefined)
     throw new Error(`${RERUN_VARIABLE} is not one of ${RERUN_MODES.join(' | ')}: ${given}`)
   return mode
-}
-
-export { catalogLayersByTest, catalogModuleLayers }
-
-export function catalogIsEmpty(db: DatabaseSync): boolean {
-  return catalogLayersByTest(db).size === 0
 }
 
 export function changesTheCatalog(files: readonly string[]): boolean {
@@ -383,7 +297,7 @@ function checkoutOf(repo: string): string | null {
   }
 }
 
-export function rebuildCatalogAt(ref: string, busPath: string, repo: string): CatalogRebuilt {
+export function rebuildCatalogAt(ref: string, busPath: string, repo: string, programs?: Programs): CatalogRebuilt {
   const checkout = checkoutOf(repo)
   if (checkout === null)
     return { kind: 'skipped', reason: `${repo} is not a git checkout, so there is no tree at ${ref} to catalog` }
@@ -392,7 +306,7 @@ export function rebuildCatalogAt(ref: string, busPath: string, repo: string): Ca
   gitIn(checkout, ['fetch', 'origin', MAIN_BRANCH])
   withWorktree(checkout, ref, (tree) => {
     symlinkSync(path.join(checkout, 'node_modules'), path.join(tree, 'node_modules'))
-    execFileSync(process.execPath, ['--import', 'tsx', CATALOG_SCRIPT], { cwd: tree, env: { ...process.env, [BUS_DB_VARIABLE]: busPath }, timeout: REBUILD_MS, stdio: ['ignore', 'pipe', 'pipe'] })
+    outputOf(process.execPath, ['--import', 'tsx', CATALOG_SCRIPT], { cwd: tree, env: { ...process.env, [BUS_DB_VARIABLE]: busPath }, timeoutMs: REBUILD_MS }, programs)
   })
   return { kind: 'rebuilt' }
 }
@@ -444,26 +358,41 @@ export function readBriefs(dir: string): Brief[] {
   })
 }
 
-export function ghostJournalOf(busPath: string): string {
-  const history = busHistory(busPath).map(entry => `${JSON.stringify(entry)}\n`).join('')
-  return `${history}${ghostLinesText(busPath)}`
+export interface GhostJournalReads {
+  busHistory: (busPath: string) => readonly object[]
+  ghostLinesText: (busPath: string) => string
 }
 
-function main(): void {
+export function ghostJournalOf(busPath: string, reads: GhostJournalReads): string {
+  const history = reads.busHistory(busPath).map(entry => `${JSON.stringify(entry)}\n`).join('')
+  return `${history}${reads.ghostLinesText(busPath)}`
+}
+
+export const CATALOG_CHECK = 'checks:catalog'
+export const MATRIX_CHECK = 'checks:matrix'
+
+export async function startBoundCheck(check: string, args: readonly string[]): Promise<void> {
+  const entry = builtEntry(new URL('../ci/prepush-entry.ts', import.meta.url), import.meta.url)
+  process.argv = [process.execPath, entry.file, check, ...args]
+  await import(entry.url.href)
+}
+
+export function fillCatalog(catalogs: Pick<CheckCatalogs, 'write'>, reads: GhostJournalReads): void {
   const handoff = process.env.CONSTRUCT_HANDOFF_DIR ?? path.join(os.homedir(), '.construct', 'handoff')
   const busPath = defaultBusPath()
-  const db = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
-  const catalog = buildCatalog({
-    graph: cruise(),
-    testText: test => readFileSync(path.join(REPO_ROOT, test), 'utf8'),
-    cards: cardBodiesOf((_absent, read) => read(db)),
-    briefs: readBriefs(handoff),
-    journal: ghostJournalOf(busPath),
+  const catalog = catalogs.write(busPath, (repository) => {
+    const built = buildCatalog({
+      graph: cruise(),
+      testText: test => readFileSync(path.join(REPO_ROOT, test), 'utf8'),
+      cards: cardBodiesOf((_absent, read) => read(repository)),
+      briefs: readBriefs(handoff),
+      journal: ghostJournalOf(busPath, reads),
+    })
+    repository.write(built)
+    return built
   })
-  writeCatalog(db, catalog)
-  db.close()
   console.log(`[checks:catalog] ${catalog.tests.length} tests, ${catalog.mutations.length} mutations`)
 }
 
 if (process.argv[1] === import.meta.filename)
-  main()
+  void startBoundCheck(CATALOG_CHECK, process.argv.slice(2))

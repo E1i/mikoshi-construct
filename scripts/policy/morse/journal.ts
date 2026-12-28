@@ -1,27 +1,20 @@
-import { appendFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { MorseRefusal } from './rules.js'
 
-function realDirectoryOf(journalPath: string): string {
-  const directory = path.dirname(path.resolve(journalPath))
-  try {
-    return realpathSync(directory)
-  }
-  catch {
-    return directory
-  }
+export interface PlacedFolder {
+  written: string
+  realFolder: string
 }
 
-export function refuseJournalInside(journalPath: string, repositories: string[]): void {
-  const directory = realDirectoryOf(journalPath)
+export function journalFolderOf(journalPath: string): string {
+  return path.dirname(path.resolve(journalPath))
+}
+
+export function refuseJournalInside(journal: PlacedFolder, repositories: PlacedFolder[]): void {
   for (const repository of repositories) {
-    const relative = path.relative(realpathSync(repository), directory)
+    const relative = path.relative(repository.realFolder, journal.realFolder)
     const outside = relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
     if (!outside)
-      throw new MorseRefusal(`the journal ${journalPath} is inside the repository ${repository}`)
+      throw new MorseRefusal(`the journal ${journal.written} is inside the repository ${repository.written}`)
   }
-}
-
-export function appendJournalLine(journalPath: string, line: string): void {
-  appendFileSync(journalPath, `${line}\n`)
 }

@@ -1,21 +1,30 @@
 import type { PastCard } from '../../src/card/complexity.js'
 import type { SliceSources } from '../../src/card/grammar.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { CARD_CLOSED } from '../../scripts/core/events.js'
-import { busCardHistory } from '../../scripts/intake/bus-intake.js'
-import { busIntakePorts } from '../../scripts/intake/intake.js'
+import { CARD_CLOSED } from '../../scripts/core/events/events.js'
+import { Rejection } from '../../scripts/core/events/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
-import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
+import { BOARD_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { openingItsDirectory } from '../../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BusDecisions } from '../../scripts/tests/bus/decisions-on.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
+import { CHARACTERS_PER_TOKEN, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { createMain } from '../../src/command-tree.js'
 import { runIntake } from '../../src/commands/intake/index.js'
-import { createMain } from '../../src/program.js'
 
-const REPOSITORY = path.resolve(import.meta.dirname, '../..')
-const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardHistory } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db), Date.now) })
+
 const TOUCH = 'src/card/small.ts'
 const CARD_TOKENS = 10_000
 const TASK = 'Change `sizeTheWork`.'
@@ -29,7 +38,7 @@ afterEach(() => {
 
 function sourcesOf(): SliceSources {
   const text = 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)
-  return { read: relative => (relative === EDDIES_FILE ? EDDIES : relative === TOUCH ? text : null), filesUnder: () => [] }
+  return { read: relative => (relative === TOUCH ? text : null), filesUnder: () => [] }
 }
 
 function closed(card: number, reading: number, minutes: number, rounds: number): PastCard {
@@ -100,12 +109,10 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-'))
     roots.push(root)
     const repo = path.join(root, 'repo')
-    for (const [file, text] of [[EDDIES_FILE, EDDIES], [TOUCH, 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)]] as const) {
-      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
-      writeFileSync(path.join(repo, file), text)
-    }
+    mkdirSync(path.dirname(path.join(repo, TOUCH)), { recursive: true })
+    writeFileSync(path.join(repo, TOUCH), 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN))
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
     const db = openBus(path.join(root, 'bus.db'))
     const close = (card: number, calibration: unknown): void => {
       appendEvent(db, { ts: new Date().toISOString(), type: CARD_CLOSED, actor: 'worker:close:c', cardId: card, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${card}`, payload: { verification: 'run', ...(calibration === undefined ? {} : { calibration }) }, legacy: false })
@@ -140,17 +147,17 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-slices-'))
     roots.push(root)
     const repo = path.join(root, 'repo')
-    const touches = ['scripts/core/queue.ts', 'scripts/core/inbox.ts']
-    mkdirSync(path.join(repo, 'scripts/core'), { recursive: true })
-    writeFileSync(path.join(repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
-    writeFileSync(path.join(repo, 'scripts/core/inbox.ts'), '')
+    const touches = ['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts']
+    mkdirSync(path.join(repo, 'scripts/core/decisions'), { recursive: true })
+    writeFileSync(path.join(repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
+    writeFileSync(path.join(repo, 'scripts/core/decisions/inbox.ts'), '')
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
     const history = [601, 602, 603].map(card => closed(card, 10, 90, 2))
-    const intake = (confirm?: string) => runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, readStdin: () => '12', events: () => {}, cardHistory: () => history, ...(confirm === undefined ? {} : { confirm }) })
-    const held = intake()
+    const intakeOf = (confirm?: string) => runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, readStdin: () => '12', events: () => {}, cardHistory: () => history, ...(confirm === undefined ? {} : { confirm }) })
+    const held = intakeOf()
     expect(held.status).toBe('awaiting')
-    const written = intake(held.status === 'awaiting' ? held.token : '')
+    const written = intakeOf(held.status === 'awaiting' ? held.token : '')
 
     expect(written.status).toBe('written')
     const texts = written.status === 'written' ? written.cards.map(card => card.text) : []
@@ -163,12 +170,10 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-entry-'))
     roots.push(root)
     const repo = path.join(root, 'repo')
-    for (const [file, text] of [[EDDIES_FILE, EDDIES], [TOUCH, 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)]] as const) {
-      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
-      writeFileSync(path.join(repo, file), text)
-    }
+    mkdirSync(path.dirname(path.join(repo, TOUCH)), { recursive: true })
+    writeFileSync(path.join(repo, TOUCH), 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN))
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
     const taken = path.join(root, 'taken.txt')
     writeFileSync(taken, '12')
     const db = openBus(path.join(root, 'bus.db'))
@@ -181,7 +186,7 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     })
     const previousExit = process.exitCode
     try {
-      await runCommand(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
+      await runCommand(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
     }
     finally {
       process.exitCode = previousExit

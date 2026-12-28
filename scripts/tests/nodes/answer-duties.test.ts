@@ -11,7 +11,6 @@ const EXECUTOR = 'scripts/nodes/answer/answer-executor.ts'
 const ANSWERER = 'scripts/nodes/answer/answerer.ts'
 const SCAN_TIMEOUT = 180_000
 const ANSWER_DUTIES = CONCEPTS.filter(concept => concept.id === 'answer-duties')
-const HELD_BY_THE_LIVE_SESSION_LIST = { [ANSWERER]: 1 }
 
 const DUTY_FILES = [
   { duty: 'choosing the source', from: EXECUTOR, name: 'sourceOf', file: 'source.ts' },
@@ -51,8 +50,8 @@ describe('the answer node keeps each duty in its own file under duties', () => {
       expect(declares(readFileSync(path.join(REPO_ROOT, DUTIES, file), 'utf8'), name), `${duty}: ${name} in ${file}`).toBe(true)
   })
 
-  it('the executor and the answerer declare no duty but the live session the liveness list holds in the answerer', { timeout: SCAN_TIMEOUT }, () => {
-    expect(overlapsSection(findSites(REPO_ROOT, ANSWER_DUTIES), ANSWER_DUTIES)['answer-duties']).toEqual(HELD_BY_THE_LIVE_SESSION_LIST)
+  it('the executor and the answerer declare no duty, the live session included, which the session-liveness leaf holds', { timeout: SCAN_TIMEOUT }, () => {
+    expect(overlapsSection(findSites(REPO_ROOT, ANSWER_DUTIES), ANSWER_DUTIES)['answer-duties']).toEqual({})
   })
 
   it('a duty declared back in the executor or the answerer is a site, and the same duty under duties is not', { timeout: SCAN_TIMEOUT }, () => {

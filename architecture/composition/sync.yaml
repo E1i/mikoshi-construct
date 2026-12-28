@@ -2,7 +2,8 @@ id: sync
 title: construct sync composition
 description: >-
   Two entry points share one replay. `runSync(root, version)` in `src/commands/sync/index.ts` reads
-  `construct.json`, replays today's template groups for the preset the manifest recorded, classifies
+  `construct.json`, replays today's template groups for the preset the manifest recorded, and the
+  frontend rules when the repository carries a web package, classifies
   every path into one of the classes in `PATH_CLASSES`, counts them, and hands the report to
   `printSync` or to `syncJson`; it writes nothing. `applySync(root, version)` replays the same
   evidence and writes only what `isWritable` allows — `add`, `update` and `template-moved-on` where

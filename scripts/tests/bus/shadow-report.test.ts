@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TICK_MS } from '../../core/cadence.js'
-import { observeChain } from '../../core/chain.js'
 import { openBus } from '../../core/db.js'
 import { reduce } from '../../core/reducer.js'
-import { EXIT_CRITERIA, PREFIX, shadowReading, shadowReport } from '../../core/report.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { TICK_MS } from '../../core/session/cadence.js'
+import { observeChain } from '../../core/session/chain.js'
+import { EXIT_CRITERIA, PREFIX, shadowReading, shadowReport } from '../../core/session/report.js'
+import { busProjections, ROLE_BUS } from '../../supervisor/composition.js'
 import { BusTick } from '../../supervisor/run.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { detectMerge } from './merge-detection.js'
@@ -76,7 +76,7 @@ describe('shadow report', () => {
 
   it('a chain observed after the last reduce causes no replay divergence', () => {
     const { db, clock } = reducedBus()
-    observeChain(db, clock.now().toISOString(), 'worker:chain:1', { dir: '/w/lane-1', parking: '/p/lane-1', cardId: 930, sha: sha('a'), pid: 42, leader: null, boundary: true, state: 'running' })
+    observeChain(db, clock.now().toISOString(), 'worker:chain:1', { dir: '/w/lane-1', parking: '/p/lane-1', cardId: 930, sha: sha('a'), pid: 42, leader: null, boundary: true, state: 'running' }, ROLE_BUS)
 
     expect(replayProblems(db)).toEqual([])
     db.close()

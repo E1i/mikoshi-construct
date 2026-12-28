@@ -6,25 +6,6 @@ const GATE_BUS_ROW = 'gate:bus'
 const BOUNDARY_ROW = 'boundary:'
 const LINES_ROW = 'lines'
 const COMPOSITION_ROOT_HOLDER = 'composition-root'
-const RATCHET_ROW = /\b(?:boundary|gate|law-gaps|lines-scope|lines|overlaps):[^\s,;'"`()[\]]+/g
-const NUMERIC_GROWTH = /(\d+)\s*(?:→|->|=>|⟶)\s*(\d+)/g
-const GROWTH_WORD = /\b(?:grow|grows|growing|grown|growth|raise|raises|raising|bump|bumps|increase|increases|lift)\b|рост|подн/i
-const TRAILING_PUNCTUATION = /[.:]+$/
-
-function asksForGrowth(question: string): boolean {
-  return GROWTH_WORD.test(question) || [...question.matchAll(NUMERIC_GROWTH)].some(([, from, to]) => Number(to) > Number(from))
-}
-
-export function isDerivedRefusal(text: string): boolean {
-  return text.includes(DERIVED_REFUSAL_MARK)
-}
-
-export function ratchetRowsAskedToGrow(question: string): string[] {
-  if (isDerivedRefusal(question))
-    return []
-  const rows = [...new Set([...question.matchAll(RATCHET_ROW)].map(([row]) => row.replace(TRAILING_PUNCTUATION, '')))]
-  return rows.length === 0 || !asksForGrowth(question) ? [] : rows
-}
 
 function boundaryRoute(row: string): string {
   const [from, to] = row.slice(BOUNDARY_ROW.length).split('->')
@@ -48,8 +29,8 @@ export function ratchetRefusal(cardId: number, rows: readonly string[], question
 
 export const REFUSED_GROWTH_REPEATED = 'refused-growth-repeated'
 
-export function refusedAgain(previous: string, rows: readonly string[]): boolean {
-  return isDerivedRefusal(previous) && rows.length > 0 && rows.every(row => previous.includes(row))
+export function refusedAgain(refused: readonly string[], rows: readonly string[]): boolean {
+  return rows.length > 0 && rows.every(row => refused.includes(row))
 }
 
 export function refusalRepeatedLine(cardId: number, rows: readonly string[], question: string): string {

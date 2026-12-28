@@ -2,24 +2,32 @@ import type { Invocation, ReadBudget, SessionPolicy, SessionSpec } from '../../p
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
+import { capabilitySandbox, SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
-import { openBus } from '../../core/db.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
-import { recordHeartbeat, runHeartbeat } from '../../supervisor/heartbeat.js'
+import { recordHeartbeatOn, runHeartbeatOn } from '../bus/bound-supervisor.js'
+import { answererBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from './claude-client.js'
+
+const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+const { openBus } = heartbeats
 
 const SESSION = '11111111-2222-3333-4444-555555555555'
 const PROMPT = 'the prompt'
 const SIX_TOOLS = 'Read,Edit,Write,Bash,Grep,Glob'
 const USER_INSTRUCTIONS = path.join(os.homedir(), '.claude', 'CLAUDE.md')
 const CARD_ROLES = ['launch', 'answer', 'review'] as const
-const SANDBOXED: SessionPolicy = { profile: 'sandboxed', gateCommands: ['pnpm run gate'], writePaths: [], mcpOff: true }
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
+const SANDBOXED: Partial<SessionPolicy> = { profile: 'sandboxed', gateCommands: ['pnpm run gate'], writePaths: [], mcpOff: true }
+const CLIENT_DEFAULT: Partial<SessionPolicy> = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 
 const roots: string[] = []
 
@@ -35,8 +43,8 @@ function aRoot(): string {
   return root
 }
 
-function specOf(fields: Partial<SessionSpec>): SessionSpec {
-  return { kind: 'start', role: 'launch', session: SESSION, cwd: '/tree', prompt: PROMPT, addDirs: [], pick: { model: null }, policy: SANDBOXED, ...fields }
+function specOf({ role = 'launch', policy = SANDBOXED, ...fields }: Partial<Omit<SessionSpec, 'policy'>> & { policy?: Partial<SessionPolicy> }): SessionSpec {
+  return { kind: 'start', role, session: SESSION, cwd: '/tree', prompt: PROMPT, addDirs: [], pick: { model: null }, policy: { ...policyOf(role), ...policy }, ...fields }
 }
 
 function settingsOf(invocation: Invocation): Record<string, unknown> {
@@ -80,9 +88,9 @@ describe('the invocation of a card session', () => {
     }
   })
 
-  it('a client-default card session gains a settings flag holding only the two keys', () => {
+  it('a client-default card session gains a settings flag holding the two keys and the role policy\'s sandbox exclusions', () => {
     const invocation = clientInvocation(claudeClient, specOf({ role: 'review', policy: CLIENT_DEFAULT }))
-    expect(settingsOf(invocation)).toEqual({ autoMemoryEnabled: false, claudeMdExcludes: [USER_INSTRUCTIONS] })
+    expect(settingsOf(invocation)).toEqual({ autoMemoryEnabled: false, claudeMdExcludes: [USER_INSTRUCTIONS], sandbox: capabilitySandbox() })
     expect(invocation.args).not.toContain('--setting-sources')
   })
 
@@ -90,7 +98,7 @@ describe('the invocation of a card session', () => {
     for (const role of CARD_ROLES) {
       const { args } = clientInvocation(claudeClient, specOf({ role }))
       expect(args[args.indexOf('--setting-sources') + 1], role).toBe('project,local')
-      expect(settingsOf(clientInvocation(claudeClient, specOf({ role }))).sandbox, role).toEqual({ ...CARD_SESSION_SANDBOX, excludedCommands: [PROCESS_TABLE_COMMAND], filesystem: { denyWrite: ['/tree/node_modules'] } })
+      expect(settingsOf(clientInvocation(claudeClient, specOf({ role }))).sandbox, role).toEqual({ ...CARD_SESSION_SANDBOX, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: ['/tree/node_modules'] } })
     }
     expect(clientInvocation(claudeClient, specOf({ role: 'review', policy: CLIENT_DEFAULT })).args).not.toContain('--setting-sources')
   })
@@ -163,7 +171,7 @@ describe('the heartbeat of a card session', () => {
   function payloadOf(home: string): Record<string, unknown> {
     vi.stubEnv('HOME', home)
     const file = path.join(aRoot(), 'bus.db')
-    expect(runHeartbeat(claudeClient, ENV, SESSION, file, () => new Date('2026-11-05T00:00:00.000Z'), home, home)).toBe(0)
+    expect(runHeartbeatOn(heartbeats, claudeClient, ENV, SESSION, file, () => new Date('2026-11-05T00:00:00.000Z'), home, home)).toBe(0)
     const db = openBus(file)
     try {
       const row = db.prepare(`SELECT payload FROM events WHERE type = 'session.heartbeat'`).get() as { payload: string }
@@ -198,7 +206,7 @@ describe('the heartbeat of a card session', () => {
 
     const file = path.join(aRoot(), 'bus.db')
     const db = openBus(file)
-    recordHeartbeat(db, '2026-11-05T00:00:00.000Z', { card: 5, pr: null, head: null, step: 'launch', session: SESSION, lease: null }, () => ({ reason: 'no-transcript' }))
+    recordHeartbeatOn(heartbeats, db, '2026-11-05T00:00:00.000Z', { card: 5, pr: null, head: null, step: 'launch', session: SESSION, lease: null }, () => ({ reason: 'no-transcript' }))
     const row = db.prepare(`SELECT payload FROM events WHERE type = 'session.heartbeat'`).get() as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toMatchObject({ start_context: null, read_before_edit: null })
@@ -206,10 +214,9 @@ describe('the heartbeat of a card session', () => {
 })
 
 describe('the launch header', () => {
-  it('the launch header sends the session to the touches and forbids a survey', () => {
+  it('the launch header keeps the session to the touches and forbids a survey', () => {
     const header = readFileSync(path.join(import.meta.dirname, '..', '..', 'nodes', 'launch', 'header.md'), 'utf8')
-    expect(header).toMatch(/Open the paths this task declares first/)
-    expect(header).toMatch(/read only those, the tests importing them and the files\s+the task names/)
+    expect(header).toMatch(/Read only the paths this task declares, the tests importing them and the files the task names/)
     expect(header).toMatch(/Do no survey of the repository/)
   })
 })

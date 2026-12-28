@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CHARACTERS_PER_TOKEN, DEFAULT_CARD_LINE, readingBudget } from '../src/card/complexity.js'
+import { CHARACTERS_PER_TOKEN, readingBudget } from '../src/card/complexity.js'
 import { groupsOf } from '../src/card/risk.js'
 import { printIntake, runIntake } from '../src/commands/intake/index.js'
 import { createUi } from '../src/ui/console.js'
@@ -20,7 +20,7 @@ const NAMED_WORK = ['work_a', 'work_b', 'work_lock'] as const
 const TASK_NAMING_THE_WORK = `Move the dependency and its lock: ${NAMED_WORK.map(symbol => `\`${symbol}\``).join(', ')}.`
 
 function overHalfASession(symbol: typeof NAMED_WORK[number]): string {
-  return `${symbol}${'x'.repeat(Math.ceil(readingBudget(DEFAULT_CARD_LINE) * CHARACTERS_PER_TOKEN * 0.6))}`
+  return `${symbol}${'x'.repeat(Math.ceil(readingBudget('S') * CHARACTERS_PER_TOKEN * 0.6))}`
 }
 
 interface DraftCard {
@@ -38,7 +38,7 @@ function intakeAll(draftCards: readonly DraftCard[], sources: Record<string, str
     mkdirSync(path.dirname(path.join(repo, touch)), { recursive: true })
     writeFileSync(path.join(repo, touch), sources[touch] ?? '')
   }
-  const draft = { cards: draftCards.map(card => ({ name: 'vedeti-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', task: TASK_NAMING_THE_WORK, witnesses: ['`pnpm test` exits 0'], ...card })) }
+  const draft = { choices: [], choicesChecked: 'the drafted paths were read', cards: draftCards.map(card => ({ name: 'vedeti-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', task: TASK_NAMING_THE_WORK, witnesses: ['`pnpm test` exits 0'], ...card })) }
   const draftFile = path.join(root, 'draft.json')
   writeFileSync(draftFile, JSON.stringify(draft))
   return runIntake({ draft: draftFile, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun, autoConfirm: false, readStdin: () => '1' })

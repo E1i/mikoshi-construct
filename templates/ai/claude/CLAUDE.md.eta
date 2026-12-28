@@ -19,9 +19,9 @@ architecture, security and reasoning-budget rules in
 
 ## Who commits
 
-In this repository the coordinating window and the factory commit, push and merge. A task's session leaves its changes
-in its tree and the bus commits, pushes and opens the pull request; the window merges what the merge policy allows
-under a shard. The implementer inside `/implement` never commits: its tree is reviewed first. The owner's boundaries —
+A task's session leaves its changes in its tree: the bus commits, pushes and opens the pull request, and under a shard
+it merges what the merge policy allows. The coordinating window does none of these itself: it asks the bus through
+`miko request <kind>`. The implementer inside `/implement` never commits: its tree is reviewed first. The owner's boundaries —
 the kinds of pull request only the owner merges — are the table in
 [architecture/owner-merges.md](architecture/owner-merges.md); a pull request that changes a file of a kind marked `no`
 there is the owner's to merge.

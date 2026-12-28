@@ -1,22 +1,31 @@
-import type { ChainRow } from '../../core/chain.js'
+import type { ChainRow } from '../../core/session/chain.js'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { excludedCommandsWritten, PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
-import { MACHINE_DIR_VARIABLE, MACHINE_PROCESSES_FILE, machineProcesses, machineProcessesWriter, PROCESSES_FRESH_MS } from '../../core/machine-sessions.js'
-import { LISTING_COMMAND } from '../../core/process-listing.js'
-import { realAnswererTools } from '../../nodes/answer/answerer.js'
-import { psPgid, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { LISTING_COMMAND } from '../../core/ports/process-listing.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_PROCESSES_FILE, machineProcesses, machineProcessesWriter, PROCESSES_FRESH_MS } from '../../core/quality/machine-sessions.js'
+import { realAnswererTools } from '../../nodes/answer/answerer-tools.js'
+import { psIdentity, psPgid } from '../../nodes/launch/launch-starter.js'
 import { chainProcess, commandLineOf, launchStillRuns, NotListedYet, snapshotProcesses, stopChain } from '../../nodes/restart/chain-process.js'
-import { osDescendants } from '../../nodes/review/reviewer.js'
+import { osDescendants } from '../../nodes/review/review-session.js'
 import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, spawnedIdentity, StoredProcessTable, storedRowsOf, userProcessCount } from '../../ports/process-table.js'
-import { nodeSupply } from '../../supervisor/composition.js'
-import { sampledEveryTick, sampledMachineTable } from '../../supervisor/recorded-worker.js'
+import { storedMachineIdentities, tickTables } from '../../supervisor/machine-table.js'
+import { outsideOwnGroup } from '../../supervisor/process-groups.js'
+import { sampledEveryTick, sampledMachineTable, snapshotIdentities } from '../../supervisor/recorded-worker.js'
 import { snapshotSessionPorts } from '../../supervisor/stalled-sessions.js'
-import { outsideOwnGroup } from '../../supervisor/supervisor.js'
+import { answererBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
+const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): ComposedNodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.storedMachineIdentities\(\),\n/
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -194,7 +203,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
     vi.stubEnv('PATH', listing.searchPath)
 
-    const sampled = sampledMachineTable()
+    const sampled = sampledMachineTable(new OsProcessTable())
     expect(sampled.snapshot().readable).toBe(true)
     expect(sampled.snapshot().readable).toBe(true)
     expect(listing.calls(LISTING_COMMAND)).toBe(1)
@@ -202,19 +211,20 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(existsSync(path.join(machine, MACHINE_PROCESSES_FILE))).toBe(true)
     const sampledBefore = listing.calls()
 
-    const supply = nodeSupply()
+    expect(readFileSync(COMPOSITION, 'utf8')).toMatch(NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES)
+    const supply = storedMachineIdentities()
     expect(supply.ownIdentity!()).toEqual({ pid: process.pid, pgid: 4100, lstart: new Date('Sat Nov 8 04:21:20 2026').toISOString() })
     expect(supply.identityOf!(4200)?.pgid).toBe(4200)
     expect(supply.identityOf!(spawned)).toBeNull()
-    expect(snapshotProcesses(machineProcesses()).commandLine(4200)).toBe('sh card-session s-1')
-    expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcesses()))).toBe(true)
-    expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
-    expect(realAnswererTools(claudeClient, bus, () => null).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
-    expect(snapshotSessionPorts().pulseOf('s-1')).toBe('4200')
-    expect(psPgid(4200)).toBe(4200)
-    expect(ShiftCardStarter.prototype.identify(spawned)?.pgid).toBe(spawned)
+    expect(snapshotProcesses(machineProcessTable(), Date.now).commandLine(4200)).toBe('sh card-session s-1')
+    expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe(true)
+    expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe('unknown')
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, bus, () => null, process.env, machineProcessTable(), () => new Date()).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
+    expect(snapshotSessionPorts(tickTables(claudeClient).sampledTable).pulseOf('s-1')).toBe('4200')
+    expect(psPgid(4200, machineProcessTable())).toBe(4200)
+    expect(psIdentity(spawned, machineProcessTable()).pgid).toBe(spawned)
     expect(spawnedIdentity(machineProcessTable(), 'joins-the-spawner')(spawned)?.pgid).toBe(4100)
-    expect(osDescendants().table.snapshot().readable).toBe(true)
+    expect(osDescendants(machineProcessTable()).table.snapshot().readable).toBe(true)
 
     expect(listing.calls()).toBe(sampledBefore)
   })
@@ -234,10 +244,10 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(stored.snapshot().readable).toBe(false)
 
     vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
-    expect(() => snapshotProcesses(machineProcesses()).commandLine(4200)).toThrow(NotListedYet)
-    expect(launchStillRuns({ pgid: 4200, session: 'another-session' }, snapshotProcesses(machineProcesses()))).toBe(true)
-    expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: 4200, leader: 4200, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
-    expect(nodeSupply().identityOf!(4200)).toBeNull()
+    expect(() => snapshotProcesses(machineProcessTable(), Date.now).commandLine(4200)).toThrow(NotListedYet)
+    expect(launchStillRuns({ pgid: 4200, session: 'another-session' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe(true)
+    expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: 4200, leader: 4200, boundary: 0, state: 'running' }, snapshotProcesses(machineProcessTable(), Date.now))).toBe('unknown')
+    expect(snapshotIdentities(machineProcessTable()).identityOf!(4200)).toBeNull()
   })
 
   it('no snapshot and a malformed snapshot are unreadable, never an empty table', () => {
@@ -258,7 +268,7 @@ describe('a pid no snapshot lists is unknown until a later snapshot still lacks 
     const rows = storedRowsOf([{ pid: 4200, ppid: 1, pgid: 4200, started: 'Sat Nov 8 04:21:20 2026', command: 'sh /shift/lane-1' }])
     let now = Date.parse('2026-11-29T10:00:00.000Z')
     write(new Date(now), rows)
-    const table = snapshotProcesses(machineProcesses(() => machine), () => now)
+    const table = snapshotProcesses(new StoredProcessTable(machineProcesses(() => machine), undefined, () => now), () => now)
 
     expect(chainProcess(chain(4300), table)).toBe('unknown')
     expect(launchStillRuns({ pgid: 4300, session: '/shift/lane-1' }, table)).toBe(true)

@@ -2,19 +2,22 @@ import type { CardLayers } from '../../ci/card-runs.js'
 import type { Graph } from '../../ci/layers.js'
 import type { BranchCard, Git, PrepushParts, Selection, Suite } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { greenOnTree } from '../../ci/gate-runs.js'
-import { selectRun } from '../../ci/layers.js'
+import { isSeal, SEAL_TESTS, selectRun } from '../../ci/layers.js'
 import { changesSince, CI_DIFF, gateBase, prepush, recordedGreenLine, ROUND_FLAG, sessionSelection, testStep } from '../../ci/prepush.js'
 import { budgetOf, readTestWeights } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
+const NO_BUS: PrepushParts['catalogs'] = {
+  write: () => { throw new Error('no bus here') },
+}
 const ROUND = 'abc1234'
 const NO_LAYER = 'notes/loose.txt'
 const PRINT = 'scripts/notes/print.ts'
@@ -105,6 +108,7 @@ describe('a gate run carries its tree and verdict, and a green tree is not gated
       suite: { vitest: gate.vitest, liveness: gate.liveness, queue: gate.queue },
       log: gate.log,
       root: path.join(REPO_ROOT, 'no-such-tree'),
+      catalogs: NO_BUS,
       busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
       tree: () => TREE,
       recordedGreen: tree => greenOnTree(recorded, tree),
@@ -253,6 +257,7 @@ function roundParts(round: Round, size: string | undefined, lines: string[]): Pr
     suite: { vitest: vi.fn(passingAll), liveness: () => [], queue: vi.fn(async (step: () => Promise<number>) => step()) },
     log: line => lines.push(line),
     root,
+    catalogs: NO_BUS,
     busPath: path.join(root, 'missing.db'),
     map: MAP,
   }
@@ -271,8 +276,10 @@ describe('an answer round gate, run through prepush, gets the same budget as the
     expect(ran.length).toBeGreaterThan(round.witnesses.length)
     expect(ran).toEqual(expect.arrayContaining(round.witnesses))
     expect(ran).not.toContain(BEFORE_THE_ROUND_TEST)
-    expect(plannedSeconds(ran)).toBeLessThanOrEqual(budgetOf(round.size))
-    expect(plannedSeconds(ran)).toBeLessThan(RECORDED_ROUND_SECONDS.lowest)
+    expect(ran).toEqual(expect.arrayContaining([...SEAL_TESTS]))
+    const chargedSeconds = plannedSeconds(ran.filter(test => !isSeal(test)))
+    expect(chargedSeconds).toBeLessThanOrEqual(budgetOf(round.size))
+    expect(chargedSeconds).toBeLessThan(RECORDED_ROUND_SECONDS.lowest)
     const output = lines.join('\n')
     expect(output).toContain(`prepush: the diff from the head the round started on`)
     expect(output).toContain(`the ${round.label} card's gate is planned at`)

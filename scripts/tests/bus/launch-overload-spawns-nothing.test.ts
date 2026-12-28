@@ -1,21 +1,25 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { HostThermal } from '../../ports/host-thermal.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { DERIVE_EVERY_TICKS } from '../../core/node.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, DERIVE_EVERY_TICKS, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -54,9 +58,9 @@ function admit(made: MergeBench, cardId: number, lane: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 describe('launch under machine overload', () => {
@@ -69,7 +73,7 @@ describe('launch under machine overload', () => {
     let busy = 0
     let alive = true
     const machine = new MachineSessions(dir, () => false, 4, made.clock.now, { read: () => ({ busy, cores: 4 }) })
-    const processes: ProcessTable = {
+    const processes: ProcessControl = {
       commandLine: () => {
         spawns.processTable += 1
         return alive ? 'sh -c agent s-2340' : null
@@ -81,7 +85,7 @@ describe('launch under machine overload', () => {
       return 'nominal'
     } }
     const starter = new CountingStarter(spawns)
-    const node = new LaunchNode({
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, {
       silentMs: SILENT_MS,
       db: made.db,
       starter,
@@ -127,13 +131,15 @@ describe('launch under machine overload', () => {
       made.tick()
     }
 
-    expect(spawns).toEqual({ sessions: 0, continued: 0, published: 0, gates: 0, lanes: 0, processTable: 0, thermal: 0 })
+    const { processTable, ...started } = spawns
+    expect(started).toEqual({ sessions: 0, continued: 0, published: 0, gates: 0, lanes: 0, thermal: 0 })
+    expect(processTable).toBeGreaterThan(0)
     expect(eventsOf(made.db, CARD_STARTED)).toHaveLength(1)
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
 
     busy = 0
     made.tick()
     node.stopOverdue()
-    expect(spawns.processTable).toBeGreaterThan(0)
+    expect(spawns.continued).toBe(1)
   })
 })

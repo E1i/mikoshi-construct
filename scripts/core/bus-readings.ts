@@ -1,21 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
-import type { EventType, WaitLifter } from './events.js'
+import type { EventType, WaitLifter } from './events/events.js'
+import type { OwnerWaitNeed } from './events/stored-event.js'
 import type { ReadProjection } from './projection-types.js'
-import type { OwnerWaitNeed } from './stored-event.js'
 import type { CardTasks, TaskRow } from './tasks-query.js'
 import { existsSync } from 'node:fs'
 import { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, lastTextFieldPerCard, latest, latestOfCardWhere, newestEventsOfEachCard, stampsAmong } from './events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT } from './events.js'
-import { CARDS, FOLDED_ON_APPEND, OWNER_WAITS as OWNER_WAITS_TABLE, PROJECTION_TYPES } from './projection-types.js'
-import { CLOSED_WAIT, OPEN_WAIT } from './stored-event.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT } from './events/events.js'
+import { CARDS, FOLDED_ON_APPEND, PROJECTION_TYPES } from './projection-types.js'
 import { all as allTasks, inStates, ofCard as tasksOfCard, ofQueue as tasksOfQueue } from './tasks-query.js'
 
 export type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
-export { EITHER_JOURNAL } from './events-query.js'
-export { CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
-export type { ReadProjection } from './projection-types.js'
-export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS } from './stored-event.js'
+export { EITHER_JOURNAL, eventsWhere } from './events-query.js'
+export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS } from './events/stored-event.js'
+export type { OwnerWaitNeed } from './events/stored-event.js'
+export { CARDS, DECISIONS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
 
 export type BusOpener = (busPath: string) => DatabaseSync
 
@@ -34,6 +33,8 @@ export function withReadOnlyBus<T>(open: BusOpener, busPath: string, read: (db: 
 export const WATERMARKS = 'projection_watermarks'
 export const IN_ORDER_MARK = 'snapshot'
 export const DIRTY_ROWS = 'projection_dirty'
+export const REBUILD_RULES_MARK = 'rebuild_rules'
+export const REBUILD_RULES = 3
 
 interface Mark {
   mark: string
@@ -135,7 +136,7 @@ export function readLastReduced<T>(db: DatabaseSync, projections: readonly ReadP
   return { rows: read(), behind }
 }
 
-export type { OwnerWaitNeed } from './stored-event.js'
+export type { ReadProjection } from './projection-types.js'
 export type { TaskRow } from './tasks-query.js'
 
 export interface OwnerWait {
@@ -186,7 +187,6 @@ export interface BusCardReads {
   allTasks: () => TaskRow[]
   tasksOfCard: (cardId: number, filter: CardTasks) => TaskRow[]
   tasksOfQueue: (queue: string) => TaskRow[]
-  waitClosedBefore: (id: string, eventId: number) => boolean
   staleLineOf: (projections: readonly string[]) => string | null
 }
 
@@ -195,11 +195,6 @@ function decisionsOfWaitOpenings(db: DatabaseSync, ids: readonly string[]): Map<
   return new Map(opened.map(event => [event.dedupe_key.slice(OWNER_WAIT_OPENED.length + 1), (event.data?.decision ?? null) as string | null]))
 }
 
-const A_WAIT_CLOSED_BEFORE = `SELECT 1 FROM ${OWNER_WAITS_TABLE} WHERE id = ? AND state = '${CLOSED_WAIT}' AND event_id < ? LIMIT 1`
-
-export function waitClosedBefore(db: DatabaseSync, id: string, eventId: number): boolean {
-  return db.prepare(A_WAIT_CLOSED_BEFORE).get(id, eventId) !== undefined
-}
 export const OWNER_QUESTION_ANSWERED = 'owner_question_answered'
 
 export function ownerQuestionAnswered(stop: string): string {
@@ -215,12 +210,6 @@ export function staleLineOf(db: DatabaseSync, projections: readonly string[]): s
       return staleLine(stale)
   }
   return null
-}
-
-const OPEN_WAITS_OF_A_CARD_CLOSED = `UPDATE ${OWNER_WAITS_TABLE} SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ?`
-
-export function closeOpenWaitsOfCard(db: DatabaseSync, cardId: number, answer: string, eventId: number): void {
-  db.prepare(OPEN_WAITS_OF_A_CARD_CLOSED).run(answer, eventId, cardId)
 }
 
 export function blocksOfCardLine(db: DatabaseSync, blocksFunction: string, line: string): unknown[] | null {
@@ -253,7 +242,6 @@ export function busCardReads(db: DatabaseSync): BusCardReads {
     allTasks: () => allTasks(db),
     tasksOfCard: (cardId, filter) => tasksOfCard(db, cardId, filter),
     tasksOfQueue: queue => tasksOfQueue(db, queue),
-    waitClosedBefore: (id, eventId) => waitClosedBefore(db, id, eventId),
     staleLineOf: projections => staleLineOf(db, projections),
   }
 }

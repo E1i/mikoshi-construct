@@ -2,6 +2,8 @@ export const TEST_PATH_SEPARATOR = ' › '
 const FIELD_SEPARATOR = '|'
 const REPLACEMENT_ARROW = '→'
 const GREEN_PREDICTION = 'green'
+const FIND_FIELD = 'find:'
+const JSON_STRING = /"(?:[^"\\]|\\.)*"/y
 
 export type Prediction = { kind: 'green' } | { kind: 'test', file: string, titles: string[] }
 
@@ -58,6 +60,30 @@ function literalAt(cursor: Cursor): string | null {
   return null
 }
 
+function jsonStringAt(cursor: Cursor): string | null {
+  JSON_STRING.lastIndex = cursor.at
+  const quoted = JSON_STRING.exec(cursor.text)?.[0]
+  if (quoted === undefined)
+    return null
+  try {
+    const value = JSON.parse(quoted) as string
+    cursor.at += quoted.length
+    return value
+  }
+  catch {
+    return null
+  }
+}
+
+function findLiteralAt(cursor: Cursor): string | null {
+  return cursor.text[cursor.at] === '"' ? jsonStringAt(cursor) : literalAt(cursor)
+}
+
+function opensAFindLiteral(field: string): boolean {
+  const before = field.trim()
+  return before === FIND_FIELD || (before.startsWith(FIND_FIELD) && before.endsWith(REPLACEMENT_ARROW))
+}
+
 function splitFields(text: string): string[] | null {
   const fields: string[] = []
   const cursor: Cursor = { text, at: 0 }
@@ -65,6 +91,11 @@ function splitFields(text: string): string[] | null {
   while (cursor.at < text.length) {
     if (text[cursor.at] === '`') {
       if (literalAt(cursor) == null)
+        return null
+      continue
+    }
+    if (text[cursor.at] === '"' && opensAFindLiteral(text.slice(start, cursor.at))) {
+      if (jsonStringAt(cursor) == null)
         return null
       continue
     }
@@ -84,15 +115,15 @@ function skipSpaces(cursor: Cursor): void {
 }
 
 function findReplace(field: string): FindReplace | null {
-  const cursor: Cursor = { text: field, at: 'find:'.length }
+  const cursor: Cursor = { text: field, at: FIND_FIELD.length }
   skipSpaces(cursor)
-  const find = literalAt(cursor)
+  const find = findLiteralAt(cursor)
   skipSpaces(cursor)
   if (find == null || !cursor.text.startsWith(REPLACEMENT_ARROW, cursor.at))
     return null
   cursor.at += REPLACEMENT_ARROW.length
   skipSpaces(cursor)
-  const replace = literalAt(cursor)
+  const replace = findLiteralAt(cursor)
   skipSpaces(cursor)
   if (replace == null || cursor.at !== cursor.text.length)
     return null
@@ -102,7 +133,7 @@ function findReplace(field: string): FindReplace | null {
 function change(field: string): FindReplace | ProseEdit | string {
   if (field.startsWith('edit:'))
     return { kind: 'edit', prose: field.slice('edit:'.length).trim() }
-  if (!field.startsWith('find:'))
+  if (!field.startsWith(FIND_FIELD))
     return 'the third field is neither `find: `old` → `new`` nor `edit: <prose>`'
   return findReplace(field) ?? 'the find field is not `find: `old` → `new``'
 }
@@ -131,7 +162,7 @@ export function parseMutationLine(text: string): ParsedLine {
   const fields = splitFields(text)
   const id = (fields?.[0] ?? text.split(FIELD_SEPARATOR)[0]).trim()
   if (fields == null)
-    return { id, malformed: 'a backtick literal is not closed' }
+    return { id, malformed: 'a backtick or double-quoted literal is not closed' }
   if (fields.length < 4 || fields.length > 5)
     return { id, malformed: `the line has ${fields.length} fields, not four or five` }
   if (fields[1] === '')

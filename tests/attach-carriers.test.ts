@@ -16,6 +16,7 @@ const SCRIPTS = [
   'scripts/construct/implement.workflow',
   'scripts/construct/check-acceptance.mjs',
   'scripts/construct/browser-witness.mjs',
+  'scripts/construct/geometry-witness.mjs',
   'scripts/construct/check-baseline.mjs',
   'scripts/construct/browser-lab.mjs',
   'scripts/construct/daemon.mjs',
@@ -83,8 +84,8 @@ describe('a probe question that needs the host is never a sandboxed card session
 })
 
 describe('the carrier set is exactly what attach may write', () => {
-  it('names nineteen targets, every one created whole and never merged or appended', () => {
-    expect(ATTACH_CARRIERS.targets).toHaveLength(19)
+  it('names twenty targets, every one created whole and never merged or appended', () => {
+    expect(ATTACH_CARRIERS.targets).toHaveLength(20)
     for (const target of ATTACH_CARRIERS.targets)
       expect(strategyFor(target), target).toBe('create')
   })

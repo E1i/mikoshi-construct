@@ -1,17 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { CardBodyPort, CardBodyRepository } from '../../core/repositories/card-body-repository.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
-import { CARD_BODIES } from '../../core/card-bodies.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, REJECTED, WITNESS_FIELDS_BACKFILLED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { CARD_BODIES } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, REJECTED, WITNESS_FIELDS_BACKFILLED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { cardBodyRepositoryOf } from '../../core/repositories/card-body-repository.js'
 import { backfillWitnessFields, recordedWitnessFieldsBackfill, witnessFieldsBackfillOf, witnessFieldsOfCard } from '../../intake/witness-fields-backfill.js'
-import { cardWitnessesOf } from '../../policy/policy.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { cardWitnessesOf } from '../../policy/witness-denial.js'
+import { BusFakeStore, busOnFakeStore } from './bus-fake.js'
+import { projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const port: CardBodyPort = { appendEvent, latest: (db, { types }) => new BusFakeStore(db, Rejection).journal(types ?? []).at(-1) ?? null, ofPr: (db, pr, query) => new BusFakeStore(db, Rejection).events({ ...query, pr }) }
+const repositoryOf = (db: DatabaseSync): CardBodyRepository => cardBodyRepositoryOf(db, port)
 
 const NOW = '2026-11-04T12:00:00.000Z'
 const NAMED_RUN = 'pnpm exec vitest run tests/a.test.ts -t \'the thing is done\''
@@ -47,7 +53,7 @@ function freshBus(): DatabaseSync {
 
 function admitted(db: DatabaseSync, id: number, text: string): void {
   appendEvent(db, { ts: NOW, type: CARD_ADMITTED, actor: 'worker:intake:test', cardId: id, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${id}:${textSha(text)}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), lane: 'lane-window', text, textSha: textSha(text) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function bodies(db: DatabaseSync): { card_id: number, text: string, text_sha: string, admission_event_id: number }[] {
@@ -93,12 +99,12 @@ describe('the witness fields backfill', () => {
       admitted(db, id, text)
     const before = bodies(db)
     const admissions = countOf(db, CARD_ADMITTED)
-    const first = backfillWitnessFields(db, NOW)
+    const first = backfillWitnessFields(repositoryOf(db), NOW)
     expect(first.recorded).toBe(true)
     expect(Object.keys(first.backfill.cards)).toEqual(['90'])
     expect(first.backfill.unparsed).toEqual([{ card: 91, line: 'the owner reads the page' }, { card: 92, line: 'Runs: src/board/run.ts' }])
-    expect(backfillWitnessFields(db, NOW)).toEqual({ recorded: false, backfill: first.backfill })
-    reduce(db, 'pending', busProjections())
+    expect(backfillWitnessFields(repositoryOf(db), NOW)).toEqual({ recorded: false, backfill: first.backfill })
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(countOf(db, WITNESS_FIELDS_BACKFILLED)).toBe(1)
     expect(countOf(db, REJECTED)).toBe(0)
     expect(countOf(db, CARD_ADMITTED)).toBe(admissions)
@@ -110,8 +116,8 @@ describe('the witness fields backfill', () => {
     const db = freshBus()
     const text = cardText(90, [`\`${NAMED_RUN}\` exits 0; red on main`], ['Runs: tests/**'])
     admitted(db, 90, text)
-    backfillWitnessFields(db, NOW)
-    const backfill = recordedWitnessFieldsBackfill(db)
+    backfillWitnessFields(repositoryOf(db), NOW)
+    const backfill = recordedWitnessFieldsBackfill(repositoryOf(db))
     const shown = (card: string): unknown => witnessFieldsOfCard({ id: 90, witnessFields: [], runs: [], text: card }, backfill)
     expect(shown(text)).toMatchObject({ witnesses: [{ id: 'W1', test: 'the thing is done' }], runs: ['tests/**'] })
     expect(shown(text.replace('Do the thing.', 'Do the thing better.'))).toMatchObject({ witnesses: [{ id: 'W1' }] })

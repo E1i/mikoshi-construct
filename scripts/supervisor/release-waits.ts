@@ -1,13 +1,28 @@
-import type { DatabaseSync } from 'node:sqlite'
-import { inTransaction, openOwnerWait, OWNER_ANSWER_LIFT } from '../core/db.js'
-import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events.js'
+import type { EventType, PayloadKey } from '../core/events/events.js'
+import type { BusWaitLift } from '../core/ports/bus-contract.js'
+import type { WaitRepository } from '../core/repositories/wait-repository.js'
+import { OWNER_ANSWER_START } from '../core/command-registry/consumer-commands.js'
+import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events/events.js'
 import { RED_CI } from '../core/order/turn.js'
-import { OWNER_ANSWER_COMMAND } from '../core/owner-commands.js'
-import { BusRead } from '../ports/bus-read.js'
+import { releaseRunQuestion } from '../core/ports/bus-questions.js'
 
 export const RELEASE_WAIT_ACTOR = 'worker:supervisor:release-run'
 export const RELEASE_WATCH_DEPTH = 3
 export const RED_RELEASE = 'red'
+
+export interface ReleaseSlice<K extends string> {
+  fields: { readonly [P in K]?: unknown }
+}
+
+export interface ReleaseSlices {
+  where: (filter: { actor?: string, limit?: number }) => ReleaseSlices
+  slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[], take?: 'all' | 'newest') => ReleaseSlice<K>[]
+}
+
+export interface ReleaseWaits extends Pick<WaitRepository, 'inTransaction' | 'openOwnerWait'> {
+  slices: () => ReleaseSlices
+  ownerAnswerLift: BusWaitLift
+}
 
 export interface RedReleaseRun {
   runId: number
@@ -32,67 +47,66 @@ export function redMainWaitText(sha: string): string {
   return `${redMainMark(sha)}advanced with CI on main red: open the failed checks of that commit on GitHub, fix main or re-run them, then answer this wait`
 }
 
-export function unreleasedMainShas(db: DatabaseSync, depth: number = RELEASE_WATCH_DEPTH): string[] {
-  const read = new BusRead(db, { limit: depth })
-  const released = new Set(new BusRead(db).slice(RELEASE_RUN, ['sha']).map(run => run.fields.sha))
+export function unreleasedMainShas(waits: Pick<ReleaseWaits, 'slices'>, depth: number = RELEASE_WATCH_DEPTH): string[] {
+  const read = waits.slices().where({ limit: depth })
+  const released = new Set(waits.slices().slice(RELEASE_RUN, ['sha']).map(run => run.fields.sha))
   return read.slice(MAIN_ADVANCED, ['sha'], 'newest').flatMap(main => typeof main.fields.sha === 'string' && !released.has(main.fields.sha) ? [main.fields.sha] : [])
 }
 
-function redRunsOf(db: DatabaseSync): RedReleaseRun[] {
-  return new BusRead(db).slice(RELEASE_RUN, ['run_id', 'sha', 'conclusion', 'failed_step', 'verdict']).flatMap(({ fields }) =>
+function redRunsOf(waits: ReleaseWaits): RedReleaseRun[] {
+  return waits.slices().slice(RELEASE_RUN, ['run_id', 'sha', 'conclusion', 'failed_step', 'verdict']).flatMap(({ fields }) =>
     fields.verdict === RED_RELEASE && typeof fields.run_id === 'number' && typeof fields.sha === 'string'
       ? [{ runId: fields.run_id, sha: fields.sha, conclusion: String(fields.conclusion), failedStep: typeof fields.failed_step === 'string' ? fields.failed_step : null }]
       : [])
 }
 
-function waitTexts(db: DatabaseSync): string[] {
-  return new BusRead(db, { actor: RELEASE_WAIT_ACTOR }).slice(OWNER_WAIT_OPENED, ['text']).map(opened => String(opened.fields.text ?? ''))
+function waitTexts(waits: ReleaseWaits): string[] {
+  return waits.slices().where({ actor: RELEASE_WAIT_ACTOR }).slice(OWNER_WAIT_OPENED, ['text']).map(opened => String(opened.fields.text ?? ''))
 }
 
-function waitedRunIds(db: DatabaseSync, runs: readonly RedReleaseRun[]): Set<number> {
-  const texts = waitTexts(db)
+function waitedRunIds(waits: ReleaseWaits, runs: readonly RedReleaseRun[]): Set<number> {
+  const texts = waitTexts(waits)
   return new Set(runs.filter(run => texts.some(text => text.startsWith(releaseRunMark(run.runId)))).map(run => run.runId))
 }
 
-function redMainShasOf(db: DatabaseSync): string[] {
-  const shas = new BusRead(db).slice(MAIN_ADVANCED, ['sha', 'ci']).flatMap(({ fields }) => fields.ci === RED_CI && typeof fields.sha === 'string' ? [fields.sha] : [])
+function redMainShasOf(waits: ReleaseWaits): string[] {
+  const shas = waits.slices().slice(MAIN_ADVANCED, ['sha', 'ci']).flatMap(({ fields }) => fields.ci === RED_CI && typeof fields.sha === 'string' ? [fields.sha] : [])
   return [...new Set(shas)]
 }
 
-function waitedMainShas(db: DatabaseSync, shas: readonly string[]): Set<string> {
-  const texts = waitTexts(db)
+function waitedMainShas(waits: ReleaseWaits, shas: readonly string[]): Set<string> {
+  const texts = waitTexts(waits)
   return new Set(shas.filter(sha => texts.some(text => text.startsWith(redMainMark(sha)))))
 }
 
-function openDecisionWait(db: DatabaseSync, ts: string, text: string): string {
-  const id = openOwnerWait(db, ts, RELEASE_WAIT_ACTOR, { need: 'decision', text, command: OWNER_ANSWER_COMMAND, lift: OWNER_ANSWER_LIFT })
-  return `${id}: ${text}`
+function openDecisionWait(waits: ReleaseWaits, ts: string, text: string): string {
+  return `${waits.openOwnerWait(ts, RELEASE_WAIT_ACTOR, { need: 'decision', question: releaseRunQuestion(text), command: OWNER_ANSWER_START, lift: waits.ownerAnswerLift })}: ${text}`
 }
 
-export function openReleaseWaits(db: DatabaseSync, ts: string): string[] {
-  return inTransaction(db, () => {
-    const runs = redRunsOf(db)
-    const waited = waitedRunIds(db, runs)
+export function openReleaseWaits(waits: ReleaseWaits, ts: string): string[] {
+  return waits.inTransaction(() => {
+    const runs = redRunsOf(waits)
+    const waited = waitedRunIds(waits, runs)
     return runs.filter(run => !waited.has(run.runId)).map((run) => {
       waited.add(run.runId)
-      return openDecisionWait(db, ts, releaseWaitText(run))
+      return openDecisionWait(waits, ts, releaseWaitText(run))
     })
   })
 }
 
-export function openRedMainWaits(db: DatabaseSync, ts: string): string[] {
-  return inTransaction(db, () => {
-    const shas = redMainShasOf(db)
-    const waited = waitedMainShas(db, shas)
-    return shas.filter(sha => !waited.has(sha)).map(sha => openDecisionWait(db, ts, redMainWaitText(sha)))
+export function openRedMainWaits(waits: ReleaseWaits, ts: string): string[] {
+  return waits.inTransaction(() => {
+    const shas = redMainShasOf(waits)
+    const waited = waitedMainShas(waits, shas)
+    return shas.filter(sha => !waited.has(sha)).map(sha => openDecisionWait(waits, ts, redMainWaitText(sha)))
   })
 }
 
-export function releaseWaitsTick(db: DatabaseSync, clock: () => Date): { step: () => string[] } {
+export function releaseWaitsTick(waits: ReleaseWaits, clock: () => Date): { step: () => string[] } {
   return {
     step: () => {
       const ts = clock().toISOString()
-      return [...openReleaseWaits(db, ts), ...openRedMainWaits(db, ts)]
+      return [...openReleaseWaits(waits, ts), ...openRedMainWaits(waits, ts)]
     },
   }
 }

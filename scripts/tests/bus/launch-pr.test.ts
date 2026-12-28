@@ -3,22 +3,30 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, readOnlyBusPortAt } from '../../core/db.js'
-import { CARD_ADMITTED } from '../../core/events.js'
-import { treeReportPath } from '../../core/places.js'
-import { reduce } from '../../core/reducer.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
+import { treeReportPath } from '../../core/session/places.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
-import { killQuietly, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
+import { killQuietly, psIdentity, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { sessionEnv } from '../../ports/session.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from './merge-bench.js'
+
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ARRIVAL_GUARD_MS = 25_000
+const table = new OsProcessTable()
 
 const roots: string[] = []
 const groups: number[] = []
@@ -96,7 +104,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
   const db = openBus(busPath)
   try {
     appendEvent(db, { ts: '2026-10-21T00:00:00.000Z', type: CARD_ADMITTED, actor: 'policy', cardId: CARD_ID, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { lane: 'lane-x', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD_ID}`, text: cardText, textSha: textSha(cardText) }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
   }
   finally {
     db.close()
@@ -110,14 +118,14 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
   const writeReport = report === '' ? '' : `mkdir -p .construct\nprintf '%s\\n' ${shellWord(report)} > ${shellWord(treeReportPath(worktree))}\n`
   const claude = script(path.join(root, 'claude-stub.sh'), `#!/bin/sh\ncat > /dev/null\nprintf 'green\\n' > x.txt\n${writeReport}exit ${claudeExit}\n`)
 
-  const treePr = `${shellWord(path.join(REPO, 'node_modules', '.bin', 'tsx'))} ${shellWord(path.join(REPO, 'scripts', 'nodes', 'launch', 'tree-pr-cli.ts'))}`
+  const treePr = `${shellWord(process.execPath)} --import ${shellWord(import.meta.resolve('tsx'))} ${shellWord(path.join(REPO, 'scripts', 'nodes', 'launch', 'tree-pr-cli.ts'))}`
   vi.stubEnv(BUS_DB_VARIABLE, busPath)
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` }
   const starter = new ShiftCardStarter(
     { launchDir, claude, treePr },
     {
       client: claudeClient,
-      read: cardBodyReaderOf(readOnlyBusPortAt(busPath)),
+      read: cardBodyReaderOf(cardBodiesOn(busPortAt(busPath))),
       cut: () => worktree,
       base: tree => git(tree, ['rev-parse', 'HEAD']).trim(),
       spawnDetached: (run) => {
@@ -125,7 +133,8 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
         groups.push(pid)
         return pid
       },
-      pgidOf: psPgid,
+      pgidOf: pid => psPgid(pid, table),
+      identityOf: pid => psIdentity(pid, table),
       kill: killQuietly,
       uuid: () => `session-${CARD_ID}`,
       envOf: id => sessionEnv(claudeClient, env, id),
@@ -136,6 +145,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
       readTranscript: () => null,
       treeFile: () => null,
     },
+    env,
   )
   return { origin, worktree, ghArgs, log: path.join(launchDir, `log-${CARD_ID}.txt`), start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
 }

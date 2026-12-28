@@ -1,8 +1,9 @@
 import type { Needs, RunJob } from './required.js'
 import { appendFileSync } from 'node:fs'
 import process from 'node:process'
+import { ABANDONED_TITLE } from '../../src/ci-state.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
-import { ABANDONED_TITLE, blockingJobs, ranNeeds, requiredSummary, rerunDue } from './required.js'
+import { blockingJobs, ranNeeds, requiredSummary, rerunDue } from './required.js'
 
 function jobsOfThisRun(env: NodeJS.ProcessEnv): RunJob[] | null {
   const runId = Number(env.GITHUB_RUN_ID)

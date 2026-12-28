@@ -6,6 +6,9 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
+import { roleStampOf } from '../../policy/role-contract.js'
+import { factoryText } from '../../ports/repository-text.js'
+import { heartbeatEnv, heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const CARD = 9401
@@ -41,9 +44,10 @@ function starterFor(step: LadderStep, options: { tree?: string | null, parked?: 
         throw new Error('ps: no such process')
       return 4242
     },
+    identityOf: pid => ({ pid, pgid: pid, lstart: 'now' }),
     kill: target => killed.push(target),
     uuid: () => 'sess-1',
-    envOf: () => ({}),
+    envOf: (cardId, stamp) => heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp),
     prompt: task => task.body,
     changedPaths: () => [],
     readReport: () => null,
@@ -69,7 +73,7 @@ describe('the brief chain', () => {
 
     const script = spawned[0]!.args[1]!
     const claude = script.indexOf('env claude')
-    const finish = script.indexOf('brief-finish-cli.ts')
+    const finish = script.indexOf('brief-finish-entry.ts')
     const hash = script.indexOf(`'ghosts:hash'`)
     expect(claude).toBeGreaterThanOrEqual(0)
     expect(finish).toBeGreaterThan(claude)
@@ -89,9 +93,10 @@ describe('the ladder starter chains', () => {
     expect(run.cwd).toBe('/trees/cut')
     expect(run.args.slice(2)).toEqual(['shift', '-p', '--session-id', 'sess-1'])
     const script = run.args[1]!
-    expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-cli.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
+    expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-entry.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(run.input).toContain('body of the brief step')
-    expect(start).toMatchObject({ card: { input: { prompt: run.input } } })
+    expect(start).toMatchObject({ card: { input: { prompt: run.input, stamp: roleStampOf('ladder', factoryText) } } })
+    expect(heartbeatOf(run.env, 'sess-1')?.stamp).toEqual(roleStampOf('ladder', factoryText))
   })
 
   it('the launch chain only launches the Ghost in the known tree and never cuts', () => {
@@ -103,6 +108,7 @@ describe('the ladder starter chains', () => {
     expect(spawned[0]!.args[1]).toBe(`printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(spawned[0]!.input).toBe('')
     expect(start).not.toHaveProperty('card.input')
+    expect(spawned[0]!.env).not.toHaveProperty(ROLE_STAMP_VARIABLE)
     expect(spawned[0]!.args.slice(2)).toEqual(['shift', '-p', '--session-id', 'sess-1'])
   })
 

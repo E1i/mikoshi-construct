@@ -1,15 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { ProcessTable } from '../../ports/process-table.js'
+import type { BenchBus, BenchCopyBus } from './board-bus.js'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { SNAPSHOT_FILE } from '../../core/bus-path.js'
-import { appendEvent, BUSY_TIMEOUT_MS, openBus } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
-import { ANSWER_STEP } from '../../core/events.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { ANSWER_STEP } from '../../core/events/events.js'
+import { SNAPSHOT_FILE } from '../../core/layout/bus-path.js'
 import { boardProjection, DISK_FILES } from '../board-page.js'
 import { MainUpToDate } from '../board-warnings.js'
+import { BENCH_BUS } from './board-bus.js'
+import { BoardMemory } from './board-memory.js'
 
 export const BENCH_PREFIX = '[board:bench] '
 export const BENCH_PLANS = ['full', 'cards'] as const
@@ -46,6 +46,8 @@ export interface BenchOptions {
 function offlineGithub(): never {
   throw new Error('the bench reads no GitHub')
 }
+
+const OFFLINE_PROCESSES: Pick<ProcessTable, 'snapshot'> = { snapshot: () => ({ readable: false, reason: 'the bench reads no process table' }) }
 
 export function percentile(samples: readonly number[], rank: number): number {
   const sorted = [...samples].sort((a, b) => a - b)
@@ -86,30 +88,25 @@ export function readBenchRun(file: string): BenchRun {
   return run as BenchRun
 }
 
-function newestCard(db: DatabaseSync): number {
-  return events(db, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? NO_CARD
-}
-
 class BenchCopy {
   readonly dir: string
-  readonly bus: string
-  private readonly writer: DatabaseSync
-  readonly reader: DatabaseSync
+  readonly file: string
+  private readonly bus: BenchCopyBus
+  private readonly memory = new BoardMemory(OFFLINE_PROCESSES)
   private builds = 0
   private touches = 0
 
-  constructor(source: string) {
+  constructor(source: string, port: BenchBus) {
     this.dir = mkdtempSync(path.join(os.tmpdir(), 'board-bench-'))
-    this.bus = path.join(this.dir, COPY_NAME)
-    copyFileSync(source, this.bus)
-    chmodSync(this.bus, COPY_MODE)
-    this.writer = openBus(this.bus)
-    this.reader = openDatabase(this.bus, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    this.file = path.join(this.dir, COPY_NAME)
+    copyFileSync(source, this.file)
+    chmodSync(this.file, COPY_MODE)
+    this.bus = port.open(this.file)
   }
 
   projection(): (now: Date) => number {
     const main = new MainUpToDate(offlineGithub, Date.now)
-    const projection = boardProjection(this.reader, this.bus, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
+    const projection = boardProjection(this.bus.board, this.memory, this.file, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
       this.builds += 1
     })
     return (now) => {
@@ -118,23 +115,22 @@ class BenchCopy {
       projection.project(now)
       const took = performance.now() - started
       if (this.builds === before)
-        throw new Error(`the board build failed on the copy ${this.bus}`)
+        throw new Error(`the board build failed on the copy ${this.file}`)
       return took
     }
   }
 
   touchCard(card: number, at: Date): void {
     this.touches += 1
-    appendEvent(this.writer, { ts: at.toISOString(), type: ANSWER_STEP, actor: BENCH_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${BENCH_ACTOR}:${ANSWER_STEP}:${this.touches}`, payload: { step: BENCH_STEP, seconds: 0 }, legacy: false })
+    this.bus.touch({ ts: at.toISOString(), type: ANSWER_STEP, actor: BENCH_ACTOR, card, dedupeKey: `${BENCH_ACTOR}:${ANSWER_STEP}:${this.touches}`, payload: { step: BENCH_STEP, seconds: 0 } })
   }
 
   card(): number {
-    return newestCard(this.reader)
+    return this.bus.newestCard() ?? NO_CARD
   }
 
   close(): void {
-    this.reader.close()
-    this.writer.close()
+    this.bus.close()
     rmSync(this.dir, { recursive: true, force: true })
   }
 }
@@ -155,8 +151,8 @@ function cardsTimes(copy: BenchCopy, runs: number): number[] {
   })
 }
 
-export function measureBoard(source: string, runs: number): BenchRun {
-  const copy = new BenchCopy(source)
+export function measureBoard(source: string, runs: number, port: BenchBus = BENCH_BUS): BenchRun {
+  const copy = new BenchCopy(source, port)
   try {
     return { full: planTimes(fullTimes(copy, runs)), cards: planTimes(cardsTimes(copy, runs)) }
   }

@@ -1,26 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { StartableHold } from '../../nodes/launch/launch-candidates.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { StartableHold } from '../../nodes/launch/launch-holds.js'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { archiveClosedCards, ARCHIVED_CARDS, archivedCards } from '../../core/archive.js'
-import { archivePathOf } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
-import { MachineSessions } from '../../core/machine-sessions.js'
-import { prClosed } from '../../core/observations.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { openDatabase } from '../../core/sqlite.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, PR_CLOSED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { archivePathOf } from '../../core/layout/bus-path.js'
+import { MachineSessions } from '../../core/quality/machine-sessions.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchableCard } from '../../nodes/launch/card-lives.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
-import { launchableCard, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
+import { launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { cardStandings } from '../../supervisor/run.js'
+import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { launchBusWithArchive } from './launch-detection.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake } from './merge-bench.js'
+import { cardStandingsOnTheFake as cardStandings } from './run-on-fake.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
+const LAUNCH_BUS = launchBusWithArchive(ARCHIVE_STORE.archivedInState(existsSync, archivePathOf))
 
 const TS = '2026-11-30T07:17:57.000Z'
 const NOW_MS = Date.parse(TS) + 20 * 60_000
@@ -64,7 +67,7 @@ class Bench {
   admit(id: number, touches: readonly string[]): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -72,7 +75,7 @@ class Bench {
     const text = cardText(card, [`scripts/${card}/**`])
     appendEvent(this.db, { ts: ENDED_AT, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
     appendEvent(this.db, prObserved(ENDED_AT, { pr, cardId: card, base: 'main', head: hexSha(card), branch: `feat/card-${card}`, mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: sha('d') }, null))
-    appendEvent(this.db, prClosed(ENDED_AT, { pr, cardId: card, merged: true, commit: hexSha(card + 1), mergedBy: 'bus', mergedAt: ENDED_AT }))
+    appendEvent(this.db, { ts: ENDED_AT, type: PR_CLOSED, actor: 'netwatch', cardId: card, pr, head: null, dedupeKey: `pr:${pr}:closed`, payload: { merged: true, commit: hexSha(card + 1), merged_by: 'bus', merged_at: ENDED_AT }, legacy: false })
     return this.reduced()
   }
 
@@ -94,7 +97,7 @@ class Bench {
   }
 
   startable(): ReturnType<typeof startableCards> {
-    return startableCards(this.db, () => false, () => NOW_MS, [], () => LANES, this.machine())
+    return startableCards(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, [], () => LANES, this.machine())
   }
 
   startableHoldOf(id: number): StartableHold | undefined {
@@ -102,21 +105,18 @@ class Bench {
   }
 
   archived(id: number, state: string): this {
-    const archive = openDatabase(archivePathOf(this.busPath))
-    archive.exec(`CREATE TABLE IF NOT EXISTS ${ARCHIVED_CARDS} (card_id INTEGER PRIMARY KEY, state TEXT NOT NULL, pr INTEGER, events INTEGER NOT NULL, archived_at TEXT NOT NULL)`)
-    archive.prepare(`INSERT INTO ${ARCHIVED_CARDS} (card_id, state, pr, events, archived_at) VALUES (?, ?, NULL, 1, ?)`).run(id, state, TS)
-    archive.close()
+    ARCHIVE_STORE.index(archivePathOf(this.busPath), [{ card: id, state, pr: null }], TS)
     return this
   }
 
-  archivedByTheBus(): this {
-    archiveClosedCards(this.db, archivePathOf(this.busPath), cardStandings, NOW_MS)
+  archivedByTheStore(): this {
+    ARCHIVE_STORE.archiveClosedCards(this.db, archivePathOf(this.busPath), cardStandings, NOW_MS)
     return this
   }
 
   tick(): { started: number[], skips: string[] } {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const started = launchCandidates(this.db, () => false, () => NOW_MS, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    const started = launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, laneOverlapRecorder(LAUNCH_BUS.launches(this.db), TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
     const skips = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return { started, skips }
@@ -137,18 +137,18 @@ describe('launch does not look at archived cards', () => {
     const live = new Bench().mergedWithoutAClose(MERGED_CARD, MERGED_PR)
 
     expect(live.startable().map(card => card.cardId)).not.toContain(MERGED_CARD)
-    expect(launchableCard(live.db, MERGED_CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(live.db), MERGED_CARD)).toBeNull()
   })
 
-  it('a card archived by archiveClosedCards is not a launch candidate and gets no unfolded hold', () => {
+  it('a card the archive store moved out of the live bus is not a launch candidate and gets no unfolded hold', () => {
     const live = new Bench().mergedWithoutAClose(MERGED_CARD, MERGED_PR)
     live.startable()
 
-    live.archivedByTheBus()
+    live.archivedByTheStore()
 
-    expect([...archivedCards(archivePathOf(live.busPath)).keys()]).toEqual([MERGED_CARD])
+    expect(ARCHIVE_STORE.archivedCards(archivePathOf(live.busPath))).toEqual([MERGED_CARD])
     expect(live.startableHoldOf(MERGED_CARD)).toBeUndefined()
-    expect(launchableCard(live.db, MERGED_CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(live.db), MERGED_CARD)).toBeNull()
     const tick = live.tick()
     expect(tick.started).not.toContain(MERGED_CARD)
     expect(tick.skips.join('\n')).not.toContain(`#${MERGED_CARD}`)

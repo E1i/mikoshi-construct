@@ -1,5 +1,4 @@
 import type { RequestExecutor } from './context.js'
-import { recordSuspension } from '../../core/order/turn.js'
 import { prOf, QUEUE_ACTOR } from './reach.js'
 import { foreignIdsOf, text } from './request.js'
 
@@ -13,7 +12,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const [first, second] = ids as [number, number]
   if (context.bus === null)
     return { done: false, why: `contention.suspend runs only under bus:run: this request runner was composed without the bus contract` }
-  const written = recordSuspension(context.bus, context.db, context.now(), QUEUE_ACTOR, request, [first, second], area)
+  const written = context.bus.recordSuspension(context.now(), QUEUE_ACTOR, request, [first, second], area)
   const scope = area === null ? 'every contention area' : `the contention area ${area}`
   return { done: true, why: `${scope} between PR #${Math.min(first, second)} and PR #${Math.max(first, second)} is suspended: the order groups them by their own paths${written ? '' : '; this request had already suspended it'}` }
 }

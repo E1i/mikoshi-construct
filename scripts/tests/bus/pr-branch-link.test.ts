@@ -1,16 +1,24 @@
-import type { NetWatch } from '../../ports/netwatch.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
+import { TICK_MS } from '../../core/session/cadence.js'
+import { NetWatch } from '../../ports/netwatch.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { watchedOn } from './bound-netwatch.js'
+import { busOnFakeStore, netWatchBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
-import { benchNetWatch } from './net-watch-bench.js'
+import { projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const roots: string[] = []
 const MARKERLESS = 'A pull request opened by hand, with no card line.'
@@ -28,7 +36,7 @@ function bench(): { db: Bus, gitHub: FakeGitHub, netWatch: NetWatch, clock: Cloc
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  return { db, gitHub, netWatch: benchNetWatch(db, gitHub.client, clock.now), clock }
+  return { db, gitHub, netWatch: new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub.client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord)), clock }
 }
 
 function admitBody(db: Bus, cardId: number, branch: string): void {
@@ -37,9 +45,9 @@ function admitBody(db: Bus, cardId: number, branch: string): void {
 }
 
 function observe(db: Bus, netWatch: NetWatch): number {
-  const before = reduce(db, 'pending', busProjections()).rejected
+  const before = reduce(db, 'pending', projectionsOnTheFake()).rejected
   netWatch.poll()
-  return before + reduce(db, 'pending', busProjections()).rejected
+  return before + reduce(db, 'pending', projectionsOnTheFake()).rejected
 }
 
 function prCard(db: Bus, pr: number): unknown {

@@ -1,25 +1,29 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusFailure, BusLease, BusWait } from './bus-contract.js'
 import type { BusEvent } from './db.js'
 import type { EventRow } from './events-query.js'
 import type { Handover } from './executor-holds.js'
 import type { Queue, TaskIdentity } from './identifiers.js'
+import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusDelay, BusFailure, BusHolderProcess, BusHolderReading, BusLease, BusProcessStartOf, BusRetirement } from './ports/bus-contract.js'
 import type { StoredEvent } from './stored.js'
 import { appendEvent, inTransaction } from './db.js'
 import { EITHER_JOURNAL, events } from './events-query.js'
-import { BOARD_ALARM, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, LEASES_DRAINING, RESTARTED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_SUPERSEDED, WORKER_RETIRING, WORKER_STARTED } from './events.js'
+import { BOARD_ALARM, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, LEASES_DRAINING, RESTARTED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_SUPERSEDED, WORKER_RETIRING, WORKER_STARTED } from './events/events.js'
 import { HELD_BY_A_LIVE_EXECUTOR, heldBindings, INLINE_QUEUES, NOTHING_HELD } from './executor-holds.js'
 import { generationOfKey, taskKey } from './identifiers.js'
+import { HOLDER_DEAD, HOLDER_UNPROVEN, QUEUE_HELD, RESTART_CUT, SUPERVISOR_RENEWS, WORKER_HUNG } from './ports/bus-contract.js'
+import { sameStart } from './ports/process-listing.js'
 import { appendedAndReduced, FAILURES_TO_STOP, generationField, LEASE_MS, LEASED, QUEUE_ACTOR, QUEUED, queueTaskWithin, STOPPED, WITHDRAWN } from './queue.js'
 import { reject, storedByKey } from './stored.js'
 import { retryAfterSecondsIn } from './task-must-wait.js'
 
+export { sameStart } from './ports/process-listing.js'
 export { SESSION_HELD_QUEUES as HEARTBEAT_QUEUES, LEASE_FOLDS, LEASE_MS } from './queue.js'
+export { HOLDER_DEAD, HOLDER_UNPROVEN, QUEUE_HELD, RESTART_CUT, SUPERVISOR_RENEWS, WORKER_HUNG }
 
 export const RENEW_MS = 10 * 60_000
 export const HANDOVER_DEADLINE_MS = LEASE_MS
 export const LEASE_EXPIRED = 'lease_expired'
-export const RESTART_CUT = 'restart_cut'
+export const LEASE_NOT_RECORDED = 'lease_not_recorded'
 
 const REQUEUED_TO_THE_BACK: Queue = 'review'
 
@@ -42,8 +46,6 @@ export interface PullHead {
 function carrying(tree: CarriedTree | undefined): { tree?: CarriedTree } {
   return tree === undefined ? {} : { tree }
 }
-
-export type Wait = BusWait
 
 export const SUPERSEDED_LEASE = 'superseded'
 
@@ -91,6 +93,7 @@ const HELD_BACK = `(EXISTS (
 const NEXT_LEASABLE = `
   SELECT tasks.* ${LEASABLE_FROM}
     AND NOT (? AND ${HELD_CARD}) AND NOT ${HELD_BACK} AND NOT ${HELD_BY_A_LIVE_EXECUTOR}
+    AND tasks.task_key NOT IN (SELECT value FROM json_each(?))
   ${GRANT_ORDER} LIMIT 1
 `
 
@@ -180,8 +183,17 @@ export function leaseNext(db: DatabaseSync, pulls: readonly PullHead[], ts: stri
   return inTransaction(db, () => {
     if (workerRetiring(db, actor))
       return null
-    const row = db.prepare(NEXT_LEASABLE).get(queue, leasableHeads(pulls, queue), order.onePerCard ? 1 : 0, ts, ...heldBindings(held), JSON.stringify(order.firstCards)) as LeaseRow | undefined
-    return row === undefined ? null : leased(db, ts, row, actor)
+    const next = db.prepare(NEXT_LEASABLE)
+    const notRecorded: string[] = []
+    while (true) {
+      const row = next.get(queue, leasableHeads(pulls, queue), order.onePerCard ? 1 : 0, ts, ...heldBindings(held), JSON.stringify(notRecorded), JSON.stringify(order.firstCards)) as LeaseRow | undefined
+      if (row === undefined)
+        return null
+      const lease = leased(db, ts, row, actor)
+      if (lease !== null)
+        return lease
+      notRecorded.push(row.task_key)
+    }
   })
 }
 
@@ -217,10 +229,19 @@ export function grantOrder(db: DatabaseSync, pulls: readonly PullHead[], queue: 
   return [...now, ...later]
 }
 
-function leased(db: DatabaseSync, ts: string, row: LeaseRow, actor: string): Lease {
+function leased(db: DatabaseSync, ts: string, row: LeaseRow, actor: string): Lease | null {
   const leaseGen = row.lease_gen + 1
   appendedAndReduced(db, taskEvent(ts, TASK_LEASED, actor, row, leaseGen, `${TASK_LEASED}:${row.task_key}:${leaseGen}`))
-  return leaseOf(rowOf(db, row.task_key)!, actor)
+  const recorded = rowOf(db, row.task_key)
+  if (recorded?.state === LEASED && recorded.lease_gen === leaseGen)
+    return leaseOf(recorded, actor)
+  leaseNotRecordedAlarm(db, ts, row, leaseGen)
+  return null
+}
+
+function leaseNotRecordedAlarm(db: DatabaseSync, ts: string, row: LeaseRow, leaseGen: number): void {
+  const detail = `the bus did not record ${row.task_key} as leased under lease_gen ${leaseGen}: its row in tasks is behind its events, so no lease is given and no session starts on it`
+  appendEvent(db, { ts, type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${BOARD_ALARM}:${LEASE_NOT_RECORDED}:${row.task_key}:${leaseGen}`, payload: { reason: LEASE_NOT_RECORDED, task_key: row.task_key, lease_gen: leaseGen, detail }, legacy: false })
 }
 
 export function leasedCount(db: DatabaseSync, queue: Queue): number {
@@ -277,14 +298,14 @@ function freshBeatUntil(db: DatabaseSync, ts: string, row: LeaseRow, silentMs: n
   return until > ts ? until : null
 }
 
-function waited(db: DatabaseSync, cards: CardTransitions, ts: string, actor: string, row: LeaseRow, wait: Wait, context: BusEvent[], tree?: CarriedTree): typeof QUEUED {
+function waited(db: DatabaseSync, cards: CardTransitions, ts: string, actor: string, row: LeaseRow, wait: BusDelay, context: BusEvent[], tree?: CarriedTree): typeof QUEUED {
   for (const event of context)
     cards.appendedOnCard(db, event)
   appendedAndReduced(db, taskEvent(ts, TASK_RELEASED, actor, row, row.lease_gen, `${TASK_RELEASED}:${row.task_key}:${row.lease_gen}`, { reason: wait.reason, until: wait.until, ...carrying(tree) }))
   return QUEUED
 }
 
-export function waitTask(db: DatabaseSync, cards: CardTransitions, ts: string, lease: Lease, wait: Wait, context: BusEvent[] = [], tree?: CarriedTree): typeof QUEUED {
+export function delayTask(db: DatabaseSync, cards: CardTransitions, ts: string, lease: Lease, wait: BusDelay, context: BusEvent[] = [], tree?: CarriedTree): typeof QUEUED {
   return inTransaction(db, () => waited(db, cards, ts, lease.actor, held(db, lease), wait, context, tree))
 }
 
@@ -320,7 +341,7 @@ export function failTask(db: DatabaseSync, cards: CardTransitions, ts: string, l
     return supersedeLease(db, cards, ts, lease, context)
   const rateLimitedUntil = failure.withdraw ? null : retryAfterIn(ts, context)
   if (rateLimitedUntil !== null)
-    return waitTask(db, cards, ts, lease, { reason: failure.reason, until: rateLimitedUntil }, context, failure.tree)
+    return delayTask(db, cards, ts, lease, { reason: failure.reason, until: rateLimitedUntil }, context, failure.tree)
   return inTransaction(db, () => failed(db, cards, ts, TASK_FAILED, lease.actor, held(db, lease), failure, silentMs, context))
 }
 
@@ -408,29 +429,16 @@ export function expireLeasesHeldBy(db: DatabaseSync, cards: CardTransitions, ts:
   return inTransaction(db, () => expired(db, cards, ts, heldBy(db, workerKinds), 'holder_stopped', silentMs))
 }
 
-export const HOLDER_DEAD = 'holder_dead'
-export const WORKER_HUNG = 'worker_hung'
-export const HOLDER_UNPROVEN = 'holder_unproven'
-export const SAME_START_MS = 2_000
-
 export interface HolderStart {
   pid: number
   started: string
 }
 
-export type HolderProcess = { state: 'gone' } | { state: 'running', started: string } | { state: 'unreadable' }
+export type HolderProcess = BusHolderProcess
 
-export type ProcessStartOf = (pid: number) => HolderProcess
+export type ProcessStartOf = BusProcessStartOf
 
-export interface HolderReading {
-  freed: string[]
-  hung: string[]
-  unproven: string[]
-  renewed?: string[]
-  returned?: string[]
-}
-
-export const SUPERVISOR_RENEWS = 'worker:supervisor:executor-'
+export type HolderReading = BusHolderReading
 
 export function renewedByTheSupervisorFor(executorPid: number): string {
   return `${SUPERVISOR_RENEWS}${executorPid}`
@@ -447,10 +455,6 @@ function recordedStart(payload: string | null): HolderStart | null {
     return null
   const { pid, started } = JSON.parse(payload) as { pid?: unknown, started?: unknown }
   return typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0 && typeof started === 'string' && !Number.isNaN(Date.parse(started)) ? { pid, started } : null
-}
-
-export function sameStart(recorded: string, running: string): boolean {
-  return Math.abs(Date.parse(recorded) - Date.parse(running)) < SAME_START_MS
 }
 
 function verdictOn(start: HolderStart | null, startOf: ProcessStartOf): HolderVerdict {
@@ -541,12 +545,7 @@ export function judgeHolders(db: DatabaseSync, cards: CardTransitions, ts: strin
   return { ...reading, ...renewed.length === 0 ? {} : { renewed }, ...returned.length === 0 ? {} : { returned } }
 }
 
-export interface Retirement {
-  node: string
-  pids: readonly number[]
-  sha: string
-  from: string
-}
+export type Retirement = BusRetirement
 
 export function retireHolders(db: DatabaseSync, ts: string, retirement: Retirement): string[] {
   return inTransaction(db, () => {
@@ -569,8 +568,6 @@ const LEASED_BY = `
 export function leasedBy(db: DatabaseSync, actor: string): string[] {
   return (db.prepare(LEASED_BY).all(actor) as { task_key: string }[]).map(row => row.task_key)
 }
-
-export const QUEUE_HELD = 'queue_held'
 
 export interface QueueStarter {
   worker: string

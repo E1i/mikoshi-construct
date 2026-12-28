@@ -1,0 +1,8 @@
+{
+  "event": "mutation.gone",
+  "constant": "MUTATION_GONE",
+  "payload": [
+    "id",
+    "run"
+  ]
+}

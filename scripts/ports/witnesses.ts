@@ -1,17 +1,41 @@
+import type { CardHeadPort, CardScope } from '../../src/card/test-runner.js'
 import type { Witness } from '../../src/card/witness-fields.js'
-import type { CardScope } from '../../src/commands/test-runner.js'
 import type { Shell, ShellResult } from './worktree.js'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { pathsNamedBy } from '../../src/card/command-word.js'
+import { namedAbsentOutside, testRunnerOf, withinScope } from '../../src/card/test-runner.js'
 import { admittedTouchesOf, isChangeWitness, unjudgedCommand, witnessFieldsOf } from '../../src/card/witness-fields.js'
-import { pathsNamedBy } from '../../src/commands/intake/command-word.js'
-import { namedAbsentOutside, testRunnerOf } from '../../src/commands/test-runner.js'
-import { commandLine, GENERATED_FILES } from '../core/generated-files.js'
+import { commandLine, GENERATED_FILES } from '../core/layout/generated-files.js'
+import { processGit } from './git.js'
+import { killedByTheHost } from './host-fault.js'
 import { gitIn, lastLine, stageSketch, tailLines } from './worktree.js'
 
 export const TECHNOLOGY_WORDS = ['grep', 'shell'] as const
 
 export type { Witness }
+
+const BRANCH_LINE = /^branch: (\S+)$/m
+const PUBLISHED_MAIN = 'origin/main'
+
+export interface CardHeadReads {
+  prHead: (cardId: number) => string | null
+  body: (cardId: number) => string | null
+}
+
+function carriesOwnWork(repository: string, ref: string): boolean {
+  return processGit.succeeds(repository, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+    && !processGit.succeeds(repository, ['merge-base', '--is-ancestor', ref, PUBLISHED_MAIN])
+}
+
+export function cardHeadOf(repository: string, reads: CardHeadReads): CardHeadPort {
+  return (cardId) => {
+    const branch = BRANCH_LINE.exec(reads.body(cardId) ?? '')?.[1]
+    const refs = [reads.prHead(cardId), ...(branch === undefined ? [] : [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`])]
+    const head = refs.find(ref => ref !== null && carriesOwnWork(repository, ref))
+    return head === undefined ? null : file => processGit.readOrNull(repository, ['show', `${head}:${file}`])
+  }
+}
 
 export type Refuse = (step: string, problem: string | null) => void
 export type Timer = <T>(name: string, run: () => T) => T
@@ -69,13 +93,16 @@ const SHORT_FLAGS_WITH_INVERT = /\s-([A-UW-Z]*)v([A-Z]*)(?=\s|$)/gi
 const NO_TEST_MATCHED = /matched no test|No test files found/
 const FAILED_TESTS = /\b\d+ failed\b/
 const TESTS_LINE = /^\s*Tests\s/
+const ONLY_SKIPPED_TESTS = /^\s*Tests\s+\d+ skipped \(\d+\)\s*$/
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;]*m/g
 const REFUSAL_TAIL_LINES = 6
 const TAIL_JOINER = ' · '
 const VITEST = /\bvitest\b/
 const TEST_FILE = /^[\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?$/
-const TEST_NAME = /\s(?:-t|--testNamePattern)[=\s]+(?:'([^']*)'|"([^"]*)"|(\S+))/
+const TEST_NAME = /\s(?:-t|--testNamePattern)[=\s]+((?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s'"\\;|&<>])+)/
+const SHELL_WORD_PIECE = /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)|([^'"\\]+)/g
+const ESCAPED_IN_DOUBLE_QUOTES = /\\([\\"$`])/g
 const TRAILING_SLASHES = /\/+$/
 
 interface GrepWitness { witness: Witness, probe: string }
@@ -103,6 +130,10 @@ export function grepRefusal(witness: Witness, sides: string): string {
 
 export interface TestTarget { file: string, name: string | null }
 
+function unquotedShellWord(word: string): string {
+  return word.replace(SHELL_WORD_PIECE, (_, single?: string, double?: string, escaped?: string, bare?: string) => single ?? double?.replace(ESCAPED_IN_DOUBLE_QUOTES, '$1') ?? escaped ?? bare ?? '')
+}
+
 export function testTargetOf(command: string): TestTarget | null {
   if (!VITEST.test(command))
     return null
@@ -110,7 +141,7 @@ export function testTargetOf(command: string): TestTarget | null {
   if (file === undefined)
     return null
   const named = TEST_NAME.exec(command)
-  return { file, name: named === null ? null : named[1] ?? named[2] ?? named[3] }
+  return { file, name: named === null ? null : unquotedShellWord(named[1]!) }
 }
 
 const SUITE_WORDS = new Set(['describe', 'suite'])
@@ -124,6 +155,8 @@ const IDENTIFIER_CHAR = /[\w$.]/
 const WHITESPACE = /\s/
 const INTERPOLATION = '${'
 const ESCAPED = /\\(.)/g
+const ESCAPED_METACHARACTER = /\\([.*+?^${}()|[\]\\])/g
+const REGEX_OPERATOR = /[.*+?^${}()|[\]\\]/
 
 type Frame = string | null | undefined
 
@@ -223,11 +256,16 @@ function stepAt(source: string, scan: Scan, at: number): number {
   return at + 1
 }
 
-export function declaredTestNames(source: string): string[] | null {
+function scanOf(source: string): Scan {
   const scan: Scan = { frames: [], names: [], dynamic: false }
   for (let at = 0; at < source.length;)
     at = stepAt(source, scan, at)
-  return scan.dynamic || scan.frames.length > 0 ? null : scan.names
+  return { ...scan, dynamic: scan.dynamic || scan.frames.length > 0 }
+}
+
+export function declaredTestNames(source: string): string[] | null {
+  const { dynamic, names } = scanOf(source)
+  return dynamic ? null : names
 }
 
 export interface UnselectedWitness {
@@ -271,16 +309,35 @@ function isNegated(witness: Pick<Witness, 'command'>): boolean {
   return NEGATION.test(witness.command.trim()) || unjudgedCommand(witness.command) !== witness.command
 }
 
-function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
-  if (isNegated(witness))
-    return false
-  const target = testTargetOf(witness.command)
+export type TestOnBase = 'held' | 'absent' | 'computed'
+
+function isRegexPattern(name: string): boolean {
+  return REGEX_OPERATOR.test(name.replace(ESCAPED_METACHARACTER, ''))
+}
+
+function namedTestIn(source: string, name: string): TestOnBase {
+  const title = name.replace(ESCAPED_METACHARACTER, '$1')
+  const { dynamic, names } = scanOf(source)
+  if (source.includes(name) || source.includes(title) || names.some(declared => declared.includes(title)))
+    return 'held'
+  return dynamic || isRegexPattern(name) ? 'computed' : 'absent'
+}
+
+export function testOnBase(witness: Pick<Witness, 'command'>, readBase: (file: string) => string | null): TestOnBase {
+  const target = isNegated(witness) ? null : testTargetOf(witness.command)
   if (target === null)
-    return false
-  const file = path.join(tree, target.file)
-  if (!existsSync(file))
-    return true
-  return target.name !== null && !readFileSync(file, 'utf8').includes(target.name)
+    return 'held'
+  const source = readBase(target.file)
+  if (source === null)
+    return 'absent'
+  return target.name === null ? 'held' : namedTestIn(source, target.name)
+}
+
+function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
+  return testOnBase(witness, (relative) => {
+    const file = path.join(tree, relative)
+    return existsSync(file) ? readFileSync(file, 'utf8') : null
+  }) !== 'held'
 }
 
 function addedOnHead(tree: string, base: string, head: string | null): string[] {
@@ -315,7 +372,17 @@ function reportsFailedTest(output: string): boolean {
   return output.replace(ANSI, '').split('\n').some(line => TESTS_LINE.test(line) && FAILED_TESTS.test(line))
 }
 
+function wasKilled(result: ShellResult): boolean {
+  return killedByTheHost(result.status, null)
+}
+
+function killedRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
+  return wasKilled(result) ? `${label} "${witness.criterion}" did not run on ${where}: the host killed it (exit ${result.status}), which is neither red nor green; run it again` : null
+}
+
 function baseRedRefusal(witness: Witness, result: ShellResult, base: string): string | null {
+  if (wasKilled(result))
+    return killedRefusal('witness', witness, result, `the base ${base}`)
   if (result.status === null || NOT_RUN_STATUSES.includes(result.status))
     return `witness "${witness.criterion}" did not run on the base ${base} (exit ${result.status ?? 'none'}: ${lastLine(result.output)}); red for a missing command is not red for a reason`
   if (result.status === 0)
@@ -327,7 +394,7 @@ function baseRedRefusal(witness: Witness, result: ShellResult, base: string): st
   return null
 }
 
-function statedBaseRefusal(witness: Witness, onBase: NonNullable<Witness['onBase']>, result: ShellResult, base: string): string | null {
+export function statedBaseRefusal(witness: Witness, onBase: NonNullable<Witness['onBase']>, result: ShellResult, base: string): string | null {
   const running = result.status === 0 ? null : baseRedRefusal({ criterion: witness.criterion, command: onBase.command }, result, base)
   if (running !== null)
     return running
@@ -340,11 +407,13 @@ function outputTail(output: string): string {
 }
 
 function greenRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
-  return result.status === 0 ? null : `${label} "${witness.criterion}" exits ${result.status ?? 'without a status'} on ${where}: ${outputTail(result.output)}`
+  if (result.status === 0)
+    return null
+  return killedRefusal(label, witness, result, where) ?? `${label} "${witness.criterion}" exits ${result.status ?? 'without a status'} on ${where}: ${outputTail(result.output)}`
 }
 
 function headRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
-  if (NO_TEST_MATCHED.test(result.output))
+  if (!wasKilled(result) && NO_TEST_MATCHED.test(result.output))
     return `${label} "${witness.criterion}" matched no test on ${where} (${lastLine(result.output)}): a witness that runs no test proves nothing`
   if (result.status === 0 && isNegated(witness) && testTargetOf(witness.command) !== null && !reportsFailedTest(result.output))
     return `${label} "${witness.criterion}" exits 0 on ${where} only because its negated test run failed with no failing test (${lastLine(result.output)}): a crash or an environment error is not the failure it names`
@@ -383,6 +452,20 @@ function* harnessRefusal(run: TreeContext, task: TreeTask, where: string): Comma
   const step = firstFailingStep(qualityStepsOf(run.tree), result.output)
   const failing = step === null ? `no step of ${QUALITY_STEPS} named in its output` : `first failing step of ${QUALITY_STEPS}: ${step}`
   return `harness "${task.harnessCommand}" exits ${result.status ?? 'without a status'} on ${where}; ${failing}; log ${log}\n${tailLines(result.output)}`
+}
+
+function createdTestNotOnHead(witness: Pick<Witness, 'command'>, creates: readonly string[], result: ShellResult): string | null {
+  const file = testTargetOf(witness.command)?.file
+  return file !== undefined && withinScope(file, creates) && NO_TEST_MATCHED.test(result.output) ? file : null
+}
+
+function* headProblem(run: TreeContext, task: TreeTask, label: string, witness: Witness, where: string): Commands<string | null> {
+  const result = yield witness.command
+  const created = createdTestNotOnHead(witness, task.creates, result)
+  if (created === null)
+    return headRefusal(label, witness, result, where)
+  run.log(`${label} "${witness.criterion}": not run and not red on ${where}: the head does not carry the created test yet, its filter selects no test in ${created}, which the card creates; it runs once the head carries that test`)
+  return null
 }
 
 function* firstProblem<T>(items: T[], problemOf: (item: T) => Commands<string | null>): Commands<string | null> {
@@ -456,7 +539,7 @@ function* treePhases(run: TreeContext, task: TreeTask): Generator<TreePhase, voi
     }))
     refuse('P7', yield* firstProblem(presentOnBase(declared), function* (witness) {
       const result = yield witness.command
-      const reason = result.status === 0 ? null : changeWitnessReason(tree, witness, added)
+      const reason = result.status === 0 || wasKilled(result) ? null : changeWitnessReason(tree, witness, added)
       if (reason === null)
         return greenRefusal('invariant', witness, result, `the clean base ${baseShort}`)
       redOverCreated.push(witness)
@@ -485,12 +568,8 @@ function* treePhases(run: TreeContext, task: TreeTask): Generator<TreePhase, voi
     refuse('P8', yield* firstProblem(unmatchedOnBase, function* ({ witness, probe }) {
       return (yield probe).status === 0 ? null : grepRefusal(witness, `the base ${baseShort} nor ${where}`)
     }))
-    refuse('P8', yield* firstProblem(acceptance, function* (witness) {
-      return headRefusal('positive control', witness, yield witness.command, where)
-    }))
-    refuse('P8', yield* firstProblem(invariants, function* (witness) {
-      return headRefusal('invariant', witness, yield witness.command, where)
-    }))
+    refuse('P8', yield* firstProblem(acceptance, witness => headProblem(run, task, 'positive control', witness, where)))
+    refuse('P8', yield* firstProblem(invariants, witness => headProblem(run, task, 'invariant', witness, where)))
   })() }
   yield { name: 'P8 harness', commands: (function* (): Commands<void> {
     refuse('P8', yield* harnessRefusal(run, task, where))
@@ -544,6 +623,11 @@ export function namedOutsideTheCard(tree: string, witness: Witness, scope: CardS
 
 function ranNoTests(command: string, output: string): boolean {
   return testRunnerOf(command)?.ranNoTests(output) === true
+}
+
+export function selectedNoTest(command: string, output: string): boolean {
+  const summary = output.replace(ANSI, '').split('\n').filter(line => TESTS_LINE.test(line))
+  return ranNoTests(command, output) || (summary.length > 0 && summary.every(line => ONLY_SKIPPED_TESTS.test(line)))
 }
 
 export interface BaseRun { command: string, output: string }

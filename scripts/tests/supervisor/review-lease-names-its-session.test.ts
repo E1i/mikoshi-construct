@@ -1,28 +1,34 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { ReviewStart, TreeTools } from '../../nodes/review/reviewer.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { SessionLife } from '../../supervisor/recorded-worker.js'
+import type { Lease, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_FAILED } from '../../core/events.js'
-import { failTask, leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_FAILED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBegan, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { osDescendants, REVIEW_CEILING_MS } from '../../nodes/review/review-session.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer, recordReviewSessionBegan } from '../../nodes/review/reviewer.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
-import { beatsOfLease } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
+import { beatsOfLeaseOn } from '../bus/bound-supervisor.js'
+import { busOnFakeStore, heartbeatBusOnFakeStore, keyOf } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
+import { reviewReadingsOnTheFake, reviewStartOnTheFake } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, failTask, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 const LEASED_AT = Date.parse('2026-11-30T08:00:00.000Z')
@@ -68,8 +74,9 @@ function busWithReview(): { db: DatabaseSync, lease: Lease } {
 function sweep(db: DatabaseSync, life: SessionLife): string[] {
   const clock = (): Date => new Date(at(SWEEP_MINUTES))
   const actionIn = (tree: string, session: string): string | null => tree === REPO && session === REVIEWER ? ACTION : null
-  const overTime = new RoundOverTime(db, clock, actionInCardTree(db, clock, actionIn, REPO))
-  return new StalledSessions(db, clock, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => life, overTime, stop: () => {}, spendOf: () => null, pulseOf: session => session === REVIEWER ? '4100,4101' : null }).step()
+  const rounds = stalledRoundsOnTheFake(db)
+  const overTime = new RoundOverTime(rounds, clock, actionInCardTree(rounds, clock, actionIn, REPO))
+  return new StalledSessions(clock, { rounds, trees: UNREAD_TREES, lifeOf: () => life, overTime, stop: () => {}, spendOf: () => null, pulseOf: session => session === REVIEWER ? '4100,4101' : null }).step()
 }
 
 function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
@@ -79,7 +86,7 @@ function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
 describe('a review lease names its reviewer session from its start', () => {
   it('a started and live reviewer is never reported as having no live process, and its over_time alarm reads its transcript', () => {
     const { db, lease } = busWithReview()
-    expect(recordReviewSessionBegan(db, at(0), lease, REVIEWER, { ...UNREAD_GAUGES })).toBe(true)
+    expect(recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(0), lease, REVIEWER, { ...UNREAD_GAUGES }, roleStampOf('review', factoryText))).toBe(true)
 
     sweep(db, 'live')
 
@@ -121,7 +128,7 @@ describe('the reviewer as production wires it', () => {
     const spawn = async (params: SpawnSessionParams): Promise<number> => {
       const read = openBus(busPath)
       try {
-        named.push({ session: params.sessionId!, onLease: beatsOfLease(read, { taskKey: lease.taskKey, leaseGen: lease.leaseGen }).map(beat => beat.session) })
+        named.push({ session: params.sessionId!, onLease: beatsOfLeaseOn(HEARTBEAT_BUS, read, { taskKey: lease.taskKey, leaseGen: lease.leaseGen }).map(beat => beat.session) })
       }
       finally {
         read.close()
@@ -129,11 +136,33 @@ describe('the reviewer as production wires it', () => {
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     }
-    const start: ReviewStart = { ...realReviewStart(busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+    const start: ReviewStart = { ...reviewStartOnTheFake(busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
 
-    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), spawn, () => {}, 60_000, () => null, start)(lease, fullReview('plan'))
+    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
 
     expect(named).toEqual([{ session: review.session, onLease: [review.session] }])
+  })
+
+  it('the record that a review session began names its role contract', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'review-began-stamp-'))
+    roots.push(root)
+    const busPath = path.join(root, 'bus.db')
+    const db = openBus(busPath)
+    opened.push(db)
+    queueTask(db, at(0), REVIEW)
+    const lease = leaseQueued(db, at(0), keyOf(REVIEW), 'worker:review:worker-1')!
+    const dir = path.join(root, 'trees')
+    const tools: TreeTools = { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: lease.head!, status: [] }) }
+    const spawn = async (params: SpawnSessionParams): Promise<number> => {
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    }
+    const start: ReviewStart = { ...reviewStartOnTheFake(busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+
+    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
+
+    const began = db.prepare('SELECT payload FROM events WHERE type = ?').all(SESSION_HEARTBEAT) as { payload: string }[]
+    expect(began.map(row => JSON.parse(row.payload) as unknown)).toEqual([expect.objectContaining({ session: review.session, ...roleStampOf('review', factoryText) })])
   })
 })
 
@@ -169,7 +198,7 @@ interface Watch {
 function watching(db: DatabaseSync, pulseAt: (minutes: number) => string | null): Watch {
   let minutesNow = 0
   const stopped: string[] = []
-  const watch = new StalledSessions(db, () => stallAt(minutesNow), { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => pulseAt(minutesNow) })
+  const watch = new StalledSessions(() => stallAt(minutesNow), { rounds: stalledRoundsOnTheFake(db), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => pulseAt(minutesNow) })
   return {
     stopped,
     sweepAt: (minutes) => {

@@ -1,9 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { CloseRepository } from '../../core/repositories/close-repository.js'
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { appendEvent } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events/events.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 
 export type ArtifactBase = 'home' | 'bus'
@@ -14,6 +12,8 @@ export type ArtifactEnd
     | 'probe closed, only its report stays'
     | 'term passed'
     | 'kept as the closing record'
+    | 'smoke run ended'
+    | 'no tree links to it'
 
 export interface ArtifactLifetime {
   kind: string
@@ -30,6 +30,8 @@ export const DRY_RUN_TREES = 'dry-run review trees'
 export const PROBES = 'probes'
 export const REPORTS = 'reports'
 export const ENDED_TREE_PATCHES = 'ended card tree patches'
+export const CONSUMER_SMOKE_ROOTS = 'consumer smoke roots'
+export const PNPM_STORE = 'package store'
 
 export const ARTIFACT_LIFETIMES: readonly ArtifactLifetime[] = [
   { kind: CARD_TREES, base: 'bus', segments: ['worktrees'], owner: 'close', end: 'card ended' },
@@ -39,6 +41,8 @@ export const ARTIFACT_LIFETIMES: readonly ArtifactLifetime[] = [
   { kind: PROBES, base: 'home', segments: ['probes'], owner: 'close', end: 'probe closed, only its report stays' },
   { kind: REPORTS, base: 'home', segments: ['reports'], owner: 'close', end: 'kept as the closing record' },
   { kind: ENDED_TREE_PATCHES, base: 'bus', segments: ['probes', 'ended-trees'], owner: 'close', end: 'term passed' },
+  { kind: CONSUMER_SMOKE_ROOTS, base: 'bus', segments: ['smoke'], owner: 'consumer smoke', end: 'smoke run ended' },
+  { kind: PNPM_STORE, base: 'home', segments: ['.pnpm-store'], owner: 'close', end: 'no tree links to it' },
 ]
 
 export const ENDED_TREE_PATCH_DAYS = 30
@@ -48,6 +52,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const LISTED_ROOTS = 5
 const DRY_RUN_RECORD = '.dry-run.json'
 const PROBE_DIRECTORY = /^(\d+)(?:-|$)/
+const OFF_LIMITS_REPOSITORY = /Offerstock--vedeti-memorial/i
+
+export function isOffLimits(where: string): boolean {
+  return OFF_LIMITS_REPOSITORY.test(where)
+}
 
 export interface ConstructPlaces {
   home: string
@@ -86,13 +95,13 @@ export interface FreedArtifact {
   left: string | null
 }
 
-function directoriesIn(root: string): string[] {
-  if (!existsSync(root))
+export function directoriesIn(root: string): string[] {
+  if (isOffLimits(root) || !existsSync(root))
     return []
-  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
+  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && !isOffLimits(entry.name)).map(entry => entry.name)
 }
 
-function removedOrLeft(remove: () => void): string | null {
+export function removedOrLeft(remove: () => void): string | null {
   try {
     remove()
     return null
@@ -115,16 +124,6 @@ export function freeDryRunTrees(places: ConstructPlaces, git: TreeRemover): Free
   return freed
 }
 
-function closedProbeReports(db: DatabaseSync): Map<number, string> {
-  const reports = new Map<number, string>()
-  for (const row of events(db, { types: [CARD_CLOSED], withCard: true })) {
-    const report = row.data?.report
-    if (typeof report === 'string' && report !== '' && row.card_id !== null)
-      reports.set(row.card_id, report)
-  }
-  return reports
-}
-
 function inside(parent: string, child: string): boolean {
   const relative = path.relative(parent, child)
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
@@ -137,13 +136,13 @@ function allButReport(directory: string, report: string): string[] {
       return []
     if (inside(entry, report))
       return allButReport(entry, report)
-    return [entry]
+    return measured(entry).offLimits ? [] : [entry]
   })
 }
 
-export function freeClosedProbes(db: DatabaseSync, places: ConstructPlaces): FreedArtifact[] {
+export function freeClosedProbes(closes: Pick<CloseRepository, 'closedProbeReports'>, places: ConstructPlaces): FreedArtifact[] {
   const root = rootOfKind(PROBES, places)
-  const reports = closedProbeReports(db)
+  const reports = closes.closedProbeReports()
   return directoriesIn(root).flatMap((name) => {
     const cardId = PROBE_DIRECTORY.exec(name)?.[1]
     const report = cardId === undefined ? undefined : reports.get(Number(cardId))
@@ -160,37 +159,44 @@ export function freeExpiredPatches(places: ConstructPlaces, now: Date): FreedArt
   return directoriesIn(root).map(name => path.join(root, name)).filter(saved => lstatSync(saved).mtimeMs < term).map(saved => ({ kind: ENDED_TREE_PATCHES, path: saved, left: removedOrLeft(() => rmSync(saved, { recursive: true, force: true })) }))
 }
 
-export function sweepArtifacts(db: DatabaseSync, places: ConstructPlaces, git: TreeRemover, now: Date): FreedArtifact[] {
-  return [...freeDryRunTrees(places, git), ...freeClosedProbes(db, places), ...freeExpiredPatches(places, now)]
+export function sweepArtifacts(closes: Pick<CloseRepository, 'closedProbeReports'>, places: ConstructPlaces, git: TreeRemover, now: Date): FreedArtifact[] {
+  return [...freeDryRunTrees(places, git), ...freeClosedProbes(closes, places), ...freeExpiredPatches(places, now)]
 }
 
-export function recordFreedArtifacts(db: DatabaseSync, actor: string, ts: string, freed: FreedArtifact[]): void {
+export function recordFreedArtifacts(closes: Pick<CloseRepository, 'append'>, actor: string, ts: string, freed: FreedArtifact[]): void {
   for (const artifact of freed) {
     if (artifact.left === null)
-      appendEvent(db, { ts, type: ARTIFACT_REMOVED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:${artifact.path}:${ts}`, payload: { path: artifact.path, by: actor }, legacy: false })
+      closes.append({ ts, type: ARTIFACT_REMOVED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:${artifact.path}:${ts}`, payload: { path: artifact.path, by: actor }, legacy: false })
     else
-      appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:artifact_left:${artifact.path}:${ts.slice(0, 10)}`, payload: { reason: 'artifact_left', path: artifact.path, detail: `${artifact.kind}: ${artifact.left}` }, legacy: false })
+      closes.append({ ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:artifact_left:${artifact.path}:${ts.slice(0, 10)}`, payload: { reason: 'artifact_left', path: artifact.path, detail: `${artifact.kind}: ${artifact.left}` }, legacy: false })
   }
 }
 
-function sizeOf(where: string): number {
-  let stat
-  try {
-    stat = lstatSync(where)
-  }
-  catch {
-    return 0
-  }
-  if (!stat.isDirectory())
-    return stat.size
+export interface Measured {
+  bytes: number
+  offLimits: boolean
+}
+
+export function measured(where: string): Measured {
+  if (isOffLimits(where))
+    return { bytes: 0, offLimits: true }
   let names: string[]
   try {
+    const stat = lstatSync(where)
+    if (!stat.isDirectory())
+      return { bytes: stat.size, offLimits: false }
     names = readdirSync(where)
   }
   catch {
-    return 0
+    return { bytes: 0, offLimits: false }
   }
-  return names.reduce((total, name) => total + sizeOf(path.join(where, name)), 0)
+  const whole: Measured = { bytes: 0, offLimits: false }
+  for (const name of names) {
+    const part = measured(path.join(where, name))
+    whole.bytes += part.bytes
+    whole.offLimits ||= part.offLimits
+  }
+  return whole
 }
 
 export interface RootSize {
@@ -201,10 +207,10 @@ export interface RootSize {
 export function rootSizes(home: string): RootSize[] {
   if (!existsSync(home))
     return []
-  return readdirSync(home).map(name => ({ path: path.join(home, name), bytes: sizeOf(path.join(home, name)) })).sort((a, b) => b.bytes - a.bytes)
+  return readdirSync(home).map(name => path.join(home, name)).filter(root => !isOffLimits(root)).map(root => ({ path: root, bytes: measured(root).bytes })).sort((a, b) => b.bytes - a.bytes)
 }
 
-function gib(bytes: number): string {
+export function gib(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GiB`
 }
 
@@ -215,9 +221,9 @@ export function overBudgetLine(sizes: RootSize[], budget: number): string | null
   return `${gib(total)} over the budget of ${gib(budget)}; largest roots: ${sizes.slice(0, LISTED_ROOTS).map(root => `${root.path} ${gib(root.bytes)}`).join(', ')}`
 }
 
-export function alarmOverBudget(db: DatabaseSync, actor: string, ts: string, home: string, budget: number = HOME_BUDGET_BYTES, sizes: (home: string) => RootSize[] = rootSizes): string | null {
+export function alarmOverBudget(closes: Pick<CloseRepository, 'append'>, actor: string, ts: string, home: string, budget: number = HOME_BUDGET_BYTES, sizes: (home: string) => RootSize[] = rootSizes): string | null {
   const line = overBudgetLine(sizes(home), budget)
   if (line !== null)
-    appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${HOME_OVER_BUDGET}:${home}:${ts.slice(0, 10)}`, payload: { reason: HOME_OVER_BUDGET, path: home, detail: line }, legacy: false })
+    closes.append({ ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${HOME_OVER_BUDGET}:${home}:${ts.slice(0, 10)}`, payload: { reason: HOME_OVER_BUDGET, path: home, detail: line }, legacy: false })
   return line
 }

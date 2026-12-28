@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { policyOf } from '../../policy/role-contract.js'
+import { InMemoryPrograms } from '../../ports/child-process.js'
 import { InMemoryGh, listPrs, readGhJson } from '../../ports/gh.js'
 import { InMemoryGit } from '../../ports/git.js'
 import { InMemorySessions } from '../../ports/session.js'
@@ -51,12 +53,12 @@ describe('every port has an in-memory adapter that runs without git ps or gh', (
   it('the session port writes the scripted output to the session files and returns its code', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'in-memory-session-'))
     const sessions = new InMemorySessions(params => params.role === 'review' ? { code: 0, stdout: 'verdict: pass\n' } : new Error('no client'))
-    const params = { cwd: dir, sessionId: 's-1', prompt: 'review it', stdoutPath: path.join(dir, 'out'), stderrPath: path.join(dir, 'err') }
-    await expect(sessions.spawnReview(params)).resolves.toBe(0)
+    const params = { role: 'review' as const, policy: policyOf('review'), cwd: dir, sessionId: 's-1', prompt: 'review it', stdoutPath: path.join(dir, 'out'), stderrPath: path.join(dir, 'err') }
+    await expect(sessions.spawn(params)).resolves.toBe(0)
     expect(readFileSync(params.stdoutPath, 'utf8')).toBe('verdict: pass\n')
     expect(readFileSync(params.stderrPath, 'utf8')).toBe('')
-    await expect(sessions.spawn(params)).rejects.toThrow('no client')
-    expect(sessions.started.map(each => each.role)).toEqual(['review', undefined])
+    await expect(sessions.spawn({ ...params, role: 'ghost', policy: policyOf('ghost') })).rejects.toThrow('no client')
+    expect(sessions.started.map(each => each.role)).toEqual(['review', 'ghost'])
   })
 
   it('the snapshot port reads a closed pull, an unsettled one and main from its endpoints', () => {
@@ -90,6 +92,13 @@ describe('every port has an in-memory adapter that runs without git ps or gh', (
     expect(trees.holds('/trees/9')).toBe(true)
     const refused = cutTree({ ...new InMemoryTrees('/repo', git, { installRefusal: 'registry refused' }), worktreeHome: '/trees' }, '1672', 'feat/x')
     expect(refused).toMatchObject({ refused: expect.stringContaining('registry refused') })
+  })
+
+  it('the port of any other program answers all three forms from its script', async () => {
+    const programs = new InMemoryPrograms(() => ({ exitCode: 5 }))
+    expect(programs.run('tar', ['-x']).exitCode).toBe(5)
+    expect(programs.runInTerminal('tar', ['-x']).exitCode).toBe(5)
+    await expect(programs.start('tar', ['-x']).ended).resolves.toMatchObject({ exitCode: 5 })
   })
 
   it('the shell of the worktree port answers from its script', () => {

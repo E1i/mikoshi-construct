@@ -1,44 +1,19 @@
+import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList } from './bg.js'
-import { existsSync, realpathSync } from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { busDirOf, pinBus } from '../core/bus-path.js'
-import { openBus } from '../core/db.js'
-import { nodeProcess } from '../core/node.js'
-import { shadowReading } from '../core/report.js'
+import type { ReviewBgBus } from './review-bg-process.js'
+import { supervisorOpenersOf } from '../core/repositories/supervisor-repository.js'
+import { shadowReading } from '../core/session/report.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
-import { printBg, psList, startDetached, thisBus } from './bg.js'
-import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch } from './composition.js'
-import { recordedWorker } from './recorded-worker.js'
+import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, SUPERVISOR_BUS } from './composition.js'
+import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerByHandOn } from './review-bg-process.js'
+
+const OPENERS = supervisorOpenersOf({ ...SUPERVISOR_BUS, shadowProblems: db => shadowReading(db, busProjections(), REVIEW_READS).problems })
+export const REVIEW_BG_BUS: ReviewBgBus = reviewBgBusOf(OPENERS, SUPERVISOR_BUS.reviewProcess, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS)
 
 export function busShadowProblems(busPath: string): string[] {
-  if (!existsSync(busPath))
-    return [`there is no bus.db at ${busPath}; the shadow has not run there`]
-  const db = openBus(busPath)
-  try {
-    return shadowReading(db, busProjections(), REVIEW_READS).problems
-  }
-  catch (error) {
-    return [`the shadow report could not be read: ${error instanceof Error ? error.message : String(error)}`]
-  }
-  finally {
-    db.close()
-  }
+  return busShadowProblemsOn(REVIEW_BG_BUS.openSupervisor, busPath)
 }
 
-export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  const held = launch.instanceFile === REVIEW_INSTANCE_FILE
-    ? recordedWorker({ file: path.join(busDir, REVIEW_INSTANCE_FILE), node: nodeProcess('review'), markers: REVIEW_WORKER_MARKERS, bus: thisBus(env) }, processes)
-    : undefined
-  if (held !== undefined)
-    return { stdout: [], stderr: [`${launch.prefix}${launch.script} is already running as pid ${held.pid} (${held.args}); nothing started`], exitCode: 1, alreadyRunning: held }
-  return startDetached(launch, busDir, env, processes)
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const busPath = pinBus(process.env, os.homedir(), process.cwd())
-  const preflight = (): string[] => busShadowProblems(busPath)
-  printBg(startReviewWorker(reviewLaunch(preflight), busDirOf(busPath), process.env, psList()))
+export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, table: ProcessTable, now: () => number): BgResult {
+  return startReviewWorkerByHandOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table, now })
 }

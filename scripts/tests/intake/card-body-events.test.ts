@@ -1,17 +1,20 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AMEND_SOURCE, runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { cardBodyText } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_MOVED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busIntakePorts } from '../../intake/intake.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { cardBodyText } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, CARD_MOVED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busIntakePorts } from '../bus/intake-on-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-10-13T09:00:00.000Z')
 const CARD = 1462
@@ -66,10 +69,10 @@ describe('the card body lives only in card.* events', () => {
       const ports = busIntakePorts(w.db, 'by-hand')
       const file = park(w, cardText({ who: 'window', priority: 'p2' }))
       expect(admit(w, file).status).toBe('admitted')
-      reduce(w.db, 'pending', busProjections())
+      reduce(w.db, 'pending', projectionsOnTheFake())
       const amend = { dir: w.repo, dryRun: false, autoConfirm: true, parkingRoot: w.parking, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions }
       expect(runAmend({ ...amend, card: `#${CARD}`, flags: { note: 'The amended line.' } }, () => AT).status).toBe('admitted')
-      reduce(w.db, 'pending', busProjections())
+      reduce(w.db, 'pending', projectionsOnTheFake())
       const amended = payloadsOf(w, CARD_ADMITTED).at(-1)!
       expect(readFileSync(file, 'utf8')).not.toContain('The amended line.')
       const moved = runMove({ move: `#${CARD}`, to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: ports.cardEvents, admissions: ports.cardAdmissions }, () => AT)
@@ -77,7 +80,7 @@ describe('the card body lives only in card.* events', () => {
       expect(payloadsOf(w, CARD_MOVED)).toEqual([{ lane: 'lane-3' }])
       expect(amended.bodySha).toBe(bodySha(String(amended.text)))
       expect(String(payloadsOf(w, CARD_ADMITTED).at(-1)!.text)).toContain('The amended line.')
-      reduce(w.db, 'pending', busProjections())
+      reduce(w.db, 'pending', projectionsOnTheFake())
       expect(cardBodyText(w.db, CARD)).toContain('The amended line.')
     }
     finally {

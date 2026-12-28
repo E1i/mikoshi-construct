@@ -208,7 +208,7 @@ describe('the preflight before ghosts:hash prints a hash', () => {
     const { repo } = world()
     const run = hashIn(repo, briefText({ design: 'Regenerate templates/attach/earlier-carriers.json.' }))
 
-    expect(refusal(run)).toContain('preflight P3: the brief names templates/attach/earlier-carriers.json, a generated path, and its Design lacks the sentence: The implementer runs `pnpm exec tsx scripts/attach/earlier-carriers.ts` without asking.')
+    expect(refusal(run)).toContain('preflight P3: the brief names templates/attach/earlier-carriers.json, a generated path, and its Design lacks the sentence: The implementer runs `pnpm exec node --import tsx scripts/attach/earlier-carriers.ts` without asking.')
   })
 
   it('accepts the same Design once it holds the sentence', () => {
@@ -499,15 +499,15 @@ describe('the preflight holds a sketch to the base it will be staged on', () => 
     const sha = sketchOn(repo, { 'added.txt': 'x\n', 'templates/ai/claude/_claude/skills/x.md': 'x\n' })
     const text = briefText({ sketch: `Sketch: sketch/t @ ${sha}` })
 
-    expect(hashIn(repo, text).pnpmCalls).toContain('pnpm exec tsx scripts/attach/earlier-carriers.ts --check')
-    expect(refusal(hashIn(repo, text, { 'pnpm exec tsx scripts/attach': 1 }))).toMatch(/preflight P9: earlier-carriers --check "the known set" exits 1/)
+    expect(hashIn(repo, text).pnpmCalls).toContain('pnpm exec node --import tsx scripts/attach/earlier-carriers.ts --check')
+    expect(refusal(hashIn(repo, text, { 'pnpm exec node --import tsx scripts/attach': 1 }))).toMatch(/preflight P9: earlier-carriers --check "the known set" exits 1/)
   })
 
   it('does not check the earlier carriers for a sketch that touches none', () => {
     const { repo } = world()
     const sha = sketchOn(repo, { 'added.txt': 'x\n' })
 
-    expect(hashIn(repo, briefText({ sketch: `Sketch: sketch/t @ ${sha}` })).pnpmCalls).not.toContain('pnpm exec tsx scripts/attach/earlier-carriers.ts --check')
+    expect(hashIn(repo, briefText({ sketch: `Sketch: sketch/t @ ${sha}` })).pnpmCalls).not.toContain('pnpm exec node --import tsx scripts/attach/earlier-carriers.ts --check')
   })
 
   it('lints the sketch test files without --fix and refuses on a finding', () => {

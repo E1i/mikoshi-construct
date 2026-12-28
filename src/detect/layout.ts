@@ -2,7 +2,7 @@ import type { Layout, MonorepoTool, WorkspacePackage } from './report.js'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { IGNORED_ENTRIES } from './ignored-entries.js'
-import { declaresNpmWorkspaces, declaresPnpmPackages } from './workspaces.js'
+import { declaresNpmWorkspaces, declaresPnpmPackages, webSignsOf } from './workspaces.js'
 
 export function isEmptyDir(dir: string, alsoIgnored: readonly string[] = []): boolean {
   if (!existsSync(dir))
@@ -44,7 +44,7 @@ export function detectWorkspacePackages(root: string, workspaceDirs: string[]): 
       .sort()
       .map(entry => `${parent}/${entry}`)
       .filter(dir => existsSync(path.join(root, dir, 'package.json')))
-      .map(dir => ({ dir, name: packageName(path.join(root, dir)) ?? dir.split('/').at(-1) ?? dir })))
+      .map(dir => ({ dir, name: packageName(path.join(root, dir)) ?? dir.split('/').at(-1) ?? dir, webSigns: webSignsOf(path.join(root, dir)) })))
 }
 
 export function detectLayout(dir: string, monorepoTools: MonorepoTool[], workspaceDirs: string[], hasSrc: boolean): Layout {

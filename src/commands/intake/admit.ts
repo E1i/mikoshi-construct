@@ -1,53 +1,47 @@
-import type { DecisionsPort, OwnerWords } from '../../../scripts/policy/decisions/decisions.js'
+import type { DecisionsPort } from '../../../scripts/policy/decisions/decisions.js'
 import type { BusCardStates } from '../../card/closed.js'
-import type { Card, Decision } from '../../card/grammar.js'
 import type { ParkedTask } from '../../card/parking.js'
-import type { WitnessExpectation, WitnessField } from '../../card/witness-fields.js'
+import type { CardHeadPort, CardTreeReader } from '../../card/test-runner.js'
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
-import type { CardScope } from '../test-runner.js'
+import type { Lore } from '../../ui/lore/index.js'
+import type { BaseScope } from './base-scope.js'
 import type { CheckedCard } from './check.js'
 import type { Confirmation } from './confirm.js'
 import type { DraftCard } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
-import type { CardAdmissionsPort, CardEventPort, CardStatesPort, RecordedIntake, RecordedWitnessVerdict } from './index.js'
+import type { CardAdmissionsPort, CardEventPort, CardStatesPort, RecordedIntake } from './index.js'
 import type { LiveCard } from './settle-touches.js'
 import type { SlicedCard } from './slice.js'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { CARD_ADMITTED } from '../../../scripts/core/events.js'
+import { CARD_ADMITTED } from '../../../scripts/core/events/events.js'
 import { decisionCommand, InMemoryDecisions } from '../../../scripts/policy/decisions/decisions.js'
-import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
+import { createdPaths } from '../../../scripts/policy/touch-scope.js'
 import { endedCards } from '../../card/closed.js'
-import { ADMIT_SOURCE, cardLine, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
+import { ADMIT_SOURCE, cardLine, parseCard, UNCLEAR_PREFIX } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
+import { withinScope } from '../../card/test-runner.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
-import { isWitnessFieldLine, renderedWitness, runsFieldLine, runsFieldOf, witnessesOf, witnessFieldsOf, witnessText } from '../../card/witness-fields.js'
+import { renderedWitness, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
-import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../test-runner.js'
-import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
-import { TEST_NAME_ARGUMENT } from './command-word.js'
-import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
-import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
-import { withoutWitnessKind } from './draft.js'
-import { DirectoryFacts } from './facts.js'
-import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
+import { admittedLine, admittedText, ids, withRunsLine } from './admit-text.js'
+import { createdPathsAreTheChange, loweredWitness, unreplacedDowngrades, unreplacedFieldDowngrades, untransferred, withoutDead, withoutRefinements, witnessDowngrades, witnessIdIn, witnessTransferIsNoDowngrade, writtenByTheOwner } from './admit-witnesses.js'
+import { CARD_REFERENCE, checkDraft, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
+import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, windowShard } from './confirm.js'
+import { allowancesRecorded, downgradeQuestion, ownerKeptTheWitness } from './downgrade-answer.js'
+import { largeCardRefusal } from './draft.js'
+import { DirectoryFacts, ownerPathsIn } from './facts.js'
+import { absentDepends, admittedRecord, askOpenChoices, baseWitnessRefusal, closedPathRefusals, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, printOpenChoices, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
 import { needsPersonAtAdmit, seamRefusal, settleTouches, withoutNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
-import { CORRECTED_PREFIX } from './slice.js'
+import { WHOLE_PREFIX } from './slice.js'
 
-export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from './downgrade-answer.js'
-
-const BLOCKS_SEPARATOR = ' · blocks '
-const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
 export const CARD_HEADER = 'card: '
-const RUNS_HEADER = 'runs: ['
 export const AMEND_SOURCE = 'amend'
-
-type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE
+type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE | 'revive'
 
 export interface AdmitOptions {
   file: string
@@ -62,17 +56,30 @@ export interface AdmitOptions {
   cardStates?: CardStatesPort
   admissions?: CardAdmissionsPort
   decisions?: DecisionsPort
-  cardWaits?: CardWaitsPort
+  cardWaits?: BlockingCardsPort
+  cardHead?: CardHeadPort
   writeRuns?: boolean
   priorityEdited?: boolean
+  source?: AdmitSource
 }
 
-export interface CardWait {
+function nameFilterTree(base: DirectoryFacts, head: CardTreeReader | null, created: readonly string[]): RepositoryFacts & Pick<DirectoryFacts, 'read'> {
+  const read = (relative: string): string | null => head === null ? base.read(relative) : head(relative)
+  return {
+    exists: relative => !withinScope(relative, created) && (head === null ? base.exists(relative) : head(relative) !== null),
+    read,
+    pathsNamed: segment => base.pathsNamed(segment),
+    commandResolves: word => base.commandResolves(word),
+    testsCovering: touches => base.testsCovering(touches),
+  }
+}
+
+export interface BlockingCard {
   card: number
   why: string
 }
 
-export type CardWaitsPort = (cardId: number) => CardWait[]
+export type BlockingCardsPort = (cardId: number) => BlockingCard[]
 
 type RefusedWithReasons = 'invalidTestPattern' | 'sharedCodeMask'
 
@@ -85,12 +92,12 @@ export type AdmitResult
   = | { status: 'refused', why: string }
     | { status: 'invalidTestPattern', reasons: string[] }
     | { status: 'sharedCodeMask', reasons: string[] }
+    | { status: 'openChoices', file: string, card: SlicedCard, open: string[], wait: string | null }
     | { status: 'admitted' | 'alreadyAdmitted' | 'dryRun', file: string, card: SlicedCard, autoConfirm: boolean, source: AdmitSource, inBus: boolean, event: number | null, windowShard: string | null }
     | { status: 'awaiting', file: string, card: SlicedCard, token: string, stale: boolean }
     | { status: 'waiting', file: string, card: SlicedCard, waitingOn: number[], inBus: boolean, dryRun: boolean }
-    | { status: 'ownerWait', file: string, card: SlicedCard, downgrades: string[], actions: string[], command: string, inBus: boolean, dryRun: boolean }
+    | { status: 'ownerWait', file: string, card: SlicedCard, downgrades: string[], actions: string[], asked: string[], command: string, inBus: boolean, dryRun: boolean }
 
-const ANY_FORM_OF_FAILING_ON_MAIN = /(?:\s*[;,—–-])?\s*(?:red|non-zero) on main/i
 const DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетеля'
 const GENERAL_DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетелей у '
 const LISTED_DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетелей'
@@ -106,10 +113,6 @@ function allowanceById(cardId: number, witnessId: string): string {
   return `${DOWNGRADE_ALLOWANCE} #${cardId} ${witnessId}`
 }
 
-function witnessIdIn(admitted: readonly string[], witness: string): string {
-  return renderedWitness(witness)?.id ?? `W${admitted.indexOf(witness) + 1}`
-}
-
 export function downgradeAction(cardId: number, witness: string, admitted: readonly string[]): string {
   return allowanceById(cardId, witnessIdIn(admitted, witness))
 }
@@ -118,130 +121,6 @@ export function downgradeCommand(cardId: number, witnesses: readonly string[], a
   const ids = witnesses.map(witness => witnessIdIn(admitted, witness))
   const phrase = ids.length === 1 ? allowanceById(cardId, ids[0]!) : `${LISTED_DOWNGRADE_ALLOWANCE} #${cardId} ${ids.join(' ')}`
   return decisionCommand(phrase, [cardId])
-}
-
-function witnessCore(witness: string): string {
-  return withoutWitnessKind(witness).replace(ANY_FORM_OF_FAILING_ON_MAIN, '').trim()
-}
-
-type Outcome = WitnessExpectation | 'any'
-
-interface WitnessFact { command: string, head: Outcome, base: Outcome, fromField?: boolean }
-
-const BACKTICKED_COMMAND = /`([^`]+)`/g
-const NEGATED_COMMAND = /^!\s+/
-const FAILS_ON_HEAD = /\bexits 1\b(?! on (?:the )?(?:base|main)\b)|\b(?:fails|red) on (?:the )?head\b/i
-const PASSES_ON_BASE = /\b(?:exits )?0 on (?:the )?(?:base|main)\b/i
-
-function inverted(outcome: Outcome): Outcome {
-  return outcome === 'pass' ? 'fail' : outcome === 'fail' ? 'pass' : outcome
-}
-
-function fieldFact(witness: string): WitnessFact | null {
-  const field = renderedWitness(witness)
-  if (field === null)
-    return null
-  const command = field.command.replace(NEGATED_COMMAND, '')
-  return command === field.command
-    ? { command, head: field.head, base: field.base, fromField: true }
-    : { command, head: inverted(field.head), base: inverted(field.base), fromField: true }
-}
-
-function witnessFact(witness: string): WitnessFact | null {
-  const field = fieldFact(witness)
-  if (field !== null)
-    return field
-  const commands = [...witness.matchAll(BACKTICKED_COMMAND)].map(match => match[1]!.trim())
-  if (commands.length !== 1)
-    return null
-  const wording = witness.replace(BACKTICKED_COMMAND, '')
-  const head: Outcome = FAILS_ON_HEAD.test(wording) ? 'fail' : 'pass'
-  const base: Outcome = isChangeWitness(witness) ? 'fail' : PASSES_ON_BASE.test(wording) ? 'pass' : 'any'
-  const command = commands[0]!.replace(NEGATED_COMMAND, '')
-  return command === commands[0] ? { command, head, base } : { command, head: inverted(head), base: inverted(base) }
-}
-
-function sameFact(left: WitnessFact, right: WitnessFact): boolean {
-  return left.command === right.command && left.head === right.head && left.base === right.base
-}
-
-const VITEST_RUN = /\bvitest\b/
-const TEST_FILE = /\S+\.(?:test|spec)\.[cm]?[jt]sx?(?=\s|$)/g
-const MOVED_TEST_FILE = '<test file>'
-const ESCAPED_CHARACTER = /\\(.)/g
-
-function testNameOf(command: string): string | null {
-  const names = [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2] ?? match[3]!)
-  return VITEST_RUN.test(command) && names.length === 1 ? names[0]! : null
-}
-
-function sameTestMoved(left: string, right: string): boolean {
-  const name = testNameOf(left)
-  return name !== null && name === testNameOf(right) && left.replace(TEST_FILE, MOVED_TEST_FILE) === right.replace(TEST_FILE, MOVED_TEST_FILE)
-}
-
-function equivalentReplacement(original: WitnessFact, replacement: WitnessFact): boolean {
-  return original.head === replacement.head && original.base === replacement.base
-    && (original.command === replacement.command || sameTestMoved(original.command, replacement.command))
-}
-
-function testNamesOf(command: string): string[] {
-  return [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2] ?? match[3]!)
-}
-
-function filterMatches(filter: string, name: string): boolean {
-  try {
-    return new RegExp(filter).test(name)
-  }
-  catch {
-    return false
-  }
-}
-
-function narrowsTheFilter(original: string, replacement: string): boolean {
-  const name = testNameOf(replacement)
-  if (name === null || original.replace(TEST_NAME_ARGUMENT, '') !== replacement.replace(TEST_NAME_ARGUMENT, ''))
-    return false
-  const filters = testNamesOf(original)
-  return filters.length === 0 || (filters.length === 1 && filterMatches(filters[0]!, name.replace(ESCAPED_CHARACTER, '$1')))
-}
-
-function equivalentFieldReplacement(original: WitnessFact, replacement: WitnessFact): boolean {
-  if (original.fromField !== true || replacement.fromField !== true || original.head !== replacement.head)
-    return false
-  const baseKept = original.base === replacement.base || (original.base === 'pass' && replacement.base === 'fail')
-  return baseKept && (original.command === replacement.command || sameTestMoved(original.command, replacement.command) || narrowsTheFilter(original.command, replacement.command))
-}
-
-type Equivalence = (original: WitnessFact, replacement: WitnessFact) => boolean
-
-function withoutReplaced(downgrades: readonly string[], previous: readonly string[], next: readonly string[], equivalent: Equivalence): string[] {
-  const previousCores = new Set(previous.map(witnessCore))
-  const replacements = next.filter(witness => !previousCores.has(witnessCore(witness))).flatMap(witness => witnessFact(witness) ?? [])
-  return downgrades.filter((witness) => {
-    const fact = witnessFact(witness)
-    return fact === null || !replacements.some(replacement => equivalent(fact, replacement))
-  })
-}
-
-export function unreplacedDowngrades(downgrades: readonly string[], previous: readonly string[], next: readonly string[]): string[] {
-  return withoutReplaced(downgrades, previous, next, equivalentReplacement)
-}
-
-export function unreplacedFieldDowngrades(downgrades: readonly string[], previous: readonly string[], next: readonly string[]): string[] {
-  return withoutReplaced(downgrades, previous, next, equivalentFieldReplacement)
-}
-
-export function witnessDowngrades(previous: readonly string[], next: readonly string[]): string[] {
-  const acceptanceByCore = new Map(next.map(witness => [witnessCore(witness), isChangeWitness(witness)]))
-  const nextFacts = next.flatMap(witness => witnessFact(witness) ?? [])
-  return previous.filter((witness) => {
-    const acceptance = acceptanceByCore.get(witnessCore(witness))
-    if (acceptance !== undefined && !(isChangeWitness(witness) && !acceptance))
-      return false
-    const fact = witnessFact(witness)
-    return fact === null || !nextFacts.some(other => sameFact(fact, other))
-  })
 }
 
 function draftOf(parked: ParkedTask): DraftCard {
@@ -264,8 +143,8 @@ function draftOf(parked: ParkedTask): DraftCard {
   }
 }
 
-function ids(references: readonly string[]): number[] {
-  return references.map(reference => Number(CARD_REFERENCE.exec(reference)![1]))
+function noteOf(body: string, prefix: string): string[] {
+  return body.split('\n').filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length).trim())
 }
 
 function unmergedKnown(references: readonly string[], parked: ReadonlySet<number>, cards: BusCardStates | undefined, done: ReadonlySet<string>): number[] {
@@ -276,11 +155,10 @@ function unmergedKnown(references: readonly string[], parked: ReadonlySet<number
   })
 }
 
-function droppedDepends(references: readonly string[], cards: BusCardStates | undefined): number[] {
-  return references.flatMap((reference) => {
-    const id = CARD_REFERENCE.exec(reference)?.[1]
-    return id !== undefined && cards?.get(id) === DROPPED_CARD ? [Number(id)] : []
-  })
+function neverMergingDepends(cardId: number, depends: readonly number[], recorded: RecordedIntake | null, cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): string | null {
+  const dropped = depends.filter(id => cards?.get(String(id)) === DROPPED_CARD)
+  const absent = absentDepends(newlyBound(depends, recorded), cards, admissions)
+  return dropped.length > 0 ? dependsOnDropped(cardId, dropped) : absent.length > 0 ? dependsOnAbsent(`#${cardId}`, absent) : null
 }
 
 function dependsOnDropped(cardId: number, dropped: readonly number[]): string {
@@ -288,15 +166,15 @@ function dependsOnDropped(cardId: number, dropped: readonly number[]): string {
   return `#${cardId} depends on ${named}, dropped in the bus and never merging, so it would wait for ever; take ${named} out of its depends`
 }
 
-interface WaitStep extends CardWait {
+interface BlockingStep extends BlockingCard {
   from: number
 }
 
 const DEPENDS_WHY = 'depends on '
 
-function waitsBackOn(cardId: number, start: number, cardWaits: CardWaitsPort): WaitStep[] | null {
+function waitsBackOn(cardId: number, start: number, cardWaits: BlockingCardsPort): BlockingStep[] | null {
   const seen = new Set<number>()
-  const walk = (from: number): WaitStep[] | null => {
+  const walk = (from: number): BlockingStep[] | null => {
     if (seen.has(from))
       return null
     seen.add(from)
@@ -311,11 +189,11 @@ function waitsBackOn(cardId: number, start: number, cardWaits: CardWaitsPort): W
   return walk(start)
 }
 
-function stepText(step: WaitStep): string {
+function stepText(step: BlockingStep): string {
   return step.why.startsWith(DEPENDS_WHY) ? `#${step.from} ${step.why}` : `#${step.from} waits on #${step.card} (${step.why})`
 }
 
-function waitCycleText(cardId: number, depended: number, chain: readonly WaitStep[]): string {
+function waitCycleText(cardId: number, depended: number, chain: readonly BlockingStep[]): string {
   const none = chain.length === 1 ? 'neither ever moves' : 'none of them ever moves'
   return `#${cardId} depends on #${depended}, and ${chain.map(stepText).join(', ')}, so ${none}; drop the depends or settle #${cardId} first`
 }
@@ -326,7 +204,7 @@ function newlyBound(depends: readonly number[], recorded: RecordedIntake | null)
   return depends.filter(id => !bound.has(id))
 }
 
-function waitCycle(cardId: number, depends: readonly number[], cardWaits: CardWaitsPort | undefined): string | null {
+function waitCycle(cardId: number, depends: readonly number[], cardWaits: BlockingCardsPort | undefined): string | null {
   if (cardWaits === undefined)
     return null
   for (const depended of depends) {
@@ -335,10 +213,6 @@ function waitCycle(cardId: number, depends: readonly number[], cardWaits: CardWa
       return waitCycleText(cardId, depended, chain)
   }
   return null
-}
-
-function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
-  return decisions.inForce().filter(decision => decision.written)
 }
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {
@@ -370,58 +244,6 @@ function withoutOwnerMoves(decisions: DecisionsPort, cardId: number, downgrades:
   return downgrades.filter(witness => !added.some(to => words.some(each => namesTheMove(each, witnessIdIn(previous, witness), to))))
 }
 
-export const WITNESS_TRANSFER_IS_NO_DOWNGRADE = 'перенос свидетеля в другую карту'
-
-export function witnessTransferIsNoDowngrade(decisions: DecisionsPort): boolean {
-  return writtenByTheOwner(decisions)
-    .some(decision => decision.cards.length === 0 && decision.words.toLowerCase().includes(WITNESS_TRANSFER_IS_NO_DOWNGRADE))
-}
-
-export function untransferred(downgrades: readonly string[], previousText: string, held: readonly Pick<WitnessField, 'run' | 'test'>[]): string[] {
-  const fields = witnessFieldsOf(previousText) ?? []
-  return downgrades.filter((witness) => {
-    const field = fields.find(each => witnessText(each) === witness)
-    return field === undefined || !held.some(other => other.run === field.run && other.test === field.test)
-  })
-}
-
-const EXIT_ON_THE_BASE = /^ exits (\d+) on the (?:clean )?base /
-const NO_TEST_ON_THE_BASE = /^ matched no test on the base /
-const NO_TEST = 'no test'
-
-function baseReadingOf(record: RecordedWitnessVerdict, witness: string): typeof NO_TEST | number | null | undefined {
-  if (record.verdict === 'unfit')
-    return record.detail.includes(`witness "${witness}" `) ? NO_TEST : undefined
-  const opening = ['witness', 'invariant'].map(label => `P7: ${label} "${witness}"`).find(start => record.verdict === 'red' && record.detail.startsWith(start))
-  if (opening === undefined)
-    return undefined
-  const rest = record.detail.slice(opening.length)
-  if (NO_TEST_ON_THE_BASE.test(rest))
-    return NO_TEST
-  const status = EXIT_ON_THE_BASE.exec(rest)?.[1]
-  return status === undefined ? null : Number(status)
-}
-
-function meets(declared: WitnessExpectation, status: number): boolean {
-  if (declared === 'pass')
-    return status === 0
-  if (declared === 'fail')
-    return status !== 0
-  return declared === `exit:${status}`
-}
-
-export function deadOnTheBase(witness: string, records: readonly RecordedWitnessVerdict[]): boolean {
-  const declared = renderedWitness(witness)?.base ?? null
-  for (const record of [...records].reverse()) {
-    if (record.verdict === 'green')
-      return false
-    const reading = baseReadingOf(record, witness)
-    if (reading !== undefined)
-      return reading === NO_TEST || (reading !== null && declared !== null && !meets(declared, reading))
-  }
-  return false
-}
-
 function admittedDraft(file: string, text: string | undefined): DraftCard | null {
   if (text === undefined)
     return null
@@ -429,111 +251,13 @@ function admittedDraft(file: string, text: string | undefined): DraftCard | null
   return parsed.kind === 'refused' ? null : draftOf(parsed.parked)
 }
 
-function withoutDead(downgrades: readonly string[], records: readonly RecordedWitnessVerdict[], admitted: DraftCard | null, repository: RepositoryFacts): string[] {
-  return downgrades.filter(witness => !deadOnTheBase(witness, records) && !(admitted !== null && deadAtIntake(admitted, witness, repository)))
-}
-
 function standingReplacementAllowed(decisions: DecisionsPort, cardId: number): boolean {
   return writtenByTheOwner(decisions)
     .some(decision => (decision.cards.length === 0 || decision.cards.includes(cardId)) && decision.words.startsWith(EQUIVALENT_REPLACEMENT_ALLOWANCE))
 }
 
-export const CREATED_PATHS_ARE_THE_CHANGE = 'a witness that checks paths the card itself creates is a witness of the change'
-
-export function createdPathsAreTheChange(decisions: DecisionsPort): boolean {
-  return writtenByTheOwner(decisions)
-    .some(decision => decision.cards.length === 0 && decision.words.toLowerCase().includes(CREATED_PATHS_ARE_THE_CHANGE))
-}
-
-export interface BaseScope {
-  dir: string
-  card: CardScope
-  createdAreTheChange: boolean
-}
-
-function absentFrom(scope: BaseScope, file: string): boolean {
-  return !existsSync(path.join(scope.dir, file))
-}
-
-export function unfitOnTheBase(command: string, scope: BaseScope): boolean {
-  const absent = (file: string): boolean => absentFrom(scope, file)
-  return findsNoTest(command, absent) || namedAbsentOutside(command, scope.card, absent).length > 0
-}
-
-function checksOnlyCreatedPaths(command: string, scope: BaseScope): boolean {
-  const named = namedPaths(command)
-  return named.length > 0 && named.every(file => absentFrom(scope, file) && withinScope(file, [...scope.card.touches, ...scope.card.creates]))
-}
-
-function refinable(fact: WitnessFact, scope: BaseScope): boolean {
-  return unfitOnTheBase(fact.command, scope) || (scope.createdAreTheChange && checksOnlyCreatedPaths(fact.command, scope))
-}
-
-function redOnMain(fact: WitnessFact, scope: BaseScope): boolean {
-  return fact.head === 'pass' && fact.base === 'fail' && !unfitOnTheBase(fact.command, scope)
-}
-
-export function withoutRefinements(downgrades: readonly string[], previous: readonly string[], next: readonly string[], scope: BaseScope): string[] {
-  const previousCores = new Set(previous.map(witnessCore))
-  const strictIds = new Set(next
-    .filter(witness => !previousCores.has(witnessCore(witness)))
-    .filter((witness) => {
-      const fact = witnessFact(witness)
-      return fact !== null && redOnMain(fact, scope)
-    })
-    .map(witness => witnessIdIn(next, witness)))
-  return downgrades.filter((witness) => {
-    const fact = witnessFact(witness)
-    return fact === null || !strictIds.has(witnessIdIn(previous, witness)) || !refinable(fact, scope)
-  })
-}
-
 function phraseNamesCard(line: string, phrase: string, cardId: number): boolean {
   return line.split(phrase).slice(1).some(rest => ALLOWED_CARDS.exec(rest)?.[0].split(CARD_SEPARATOR).includes(`#${cardId}`) ?? false)
-}
-
-export function withRunsLine(text: string, runs: readonly string[]): string {
-  const lines = text.split('\n')
-  const at = lines.findIndex(line => line.startsWith(RUNS_HEADER))
-  if (runs.length === 0)
-    return at === -1 ? text : lines.filter((_, index) => index !== at).join('\n')
-  if (at !== -1)
-    return lines.map((line, index) => (index === at ? runsFieldLine(runs) : line)).join('\n')
-  const before = lines.findIndex(line => isWitnessFieldLine(line) || line.trim() === WITNESSES_HEADING)
-  return before === -1 ? text : [...lines.slice(0, before), runsFieldLine(runs), ...lines.slice(before)].join('\n')
-}
-
-export function blocksTail(line: string): string {
-  const blocks = line.split(BLOCKS_SEPARATOR)[1] ?? ''
-  return blocks.replace(LEADING_BLOCKS, '')
-}
-
-function admittedLine(card: Card, checked: CheckedCard): string {
-  const depends = ids(checked.depends)
-  const blocks = ids(checked.blocks)
-  const decision = checked.decision as Decision
-  if (depends.length === card.depends.length && blocks.length === card.blocks.length && decision === card.decision)
-    return card.line
-  return `${cardLine({ ...card, decision, depends, blocks })}${blocksTail(card.line)}`
-}
-
-function admittedText(text: string, line: string, checked: CheckedCard): string {
-  const lines = text.replace(/\n+$/, '').split('\n')
-  const headerEnd = lines.findIndex(entry => entry.trim() === '')
-  const rewritten = lines.map((entry, index) => {
-    if (index >= headerEnd)
-      return entry
-    if (entry.startsWith(CARD_HEADER))
-      return `${CARD_HEADER}${line}`
-    if (entry.startsWith(TOUCHES_HEADER))
-      return `${TOUCHES_HEADER}${checked.touches.join(', ')}`
-    return entry
-  })
-  const notes = [
-    ...checked.unclear.map(entry => `${UNCLEAR_PREFIX}${entry.field} — ${entry.reason}`),
-    ...checked.corrections.map(correction => `${CORRECTED_PREFIX}${correctionText(correction)}`),
-  ].filter(note => !lines.includes(note))
-  return [...rewritten, ...(notes.length === 0 ? [] : ['', ...notes]), ''].join('\n')
 }
 
 function sameCardLine(recorded: string, line: string): boolean {
@@ -577,10 +301,6 @@ function admitConfirmation(card: SlicedCard, autoConfirm: boolean): Confirmation
   return confirmationOf(withoutNotes(card), autoConfirm)
 }
 
-export function admittedCardFile(cardId: number, parkingRoot?: string): string {
-  return path.join(parkingRoot ?? defaultParking(), `${cardId}.md`)
-}
-
 export interface JournalledIntake extends RecordedIntake {
   event?: unknown
 }
@@ -608,13 +328,12 @@ function liveCardsBeside(cardId: number, cards: BusCardStates | undefined, admis
 
 export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date()): AdmitResult {
   let text: string
-  let ownerMerges: string | null
+  let ownerMerges: ReturnType<typeof ownerPathsIn>
   let published: string[] | undefined
   const busBody = busBodyOf(options)
   try {
     text = busBody ?? readFileSync(options.file, 'utf8')
-    const ownerMergesFile = path.join(options.dir, OWNER_MERGES)
-    ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
+    ownerMerges = ownerPathsIn(options.dir)
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
   }
@@ -633,27 +352,31 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (listed.kind === 'refused')
     return { status: 'refused', why: listed.reason }
   const draft = draftOf(parsed.parked)
+  const large = largeCardRefusal(`#${card.id}`, card.size, noteOf(draft.task, WHOLE_PREFIX)[0])
+  if (large !== null)
+    return { status: 'refused', why: large }
   const invalidPatterns = invalidTestPatterns([draft])
   if (invalidPatterns.length > 0)
     return { status: 'invalidTestPattern', reasons: invalidPatterns }
   const repository = new DirectoryFacts(options.dir, process.env.PATH ?? '')
-  const nonPaths = [...nonPathTouchRefusals([draft], repository), ...deadFilterRefusals([draft], repository)]
+  const head = options.cardHead?.(card.id) ?? null
+  const nonPaths = [...nonPathTouchRefusals([draft], repository), ...deadFilterRefusals([draft], nameFilterTree(repository, head, createdPaths(draft.creates)), head !== null)]
   if (nonPaths.length > 0)
     return { status: 'refused', why: nonPaths.join('; ') }
   const cards = options.cardStates?.()
   const parked = new Set(parkedNumbers(parkedBeside(options.file, options.parkingRoot ?? defaultParking())))
   const ended = endedCards(cards)
-  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body }, repository, liveCardsBeside(card.id, cards, options.admissions))
+  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body, text }, repository, liveCardsBeside(card.id, cards, options.admissions))
   const cut = recorded === null ? seamRefusal(card.id, settled) : null
   if (cut !== null)
     return { status: 'refused', why: cut }
   const [found] = checkDraft([{ ...draft, touches: settled.touches }], [card.id], {
     taken: new Set(),
-    parked: knownCards(parked, cards),
+    parked: knownCards(parked, cards, options.admissions),
     done: ended,
     merged: ended,
     repository,
-    ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
+    ...(ownerMerges === undefined ? {} : { ownerMerges }),
     ...(published === undefined ? {} : { published }),
   }) as [CheckedCard]
   const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections, ...settled.shared] }
@@ -663,9 +386,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const unreachable = unreachableCreatesRefusal(options.dir, card.id, checked.touches, checked.creates)
   if (unreachable !== null)
     return { status: 'refused', why: unreachable }
-  const dropped = droppedDepends(checked.depends, cards)
-  if (dropped.length > 0)
-    return { status: 'refused', why: dependsOnDropped(card.id, dropped) }
+  const neverMerging = neverMergingDepends(card.id, ids(checked.depends), recorded, cards, options.admissions)
+  if (neverMerging !== null)
+    return { status: 'refused', why: neverMerging }
   const cycle = waitCycle(card.id, newlyBound(ids(checked.depends), recorded), options.cardWaits)
   if (cycle !== null)
     return { status: 'refused', why: cycle }
@@ -680,9 +403,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     slices: [],
     unclear: checked.unclear,
     corrections: checked.corrections,
-    text: admittedText(options.writeRuns === true ? withRunsLine(text, checked.runs ?? []) : text, line, checked),
+    text: admittedText(options.writeRuns === true ? withRunsLine(text, checked.runs ?? []) : text, CARD_HEADER, line, checked),
   }
-  const source: AdmitSource = recorded === null ? ADMIT_SOURCE : AMEND_SOURCE
+  const source: AdmitSource = options.source ?? (recorded === null ? ADMIT_SOURCE : AMEND_SOURCE)
   const base = { file: options.file, card: admitted, autoConfirm: options.autoConfirm, source, inBus: options.events !== undefined, event: null, windowShard: windowShard() }
   const inJournal = (status: 'admitted' | 'alreadyAdmitted'): AdmitResult => {
     if (options.events === undefined || options.admissions === undefined)
@@ -690,11 +413,14 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     const event = journalledEvent(options.admissions, admitted)
     return event === null ? { status: 'refused', why: lostWrite(card.id) } : { ...base, status, event }
   }
-  if (recorded !== null && sameCardLine(recorded.card, line) && sameBody(recorded.bodySha, admitted.text) && sameHeader(recorded.text, admitted.text, CARD_HEADER) && priorityLineOf(recorded.text ?? '') === priorityLineOf(admitted.text)) {
+  if (options.source === undefined && recorded !== null && sameCardLine(recorded.card, line) && sameBody(recorded.bodySha, admitted.text) && sameHeader(recorded.text, admitted.text, CARD_HEADER) && priorityLineOf(recorded.text ?? '') === priorityLineOf(admitted.text)) {
     if (!options.dryRun)
       options.events?.(admittedRecord(admitted, recordedConfirmation(recorded, admitted, options.autoConfirm), admittedAt(recorded, now), recordedSource(recorded)))
     return inJournal('alreadyAdmitted')
   }
+  const open = recorded === null ? [...new Set([...noteOf(draft.task, UNCLEAR_PREFIX), ...checked.unclear.map(({ field, reason }) => `${field} — ${reason}`)])] : []
+  if (open.length > 0)
+    return { status: 'openChoices', file: options.file, card: admitted, open, wait: options.dryRun ? null : askOpenChoices([`#${card.id} ${card.name}`], open, options.events) }
   const reparsed = parseParkingFile(file, admitted.text)
   if (reparsed.kind === 'refused')
     return { status: 'refused', why: reparsed.reason }
@@ -705,19 +431,21 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     return { status: 'waiting', file: options.file, card: admitted, waitingOn, inBus: base.inBus, dryRun: options.dryRun }
   }
   const decisions = options.decisions ?? NO_DECISIONS
-  const previous = recorded?.text === undefined ? [] : witnessesOf(recorded.text)
-  const lowered = recorded?.text === undefined ? [] : unreplacedFieldDowngrades(witnessDowngrades(previous, witnessesOf(admitted.text)), previous, witnessesOf(admitted.text))
-  const unreplaced = lowered.length > 0 && standingReplacementAllowed(decisions, card.id) ? unreplacedDowngrades(lowered, previous, witnessesOf(admitted.text)) : lowered
+  const [previous, next] = [recorded?.text === undefined ? [] : witnessesOf(recorded.text), witnessesOf(admitted.text)]
+  const lowered = unreplacedFieldDowngrades(witnessDowngrades(previous, next), previous, next)
+  const unreplaced = lowered.length > 0 && standingReplacementAllowed(decisions, card.id) ? unreplacedDowngrades(lowered, previous, next) : lowered
   const scope: BaseScope = { dir: options.dir, card: { touches: checked.touches, creates: createdPaths(checked.creates) }, createdAreTheChange: unreplaced.length > 0 && createdPathsAreTheChange(decisions) }
-  const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, witnessesOf(admitted.text), scope) : unreplaced
-  const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, witnessesOf(admitted.text)) : unrefined
+  const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, next, scope) : unreplaced
+  const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, next) : unrefined
   const untransferredDowngrades = unmoved.length > 0 && witnessTransferIsNoDowngrade(decisions) ? untransferred(unmoved, recorded?.text ?? '', openCardTextsBeside(card.id, cards, options.admissions).flatMap(other => witnessFieldsOf(other) ?? [])) : unmoved
   const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository) : untransferredDowngrades
-  if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
-    const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
-    if (!options.dryRun && !ownerAnsweredTheDowngrade(writtenByTheOwner(decisions), card.id, actions))
-      options.events?.(downgradeEvent(card.id, downgrades, actions, bodySha(admitted.text), now()))
-    return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions, command: downgradeCommand(card.id, downgrades, previous), inBus: base.inBus, dryRun: options.dryRun }
+  const held = downgrades.filter(witness => !ownerAllowed(decisions, card.id, [witness], previous))
+  if (held.length > 0) {
+    const actionOf = (witness: string): string => downgradeAction(card.id, witness, previous)
+    const asked = held.filter(witness => !ownerKeptTheWitness(writtenByTheOwner(decisions), card.id, actionOf(witness)))
+    if (!options.dryRun && asked.length > 0)
+      options.events?.(downgradeEvent(card.id, asked, asked.map(actionOf), asked.map(witness => downgradeQuestion(card.id, loweredWitness(witness, previous, next, scope))), bodySha(admitted.text), now()))
+    return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions: held.map(actionOf), asked: asked.map(actionOf), command: downgradeCommand(card.id, held, previous), inBus: base.inBus, dryRun: options.dryRun }
   }
   if (options.dryRun)
     return { ...base, status: 'dryRun' }
@@ -726,6 +454,12 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     options.events?.(heldEvent(admitted, token, now()))
     return { status: 'awaiting', file: options.file, card: admitted, token, stale: options.confirm !== undefined }
   }
+  const closed = closedPathRefusals([admitted], options.admissions)
+  if (closed.length > 0)
+    return { status: 'refused', why: closed.join('; ') }
+  const notRedOnTheBase = baseWitnessRefusal([admitted], options.admissions, options.dir, recorded?.text)
+  if (notRedOnTheBase !== null)
+    return { status: 'refused', why: notRedOnTheBase }
   if (busBody === null && options.events === undefined && admitted.text !== text)
     writeFileSync(options.file, admitted.text)
   recordIntake([admittedRecord(admitted, admitConfirmation(admitted, options.autoConfirm), now(), source)], options.events)
@@ -742,6 +476,12 @@ function printJournalledEvent(ui: Ui, event: number | null): void {
     ui.line(ui.theme.dim(`  ${ui.lore.intakeAdmittedEvent(event)}`))
 }
 
+function waitAfterADowngrade({ asked, inBus }: { asked: readonly string[], inBus: boolean }): 'open' | 'kept' | 'noBus' {
+  if (asked.length === 0)
+    return 'kept'
+  return inBus ? 'open' : 'noBus'
+}
+
 export function printAdmit(ui: Ui, result: AdmitResult): number {
   if (result.status === 'refused') {
     ui.flatline(ui.lore.intakeRefusedUnreadable(result.why))
@@ -753,6 +493,8 @@ export function printAdmit(ui: Ui, result: AdmitResult): number {
       ui.line(`  - ${reason}`)
     return INTAKE_EXIT.refused
   }
+  if (result.status === 'openChoices')
+    return printOpenChoices(ui, result.open, result.wait)
   const { card } = result
   if (result.status === 'waiting') {
     const depends = result.waitingOn.map(id => `#${id}`).join(', ')
@@ -760,9 +502,9 @@ export function printAdmit(ui: Ui, result: AdmitResult): number {
     return INTAKE_EXIT.waiting
   }
   if (result.status === 'ownerWait') {
-    ui.line(result.dryRun ? ui.lore.intakeAdmitDowngradeDryRun(result.file, card.line, result.downgrades.length) : ui.lore.intakeAdmitDowngrade(result.file, card.line, result.downgrades.length, result.inBus))
+    ui.line(result.dryRun ? ui.lore.intakeAdmitDowngradeDryRun(result.file, card.line, result.downgrades.length, result.asked.length > 0) : ui.lore.intakeAdmitDowngrade(result.file, card.line, result.downgrades.length, waitAfterADowngrade(result)))
     for (const action of result.actions)
-      ui.line(`  - ${ui.lore.intakeAdmitDowngradeAction(card.id, action)}`)
+      ui.line(`  - ${ui.lore.intakeAdmitDowngradeAction(card.id, action, result.inBus && !result.dryRun && result.asked.includes(action))}`)
     ui.line(`  ${result.command}`)
     return INTAKE_EXIT.waiting
   }

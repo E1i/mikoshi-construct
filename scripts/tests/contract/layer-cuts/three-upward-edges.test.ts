@@ -2,12 +2,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as discovery from '../../../../src/model/discovery.js'
-import * as layout from '../../../core/factory-paths.js'
+import * as layout from '../../../core/layout/factory-paths.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const IMPORT_SOURCE = /^(?:import|export)\s[^']*from\s+'([^']+)'/gm
 
-const WINDOW_LIVE = 'scripts/core/window-live.ts'
+const WINDOW_LIVE = 'scripts/core/session/window-live.ts'
 const WINDOW_HEARTBEAT = 'scripts/window/window-heartbeat.ts'
 const EXPORTS_WINDOW_LIVE = /^export function windowLive\(/m
 
@@ -31,7 +31,8 @@ describe('prepush imports no lock, the restart role imports nothing under script
     const imports = importsOf('scripts/nodes/restart/role.ts')
     expect(imports.filter(target => target.startsWith('scripts/window/'))).toEqual([])
     expect(imports.filter(target => target.startsWith('scripts/supervisor/'))).toEqual([])
-    expect(imports).toContain('scripts/core/window-live.js')
+    expect(imports).toContain('scripts/core/session/roles.js')
+    expect(importsOf('scripts/core/session/roles.ts')).toContain('scripts/core/session/window-live.js')
     expect(existsSync(path.join(REPO, WINDOW_LIVE))).toBe(true)
     expect(readFileSync(path.join(REPO, WINDOW_LIVE), 'utf8')).toMatch(EXPORTS_WINDOW_LIVE)
     expect(readFileSync(path.join(REPO, WINDOW_HEARTBEAT), 'utf8')).not.toMatch(EXPORTS_WINDOW_LIVE)
@@ -41,7 +42,7 @@ describe('prepush imports no lock, the restart role imports nothing under script
     for (const file of ENGRAM_READERS) {
       const engramLines = importLinesOf(file).filter(line => /\bengramFile\b|\bEngramPlace\b/.test(line))
       expect(engramLines.length, file).toBeGreaterThan(0)
-      expect(engramLines.every(line => line.includes('scripts/core/factory-paths.js')), file).toBe(true)
+      expect(engramLines.every(line => line.includes('scripts/core/layout/factory-paths.js')), file).toBe(true)
     }
     expect('engramFile' in discovery).toBe(false)
     expect(layout.engramFile('/repo', { attached: false, home: '/home' })).toBe(path.join('/repo', 'construct.model.json'))

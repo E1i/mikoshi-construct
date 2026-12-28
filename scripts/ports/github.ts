@@ -50,12 +50,20 @@ function technical(endpoint: string, result: GhCall): GhResponse {
   return { status: NO_ANSWER_STATUS, headers: {}, body: { message: result.kind === 'failed' ? `gh api ${endpoint}: ${result.reason}` : `gh api ${endpoint} printed nothing` } }
 }
 
+function namingItsAccount(response: GhResponse, result: GhCall): GhResponse {
+  if (result.kind === 'ran' || result.ranUnder === undefined)
+    return response
+  const fields = typeof response.body === 'object' && response.body !== null ? response.body as { message?: unknown } : {}
+  const said = typeof fields.message === 'string' ? `${fields.message}; ` : ''
+  return { ...response, body: { ...fields, message: `${said}${result.ranUnder}` } }
+}
+
 function included(port: GhPort, cwd: string, args: string[], endpoint: string): GhResponse {
   const result = port.call(['api', '--include', ...args], { cwd })
   if (result.stdout.trim() === '')
     return technical(endpoint, result)
   try {
-    return parseIncluded(result.stdout)
+    return namingItsAccount(parseIncluded(result.stdout), result)
   }
   catch (error) {
     return { status: NO_ANSWER_STATUS, headers: {}, body: { message: `gh api ${endpoint}: ${error instanceof Error ? error.message : String(error)}` } }

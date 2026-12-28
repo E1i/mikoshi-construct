@@ -1,15 +1,13 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../core/db.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
+import type { IntakeWrites, OpenIntake } from './bus-intake.js'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
-import { declaredPart, LADDER_RUN } from '../core/events.js'
-import { defaultHandoffDir } from '../core/handoff-dir.js'
-import { prOf } from '../core/identifiers.js'
-import { cardIdOf, isFullSha } from '../ports/identifier-shapes.js'
+import { declaredPart, LADDER_RUN } from '../core/events/events.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
+import { defaultHandoffDir } from '../core/layout/handoff-dir.js'
+import { cardIdOf, isFullSha, prOf } from '../ports/identifier-shapes.js'
 
 export const PREFIX = '[bus:import] '
 export const RUNS_JOURNAL = '.construct/runs.jsonl'
@@ -49,16 +47,16 @@ export function legacyEventOf(line: string, lineNumber: number): BusEvent | null
   }
 }
 
-export function importJournal(db: DatabaseSync, journal: string): ImportCount {
+export function importJournal(intake: IntakeWrites, journal: string): ImportCount {
   const count: ImportCount = { imported: 0, present: 0, unreadable: [] }
-  inTransaction(db, () => {
+  intake.inTransaction(() => {
     journal.split('\n').forEach((line, index) => {
       if (line.trim() === '')
         return
       const event = legacyEventOf(line, index + 1)
       if (event === null)
         count.unreadable.push(index + 1)
-      else if (appendEvent(db, event))
+      else if (intake.append(event))
         count.imported += 1
       else
         count.present += 1
@@ -67,8 +65,8 @@ export function importJournal(db: DatabaseSync, journal: string): ImportCount {
   return count
 }
 
-export function importJournalFile(db: DatabaseSync, journal: string): ImportCount | null {
-  return existsSync(journal) ? importJournal(db, readFileSync(journal, 'utf8')) : null
+export function importJournalFile(intake: IntakeWrites, journal: string): ImportCount | null {
+  return existsSync(journal) ? importJournal(intake, readFileSync(journal, 'utf8')) : null
 }
 
 export function journalPath(): string {
@@ -92,16 +90,16 @@ export function runEventOf(line: string, lineNumber: number): BusEvent | null {
   }
 }
 
-export function importRuns(db: DatabaseSync, ledger: string): RunsImportCount {
+export function importRuns(intake: IntakeWrites, ledger: string): RunsImportCount {
   const count: RunsImportCount = { imported: 0, present: 0, unreadable: [] }
-  inTransaction(db, () => {
+  intake.inTransaction(() => {
     ledger.split('\n').forEach((line, index) => {
       if (line.trim() === '')
         return
       const event = runEventOf(line, index + 1)
       if (event === null)
         count.unreadable.push(index + 1)
-      else if (appendEvent(db, event))
+      else if (intake.append(event))
         count.imported += 1
       else
         count.present += 1
@@ -110,35 +108,32 @@ export function importRuns(db: DatabaseSync, ledger: string): RunsImportCount {
   return count
 }
 
-export function importRunsFile(db: DatabaseSync, ledger: string): RunsImportCount | null {
-  return existsSync(ledger) ? importRuns(db, readFileSync(ledger, 'utf8')) : null
+export function importRunsFile(intake: IntakeWrites, ledger: string): RunsImportCount | null {
+  return existsSync(ledger) ? importRuns(intake, readFileSync(ledger, 'utf8')) : null
 }
 
 function unreadableClause(unreadable: readonly number[]): string {
   return `unreadable ${unreadable.length}${unreadable.length === 0 ? '' : ` (lines ${unreadable.join(', ')})`}`
 }
 
-function main(): number {
+export function importLegacy(open: OpenIntake): number {
   const journal = journalPath()
   const busPath = defaultBusPath()
-  const db = openBus(busPath)
+  const intake = open(busPath)
   try {
-    const count = importJournalFile(db, journal)
+    const count = importJournalFile(intake, journal)
     if (count === null) {
       console.error(`${PREFIX}no journal at ${journal}`)
       return 1
     }
     console.log(`${PREFIX}${journal} → ${busPath}: imported ${count.imported}, already present ${count.present}, ${unreadableClause(count.unreadable)}`)
     const ledger = path.join(process.cwd(), RUNS_JOURNAL)
-    const runs = importRunsFile(db, ledger)
+    const runs = importRunsFile(intake, ledger)
     if (runs !== null)
       console.log(`${PREFIX}${ledger} → ${busPath}: imported ${runs.imported}, already present ${runs.present}, ${unreadableClause(runs.unreadable)}`)
     return 0
   }
   finally {
-    db.close()
+    intake.close()
   }
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = main()
