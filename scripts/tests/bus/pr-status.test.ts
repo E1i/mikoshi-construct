@@ -36,6 +36,7 @@ import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
@@ -60,7 +61,7 @@ const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...WINDOW_REQUEST_BUS }
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all), recordProcessBeat: recordProcessHeartbeatOn }
 const slicesOf = slicesOnFakeStore(Rejection)
 const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
 const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`

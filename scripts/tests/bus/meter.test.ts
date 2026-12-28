@@ -12,11 +12,12 @@ import { DEFAULT_RETRY_AFTER_S, GitHubFailed, Meter, RateLimited } from '../../p
 import { NetWatch } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { watchedOn } from './bound-netwatch.js'
 import { busOnFakeStore, mustWait, netWatchBusOnFakeStore, retryAfterSecondsIn } from './bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), recordProcessBeat: recordProcessHeartbeatOn }
 
 const roots: string[] = []
 

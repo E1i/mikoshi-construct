@@ -18,6 +18,7 @@ import { freshDenial } from '../../nodes/review/record-verdict.js'
 import { Meter } from '../../ports/meter.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { ciOf, requiredCheckOf } from '../../ports/snapshot.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
 import { recordDecision } from '../bus/decisions-on.js'
@@ -25,7 +26,7 @@ import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), recordProcessBeat: recordProcessHeartbeatOn }
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
