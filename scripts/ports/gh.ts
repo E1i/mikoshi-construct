@@ -288,4 +288,4 @@ export function mergeOfTheCard(pulls: readonly PullRequestState[], card: number,
   return ofTheCard.length === 1 ? ofTheCard[0]! : null
 }
 
-export { REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../src/commands/ci/state.js'
+export { REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../src/ci-state.js'

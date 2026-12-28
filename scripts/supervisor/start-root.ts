@@ -23,8 +23,9 @@ import { activeWindowShards } from '../policy/shards.js'
 import { processPrograms } from '../ports/child-process.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { installedPackage, printBg, psList } from './bg.js'
-import { busProjections, cardTransitions, decisionsOfTheBus, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
+import { busProjections, cardTransitions, decisionsOfTheBus, liveThenStoredMachineTable, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { BoardServerKeeper, bootTime, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE } from './start-process.js'
@@ -35,7 +36,7 @@ const ENTRY_FLAGS: readonly string[] = [MIKO_FLAG, HOLD_FLAG, MODE_FLAG, HOURS_F
 const { openBus, defaultBusPath, reviewProcess } = SUPERVISOR_BUS
 const OPENERS = supervisorOpenersOf({ ...SUPERVISOR_BUS, shadowProblems: db => shadowReading(db, busProjections(), REVIEW_READS).problems })
 const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(
-  { busPath: defaultBusPath, decisionsInForce: () => withOpened(openBus, defaultBusPath(), db => inForceDecisions(decisionReadsOf(db))), cards: cardTransitions },
+  { busPath: defaultBusPath, decisionsInForce: () => withOpened(openBus, defaultBusPath(), db => inForceDecisions(decisionReadsOf(db))), cards: cardTransitions, table: new OsProcessTable(), now: Date.now },
   reviewBgBusOf(OPENERS, reviewProcess, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS),
   reviewLaunch,
 )
@@ -85,7 +86,7 @@ async function main(): Promise<void> {
     return
   }
   const busDir = busDirOf(busDb)
-  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive, async () => startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, undefined, process.env))
+  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive, async () => startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, liveThenStoredMachineTable(), process.env))
   if (!command.hold) {
     printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
     return
@@ -95,7 +96,7 @@ async function main(): Promise<void> {
   }
   const say = (line: string): void => console.log(line)
   const repository = realpathSync(process.cwd())
-  await raiseByKeepAlive(busDir, start, { busDb, processes: psList(), wait, say }, bootTime, printBg, new BoardServerKeeper(() => spawnBoardServer(repository, process.env, KEPT_BOARD_VARIABLE, spawnChildProcess), wait, say))
+  await raiseByKeepAlive(busDir, start, { busDb, processes: psList(new OsProcessTable()), wait, say }, () => bootTime(Date.now), printBg, new BoardServerKeeper(() => spawnBoardServer(repository, process.env, KEPT_BOARD_VARIABLE, spawnChildProcess), wait, say))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))

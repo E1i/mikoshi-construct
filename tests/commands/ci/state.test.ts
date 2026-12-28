@@ -1,7 +1,7 @@
-import type { BoardCheck, CiCommandRun, EndpointReader } from '../../../src/commands/ci/state.js'
+import type { BoardCheck, CiCommandRun, EndpointReader } from '../../../src/ci-state.js'
 import { describe, expect, it } from 'vitest'
+import { ciOf, ciOfChecks, ciOfPullRequest, commitCi, failedJobLog, hasApprovedRun, rollupFault, rollupFields } from '../../../src/ci-state.js'
 import { readPrs } from '../../../src/commands/board/prs.js'
-import { ciOf, ciOfChecks, ciOfPullRequest, commitCi, failedJobLog, hasApprovedRun, rollupFault, rollupFields } from '../../../src/commands/ci/state.js'
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12'
 const EARLIER = '2026-11-07T10:00:00Z'

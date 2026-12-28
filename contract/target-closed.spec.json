@@ -71,7 +71,7 @@
     ["scripts/policy/shards.ts", "decisions", ""],
     ["scripts/policy/shard.ts", "decisions", ""],
     ["scripts/quality/lock.ts", "session", ""],
-    ["src/commands/ci/state.ts", "ports", "ownership only: a src/ file keeps its path"],
+    ["src/ci-state.ts", "ports", "ownership only: a src/ file keeps its path"],
     ["scripts/core/card-automaton.ts", "card", ""],
     ["scripts/core/card-hold.ts", "card", ""],
     ["src/card/closed.ts", "card", "ownership only: a shipped src/ file keeps its path"],

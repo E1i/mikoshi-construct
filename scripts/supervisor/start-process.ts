@@ -52,9 +52,9 @@ export function recordOn(open: OpenSupervisor, busDb: string): ModeParts['record
   }
 }
 
-export function bootTime(): Date | null {
+export function bootTime(now: () => number): Date | null {
   try {
-    return new Date(Date.now() - os.uptime() * 1000)
+    return new Date(now() - os.uptime() * 1000)
   }
   catch {
     return null
@@ -77,7 +77,7 @@ export function markOfThisBoot(text: string, booted: Date): boolean {
   return !Number.isNaN(written) && written >= booted.getTime() - BOOT_READ_SLACK_MS
 }
 
-export function restartRefusal(busDir: string, booted: BootTime = bootTime): BgResult | null {
+export function restartRefusal(busDir: string, booted: BootTime): BgResult | null {
   const mark = startedMarkOf(busDir)
   const text = readOrNull(mark)
   if (text === null)
@@ -261,7 +261,7 @@ export async function startAndHold(start: () => Promise<BgResult>, hold: HoldPar
   }
 }
 
-export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgResult>, hold: HoldParts, booted: BootTime = bootTime, print: (result: BgResult) => void = printBg, daemon: KeptDaemon = NO_DAEMON): Promise<void> {
+export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgResult>, hold: HoldParts, booted: BootTime, print: (result: BgResult) => void = printBg, daemon: KeptDaemon = NO_DAEMON): Promise<void> {
   const refusal = restartRefusal(busDir, booted)
   if (refusal !== null) {
     print(refusal)

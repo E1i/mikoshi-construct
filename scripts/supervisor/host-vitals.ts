@@ -84,7 +84,7 @@ export class VitalsSampler {
   private maxProcPerUid: number | null | typeof UNREAD = UNREAD
   private processes: ProcessCount | null = null
 
-  constructor(private readonly probe: VitalsProbe, private readonly now: () => number = Date.now, private readonly store: VitalsStore = () => {}) {}
+  constructor(private readonly probe: VitalsProbe, private readonly now: () => number, private readonly store: VitalsStore = () => {}) {}
 
   sample(): HostVitals {
     const at = this.now()
@@ -117,8 +117,8 @@ export class VitalsSampler {
   }
 }
 
-export function sampleVitals(probe: VitalsProbe): HostVitals {
-  return new VitalsSampler(probe).sample()
+export function sampleVitals(probe: VitalsProbe, now: () => number): HostVitals {
+  return new VitalsSampler(probe, now).sample()
 }
 
 export function crossedVitals(vitals: HostVitals): Vital[] {

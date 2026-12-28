@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_SESSION_ENDED, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { OsProcessTable } from '../../ports/process-table.js'
-import { busProcessTable } from '../../supervisor/run-process.js'
+import { tickTables } from '../../supervisor/machine-table.js'
 import { NO_PROGRESS_LINES, STALLED_ACTOR, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
@@ -62,7 +62,7 @@ describe('the bus tick and the silent sessions', () => {
 
 describe('the bus tick reads the card trees through the client the bus builds', () => {
   it('the table composeBusTick hands to StalledSessions lists the client cwds instead of reporting them unreadable', () => {
-    expect(busProcessTable(claudeClient).clientCwds()).toMatchObject({ kind: 'listed' })
+    expect(tickTables(claudeClient).table.clientCwds()).toMatchObject({ kind: 'listed' })
   })
 
   it('a table built with no client names no process, which is why the bus never builds one for the undriven sweep', () => {

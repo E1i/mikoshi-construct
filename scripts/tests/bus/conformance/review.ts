@@ -29,6 +29,7 @@ import { ReviewFailed } from '../../../nodes/review/reviewer.js'
 import { roleStampOf } from '../../../policy/role-contract.js'
 import { SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { cardIdOfDescription, prBodySha } from '../../../ports/identifier-shapes.js'
+import { InMemoryProcessTable } from '../../../ports/process-table.js'
 import { factoryText } from '../../../ports/repository-text.js'
 import { requiredCheckOf } from '../../../ports/snapshot.js'
 import { busProjections, openComposedBus, REVIEW_BUS, reviewLaunch, SESSION_BUS } from '../../../supervisor/composition.js'
@@ -42,6 +43,8 @@ import { FakeGitHub } from '../github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, liveBench, projectionsOnTheFake } from '../merge-bench.js'
 import { candidatesOnTheFake } from '../merge-detection.js'
 import { ACTOR, ADMISSION_AND_TASK, answerOf, at, BODY, CARD, CARDS, event, HEAD, NOW, onPr, onTheFixedTime, OTHER_HEAD, portAt, scratchHome, SILENT_MS, StaleLease, storedEvents } from './shared.js'
+
+const NO_PROCESSES = new InMemoryProcessTable({ rows: [] })
 
 export function reviewBusOnTheFake(): ReturnType<typeof fakeModule.reviewBusOnFakeStore> {
   return fakeModule.reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
@@ -352,13 +355,13 @@ export function reviewCases(): void {
         const env = { [BUS_DB_VARIABLE]: file }
         const running = [{ pid: 4401, args: `node ${launch.markers[0]}`, bus: file }]
         const starts = [
-          start(launch, busDirOf(file), env, () => running),
-          start({ ...launch, preflight: () => problemsOf(absent) }, busDirOf(file), env, () => []),
+          start(launch, busDirOf(file), env, () => running, NO_PROCESSES, Date.now),
+          start({ ...launch, preflight: () => problemsOf(absent) }, busDirOf(file), env, () => [], NO_PROCESSES, Date.now),
         ]
         return JSON.parse(JSON.stringify({ problems, starts }).replaceAll(root, 'ROOT')) as unknown
       }
       const real = refusedBy(startReviewWorker, busShadowProblems)
-      expect(refusedBy((...asked) => startReviewWorkerOn(fakeBus, ...asked), file => busShadowProblemsOn(fakeBus.openSupervisor, file))).toEqual(real)
+      expect(refusedBy((asked, busDir, env, processes, table, now) => startReviewWorkerOn(fakeBus, asked, busDir, env, processes, { table, now }), file => busShadowProblemsOn(fakeBus.openSupervisor, file))).toEqual(real)
       expect(real).toMatchObject({ problems: [[expect.stringContaining('there is no bus.db')], [expect.any(String)]], starts: [{ exitCode: 1 }, { exitCode: 1 }] })
     })
   })

@@ -25,7 +25,7 @@ const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const RUN_BUS = runLockBusOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal, sessionBeatsAt })
 const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
 
-function holdRunLock(busPath: string, processes: ProcessList, self?: number, nowMs?: number): BgResult {
+function holdRunLock(busPath: string, processes: ProcessList, self: number = process.pid, nowMs: number = Date.now()): BgResult {
   return holdRunLockOn(RUN_BUS, busPath, processes, self, nowMs)
 }
 

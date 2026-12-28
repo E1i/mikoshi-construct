@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from 'node:util'
 
 export const PRS_COMMAND = 'gh pr list --state all --limit 100 --json number,title,state,createdAt,closedAt,mergedAt,statusCheckRollup'
 export const REQUIRED_CHECK = 'required'
+export const ABANDONED_TITLE = 'CI abandoned'
 export const SECRET_SCAN_CHECK = 'Secret scan'
 
 export type CiReading = 'pending' | 'green' | 'red'

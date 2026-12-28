@@ -59,7 +59,7 @@ function unhandedBus(): { busDir: string, db: DatabaseSync } {
 }
 
 function recordedStart(launch: DetachedLaunch, _busDir: string, env: NodeJS.ProcessEnv): BgResult {
-  const recorded = recordSpawned(SPAWN_RECORDS, env, launch.script, handedIdentity(env), STARTED_PID, startedTable)
+  const recorded = recordSpawned(SPAWN_RECORDS, env, launch.script, handedIdentity(env), STARTED_PID, startedTable, Date.now)
   return recorded ? { stdout: [String(STARTED_PID)], stderr: [], exitCode: 0 } : { stdout: [], stderr: [`${launch.script} not recorded`], exitCode: 1 }
 }
 
@@ -106,7 +106,7 @@ describe('k1a: the supervisor hands the generation to what it starts itself', ()
   it('bus:bg starts with a real generation', async () => {
     expect(await relaunchTakesItsStart(), 'a build whose startBus takes no start would spawn real bus processes here').toBe(true)
     const { busDir, db } = unhandedBus()
-    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], undefined, recordedStart, undefined, process.env)
+    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], undefined, recordedStart, startedTable, process.env)
     expect(result.exitCode, [...result.stdout, ...result.stderr].join('\n')).toBe(0)
     expect(supervisorRecords(db)).toEqual([expect.objectContaining({ pid: STARTED_PID, generation: gitCode(process.cwd()).head() })])
     expect(eventsOf(db, WORKER_STARTED).map(record => record.generation)).not.toContain(UNHANDED)
@@ -123,7 +123,7 @@ describe('the generation of a factory installed as a package is the package vers
 
   it('bus:bg hands the package version to every process it starts, not the HEAD of the repository it runs in', async () => {
     const { busDir, db } = unhandedBus()
-    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], packageGeneration(installedRoot({ version: PACKAGE_VERSION })), recordedStart, undefined, process.env)
+    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], packageGeneration(installedRoot({ version: PACKAGE_VERSION })), recordedStart, startedTable, process.env)
     expect(result.exitCode, [...result.stdout, ...result.stderr].join('\n')).toBe(0)
     expect(new Set(eventsOf(db, WORKER_STARTED).map(record => record.generation))).toEqual(new Set([PACKAGE_VERSION]))
   })

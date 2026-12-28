@@ -9,6 +9,7 @@ import process from 'node:process'
 import { setStepStatuses } from '../../core/pr-status.js'
 import { eventsWakerOf, reducerRecordsOf } from '../../core/repositories/bus-run-repository.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { tickTables } from '../../supervisor/machine-table.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
 import { BusTickOn, composeBusTickOn, composeReducerPassOn } from '../../supervisor/run-process.js'
 
@@ -34,7 +35,7 @@ export function composeBusTickOver(bus: RunBusOnFakeStore, db: DatabaseSync, bus
     netWatch: bus.netWatchOf(db, gitHub, clock, RUN_SCRIPT),
     deriveQueues: ts => bus.deriveQueues(db, ts),
     setStatuses: () => setStepStatuses(bus.statusBus, db, post, clock),
-    client: bus.client(),
+    ...tickTables(bus.client()),
     stalledRounds: bus.stalledRounds(db),
     deadEnds: bus.deadEndParts(db),
     spools: () => [],

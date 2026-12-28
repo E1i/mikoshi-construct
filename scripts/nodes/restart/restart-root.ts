@@ -13,9 +13,10 @@ import { machineProcesses } from '../../core/machine-sessions.js'
 import { chainRepositoryOf } from '../../core/repositories/chain-repository.js'
 import { roleRepositoryOf } from '../../core/roles.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { StoredProcessTable } from '../../ports/process-table.js'
+import { OsProcessTable, StoredProcessTable } from '../../ports/process-table.js'
 import { cardTransitions, nodeLiveness, pullRequests, RESTART_BUS, workerIdentity } from '../../supervisor/composition.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
+import { ownIdentity } from '../../supervisor/recorded-worker.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { snapshotProcesses } from './chain-process.js'
@@ -75,7 +76,7 @@ export class RestartWorker {
     const { clock, roles, tasks } = this.parts
     const ts = clock().toISOString()
     if (!this.startRecorded) {
-      tasks.recordStart(ts, workerIdentity(this.actor, this.parts.self ?? ownStart(), process.env))
+      tasks.recordStart(ts, workerIdentity(this.actor, this.parts.self ?? ownStart(Date.now), process.env, () => ownIdentity(new OsProcessTable())))
       this.startRecorded = true
     }
     tasks.expireLeases(ts)
@@ -141,6 +142,6 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  stampLogOutput(process.env)
+  stampLogOutput(process.env, () => new Date())
   process.exitCode = await main()
 }

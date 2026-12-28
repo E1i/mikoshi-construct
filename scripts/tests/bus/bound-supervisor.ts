@@ -10,6 +10,7 @@ import type { SupervisorProcessBusOnFakeStore } from './fake/supervisor.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { supervisorOpenersOf, supervisorRepositoryOf, withOpened } from '../../core/repositories/supervisor-repository.js'
 import { workerRepositoryOf, workersAt } from '../../core/repositories/worker-repository.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import * as lease from '../../supervisor/executor-lease.js'
 import * as handover from '../../supervisor/generation-handover.js'
 import * as heartbeat from '../../supervisor/heartbeat.js'
@@ -92,7 +93,7 @@ export function identifiedProcesses(bus: WorkerPart, table: Parameters<typeof re
   return recorded.identifiedProcesses(workersOn(bus, db), table, adoption)
 }
 
-export function signalLog(bus: WorkerPart & BeatPart, db: DatabaseSync, why: string, clock?: () => Date): signals.SignalSent {
+export function signalLog(bus: WorkerPart & BeatPart, db: DatabaseSync, why: string, clock: () => Date): signals.SignalSent {
   return signals.signalLog(workersOn(bus, db), beatsOn(bus, db), why, clock)
 }
 
@@ -144,6 +145,8 @@ function processBusOn({ supervisor, ...parts }: SupervisorProcessBusOnFakeStore)
     ...parts,
     ...supervisorOpenersOf(supervisor as unknown as SupervisorBusParts),
     busPath: defaultBusPath,
+    table: new OsProcessTable(),
+    now: Date.now,
     decisionsInForce: () => withOpened(openBus, defaultBusPath(), inForceDecisions),
   }
 }

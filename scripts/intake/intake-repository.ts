@@ -1,19 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { AdmissionField, AdmittedText, HeldCards, IntakeBusFile, IntakeRepository, IntakeSlice, IntakeWritePort } from '../../intake/bus-intake.js'
-import type { BusContract, BusOpenOwnerWait, BusWaitLift } from '../bus-contract.js'
-import type { EventType, PayloadKey } from '../events.js'
+import type { BusContract, BusOpenOwnerWait, BusWaitLift } from '../core/bus-contract.js'
+import type { EventType, PayloadKey } from '../core/events.js'
+import type { AdmissionField, AdmittedText, HeldCards, IntakeBusFile, IntakeRepository, IntakeSlice, IntakeWritePort } from './bus-intake.js'
 import { existsSync } from 'node:fs'
-import { textSha } from '../../../src/card/text-sha.js'
-import { intakeWritesOf } from '../../intake/bus-intake.js'
-import { archivePathOf } from '../bus-path.js'
-import { admittedBodyText, appendCardEvent, laid } from '../card-bodies.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_OPENED, WITNESS_RECORDED } from '../events.js'
+import { textSha } from '../../src/card/text-sha.js'
+import { archivePathOf } from '../core/bus-path.js'
+import { admittedBodyText, appendCardEvent, archivedCardStates, fileOfTheBus, laid } from '../core/card-bodies.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_OPENED, WITNESS_RECORDED } from '../core/events.js'
+import { intakeWritesOf } from './bus-intake.js'
 
-export type { IntakeBusFile, IntakeRepository, IntakeWrites, OpenedIntake, OpenIntake } from '../../intake/bus-intake.js'
-export { intakeOpenedBy, intakeWritesOf } from '../../intake/bus-intake.js'
+export type { IntakeBusFile, IntakeRepository, IntakeWrites, OpenedIntake, OpenIntake } from './bus-intake.js'
+export { intakeOpenedBy, intakeWritesOf } from './bus-intake.js'
 
-const ARCHIVED_CARD_STATES = 'SELECT card_id, state FROM archived_cards'
-const FILE_OF_THE_BUS = `SELECT file FROM pragma_database_list WHERE name = 'main'`
+type BusConnection = Parameters<BusContract['appendEvent']>[0]
+
 const ADMISSION_FIELDS = ['card', 'bodySha', 'confirmation', 'source', 'corrections'] as const satisfies readonly AdmissionField[]
 
 export interface IntakeSlices {
@@ -21,14 +20,14 @@ export interface IntakeSlices {
   slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[], take?: 'all' | 'last') => IntakeSlice<K>[]
 }
 
-export interface IntakePort extends BusContract, IntakeWritePort<DatabaseSync> {
-  slicesOf: (db: DatabaseSync) => IntakeSlices
-  cardsOf: (db: DatabaseSync) => HeldCards
-  cardIdsInEvents: (db: DatabaseSync) => readonly number[]
+export interface IntakePort extends BusContract, IntakeWritePort<BusConnection> {
+  slicesOf: (db: BusConnection) => IntakeSlices
+  cardsOf: (db: BusConnection) => HeldCards
+  cardIdsInEvents: (db: BusConnection) => readonly number[]
   ownerWaits: { openOwnerWait: BusOpenOwnerWait, ownerAnswerLift: BusWaitLift }
 }
 
-function latestTexts(bus: BusContract, db: DatabaseSync): AdmittedText[] {
+function latestTexts(bus: BusContract, db: BusConnection): AdmittedText[] {
   const latest = new Map(bus.events(db, { types: [CARD_ADMITTED] }).flatMap(({ card_id: id, data }) => {
     const { card, text } = data ?? {}
     return id !== null && typeof card === 'string' && typeof text === 'string' && data?.textSha === textSha(text) ? [[id, { id, card, text }]] : []
@@ -36,15 +35,14 @@ function latestTexts(bus: BusContract, db: DatabaseSync): AdmittedText[] {
   return [...latest.values()]
 }
 
-function withTheArchive<T>(bus: BusContract, db: DatabaseSync, none: T, read: (archive: DatabaseSync, states: ReadonlyMap<number, string>) => T): T {
-  const { file: busFile } = db.prepare(FILE_OF_THE_BUS).get() as { file: string }
+function withTheArchive<T>(bus: BusContract, db: BusConnection, none: T, read: (archive: BusConnection, states: ReadonlyMap<number, string>) => T): T {
+  const busFile = fileOfTheBus(db)
   const file = archivePathOf(busFile)
   if (busFile === '' || !existsSync(file))
     return none
   const archive = bus.openReadOnly(file)
   try {
-    const states = new Map((archive.prepare(ARCHIVED_CARD_STATES).all() as { card_id: number, state: string }[]).map(row => [Number(row.card_id), row.state]))
-    return read(archive, states)
+    return read(archive, archivedCardStates(archive))
   }
   finally {
     archive.close()
@@ -58,7 +56,7 @@ function plannedRelease(slices: IntakeSlices, cardId: number): unknown {
   return planned !== undefined && planned.id > (unplanned?.id ?? 0) ? planned.fields.release ?? null : null
 }
 
-export function intakeRepositoryOf(db: DatabaseSync, port: IntakePort): IntakeRepository {
+export function intakeRepositoryOf(db: BusConnection, port: IntakePort): IntakeRepository {
   const slices = (): IntakeSlices => port.slicesOf(db)
   return {
     ...intakeWritesOf(db, port),

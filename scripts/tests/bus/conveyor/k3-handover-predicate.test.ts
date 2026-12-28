@@ -43,11 +43,13 @@ import { openBus } from '${ROOT}/scripts/core/db.ts'
 import { assertHeld, completeTask, StaleLease } from '${ROOT}/scripts/core/lease.ts'
 import { busWriteAt, ChildLog, Node } from '${ROOT}/scripts/core/node.ts'
 import { nodeRepositoryOf } from '${ROOT}/scripts/core/repositories/node-repository.ts'
+import { OsProcessTable } from '${ROOT}/scripts/ports/process-table.ts'
 import { cardTransitions } from '${ROOT}/scripts/supervisor/composition.ts'
 import { ownIdentity, tableIdentity } from '${ROOT}/scripts/supervisor/recorded-worker.ts'
 import { all as pullRequests } from '${ROOT}/scripts/core/pr-readings.ts'
 
 const config = JSON.parse(process.env.K3_WORKER)
+const table = new OsProcessTable()
 
 function fencedOr(lease, write) {
   try {
@@ -78,7 +80,7 @@ class StandInNode extends Node {
     const session = config.sessions[card]
     if (session === undefined)
       return this.completed(lease, 0)
-    const log = new ChildLog(busWriteAt(config.bus), tableIdentity(), () => new Date(), process.env)
+    const log = new ChildLog(busWriteAt(config.bus), tableIdentity(table),() => new Date(), process.env)
     const code = await log.around({ actor: this.actor, taskKey: lease.taskKey, kind: config.kind, tree: session.tree }, started => new Promise((resolve) => {
       const child = spawn(session.command[0], session.command.slice(1), { stdio: 'ignore' })
       const signalled = started(child.pid)
@@ -110,14 +112,14 @@ class StandInNode extends Node {
   }
 }
 
-const own = ownIdentity()
+const own = ownIdentity(table)
 const supply = {
   cadence: { checkMs: 50, tickMs: 50 },
   recordProcessHeartbeat: () => {},
   slotsOf: () => 2,
   ownStart: () => ({ pid: process.pid, started: own === null ? new Date().toISOString() : new Date(Date.parse(own.lstart)).toISOString() }),
-  ownIdentity: () => ownIdentity(),
-  identityOf: tableIdentity(),
+  ownIdentity: () => ownIdentity(table),
+  identityOf: tableIdentity(table),
   refuses: () => null,
   pullRequests,
 }

@@ -16,6 +16,7 @@
     "scripts/supervisor/reducer-thread-root.ts",
     "scripts/supervisor/launchd/install-root.ts",
     "scripts/supervisor/environment-root.ts",
+    "scripts/supervisor/machine-table.ts",
     "scripts/supervisor/netwatch-root.ts",
     "scripts/supervisor/heartbeat-root.ts",
     "scripts/supervisor/reduce-root.ts",

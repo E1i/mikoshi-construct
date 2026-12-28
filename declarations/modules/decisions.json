@@ -22,6 +22,7 @@
     "scripts/core/rule-reads.ts",
     "scripts/owner/answer-process.ts",
     "scripts/owner/channel.ts",
+    "scripts/owner/drop-door.ts",
     "scripts/owner/inbox.ts",
     "scripts/owner/say.ts",
     "scripts/owner/shell-bus.ts",

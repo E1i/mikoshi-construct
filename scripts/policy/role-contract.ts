@@ -119,7 +119,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
       CARD_DECISIONS,
       TREE_PR,
       WITNESSES,
-      'src/commands/ci/state.ts',
+      'src/ci-state.ts',
     ],
   },
   review: {

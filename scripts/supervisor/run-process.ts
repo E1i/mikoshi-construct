@@ -3,22 +3,20 @@ import type { StepStatus } from '../core/pr-status.js'
 import type { BoardThreadDown, BusRunRepository, EventsWaker, ReducerRecords } from '../core/repositories/bus-run-repository.js'
 import type { StalledRounds } from '../core/repositories/round-repository.js'
 import type { OpenSessionBeats } from '../core/repositories/session-beat-repository.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, ProcessList } from './bg.js'
 import type { LockedBus, StartedReducerLoop } from './reducer-loop.js'
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { WINDOW_REQUEST } from '../core/events.js'
 import { statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
-import { OsProcessTable } from '../ports/process-table.js'
 import { BUS_RUN_MARKERS, instancesOf, RUN_SCRIPT } from './bg.js'
 import { DeadEnds } from './dead-ends.js'
 import { processBeatsOn, sessionLifeIn } from './recorded-worker.js'
 import { eventsNotifier, REDUCER_PREFIX, ReducerLoop, ReducerPass } from './reducer-loop.js'
-import { StalledSessions } from './stalled-sessions.js'
+import { snapshotSessionPorts, StalledSessions } from './stalled-sessions.js'
 
 export type { BoardThreadDown, CardStanding } from '../core/repositories/bus-run-repository.js'
 
@@ -68,7 +66,8 @@ export interface TickParts {
   netWatch: NetWatchReading
   deriveQueues: (ts: string) => BusDerived
   setStatuses: () => readonly StepStatus[]
-  client: Pick<ClientAdapter, 'processes'>
+  table: ProcessTable
+  sampledTable: ProcessTable
   stalledRounds: StalledRounds
   deadEnds: ConstructorParameters<typeof DeadEnds>[1]
   spools: () => string[]
@@ -157,7 +156,7 @@ function removeStaleLock(lock: string, staleHolder: number | null, self: number)
   }
 }
 
-export function holdRunLockOn(bus: Pick<RunBus, 'dirOf' | 'openBeats' | 'answersSignal' | 'ownerWait'>, busPath: string, processes: ProcessList, self: number = process.pid, nowMs: number = Date.now()): BgResult {
+export function holdRunLockOn(bus: Pick<RunBus, 'dirOf' | 'openBeats' | 'answersSignal' | 'ownerWait'>, busPath: string, processes: ProcessList, self: number, nowMs: number): BgResult {
   const busDir = bus.dirOf(busPath)
   const lock = path.join(busDir, RUN_LOCK)
   mkdirSync(busDir, { recursive: true })
@@ -279,10 +278,6 @@ export function reducerLoopOn(bus: Pick<RunBus, 'supervisor'>, pass: ReducerPass
 
 export type ReducerPlacement = 'inline' | 'own-thread'
 
-export function busProcessTable(client: Pick<ClientAdapter, 'processes'>): OsProcessTable {
-  return new OsProcessTable(client.processes)
-}
-
 export function composeBusTickOn(parts: TickParts, busPath: string, clock: () => Date): ComposedTickOn {
   const statuses = (): void => {
     if (statusesSwitchedOff(busPath))
@@ -295,8 +290,7 @@ export function composeBusTickOn(parts: TickParts, busPath: string, clock: () =>
       console.log(statusFailureLine(error))
     }
   }
-  const table = busProcessTable(parts.client)
-  const silent = new StalledSessions(clock, { rounds: parts.stalledRounds, lifeOf: sessionLifeIn(table), prefix: PREFIX, trees: table })
+  const silent = new StalledSessions(clock, { rounds: parts.stalledRounds, lifeOf: sessionLifeIn(parts.table), prefix: PREFIX, trees: parts.table, ...snapshotSessionPorts(parts.sampledTable) })
   const stalled = (): void => {
     for (const line of silent.step())
       console.log(line)
@@ -373,18 +367,18 @@ class KeptBoardThread {
   }
 }
 
-export function keepBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn, down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): StartedBoardTimer {
+export function keepBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, busPath: string, periodMs: number, spawn: BoardTimerSpawn | undefined, down: (down: BoardThreadDown) => void, now: () => number): StartedBoardTimer {
   const kept = new KeptBoardThread(bus.boardTimer, bus.boardThread, busPath, periodMs, spawn, down, now)
   const first = kept.start()
   return { file: first.file, dataFile: first.dataFile, stop: async () => kept.stop() }
 }
 
-export function boardThreadDownRecorderOn(records: Pick<BusRunRepository, 'recordBoardThreadDown'>): (down: BoardThreadDown) => void {
-  return down => records.recordBoardThreadDown(new Date().toISOString(), down)
+export function boardThreadDownRecorderOn(records: Pick<BusRunRepository, 'recordBoardThreadDown'>, now: () => number): (down: BoardThreadDown) => void {
+  return down => records.recordBoardThreadDown(new Date(now()).toISOString(), down)
 }
 
-export function startBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, records: Pick<BusRunRepository, 'recordBoardThreadDown'>, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn): StartedBoardTimer {
-  return keepBoardThreadOn(bus, busPath, periodMs, spawn, boardThreadDownRecorderOn(records))
+export function startBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, records: Pick<BusRunRepository, 'recordBoardThreadDown'>, busPath: string, periodMs: number, spawn: BoardTimerSpawn | undefined, now: () => number): StartedBoardTimer {
+  return keepBoardThreadOn(bus, busPath, periodMs, spawn, boardThreadDownRecorderOn(records, now), now)
 }
 
 export function tickWhileReducingOn(bus: Parameters<typeof tickOrLockedOn>[0], busTick: Parameters<typeof tickOrLockedOn>[1], reducer: Pick<StartedReducerLoop, 'failure'>): string[] {

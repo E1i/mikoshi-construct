@@ -19,7 +19,7 @@ import { ghostProtocolWord, sayCommand, START_BIN } from '../scripts/core/owner-
 import { Rejection } from '../scripts/core/stored-event.js'
 import { sayToOwnerChannel, USED_WORD } from '../scripts/owner/channel.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../scripts/ports/bus-process-flags.js'
-import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
+import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, detachedStart, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
 import { AGENT_LOG, chooseAccount, factoryBusOf, HOLD_FLAG, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, RAISED_WITHIN_S, startedMarkOf } from '../scripts/supervisor/launchd/install-process.js'
 import { HOLD_CHECK_MS, holdWhileSupervised, MIKO_FLAG, runMode, runStart, startAndHold, startCommandOf, USAGE } from '../scripts/supervisor/start-process.js'
 import { startUnderAgentEnv } from '../scripts/supervisor/supervisor-process.js'
@@ -407,7 +407,7 @@ describe('the exit code of the start command', () => {
   it('a start that started nothing for its own bus exits non-zero', async () => {
     const parts = keepAliveParts(tempRoot('factory-home-'), recordingLaunchctl().run, 'linux')
     const unreadBusRun = () => [{ pid: 4242, args: `node /x/${OUT_DIR}/scripts/supervisor/run.js` }]
-    const startOverOwnBus = async () => runBusBg(parts.busDir, [BUS_RUN_LAUNCH], { [BUS_DB_VARIABLE]: parts.busDb }, unreadBusRun)
+    const startOverOwnBus = async () => runBusBg(parts.busDir, [BUS_RUN_LAUNCH], { [BUS_DB_VARIABLE]: parts.busDb }, unreadBusRun, detachedStart({ now: Date.now }))
 
     const result = await runStart(tempRoot('factory-user-'), REPOSITORY, parts, startOverOwnBus)
 
@@ -425,14 +425,14 @@ describe('the exit code of the start command', () => {
     mkdirSync(parts.busDir, { recursive: true })
     writeFileSync(path.join(parts.busDir, BUS_RUN_LAUNCH.startLock), `${otherStart}\n`)
 
-    const second = await runStart(tempRoot('factory-user-'), REPOSITORY, parts, async () => runBusBg(parts.busDir, [BUS_RUN_LAUNCH, SUPERVISOR_LAUNCH], env, servedBus))
+    const second = await runStart(tempRoot('factory-user-'), REPOSITORY, parts, async () => runBusBg(parts.busDir, [BUS_RUN_LAUNCH, SUPERVISOR_LAUNCH], env, servedBus, detachedStart({ now: Date.now })))
 
     expect(second.exitCode, second.stderr.join('\n')).toBe(0)
     expect(second.stdout.join('\n')).toContain(`pid ${otherStart}`)
     expect(second.stdout.join('\n')).toContain(`pid ${supervisor.pid}`)
 
     const unserved = () => [{ pid: process.pid, args: startArgs }, { pid: otherStart, args: startArgs }]
-    const startingOnly = await runStart(tempRoot('factory-user-'), REPOSITORY, parts, async () => runBusBg(parts.busDir, [BUS_RUN_LAUNCH], env, unserved))
+    const startingOnly = await runStart(tempRoot('factory-user-'), REPOSITORY, parts, async () => runBusBg(parts.busDir, [BUS_RUN_LAUNCH], env, unserved, detachedStart({ now: Date.now })))
     expect(startingOnly.exitCode, startingOnly.stderr.join('\n')).toBe(0)
   })
 })
