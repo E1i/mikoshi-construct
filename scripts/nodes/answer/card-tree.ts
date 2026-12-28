@@ -37,12 +37,12 @@ function headRefOf(pull: unknown, pr: number): string {
   return ref
 }
 
-export function gitCardTrees(repo: string, home: string, install: (cwd: string) => void, gitHub: GitHub = ghApi(repo), treeOf?: (cardId: string) => string): CardTreeTools {
+export function gitCardTrees(repo: string, home: string, install: (cwd: string) => void, now: () => number, gitHub: GitHub = ghApi(repo), treeOf?: (cardId: string) => string): CardTreeTools {
   return {
     home,
     treeOf,
     exists: existsSync,
-    branchOf: pr => headRefOf(new Meter(gitHub, Date.now).get(`repos/{owner}/{repo}/pulls/${pr}`), pr),
+    branchOf: pr => headRefOf(new Meter(gitHub, now).get(`repos/{owner}/{repo}/pulls/${pr}`), pr),
     recreate: (worktree, branch) => {
       git(repo, ['worktree', 'prune'])
       git(repo, ['fetch', '-q', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
@@ -88,8 +88,8 @@ function bringToHead(worktree: string, branch: string, head: string): void {
   }
 }
 
-export function realCardTrees(cardTree: CardTreeOfTheBus, env: NodeJS.ProcessEnv): CardTreeTools {
-  return gitCardTrees(process.cwd(), worktreeHome(env), cwd => pnpmInstall(cwd, INSTALL_ARGS), ghApi(process.cwd()), id => cardTree(env, defaultBusPath(), id))
+export function realCardTrees(cardTree: CardTreeOfTheBus, env: NodeJS.ProcessEnv, now: () => number): CardTreeTools {
+  return gitCardTrees(process.cwd(), worktreeHome(env), cwd => pnpmInstall(cwd, INSTALL_ARGS), now, ghApi(process.cwd()), id => cardTree(env, defaultBusPath(), id))
 }
 
 const BRANCH_SEPARATORS = /[^\w.-]+/g

@@ -103,7 +103,7 @@ export class AnswerNode extends Node<AnswerStep> {
     this.answerParts = answerParts
     this.answers = answerRoundsOf(db, { cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus }, decisionsShardAt: (on, now) => activeDecisionsShard(rulesOf(on), now) })
     this.bindings = answerBindingsOf(db, this.suppliedCards, answerParts)
-    this.executor = new AnswerExecutor({ ...answerParts, answers: this.answers, trees: answerParts.trees ?? realCardTrees(ANSWER_BUS.cardTree, process.env) })
+    this.executor = new AnswerExecutor({ ...answerParts, answers: this.answers, trees: answerParts.trees ?? realCardTrees(ANSWER_BUS.cardTree, process.env, Date.now) })
     this.declare(ANSWER_NODE, answerScopeOf)
   }
 

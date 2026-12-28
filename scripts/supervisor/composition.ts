@@ -383,7 +383,7 @@ export function cardAllowances(db: BusConnection): (cardId: number) => string[] 
   return cardId => cardAllowancesIn(new BusDecisions(decisionsOfTheBus(db)), cardId)
 }
 
-export function derivedHolds(db: BusConnection, env: NodeJS.ProcessEnv, readTree: (db: BusConnection, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree, env))): DerivedHolds {
+export function derivedHolds(db: BusConnection, env: NodeJS.ProcessEnv, now: () => number, readTree: (db: BusConnection, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree, env, now))): DerivedHolds {
   return derivedHoldsUnder(cardAllowances(db), cardId => readTree(db, cardId))
 }
 

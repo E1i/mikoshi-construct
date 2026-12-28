@@ -43,7 +43,7 @@ export function answerRoundsOnTheFake(db: DatabaseSync, cards: HoldingCardTransi
 }
 
 export class AnswerExecutorOnTheFake extends AnswerExecutor {
-  constructor({ db, cards, trees = realCardTrees(cards.bus.cardTree, process.env), ...parts }: ExecutorPartsOnTheBus) {
+  constructor({ db, cards, trees = realCardTrees(cards.bus.cardTree, process.env, Date.now), ...parts }: ExecutorPartsOnTheBus) {
     super({ ...parts, trees, answers: answerRoundsOnTheFake(db, cards) })
   }
 }

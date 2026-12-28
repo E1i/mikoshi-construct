@@ -425,7 +425,7 @@ describe('the close that frees and the start that takes are one lifecycle', () =
     const tree = path.join(home, String(SECOND))
     const installs: string[] = []
 
-    gitCardTrees(repo, home, cwd => installs.push(cwd), () => ({ status: 200, body: {} }) as never).recreate(tree, 'feat/answered')
+    gitCardTrees(repo, home, cwd => installs.push(cwd), Date.now, () => ({ status: 200, body: {} }) as never).recreate(tree, 'feat/answered')
 
     expect(freeNames()).toEqual([])
     expect(git(tree, ['branch', '--show-current']).trim()).toBe('feat/answered')
