@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events/events.js'
 import { FENCED_SESSION, fencedSessionEnd } from '../../nodes/launch/fenced-session.js'
 import { BusFake } from './bus-fake.js'
 

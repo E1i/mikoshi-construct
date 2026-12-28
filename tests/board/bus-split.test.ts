@@ -4,7 +4,7 @@ import type { BusDb, EventRow, EventsQuery, TaskRow } from '../../src/commands/b
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_VERIFIED, CARD_WAITING, LANE_ASSIGNED, LANE_HELD, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../scripts/core/events.js'
+import { CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_VERIFIED, CARD_WAITING, LANE_ASSIGNED, LANE_HELD, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../scripts/core/events/events.js'
 import { cardsOf, laneAfterFacts, laneHeadFacts, latestCardEvents, openLineCards, sliceParentOf, slotsOf } from '../../src/commands/board/bus-lanes.js'
 import { activeWindowShard, lastWindowBeat, SESSION_SHOWN_MINUTES, sessionServices, SUBAGENT_SHOWN_HOURS, windowTiles } from '../../src/commands/board/bus-sessions.js'
 import { SLOT_WAIT } from '../../src/ui/limit-lore.js'

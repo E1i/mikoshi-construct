@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/layout/built-entry.js'
 import { onTheHarnessRoute, packageScripts, reachedByHarness } from './package-scripts.js'
 
 const MANIFEST = path.resolve(import.meta.dirname, '../package.json')

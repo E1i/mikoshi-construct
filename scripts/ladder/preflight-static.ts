@@ -1,6 +1,6 @@
 import type { Witness } from '../ports/witnesses.js'
-import { FACTORY_FORMER_FOLDERS, inScopes, scopeOf } from '../core/factory-paths.js'
-import { GENERATORS } from '../core/generated-files.js'
+import { FACTORY_FORMER_FOLDERS, inScopes, scopeOf } from '../core/layout/factory-paths.js'
+import { GENERATORS } from '../core/layout/generated-files.js'
 import { GHOSTS_FILES, readGhostsFiles } from '../policy/shredder/reader.js'
 
 export type ShowAt = (file: string) => string | null

@@ -1,4 +1,4 @@
-import type { ModuleDeclaration } from '../../core/declarations.js'
+import type { ModuleDeclaration } from '../../core/layout/declarations.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { heldBy, moduleGraphOf, moduleOwnsOf } from '../../contract/factory/modules.js'
 import { partIndex } from '../../contract/module-graph/boundary.js'
 import { faultLine, ownerOf, ownershipFaults } from '../../contract/module-graph/ownership.js'
-import { readDeclarations } from '../../core/declarations.js'
+import { readDeclarations } from '../../core/layout/declarations.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const DECLARED = readDeclarations(REPO_ROOT).modules

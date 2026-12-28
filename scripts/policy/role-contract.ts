@@ -1,9 +1,9 @@
-import type { QuestionKind } from '../core/question.js'
+import type { QuestionKind } from '../core/ports/question.js'
 import type { Role, RoleStamp, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
 import { createHash } from 'node:crypto'
-import { messageOf } from '../core/errors.js'
-import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
-import { QUESTION_KINDS } from '../core/question.js'
+import { messageOf } from '../core/layout/errors.js'
+import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
+import { QUESTION_KINDS } from '../core/ports/question.js'
 
 const ROLE_CONTRACT = 1
 
@@ -76,10 +76,10 @@ function factoryFile(file: string): string {
 const BRIEF_AGENT = '.claude/agents/brief.md'
 const REVIEW_AGENT = '.claude/agents/review.md'
 const SCAN_AGENT = '.claude/agents/scan.md'
-const CARD_DECISIONS = factoryFile('core/card-decisions.ts')
+const CARD_DECISIONS = factoryFile('core/decisions/card-decisions.ts')
 const TREE_PR = factoryFile('nodes/launch/tree-pr.ts')
 const WITNESSES = factoryFile('ports/witnesses.ts')
-const SHIFT_PROMPT = [FACTORY_RUNTIME.shiftHeader, factoryFile('nodes/launch/prompt.ts'), factoryFile('core/handoff-fields.ts'), CARD_DECISIONS]
+const SHIFT_PROMPT = [FACTORY_RUNTIME.shiftHeader, factoryFile('nodes/launch/prompt.ts'), factoryFile('core/session/handoff-fields.ts'), CARD_DECISIONS]
 
 const WINDOW_DECIDES = (Object.keys(QUESTION_KINDS) as QuestionKind[]).filter(kind => QUESTION_KINDS[kind] === 'window')
 

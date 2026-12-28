@@ -7,7 +7,7 @@ import { MODULE_OWNS } from '../../../contract/factory/module-owns.js'
 import { COMPOSITION_IMPORTS, COMPOSITION_MODULE, MODULE_GRAPH, SOURCE_TREES } from '../../../contract/factory/modules.js'
 import { buildImportGraph } from '../../../contract/module-graph/imports.js'
 import { ownerOf, sourceFiles } from '../../../contract/module-graph/ownership.js'
-import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
+import { FACTORY_WORKERS } from '../../../core/layout/factory-paths.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const BUS = 'bus'

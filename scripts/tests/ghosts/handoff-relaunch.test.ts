@@ -2,7 +2,7 @@ import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { defaultBusPath } from '../../core/bus-path.js'
+import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
 import { ladderBusFake } from '../bus/ladder-bus-fake.js'
 

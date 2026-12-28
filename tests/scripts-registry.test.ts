@@ -8,7 +8,7 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { requiredChange } from '../scripts/contract/semantic-diff.js'
 import { renderScriptsTable, scriptNames, scriptRegistry } from '../scripts/contract/surface-scripts.js'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/layout/built-entry.js'
 import { fixtureSurface } from './contract/surface-fixture.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')

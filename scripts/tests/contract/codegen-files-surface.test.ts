@@ -13,7 +13,7 @@ import { declaredFrom } from '../../contract/declared.js'
 import { requiredChange } from '../../contract/semantic-diff.js'
 import { headCommands } from '../../contract/surface-observed.js'
 import { CONTRACT_COMMANDS, CONTRACT_FORMATS, exitTables, formatVersion, GENERATED_SURFACE_FROM, reportContract, SURFACE_VERSION, surfaceBoundaryCode } from '../../contract/surface.js'
-import { treeReportPath } from '../../core/places.js'
+import { treeReportPath } from '../../core/session/places.js'
 import { MATRIX_COUNT_LINE, pathWithoutMatrix } from '../../policy/policy.js'
 import { processGit } from '../../ports/git.js'
 

@@ -1,7 +1,7 @@
-import type { Question } from '../../core/question.js'
+import type { Question } from '../../core/ports/question.js'
 import type { LimitStop } from './round-limit-question.js'
 import { createHash } from 'node:crypto'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
 import { roundLimitQuestion } from './round-limit-question.js'
 
 export const TAIL_SOURCE = 'review-tail'

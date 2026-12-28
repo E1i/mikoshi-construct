@@ -8,10 +8,10 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildCatalog, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { Rejection } from '../../core/stored-event.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
 import { Meter } from '../../ports/meter.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -128,7 +128,7 @@ describe('the merge node keeps the check catalog', () => {
   it('a merge of the layer map rebuilds it', async () => {
     const made = bench()
     aFullCatalog(made)
-    aPullRequestOf(made, ['scripts/core/layer-map.json'])
+    aPullRequestOf(made, ['scripts/core/quality/layer-map.json'])
     const refs: string[] = []
 
     await once(nodeOf(made, { rebuildCatalog: rebuildFromTheTree(made, refs) }))

@@ -1,13 +1,13 @@
-import type { CardReads } from '../../../scripts/core/card-reads.js'
-import type { PlanRow } from '../../../scripts/core/plan-readings.js'
+import type { CardReads } from '../../../scripts/core/card/card-reads.js'
+import type { PlanRow } from '../../../scripts/core/plan/plan-readings.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events.js'
-import { holdsPlans, plans, releases } from '../../../scripts/core/plan-readings.js'
-import { all as allPrs } from '../../../scripts/core/pr-readings.js'
+import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events/events.js'
+import { holdsPlans, plans, releases } from '../../../scripts/core/plan/plan-readings.js'
+import { all as allPrs } from '../../../scripts/core/pr/pr-readings.js'
 
 export const RELEASE_STAGES = ['queued', 'in_progress', 'review', 'delivered'] as const
 const RECENT_HOURS = 24

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, TRACED_TREE_SPAWNERS, TRACED_TREE_WALKERS } from '../../../src/card/covering-tests.js'
 import { BUS_CORE as CORE_PATTERN, selectRun, BUS_SERVICE as SERVICE_PATTERN, windowGate } from '../../ci/layers.js'
 import { changedPathsOf, outputLines, pathsOf, reportedRun, runSummary, windowLines } from '../../ci/select.js'
-import { layerOf } from '../../core/layer-map.js'
+import { layerOf } from '../../core/quality/layer-map.js'
 
 const GRAPH: Graph = new Map([
   ['scripts/core/db.ts', []],

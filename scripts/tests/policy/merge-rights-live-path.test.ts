@@ -1,4 +1,4 @@
-import type { ScopedDecision } from '../../core/decision-tables.js'
+import type { ScopedDecision } from '../../core/decisions/decision-tables.js'
 import type { MergeFacts } from '../../policy/policy.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'

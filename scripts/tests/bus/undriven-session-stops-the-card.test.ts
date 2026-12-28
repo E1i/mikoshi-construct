@@ -1,6 +1,6 @@
 import type { RecordedSessionEnd, SessionEndKind } from '../../supervisor/undriven-stop.js'
 import { describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events/events.js'
 import { UNDRIVEN_SESSION, undrivenStop } from '../../supervisor/undriven-stop.js'
 import { BusFake } from './bus-fake.js'
 

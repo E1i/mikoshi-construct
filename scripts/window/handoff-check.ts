@@ -1,8 +1,8 @@
-import type { HandoffField } from '../core/handoff-fields.js'
+import type { HandoffField } from '../core/session/handoff-fields.js'
 import { Buffer } from 'node:buffer'
 import path from 'node:path'
-import { HANDOFF_FIELDS } from '../core/handoff-fields.js'
-import { HANDOFF_WRITE_COMMAND, PNPM_FORM_LABEL } from '../core/owner-commands.js'
+import { HANDOFF_WRITE_COMMAND, PNPM_FORM_LABEL } from '../core/command-registry/owner-commands.js'
+import { HANDOFF_FIELDS } from '../core/session/handoff-fields.js'
 
 export const PREFIX = '[handoff:check] '
 

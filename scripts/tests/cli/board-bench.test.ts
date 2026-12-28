@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
-const ENTRY = ['--disable-warning=ExperimentalWarning', 'scripts/core/built-entry.ts', 'scripts/cli/board-page/bench.ts']
+const ENTRY = ['--disable-warning=ExperimentalWarning', 'scripts/core/layout/built-entry.ts', 'scripts/cli/board-page/bench.ts']
 const BENCH_TIMEOUT = 180_000
 const SNAPSHOT = 'bus.snapshot.db'
 const dirs: string[] = []

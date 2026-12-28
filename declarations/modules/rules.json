@@ -19,13 +19,13 @@
     "scripts/policy/widening.ts",
     "scripts/policy/witness-denial.ts",
     "scripts/morse/",
-    "scripts/core/push-policy.ts",
+    "scripts/core/rules/push-policy.ts",
     "scripts/cli/shard-root.ts"
   ],
   "exclude": [],
   "shared": [],
   "contract": [
-    "scripts/core/push-policy.ts",
+    "scripts/core/rules/push-policy.ts",
     "scripts/policy/decisions-drop.ts",
     "scripts/policy/decisions-in-use.ts",
     "scripts/policy/morse/predict.ts",

@@ -1,11 +1,11 @@
-import type { BusOwnerAsk, BusWaitLift } from '../core/bus-contract.js'
+import type { BusOwnerAsk, BusWaitLift } from '../core/ports/bus-contract.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { witnessNotCheckedQuestion } from '../core/bus-questions.js'
-import { messageOf } from '../core/errors.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { messageOf } from '../core/layout/errors.js'
+import { witnessNotCheckedQuestion } from '../core/ports/bus-questions.js'
 import { killedByTheHost } from './host-fault.js'
 
 export const TECHNOLOGY_WORDS = ['exec', 'pnpm', 'shell'] as const

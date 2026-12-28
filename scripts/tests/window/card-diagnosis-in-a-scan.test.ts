@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_FILE, SNAPSHOT_FILE } from '../../core/bus-path.js'
+import { BUS_FILE, SNAPSHOT_FILE } from '../../core/layout/bus-path.js'
 import { BUS_COPY_USAGE, COPY_FILE, copyBusSnapshot, runBusCopy } from '../../window/bus-copy.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')

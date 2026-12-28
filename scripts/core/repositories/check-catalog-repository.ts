@@ -1,15 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract } from '../bus-contract.js'
-import type { CheckCatalogRepository, CheckCatalogs } from '../check-catalog-tables.js'
+import type { BusContract } from '../ports/bus-contract.js'
+import type { CheckCatalogRepository, CheckCatalogs } from '../quality/check-catalog-tables.js'
 import { existsSync } from 'node:fs'
 import { readBodyCard } from '../../../src/card/grammar.js'
-import { CARD_BODIES, cardOfBranch } from '../card-bodies.js'
-import { cardBodyReadsOf } from '../card-body-reads.js'
-import { checkCatalogTablesOf, hasTable } from '../check-catalog-tables.js'
-import { GATE_RUN } from '../events.js'
+import { CARD_BODIES, cardOfBranch } from '../card/card-bodies.js'
+import { cardBodyReadsOf } from '../card/card-body-reads.js'
+import { GATE_RUN } from '../events/events.js'
+import { checkCatalogTablesOf, hasTable } from '../quality/check-catalog-tables.js'
 
-export type { Catalog, CheckCatalogReader, CheckCatalogReads, CheckCatalogRepository, CheckCatalogs, CheckTest, RecordedMutation } from '../check-catalog-tables.js'
-export { checkCatalogReadsOf } from '../check-catalog-tables.js'
+export type { Catalog, CheckCatalogReader, CheckCatalogReads, CheckCatalogRepository, CheckCatalogs, CheckTest, RecordedMutation } from '../quality/check-catalog-tables.js'
+export { checkCatalogReadsOf } from '../quality/check-catalog-tables.js'
 
 export type CheckCatalogPort = Pick<BusContract, 'appendEvent' | 'events'>
 

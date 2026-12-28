@@ -43,7 +43,7 @@ describe('card-readings is off the window importers', () => {
       `export { ownerWaitOf } from '../../core/card-readings.js'`,
       `import {\n  bodyLineOf,\n} from '../../core/card-readings.js'`,
       `import '../../core/card-readings.js'`,
-      `import { cardReadsOf } from '../../core/card-reads.js'`,
+      `import { cardReadsOf } from '../../core/card/card-reads.js'`,
     ].join('\n')
     expect(cardReadingsImportsOf('scripts/window/requests/sample.ts', sample)).toHaveLength(4)
   })

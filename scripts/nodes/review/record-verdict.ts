@@ -1,5 +1,5 @@
-import type { BusLease } from '../../core/bus-contract.js'
-import type { VerdictRecords } from '../../core/pull-request-records.js'
+import type { BusLease } from '../../core/ports/bus-contract.js'
+import type { VerdictRecords } from '../../core/pr/pull-request-records.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { NO_ISOLATION } from '../../ports/isolation.js'

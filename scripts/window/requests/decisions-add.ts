@@ -1,6 +1,6 @@
 import type { RequestExecutor } from './context.js'
-import { STANDING_FLAG } from '../../core/consumer-commands.js'
-import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
+import { STANDING_FLAG } from '../../core/command-registry/consumer-commands.js'
+import { OWNER_SAY_COMMAND } from '../../core/command-registry/owner-commands.js'
 import { ANSWER_SOURCE, cardIdOf, consumeOwnerWord, OWNER_SOURCE, OWNER_WORD_NOT_FOUND } from './reach.js'
 import { flagsOf, HEAD_WORD, text, unreleasedWord } from './request.js'
 

@@ -1,6 +1,6 @@
 import type { Graph } from '../../ci/layers.js'
 import type { GateWidth, SessionCard, SessionLists } from '../../ci/prepush.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -95,7 +95,7 @@ describe('the tests of this repository', () => {
 })
 
 const HELPER = 'scripts/core/sources.ts'
-const DELEGATE = 'scripts/core/report.ts'
+const DELEGATE = 'scripts/core/session/report.ts'
 const GIT_CONFIG = 'scripts/core/git-config.ts'
 const SUBJECT = 'src/subject.ts'
 const PRELUDE = `import { globSync, readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'\nimport { spawnSync, execFileSync } from 'node:child_process'\nimport { tmpdir } from 'node:os'\nimport path from 'node:path'\nconst REPO_ROOT = path.resolve(import.meta.dirname, '..')\n`

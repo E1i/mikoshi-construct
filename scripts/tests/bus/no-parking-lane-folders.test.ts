@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runMove } from '../../../src/commands/intake/move.js'
 import { parkingTree } from '../../../src/commands/intake/parking-tree.js'
-import { CARD_MOVED, EVENT_PAYLOADS } from '../../core/events.js'
+import { CARD_MOVED, EVENT_PAYLOADS } from '../../core/events/events.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

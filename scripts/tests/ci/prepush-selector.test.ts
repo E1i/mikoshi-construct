@@ -14,7 +14,7 @@ import { SANDBOX_FAILING } from '../../ci/sandbox-failing.js'
 import { missingInCi, staleInSandbox } from '../../ci/sandbox-liveness.js'
 import { reportedRun, runSummary } from '../../ci/select.js'
 import { PASS_WITH_NO_TESTS, RETRY, testScript } from '../../ci/test-command.js'
-import { FACTORY_NAMED } from '../../core/factory-paths.js'
+import { FACTORY_NAMED } from '../../core/layout/factory-paths.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
@@ -71,7 +71,7 @@ const SCANNER_TEXT = 'readdirSync(path.join(ROOT, \'scripts\'))'
 
 const NODES_DIR = 'scripts/nodes'
 const LADDER_DIR = 'scripts/ladder'
-const CORE_FILES_OUTSIDE_THE_FORMER_BUS = /^scripts\/core\/(?:bus-path|eddies|events|factory-paths|gh-callers|handoff-dir|layer-map|merge-event|verification)\.ts$/
+const CORE_FILES_OUTSIDE_THE_FORMER_BUS = /^scripts\/core\/(?:layout\/bus-path|session\/eddies|events\/events|layout\/factory-paths|ports\/gh-callers|layout\/handoff-dir|quality\/layer-map|pr\/merge-event|quality\/verification)\.ts$/
 const RELATIVE_IMPORT = /from '(\.{1,2}\/[\w./-]+)\.js'/g
 
 function nodeFiles(): string[] {
@@ -128,13 +128,13 @@ describe('the session pre-push runs the CI selector over the session diff', () =
   it('a diff on a shared bus file selects every test under scripts/tests/bus', () => {
     expect([...BUS_SHARED].sort()).toEqual([...importedByMostNodeKinds(), FACTORY_NAMED.busReducer].sort())
     const graph: Graph = new Map([
-      ['scripts/core/errors.ts', []],
+      ['scripts/core/layout/errors.ts', []],
       ['scripts/nodes/merge/merge-worker.ts', []],
       ['scripts/tests/bus/merge-worker.test.ts', ['scripts/nodes/merge/merge-worker.ts']],
       ['scripts/tests/bus/board.test.ts', []],
       ['scripts/tests/notes/print.test.ts', []],
     ])
-    const run = selectRun(['scripts/core/errors.ts'], graph, () => '')
+    const run = selectRun(['scripts/core/layout/errors.ts'], graph, () => '')
     expect(run).toEqual({ kind: 'layers', layers: ['core'], tests: ['scripts/tests/bus/board.test.ts', 'scripts/tests/bus/merge-worker.test.ts'] })
     expect(selectRun(['scripts/nodes/merge/merge-worker.ts'], graph, () => '')).toEqual({ kind: 'layers', layers: ['bus:merge'], tests: ['scripts/tests/bus/merge-worker.test.ts'] })
   })

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE, UNREGISTERED_TWINS } from '../../core/generated-files.js'
+import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE, UNREGISTERED_TWINS } from '../../core/layout/generated-files.js'
 import { admittedWithClosure, cardClosure, closureReaches, closureTheAnswerFollows, NEVER_IN_A_CLOSURE, recordedClosureOf, repositoryAt, RepositoryIndex, riskPathsOf, scopeOfBody, twinsOf } from '../../intake/card-closure.js'
 
 function repositoryOf(texts: Record<string, string>): ClosureRepository {

@@ -9,10 +9,10 @@ import { stripVTControlCharacters } from 'node:util'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
-import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
-import { commandFor, CONSUMER_COMMANDS } from '../scripts/core/consumer-commands.js'
-import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
-import { DECISIONS_DROP_REQUEST, pnpmCommand, REASON_FLAG, YES_FLAG } from '../scripts/core/owner-commands.js'
+import { commandFor, CONSUMER_COMMANDS } from '../scripts/core/command-registry/consumer-commands.js'
+import { DECISIONS_DROP_REQUEST, pnpmCommand, REASON_FLAG, YES_FLAG } from '../scripts/core/command-registry/owner-commands.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/layout/built-entry.js'
+import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/layout/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
 import { ADD_COMMAND, CARD_FLAG, RELEASE_FLAG, STANDING_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../scripts/policy/decisions/writer.js'
@@ -79,7 +79,7 @@ const READ_BESIDE_THE_MODULE: Record<string, string> = {
   'scripts/ci/sandbox-trace-child.mjs': 'scripts/ci/sandbox-trace.ts',
   'scripts/ci/sandbox-failing.jsonl': 'scripts/ci/sandbox-failing.ts',
   'contract/contours': 'scripts/contract/contours.ts',
-  'scripts/core/layer-map.json': 'scripts/core/layer-map.ts',
+  'scripts/core/quality/layer-map.json': 'scripts/core/quality/layer-map.ts',
   'src/commands/board/fonts': 'src/commands/board/server.ts',
 }
 
@@ -87,7 +87,7 @@ const OPENED_BY_PATH: Record<string, string> = {
   windowMcpConfig: 'scripts/ports/client/claude/adapter.ts',
   shiftHeader: 'scripts/nodes/launch/launch-root.ts',
   knownLivenessSites: 'scripts/supervisor/liveness-sites.ts',
-  layerMap: 'scripts/core/layer-map.ts',
+  layerMap: 'scripts/core/quality/layer-map.ts',
 }
 
 const PATH_BESIDE_AN_ENTRY = /path\.dirname\(FACTORY_\w+\.\w+\)/
@@ -95,7 +95,7 @@ const PATH_BESIDE_AN_ENTRY = /path\.dirname\(FACTORY_\w+\.\w+\)/
 const REVIEW_PLANNER_PORT = 'scripts/ports/review-planner.ts'
 const REVIEW_WORKER = 'scripts/nodes/review/review-worker.ts'
 const MERGE_ROOT = 'scripts/nodes/merge/merge-root.ts'
-const LAYER_MAP_READER = 'scripts/core/layer-map.ts'
+const LAYER_MAP_READER = 'scripts/core/quality/layer-map.ts'
 const PLANNER_TIMEOUT_MS = 60_000
 const UNKNOWN_HEAD_LEASE = { taskKey: 'review:1:consumer', queue: 'review', cardId: 1, pr: null, head: null, leaseGen: 1, actor: 'worker:review' }
 const ANSWERED_CARD = '#1'
@@ -236,7 +236,7 @@ describe('what the factory build reaches from its entries', () => {
   })
 
   it('follows a script the code names to spawn, and never a test source', () => {
-    expect(scriptsNamedBy('const CLI = \'scripts/ladder/brief-finish-cli.ts\'\nconst T = \'scripts/tests/bus/x.test.ts\'\nconst run = `pnpm exec node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ci/prepush.ts, which runs`')).toEqual(['scripts/ladder/brief-finish-cli.ts', 'scripts/core/built-entry.ts', 'scripts/ci/prepush.ts'])
+    expect(scriptsNamedBy('const CLI = \'scripts/ladder/brief-finish-cli.ts\'\nconst T = \'scripts/tests/bus/x.test.ts\'\nconst run = `pnpm exec node --disable-warning=ExperimentalWarning scripts/core/layout/built-entry.ts scripts/ci/prepush.ts, which runs`')).toEqual(['scripts/ladder/brief-finish-cli.ts', 'scripts/core/layout/built-entry.ts', 'scripts/ci/prepush.ts'])
   })
 
   it('takes every script a package script starts through the launcher as an entry, wherever it sits in the command', () => {
@@ -267,8 +267,8 @@ describe('what the factory build reaches from its entries', () => {
   })
 
   it('takes a quoted repository path to a file that is not a script as an asset, and never a test source', () => {
-    const text = 'export const LAYER_MAP = \'scripts/core/layer-map.json\'\nconst CLI = \'scripts/ladder/brief-finish-cli.ts\'\nconst F = "scripts/tests/fixtures/x.json"\n'
-    expect(assetsNamedBy(text)).toEqual(['scripts/core/layer-map.json'])
+    const text = 'export const LAYER_MAP = \'scripts/core/quality/layer-map.json\'\nconst CLI = \'scripts/ladder/brief-finish-cli.ts\'\nconst F = "scripts/tests/fixtures/x.json"\n'
+    expect(assetsNamedBy(text)).toEqual(['scripts/core/quality/layer-map.json'])
   })
 
   it('locates a file read beside the module, directly or through a root constant, and drops the root itself and installed dependencies', () => {

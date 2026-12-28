@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { conceptsSection } from '../../scripts/contract/factory.js'
 import { assertOwnersExport, CONCEPTS, exportedNames, ownerExportFault } from '../../scripts/contract/factory/concepts.js'
-import { STOP_REASONS } from '../../scripts/core/card-automaton.js'
+import { STOP_REASONS } from '../../scripts/core/card/card-automaton.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const OWNER = 'scripts/seeded/owner.ts'
@@ -15,8 +15,8 @@ const OWNERS_OF_D_1231 = {
   lane: { owner: 'scripts/nodes/launch/lane-assign.ts', ownerExport: 'chooseLane' },
   shard: { owner: 'scripts/policy/shards.ts', ownerExport: 'activeWindowShards' },
   ghost: { owner: 'scripts/ladder/supervise.ts', ownerExport: 'runSupervisor' },
-  wait: { owner: 'scripts/core/card-wait-rows.ts', ownerExport: 'waitRowsOf' },
-  stop: { owner: 'scripts/core/card-automaton.ts', ownerExport: 'STOP_REASONS' },
+  wait: { owner: 'scripts/core/card/card-wait-rows.ts', ownerExport: 'waitRowsOf' },
+  stop: { owner: 'scripts/core/card/card-automaton.ts', ownerExport: 'STOP_REASONS' },
 }
 
 const scratchRoots: string[] = []

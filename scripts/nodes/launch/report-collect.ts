@@ -2,9 +2,9 @@ import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { LaunchBus } from './launch-executor.js'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { defaultBusPath } from '../../core/bus-path.js'
-import { messageOf } from '../../core/errors.js'
-import { exitCodePath, treeReportPath } from '../../core/places.js'
+import { defaultBusPath } from '../../core/layout/bus-path.js'
+import { messageOf } from '../../core/layout/errors.js'
+import { exitCodePath, treeReportPath } from '../../core/session/places.js'
 
 export const REPORT_MISSING = 'report-missing'
 

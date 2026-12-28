@@ -1,4 +1,4 @@
-import type { BusHeavyRun } from '../core/bus-contract.js'
+import type { BusHeavyRun } from '../core/ports/bus-contract.js'
 import type { HeavyRunSlots } from '../core/repositories/bus-run-repository.js'
 import type { Programs } from '../ports/child-process.js'
 import { constants } from 'node:os'

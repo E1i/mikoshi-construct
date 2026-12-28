@@ -1,8 +1,8 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
-import { shadowReport } from '../core/report.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
+import { shadowReport } from '../core/session/report.js'
 import { busProjections, SESSION_BUS } from './composition.js'
 
 function sinceOf(argv: string[]): string {

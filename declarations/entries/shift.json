@@ -3,7 +3,7 @@
   "group": "formerFolders",
   "paths": [
     "scripts/cli/shard-root.ts",
-    "scripts/core/places.ts",
+    "scripts/core/session/places.ts",
     "scripts/ladder/brief-finish-cli.ts",
     "scripts/ladder/brief-finish-entry.ts",
     "scripts/ladder/brief-finish.ts",

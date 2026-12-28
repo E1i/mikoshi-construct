@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { VIEW_KEY } from '../../cli/board-page.js'
-import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events/events.js'
 import { printBoardOnTheFake } from './board-on-fake.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_FILE, BUS_FOLDER_FILE, busFolderOf, repoHome } from '../../scripts/core/bus-path.js'
+import { BUS_FILE, BUS_FOLDER_FILE, busFolderOf, repoHome } from '../../scripts/core/layout/bus-path.js'
 import { BOARD_FILE, busRoutes, currentBusId, NO_SHELL, openOwnerTerminal, PAGE_COOKIE, REPO_PARAMETER, startTerminalServer, TOKEN_PARAMETER } from '../../src/commands/board/server.js'
 
 const ALPHA = 'own--alpha'

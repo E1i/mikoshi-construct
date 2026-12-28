@@ -1,12 +1,12 @@
 import type { ContinueMode } from '../../../src/card/task-file.js'
-import type { ExitReason } from '../../core/places.js'
+import type { ExitReason } from '../../core/session/places.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
-import { EDIT_MAP_FIELD, EDIT_MAP_HEADING, editMapSection } from '../../core/handoff-fields.js'
-import { eddiesJournalPath } from '../../core/places.js'
+import { EDIT_MAP_FIELD, EDIT_MAP_HEADING, editMapSection } from '../../core/session/handoff-fields.js'
+import { eddiesJournalPath } from '../../core/session/places.js'
 import { HANDOFF_LIMIT, handoffBytes, IN_FLIGHT_LABEL, labelsOf, missingFields, PREFIX, PREV_LABEL, refusal, reportRefusals } from '../../window/handoff-check.js'
 
-export { CONTINUE_PROMPT } from '../../core/handoff-fields.js'
+export { CONTINUE_PROMPT } from '../../core/session/handoff-fields.js'
 
 export const MAX_RESTARTS = 3
 export const HANDOFF_INVALID = 'handoff-invalid'

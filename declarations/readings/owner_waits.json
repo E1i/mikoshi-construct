@@ -1,7 +1,7 @@
 {
   "reading": "owner_waits",
   "constant": "OWNER_WAITS",
-  "declaredIn": "./stored-event.js",
+  "declaredIn": "./events/stored-event.js",
   "reducedInOrder": true,
   "types": [
     "card.admitted",

@@ -4,7 +4,7 @@ import type { BusDb } from '../cost/bus.js'
 import type { BoardPort, EventRow } from './index.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { CARD_ADMITTED, MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED } from '../../../scripts/core/events.js'
+import { CARD_ADMITTED, MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED } from '../../../scripts/core/events/events.js'
 import { ATTACH_RECORD_FILE, MANIFEST_FILE, mutationsOf } from '../../manifest.js'
 import { readOnlyBus } from '../cost/bus.js'
 

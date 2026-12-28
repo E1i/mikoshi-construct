@@ -1,4 +1,4 @@
-import type { BusEventDraft, BusEventRow } from '../../../core/bus-contract.js'
+import type { BusEventDraft, BusEventRow } from '../../../core/ports/bus-contract.js'
 import type { LaunchEventsQuery, LaunchRepository, LaunchSlices } from '../../../core/repositories/launch-repository.js'
 import { NO_DECLARATIONS } from '../../../core/order/overlap.js'
 

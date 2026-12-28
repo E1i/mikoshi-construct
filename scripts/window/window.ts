@@ -1,7 +1,7 @@
 import type { CompletionRow, CountedTask, OpenWindowCounts, WindowCountRepository } from '../core/repositories/window-board-repository.js'
-import { CARD_CLOSED, MERGE_DONE, NODE_DETECTED, REVIEW_RECORDED, UPDATE_DONE } from '../core/events.js'
-import { FACTORY_RUNTIME } from '../core/factory-paths.js'
-import { TSX_COMMAND } from '../core/owner-commands.js'
+import { TSX_COMMAND } from '../core/command-registry/owner-commands.js'
+import { CARD_CLOSED, MERGE_DONE, NODE_DETECTED, REVIEW_RECORDED, UPDATE_DONE } from '../core/events/events.js'
+import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 
 export const PREFIX = '[bus:window] '
 export const COMPLETION_OF = { merge: MERGE_DONE, update: UPDATE_DONE, close: CARD_CLOSED, review: REVIEW_RECORDED } as const

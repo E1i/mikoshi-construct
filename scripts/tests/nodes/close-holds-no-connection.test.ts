@@ -1,10 +1,10 @@
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { CloseRepository } from '../../core/repositories/close-repository.js'
 import type { CloseParts, RemovedTree } from '../../nodes/close/close-executor.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { ARTIFACT_REMOVED, CARD_CLOSED, POLICY_DENIED } from '../../core/events.js'
+import { ARTIFACT_REMOVED, CARD_CLOSED, POLICY_DENIED } from '../../core/events/events.js'
 import { CloseExecutor } from '../../nodes/close/close-executor.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/close')

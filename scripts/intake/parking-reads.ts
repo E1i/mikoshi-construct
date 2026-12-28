@@ -1,4 +1,4 @@
-import type { CardBodiesFile, CardText } from '../core/card-body-reads.js'
+import type { CardBodiesFile, CardText } from '../core/card/card-body-reads.js'
 
 export type CardBodyReader = (cardId: number) => string | null
 

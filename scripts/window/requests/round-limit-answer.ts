@@ -1,8 +1,8 @@
-import type { OwnerWaitRow } from '../../core/card-reads.js'
-import type { Question, Refused } from '../../core/question.js'
+import type { OwnerWaitRow } from '../../core/card/card-reads.js'
+import type { Question, Refused } from '../../core/ports/question.js'
 import type { RequestContext } from './context.js'
-import { isDowngradeWait } from '../../core/downgrade-wait.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { isDowngradeWait } from '../../core/card/downgrade-wait.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { allowMergeOfPrAtHead, openPrOfCard, OWNER_SOURCE } from './reach.js'
 
 type LimitedWait = Pick<OwnerWaitRow, 'id' | 'need' | 'pr' | 'card_id'>

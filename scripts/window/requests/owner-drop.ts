@@ -1,5 +1,5 @@
 import type { RequestContext, RequestSlices } from './context.js'
-import { ownerMoveAnswerLine, ownerMoveCommand } from '../../core/owner-commands.js'
+import { ownerMoveAnswerLine, ownerMoveCommand } from '../../core/command-registry/owner-commands.js'
 import { ownerMoveExecutor } from './owner-move.js'
 import { CARD_DROPPED, CHILD_ENDED, CHILD_STARTED, LEASED, OWNER, TASK_LEASED } from './reach.js'
 import { ENDED_CARDS, text } from './request.js'

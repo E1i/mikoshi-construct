@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mainsSinceLastMechanics } from '../../../core/pr-readings.js'
+import { mainsSinceLastMechanics } from '../../../core/pr/pr-readings.js'
 
 const TABLES = `
   CREATE TABLE mains (sha TEXT PRIMARY KEY, touches_mechanics INTEGER NOT NULL, event_id INTEGER NOT NULL);

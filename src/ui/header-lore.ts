@@ -1,4 +1,4 @@
-import { constructCommand } from '../../scripts/core/owner-commands.js'
+import { constructCommand } from '../../scripts/core/command-registry/owner-commands.js'
 
 export const BANNER = String.raw`
   ███╗   ███╗██╗██╗  ██╗ ██████╗ ███████╗██╗  ██╗██╗

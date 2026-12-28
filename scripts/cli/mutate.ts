@@ -1,8 +1,8 @@
 import type { MutationJudgedPort } from '../../src/commands/mutate/journal.js'
-import type { BusEventDraft } from '../core/bus-contract.js'
+import type { BusEventDraft } from '../core/ports/bus-contract.js'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
-import { GHOST_LINE } from '../core/events.js'
+import { GHOST_LINE } from '../core/events/events.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
 
 const MUTATE_WRITER = 'mutate-judge'

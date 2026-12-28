@@ -6,8 +6,8 @@ import { recordedFactory } from '../../scripts/contract/factory/by-concept.js'
 import { cardGrammarFiles } from '../../scripts/contract/factory/card.js'
 import { boundarySection, namesImportedAcross } from '../../scripts/contract/factory/ports.js'
 import { parsedFiles } from '../../scripts/contract/factory/walk.js'
-import { EVENT_PAYLOADS, RESTART_MISSED } from '../../scripts/core/events.js'
-import { RESTART_MISSED as INBOX_RESTART_MISSED } from '../../scripts/core/inbox.js'
+import { RESTART_MISSED as INBOX_RESTART_MISSED } from '../../scripts/core/decisions/inbox.js'
+import { EVENT_PAYLOADS, RESTART_MISSED } from '../../scripts/core/events/events.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const SOURCE_SUFFIX = /\.js$/

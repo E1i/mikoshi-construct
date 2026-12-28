@@ -1,6 +1,6 @@
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { OWNER_WAIT_OPENED, POLICY_DENIED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_ENQUEUED } from '../../../core/events.js'
+import { OWNER_WAIT_OPENED, POLICY_DENIED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_ENQUEUED } from '../../../core/events/events.js'
 import { sha } from '../../bus/github-fake.js'
 import { BUS_CONTRACT, liveBench, mainMovesPastEveryPr } from '../../bus/merge-bench.js'
 import { updateCandidatesOf } from '../../bus/update-detection.js'

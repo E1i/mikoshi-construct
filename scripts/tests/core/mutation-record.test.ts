@@ -1,6 +1,6 @@
-import type { MutationRecord } from '../../core/mutation-record.js'
+import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import { describe, expect, it } from 'vitest'
-import { MUTATION_STATES, mutationIdOf, parseMutation } from '../../core/mutation-record.js'
+import { MUTATION_STATES, mutationIdOf, parseMutation } from '../../core/quality/mutation-record.js'
 
 const RECORD: MutationRecord = { contract: 2, file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', card: 7, pr: 70, release: 'factory-0.53.0', module: 'quality', state: 'open', reason: null }
 const REASON = 'no test loads its file'

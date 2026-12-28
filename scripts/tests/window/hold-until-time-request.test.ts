@@ -1,8 +1,8 @@
-import type { HoldReads } from '../../core/card-hold.js'
+import type { HoldReads } from '../../core/card/card-hold.js'
 import { describe, expect, it } from 'vitest'
-import { heldLiftOf, holdEndOf, holdRefusalOf, liftableHoldsOn } from '../../core/card-hold.js'
-import { CARD_HELD, CARD_RELEASED } from '../../core/events.js'
-import { QUEUE_ACTOR } from '../../core/stored-event.js'
+import { heldLiftOf, holdEndOf, holdRefusalOf, liftableHoldsOn } from '../../core/card/card-hold.js'
+import { CARD_HELD, CARD_RELEASED } from '../../core/events/events.js'
+import { QUEUE_ACTOR } from '../../core/events/stored-event.js'
 import { BusFake } from '../bus/bus-fake.js'
 
 const TS = '2026-12-06T08:00:00.000Z'

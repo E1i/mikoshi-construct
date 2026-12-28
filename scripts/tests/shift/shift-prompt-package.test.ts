@@ -8,7 +8,7 @@ import { publishedRootsOf } from '../../../src/commands/intake/check.js'
 import { readManifest, readShiftGate } from '../../../src/manifest.js'
 import { createUi, silentWriter } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
-import { treeReportPath } from '../../core/places.js'
+import { treeReportPath } from '../../core/session/places.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../../..')

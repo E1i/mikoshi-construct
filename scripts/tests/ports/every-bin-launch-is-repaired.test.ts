@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { REBUILD_COMMANDS, REGENERATED } from '../../core/generated-files.js'
+import { REBUILD_COMMANDS, REGENERATED } from '../../core/layout/generated-files.js'
 import { launcherOf, launchLine } from '../../ports/bin-launcher.js'
 import { HANDED_ON, LAUNCHER_NAMES, LAUNCHERS, MODULE_BODY, REPO_ROOT, startsIn } from './program-starts.js'
 

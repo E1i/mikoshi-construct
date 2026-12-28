@@ -1,7 +1,7 @@
 {
   "entry": "busContract",
   "group": null,
-  "path": "scripts/core/bus-contract.ts",
+  "path": "scripts/core/ports/bus-contract.ts",
   "layer": null,
   "lists": [
     "busShared"

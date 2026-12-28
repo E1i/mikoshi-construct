@@ -1,4 +1,4 @@
-import { remoteUrlOf } from '../../../scripts/core/bus-path.js'
+import { remoteUrlOf } from '../../../scripts/core/layout/bus-path.js'
 
 export const FACTORY_FORGE_HOSTS: ReadonlySet<string> = new Set(['github.com', 'www.github.com', 'ssh.github.com'])
 

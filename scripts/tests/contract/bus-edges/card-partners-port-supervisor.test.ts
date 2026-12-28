@@ -14,10 +14,10 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
 }
 const SUPERVISOR_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
-  'scripts/core/cards-nobody-holds.ts': ['cardsNobodyHolds'],
-  'scripts/core/pr-folds.ts': ['linkRefusal', 'prRow'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
+  'scripts/core/pr/cards-nobody-holds.ts': ['cardsNobodyHolds'],
+  'scripts/core/pr/pr-folds.ts': ['linkRefusal', 'prRow'],
+  'scripts/core/decisions/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
   'scripts/supervisor/card-waits.ts': ['standingStopOf', 'closeWaitsOfEndedCards', 'closeWaitsOfAnEndedCard'],
 }
 const PARTNERS = Object.keys(DB_FORMS)
@@ -80,8 +80,8 @@ function dbFormsImported(file: string, source: string): string[] {
 describe('the supervisor importers pass the bus port composition binds into the card partners', () => {
   it('the readers see a db form, a port call on a bare db and a port call on the port', () => {
     const sample = [
-      `import { holdLayersOf, holdLayersOn } from '../core/card-hold.js'`,
-      `import type { HoldBus } from '../core/card-hold.js'`,
+      `import { holdLayersOf, holdLayersOn } from '../core/card/card-hold.js'`,
+      `import type { HoldBus } from '../core/card/card-hold.js'`,
       `import { closeWaitsOfEndedCardsOn } from './card-waits.js'`,
       `holdLayersOn(this.db, card)`,
       `holdLayersOn(this.parts.holds, card)`,

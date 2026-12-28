@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { LANE_ASSIGNED } from '../../scripts/core/events.js'
+import { LANE_ASSIGNED } from '../../scripts/core/events/events.js'
 
 const IN_ORDER_MARK = 'snapshot'
 

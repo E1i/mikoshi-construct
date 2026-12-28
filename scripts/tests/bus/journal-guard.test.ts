@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { FACTORY_FORMER_FOLDERS, inScopes } from '../../core/factory-paths.js'
+import { FACTORY_FORMER_FOLDERS, inScopes } from '../../core/layout/factory-paths.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const SCANNED_ROOTS = ['src', 'scripts']

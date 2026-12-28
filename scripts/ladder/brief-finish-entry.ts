@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { defaultBusPath } from '../core/bus-path.js'
 import { readOnlyBusAt } from '../core/bus-readings.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { cardBodiesOn } from '../core/repositories/card-body-repository.js'
 import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { REAL_DEPS, runBriefFinish } from './brief-finish-cli.js'

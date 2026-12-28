@@ -1,11 +1,11 @@
-import type { BusEventDraft, BusWorkerIdentity } from '../../core/bus-contract.js'
+import type { BusEventDraft, BusWorkerIdentity } from '../../core/ports/bus-contract.js'
 import type { WorkerRecord } from '../../core/repositories/worker-repository.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
 import type { HandoverWorkers, Lives } from '../../supervisor/generation-handover.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { GENERATION_ENDED, WORKER_STARTED } from '../../core/events.js'
+import { GENERATION_ENDED, WORKER_STARTED } from '../../core/events/events.js'
 import { GenerationHandover } from '../../supervisor/generation-handover.js'
 
 const SUPERVISOR_DIR = path.join(import.meta.dirname, '../../supervisor')

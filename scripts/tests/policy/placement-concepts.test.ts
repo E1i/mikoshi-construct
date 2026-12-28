@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
-import { FACTORY_CONCEPT_FOLDER } from '../../core/generated-files.js'
+import { FACTORY_CONCEPT_FOLDER } from '../../core/layout/generated-files.js'
 import { placementGraphOf, placementGraphOfConcepts } from '../../policy/touch-scope.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

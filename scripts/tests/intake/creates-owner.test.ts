@@ -4,9 +4,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/declarations.js'
-import { CARD_ADMITTED } from '../../core/events.js'
-import { Rejection } from '../../core/stored-event.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/layout/declarations.js'
 import { createsOwnerRefusalOf } from '../../intake/bus-intake.js'
 import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
@@ -75,14 +75,14 @@ function inWorld(modules: readonly typeof UNCOVERED[], act: (w: World) => void):
 describe('a card is admitted only when its touches reach the owner module of every path it creates', () => {
   it('a card creating a path no module declares is refused naming the path', () => {
     inWorld([UNCOVERED], (w) => {
-      expect(() => admit(w, ['scripts/core/declarations.ts'])).toThrow(new RegExp(`Refused: #${CARD} .*${NEW_FILE} resolves to no module; widen ${NEIGHBOUR} to cover it; add ${declarationFileOf(NEIGHBOUR)}, ${MODULE_FILES} to touches`))
+      expect(() => admit(w, ['scripts/core/layout/declarations.ts'])).toThrow(new RegExp(`Refused: #${CARD} .*${NEW_FILE} resolves to no module; widen ${NEIGHBOUR} to cover it; add ${declarationFileOf(NEIGHBOUR)}, ${MODULE_FILES} to touches`))
       expect(admissions(w)).toBe(0)
     })
   })
 
   it('a card that widens the owner module declaration in its touches is admitted', () => {
     inWorld([UNCOVERED, COVERING], (w) => {
-      admit(w, ['scripts/core/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
+      admit(w, ['scripts/core/layout/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
       expect(admissions(w)).toBe(1)
     })
   })
@@ -96,7 +96,7 @@ describe('a card is admitted only when its touches reach the owner module of eve
 
   it('a card creating a path an owner already covers is refused without the module files, naming the module and only that file', () => {
     inWorld([UNCOVERED, COVERING], (w) => {
-      expect(() => admit(w, ['scripts/core/declarations.ts'])).toThrow(`${NEW_FILE} belongs to module ${OWNER}; add ${MODULE_FILES} to touches.`)
+      expect(() => admit(w, ['scripts/core/layout/declarations.ts'])).toThrow(`${NEW_FILE} belongs to module ${OWNER}; add ${MODULE_FILES} to touches.`)
       expect(admissions(w)).toBe(0)
     })
   })
@@ -110,11 +110,11 @@ describe('a card is admitted only when its touches reach the owner module of eve
 
   it('an admission through the bus port records the closure of its touches and its owner plan on the stored card.admitted, and one with no repository root records neither', () => {
     inWorld([UNCOVERED, COVERING], (w) => {
-      admit(w, ['scripts/core/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
+      admit(w, ['scripts/core/layout/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
       expect(admittedPayload(w)).toMatchObject({ closure: expect.arrayContaining([CHANGESET_COMPANION]) as unknown, ownerPlan: [] })
     })
     inWorld([UNCOVERED, COVERING], (w) => {
-      admit(w, ['scripts/core/declarations.ts', OWNER_DECLARATION, MODULE_FILES], null)
+      admit(w, ['scripts/core/layout/declarations.ts', OWNER_DECLARATION, MODULE_FILES], null)
       expect(admittedPayload(w)).not.toHaveProperty('closure')
       expect(admittedPayload(w)).not.toHaveProperty('ownerPlan')
     })
@@ -122,7 +122,7 @@ describe('a card is admitted only when its touches reach the owner module of eve
 
   it('a repository with no module declarations admits the card unchecked', () => {
     inWorld([], (w) => {
-      admit(w, ['scripts/core/declarations.ts'])
+      admit(w, ['scripts/core/layout/declarations.ts'])
       expect(admissions(w)).toBe(1)
     })
   })

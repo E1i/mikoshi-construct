@@ -1,8 +1,8 @@
 import type { DecisionPort, DecisionRepository } from '../../core/repositories/decision-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { Rejection } from '../../core/events/stored-event.js'
 import { decisionJournalOf, decisionReadsOf, decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 

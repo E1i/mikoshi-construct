@@ -2,9 +2,9 @@ import type { Options } from 'tsup'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { build, defineConfig } from 'tsup'
-import { PACKAGE_SCRIPT_LAUNCHER, packageScriptStarter } from './scripts/core/built-entry.js'
-import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME, GENERATED_FILES } from './scripts/core/factory-paths.js'
-import { FACTORY_CONCEPT_FOLDER } from './scripts/core/generated-files.js'
+import { PACKAGE_SCRIPT_LAUNCHER, packageScriptStarter } from './scripts/core/layout/built-entry.js'
+import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME, GENERATED_FILES } from './scripts/core/layout/factory-paths.js'
+import { FACTORY_CONCEPT_FOLDER } from './scripts/core/layout/generated-files.js'
 
 export const OUT_DIR = 'dist'
 export const FACTORY_DIRECTORIES = FACTORY_FOLDERS.entries

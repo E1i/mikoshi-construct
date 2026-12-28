@@ -25,13 +25,13 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
 }
 const IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
+  'scripts/core/decisions/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
   'scripts/intake/parking-reads.ts': ['busCardBodies', 'cardBodies', 'parkedDepends', 'busParkedDepends'],
 }
 const PORT_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutsideOn', 'outsideTouchesStopsOn', 'holdLayersOn', 'withdrawQueuedTasksOfHeldCardOn', 'withdrawLaunchTasksOfHeldCardsOn', 'answersWithdrawnByAClosedHoldOn', 'releaseHoldAndQueueAgainOn', 'liftableHoldsOn', 'holdThatStaysOn', 'ownerHoldGroundOn', 'cardHoldOn', 'queueAgainOn'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncoveredOn', 'ownerQuestionAnsweredOn', 'ownerInboxOn', 'runInboxOn'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutsideOn', 'outsideTouchesStopsOn', 'holdLayersOn', 'withdrawQueuedTasksOfHeldCardOn', 'withdrawLaunchTasksOfHeldCardsOn', 'answersWithdrawnByAClosedHoldOn', 'releaseHoldAndQueueAgainOn', 'liftableHoldsOn', 'holdThatStaysOn', 'ownerHoldGroundOn', 'cardHoldOn', 'queueAgainOn'],
+  'scripts/core/decisions/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncoveredOn', 'ownerQuestionAnsweredOn', 'ownerInboxOn', 'runInboxOn'],
   'scripts/intake/parking-reads.ts': ['cardBodyReaderOf', 'cardBodiesOf', 'parkedDependsOf'],
 }
 const PARTNERS = [...Object.keys(DB_FORMS), REACH]
@@ -99,7 +99,7 @@ function partnerCalls(file: string, source: string): PartnerCall[] {
 describe('the window, owner and cli importers bind the bus port at their roots', () => {
   it('the readers see a db form, a re-exported db form, a port call on a bare db or bus path and a port call on the port', () => {
     const sample = [
-      `import { cardHoldOf, holdLayersOn, type HoldBus } from '../core/card-hold.js'`,
+      `import { cardHoldOf, holdLayersOn, type HoldBus } from '../core/card/card-hold.js'`,
       `export { queueAgain, queueAgainOn } from './requests/reach.js'`,
       `import type { CardBody } from '../intake/parking-reads.js'`,
       `import {\n  parkedDependsOf,\n} from '../intake/parking-reads.js'`,

@@ -5,9 +5,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { repoHome, repoIdOf } from '../../core/bus-path.js'
-import { HANDOFF_DIR } from '../../core/handoff-dir.js'
-import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { repoHome, repoIdOf } from '../../core/layout/bus-path.js'
+import { HANDOFF_DIR } from '../../core/layout/handoff-dir.js'
+import { HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
 
 const MIKO = fileURLToPath(new URL('../../window/miko.ts', import.meta.url))

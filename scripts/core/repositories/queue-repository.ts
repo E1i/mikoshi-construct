@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusBoundDecision, BusCandidate, BusCandidatePr, BusCandidateRules, BusContract, BusDerived, BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusMayRequeue, BusOpenOwnerWait, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusReviewInput, BusReviewTaskRow, BusStoredTask } from '../bus-contract.js'
-import type { HoldBus } from '../card-hold.js'
-import type { CardBus, CardReads } from '../card-reads.js'
+import type { HoldBus } from '../card/card-hold.js'
+import type { CardBus, CardReads } from '../card/card-reads.js'
+import type { BusBoundDecision, BusCandidate, BusCandidatePr, BusCandidateRules, BusContract, BusDerived, BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusMayRequeue, BusOpenOwnerWait, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusReviewInput, BusReviewTaskRow, BusStoredTask } from '../ports/bus-contract.js'
 import type { LiftedWaitAsk } from './wait-repository.js'
-import { EITHER_JOURNAL } from '../bus-contract.js'
-import { CARD_END_EVENTS, closedOrDropped } from '../card-automaton.js'
-import { CARD_ADMITTED } from '../events.js'
+import { CARD_END_EVENTS, closedOrDropped } from '../card/card-automaton.js'
+import { CARD_ADMITTED } from '../events/events.js'
+import { EITHER_JOURNAL } from '../ports/bus-contract.js'
 
 export type QuestionAnswered = (stop: string) => string
 

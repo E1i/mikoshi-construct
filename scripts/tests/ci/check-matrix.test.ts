@@ -12,9 +12,9 @@ import { describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { buildCatalog } from '../../cli/check-catalog.js'
 import { appendMatrix, buildMatrix, busMatrix, matrixArguments, matrixSummary, runMatrix, runMutation } from '../../cli/check-matrix.js'
-import { CHECKS_MATRIX_EVENT } from '../../core/events.js'
+import { CHECKS_MATRIX_EVENT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { checkCatalogRepositoryOf, checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
@@ -29,7 +29,7 @@ function openDatabase(file: string): DatabaseSync {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const MATRIX_MODULE = path.resolve(import.meta.dirname, '../../cli/check-matrix.ts')
-const BUILT_ENTRY = 'scripts/core/built-entry.ts'
+const BUILT_ENTRY = 'scripts/core/layout/built-entry.ts'
 
 const GRAPH: Graph = new Map([
   ['scripts/core/db.ts', []],

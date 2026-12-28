@@ -1,12 +1,12 @@
-import type { BusWaitAsk } from '../../core/bus-contract.js'
-import type { WindowAsked } from '../../core/bus-questions.js'
-import type { Question } from '../../core/question.js'
+import type { BusWaitAsk } from '../../core/ports/bus-contract.js'
+import type { WindowAsked } from '../../core/ports/bus-questions.js'
+import type { Question } from '../../core/ports/question.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import * as busQuestions from '../../core/bus-questions.js'
-import { OPTION_ACTIONS, parseQuestion, QUESTION_KINDS } from '../../core/question.js'
+import * as busQuestions from '../../core/ports/bus-questions.js'
+import { OPTION_ACTIONS, parseQuestion, QUESTION_KINDS } from '../../core/ports/question.js'
 import * as roundLimitQuestions from '../../nodes/review/round-limit-question.js'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
@@ -119,7 +119,7 @@ describe('the questions the bus asks itself', () => {
   })
 
   it('are built with no database', () => {
-    expect(readFileSync(path.join(ROOT, 'scripts/core/bus-questions.ts'), 'utf8')).not.toMatch(/node:sqlite|DatabaseSync/)
+    expect(readFileSync(path.join(ROOT, 'scripts/core/ports/bus-questions.ts'), 'utf8')).not.toMatch(/node:sqlite|DatabaseSync/)
   })
 
   it('names the paths it widens, the decision it stands on and each ratchet row once', () => {

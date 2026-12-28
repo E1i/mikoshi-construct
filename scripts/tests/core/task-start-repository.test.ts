@@ -1,10 +1,10 @@
 import type { DatabaseSync as Connection } from 'node:sqlite'
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT, writtenBeforeHistoryEnds } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { taskStartRepositoryOf, taskStartsAt } from '../../core/repositories/task-start-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore, keyOf, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
 

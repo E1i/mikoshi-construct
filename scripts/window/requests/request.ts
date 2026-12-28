@@ -2,7 +2,7 @@ import type { RequestTask } from '../../core/repositories/window-request-reposit
 import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import type { CloseOutcome, CloseRequest, DryRunRecord } from './reach.js'
 import path from 'node:path'
-import { BUS_REQUEST_COMMAND, ownerOptionForm } from '../../core/owner-commands.js'
+import { BUS_REQUEST_COMMAND, ownerOptionForm } from '../../core/command-registry/owner-commands.js'
 import { CARD_PLANNED, CARD_UNPLANNED, CLOSED_CARD, DROPPED_CARD, LEASED, MERGED_CARD, OWNER_MOVE_REQUESTS, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, prOf, QUEUED, USED_WORD } from './reach.js'
 
 export const REQUEST_KINDS = ['tree.cut', 'amend', 'allow-merge', 'close-pr', 'reopen-pr', 'pr.body', 'ci.rerun', 'requeue', 'mode', 'plan', 'owner.wait', 'owner.wait.close', 'decisions:add', 'decisions:drop', 'hold', 'release', 'takeover', 'drop', 'numbers.foreign', 'owner.answer', 'order.move', 'contention.suspend', ...OWNER_MOVE_REQUESTS] as const

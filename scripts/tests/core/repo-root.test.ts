@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { builtFromFile, CHECKOUT_BUILD_DIR, repositoryRoot } from '../../core/built-entry.js'
+import { builtFromFile, CHECKOUT_BUILD_DIR, repositoryRoot } from '../../core/layout/built-entry.js'
 
 const made: string[] = []
 

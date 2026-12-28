@@ -14,7 +14,7 @@ import { executableSpawnHelpers, nodePtyLoader, OwnerShells, SPAWN_HELPER } from
 import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, fitScriptFile, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, terminalFontFolder, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { mikoTerminal, TERMINAL_CLOSE, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
-import { constructCommand } from '../../core/owner-commands.js'
+import { constructCommand } from '../../core/command-registry/owner-commands.js'
 
 const LAB_CACHE = path.join(homedir(), '.construct', 'browser-lab', 'npm-cache')
 const LAB_RUNS = process.env.BROWSER_LAB === '1' || (existsSync(LAB_CACHE) && process.env.SANDBOX_RUNTIME === undefined)

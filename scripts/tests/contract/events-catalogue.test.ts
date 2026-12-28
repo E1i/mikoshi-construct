@@ -1,5 +1,5 @@
 import type { ParsedFile } from '../../contract/factory/walk.js'
-import type { Fold } from '../../core/stored-event.js'
+import type { Fold } from '../../core/events/stored-event.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,9 +11,9 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { catalogueOf, typedReading, writtenEvents } from '../../contract/factory/payloads.js'
 import { parsedFiles } from '../../contract/factory/walk.js'
-import { appendCardEvent } from '../../core/card-bodies.js'
-import { CARD_ADMITTED, CARD_STOPPED, declaredPayload, EVENT_PAYLOADS, TASK_LEASED } from '../../core/events.js'
-import { Rejection } from '../../core/stored-event.js'
+import { appendCardEvent } from '../../core/card/card-bodies.js'
+import { CARD_ADMITTED, CARD_STOPPED, declaredPayload, EVENT_PAYLOADS, TASK_LEASED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
 import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, sessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, eventsOf, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
@@ -22,7 +22,7 @@ const SESSION_BUS = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOAD
 const CARD_VERSION = BUS_CONTRACT.cardVersion.current
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const ROOT = process.cwd()
-const EVENTS_MODULE = 'scripts/core/events.ts'
+const EVENTS_MODULE = 'scripts/core/events/events.ts'
 const CORE_EVENTS = ['card.admitted', 'card.started', 'task.leased', 'task.completed', 'window.request', 'owner.wait.opened', 'review.recorded']
 const STOP_REASONS = ['question.agent', 'question.owner', 'ladder.approval', 'witness.downgrade']
 

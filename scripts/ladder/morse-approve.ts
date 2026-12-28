@@ -1,6 +1,6 @@
 import type { CardBus } from './hash.js'
 import process from 'node:process'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { cardNumberOf } from './approval.js'
 import { handoffJournalPath, morseApprove } from './hash.js'
 

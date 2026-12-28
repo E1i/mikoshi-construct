@@ -1,14 +1,14 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3413 asks each title to be the id of its mutation */
 import type { NightMutant, NightReport } from '../../ci/mutants/survivors.js'
-import type { MutationRecord, MutationState } from '../../core/mutation-record.js'
+import type { MutationRecord, MutationState } from '../../core/quality/mutation-record.js'
 import type { OwnerOfPull, SurvivorsOutcome } from '../../nodes/merge/mutation-survivors.js'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, expect, it } from 'vitest'
-import { BOARD_ALARM } from '../../core/events.js'
-import { KILLED_MUTATION, MUTATION_CONTRACT, OPEN_MUTATION } from '../../core/mutation-record.js'
+import { BOARD_ALARM } from '../../core/events/events.js'
+import { KILLED_MUTATION, MUTATION_CONTRACT, OPEN_MUTATION } from '../../core/quality/mutation-record.js'
 import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
 import { MutationSurvivorsWatch, NIGHTS_LISTED_EVERY_MS, survivorsLine } from '../../nodes/merge/mutation-survivors.js'
 

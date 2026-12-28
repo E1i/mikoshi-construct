@@ -1,6 +1,6 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3434 asks each title to be the id of its mutation */
 import type { NightMutant, NightReport } from '../../ci/mutants/survivors.js'
-import type { MutationRecord } from '../../core/mutation-record.js'
+import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import type { NightOutcome, OwnerOfPull } from '../../nodes/merge/mutation-survivors.js'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'

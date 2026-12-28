@@ -5,7 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
-import { commandLine, REBUILD_COMMANDS } from '../core/generated-files.js'
+import { commandLine, REBUILD_COMMANDS } from '../core/layout/generated-files.js'
 import { accountToken, chosenAccount, GH_ACCOUNT_FLAG, ranUnderAccount, recordedAccount } from './gh-account.js'
 import { backoffDelay, HOST_BACKOFF, HOST_FAILURES, hostFaultInText, hostFaultOf, HostFaultPersists } from './host-fault.js'
 

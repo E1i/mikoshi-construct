@@ -1,5 +1,5 @@
-import type { ScopedDecision } from '../core/decision-tables.js'
-import type { UnspentShardRow } from '../core/rule-reads.js'
+import type { ScopedDecision } from '../core/decisions/decision-tables.js'
+import type { UnspentShardRow } from '../core/decisions/rule-reads.js'
 import type { CleanUpdate } from './decisions/read.js'
 import { liveDecisionOf } from './live-decision.js'
 import { ENDED_CARD_STATES, ownerPrDecisionOf } from './policy.js'

@@ -9,12 +9,12 @@ import { performance } from 'node:perf_hooks'
 import { Worker } from 'node:worker_threads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
-import { TICK_MS } from '../../core/cadence.js'
 import { appendEvent, BUSY_TIMEOUT_MS, CACHE_KIB, inTransaction, openBus, OWNER_WAITS } from '../../core/db.js'
-import { CARD_WAITING, MUTATION_SURVIVED, MUTATION_UNCHECKED, WITNESS_DOWNGRADE } from '../../core/events.js'
-import { FACTORY_FOLDERS } from '../../core/factory-paths.js'
+import { CARD_WAITING, MUTATION_SURVIVED, MUTATION_UNCHECKED, WITNESS_DOWNGRADE } from '../../core/events/events.js'
 import { isActor, taskKey } from '../../core/identifiers.js'
+import { FACTORY_FOLDERS } from '../../core/layout/factory-paths.js'
 import { DIRTY_ROWS, projectionDump, reduce, SNAPSHOT } from '../../core/reducer.js'
+import { TICK_MS } from '../../core/session/cadence.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { cardIdOf } from '../../ports/identifier-shapes.js'
 import { busProjections, nodeSupply } from '../../supervisor/composition.js'
@@ -39,7 +39,7 @@ db.close()
 const roots: string[] = []
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const SQLITE_LOADER = 'scripts/core/sqlite.ts'
-const PRODUCT_OPENER = 'scripts/core/read-only-bus.ts'
+const PRODUCT_OPENER = 'scripts/core/ports/read-only-bus.ts'
 const OPENED_BEFORE_THE_CONTOURS = ['scripts/window/eddies-measure.ts', 'scripts/window/watch-cursor-repository.ts']
 
 afterEach(() => {

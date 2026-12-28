@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED } from '../../../scripts/core/events.js'
+import { CARD_ADMITTED } from '../../../scripts/core/events/events.js'
 import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'

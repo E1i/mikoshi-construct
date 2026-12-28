@@ -57,7 +57,7 @@ describe('the window readers stand off the bus', () => {
       `export { lastEventId } from '../core/watermark.js'`,
       `import {\n  events,\n} from '../core/events-query.js'`,
       `const db = await import('../core/db.js')`,
-      `import { cardBodyLanes } from '../core/card-reads.js'`,
+      `import { cardBodyLanes } from '../core/card/card-reads.js'`,
     ].join('\n')
     expect(busImportsOf(READERS[0]!, sample, busPaths)).toEqual([LEASE, WATERMARK, EVENTS_QUERY, DB])
   })

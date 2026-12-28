@@ -55,7 +55,7 @@ file. This file is not owner-merged: who merges is decided in [owner-merges.md](
 | `scripts/nodes/close/task-close.ts` | ghosts |
 | `scripts/nodes/close/task-merged.ts` | ghosts |
 | `scripts/ladder/task-start.ts` | ghosts |
-| `scripts/core/tasks.ts` | ghosts |
+| `scripts/core/session/tasks.ts` | ghosts |
 | `scripts/ladder/tree.ts` | ghosts |
 | `scripts/ladder/verdict.ts` | ghosts |
 | `scripts/ladder/verdict-entry.ts` | ghosts |

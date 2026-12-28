@@ -8,7 +8,7 @@ import { boundaryReport, innerViolationLine, innerViolations, violationLine } fr
 import { partCycleLine, partCycles } from '../../contract/module-graph/cycles.js'
 import { faultLine, ownerOf, ownershipFaults, sourceFiles } from '../../contract/module-graph/ownership.js'
 import { repositoryReport } from '../../contract/module-graph/report.js'
-import { repositoryRoot } from '../../core/built-entry.js'
+import { repositoryRoot } from '../../core/layout/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const NODES_GROUP = ['node-answer', 'node-close', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness']

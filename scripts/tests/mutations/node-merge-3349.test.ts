@@ -1,6 +1,6 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3349 asks each title to be the id of its mutation */
 import type { NightMutant, NightReport } from '../../ci/mutants/survivors.js'
-import type { MutationRecord } from '../../core/mutation-record.js'
+import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import type { ExecutorParts, Lease, MergeOwnerAsk } from '../../nodes/merge/merge-executor.js'
 import type { SurvivorsOutcome } from '../../nodes/merge/mutation-survivors.js'
 import { spawnSync } from 'node:child_process'
@@ -9,7 +9,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, expect, it } from 'vitest'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
-import { ownerMergeQuestion } from '../../core/bus-questions.js'
+import { ownerMergeQuestion } from '../../core/ports/bus-questions.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { MutationSurvivorsWatch, NIGHTS_LISTED_EVERY_MS, survivorsLine } from '../../nodes/merge/mutation-survivors.js'
 

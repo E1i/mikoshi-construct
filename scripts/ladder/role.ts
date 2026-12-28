@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { cloudOn } from './cloud-key.js'
 
 export const ROLES = ['brief', 'scan', 'review'] as const

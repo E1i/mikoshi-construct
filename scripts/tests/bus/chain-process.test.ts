@@ -1,4 +1,4 @@
-import type { ChainRow, ChainState } from '../../core/chain.js'
+import type { ChainRow, ChainState } from '../../core/session/chain.js'
 import type { ProcessControl } from '../../nodes/restart/chain-process.js'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

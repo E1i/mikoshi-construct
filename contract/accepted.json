@@ -18,7 +18,7 @@
       "decision": "D-1231"
     },
     "generated-files": {
-      "owner": "scripts/core/generated-files.ts",
+      "owner": "scripts/core/layout/generated-files.ts",
       "decision": "D-335"
     },
     "ghost": {
@@ -30,7 +30,7 @@
       "decision": "D-1231"
     },
     "handoff-status": {
-      "owner": "scripts/core/handoff-status.ts",
+      "owner": "scripts/core/session/handoff-status.ts",
       "decision": "D-1231"
     },
     "lane": {
@@ -38,7 +38,7 @@
       "decision": "D-1231"
     },
     "layers": {
-      "owner": "scripts/core/layer-map.ts",
+      "owner": "scripts/core/quality/layer-map.ts",
       "decision": "D-1231"
     },
     "live-session": {
@@ -46,7 +46,7 @@
       "decision": "D-1231"
     },
     "owner-commands": {
-      "owner": "scripts/core/owner-commands.ts",
+      "owner": "scripts/core/command-registry/owner-commands.ts",
       "decision": "D-1231"
     },
     "owner-decisions": {
@@ -66,7 +66,7 @@
       "decision": "D-1231"
     },
     "stop": {
-      "owner": "scripts/core/card-automaton.ts",
+      "owner": "scripts/core/card/card-automaton.ts",
       "decision": "D-1231"
     },
     "task": {
@@ -74,7 +74,7 @@
       "decision": "D-1231"
     },
     "wait": {
-      "owner": "scripts/core/card-wait-rows.ts",
+      "owner": "scripts/core/card/card-wait-rows.ts",
       "decision": "D-1231"
     },
     "window-requests": {

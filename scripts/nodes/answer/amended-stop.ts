@@ -1,8 +1,8 @@
-import type { QueueTaskRow } from '../../core/card-hold.js'
+import type { QueueTaskRow } from '../../core/card/card-hold.js'
 import type { AnswerRounds, AnswerScopeReads } from '../../core/repositories/answer-repository.js'
-import { CARD_STOPPED, declaredPart } from '../../core/events.js'
+import { CARD_STOPPED, declaredPart } from '../../core/events/events.js'
+import { objectOrEmpty, QUEUED } from '../../core/events/stored-event.js'
 import { LEASED_TASK as LEASED } from '../../core/order/turn.js'
-import { objectOrEmpty, QUEUED } from '../../core/stored-event.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 import { admittedScopeOf } from './answer-source.js'
 

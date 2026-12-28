@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED } from '../../scripts/core/events.js'
+import { CARD_ADMITTED } from '../../scripts/core/events/events.js'
 import { BusFake } from '../../scripts/tests/bus/bus-fake.js'
 import { parentsFromCardLines } from '../../src/card/grammar.js'
 import { runIntake } from '../../src/commands/intake/index.js'
@@ -48,8 +48,8 @@ function parentsAdmitted(bus: BusFake): [number | null, unknown][] {
 
 describe('the Shredder writes the parent on each slice it cuts', () => {
   it('cutting a card into two slices writes the parent number and k of n on both slices\' card.admitted', () => {
-    const w = world(['scripts/core/queue.ts', 'scripts/core/inbox.ts'])
-    writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
+    const w = world(['scripts/core/queue.ts', 'scripts/core/decisions/inbox.ts'])
+    writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./decisions/inbox.js\'\n')
     const held = intake(w)
     expect(held.status).toBe('awaiting')
     const confirmed = intake(w, { confirm: held.status === 'awaiting' ? held.token : '' })

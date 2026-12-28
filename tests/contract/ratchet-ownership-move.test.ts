@@ -9,7 +9,7 @@ import { CONCEPT_FOLDER, conceptFiles, renderFactoryIndex } from '../../scripts/
 import { carvedOut, MODULE_GRAPH, modulesSection } from '../../scripts/contract/factory/modules.js'
 import { boundaryNumbers, boundaryReport } from '../../scripts/contract/module-graph/boundary.js'
 import { checkRatchet, specInTree } from '../../scripts/contract/ratchet.js'
-import { GENERATED_FILES } from '../../scripts/core/generated-files.js'
+import { GENERATED_FILES } from '../../scripts/core/layout/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const FACTORY_CONTRACT = GENERATED_FILES.factory.path

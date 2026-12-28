@@ -4,7 +4,7 @@ import { twinsAdmittedBySource } from '../../../nodes/answer/stream-edits.js'
 const TOUCHED = 'scripts/a.ts'
 const FACTORY = 'contract/factory.json'
 const MODULE_FILES = 'contract/module-files.json'
-const SOURCE = 'scripts/core/layer-map.ts'
+const SOURCE = 'scripts/core/quality/layer-map.ts'
 const SCOPE = { touches: [TOUCHED], creates: [] }
 
 type TwinWiden = typeof import('../../../nodes/answer/twin-widen.js')

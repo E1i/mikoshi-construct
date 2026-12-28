@@ -118,7 +118,7 @@
       "scripts/core/db.ts",
       "scripts/core/reducer.ts",
       "scripts/window/window-requests.ts",
-      "scripts/core/events.ts",
+      "scripts/core/events/events.ts",
       "scripts/tests/bus/board-page.test.ts",
       "scripts/tests/bus/board.test.ts",
       "scripts/tests/bus/db.test.ts",

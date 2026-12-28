@@ -58,7 +58,7 @@ describe('the window request handlers stand off the bus', () => {
       `export { queueTask } from '../../core/queue.js'`,
       `import {\n  events,\n} from '../../core/events-query.js'`,
       `const db = await import('../../core/db.js')`,
-      `import { payloadOf } from '../../core/stored-event.js'`,
+      `import { payloadOf } from '../../core/events/stored-event.js'`,
     ].join('\n')
     expect(busImportsOf(HANDLERS[0]!, sample, busPaths)).toEqual([TASKS_QUERY, QUEUE, EVENTS_QUERY, DB])
   })

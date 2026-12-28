@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, expect, it } from 'vitest'
-import { BOARD_ALARM } from '../../core/events.js'
+import { BOARD_ALARM } from '../../core/events/events.js'
 import { MutationSurvivorsWatch, NIGHT_READ_COMMAND, nightReadDraft, survivorsLine } from '../../nodes/merge/mutation-survivors.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

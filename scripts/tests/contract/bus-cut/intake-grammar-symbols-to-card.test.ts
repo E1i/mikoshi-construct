@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const ADMIT = 'src/commands/intake/admit.ts'
 const CARD_READINGS = 'scripts/core/card-readings.ts'
-const TASKS = 'scripts/core/tasks.ts'
+const TASKS = 'scripts/core/session/tasks.ts'
 const HEARTBEAT = 'scripts/supervisor/heartbeat.ts'
 const DECLARATIONS = 'declarations/modules'
 const MOVED_FROM_ADMIT = ['pathsNamedOutside', 'ADMIT_SOURCE', 'isLaneName', 'LANE_FILE'] as const

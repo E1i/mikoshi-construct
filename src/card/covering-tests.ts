@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, GENERATED_FILES, RATCHET_FILE, scopeOf } from '../../scripts/core/factory-paths.js'
+import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, GENERATED_FILES, RATCHET_FILE, scopeOf } from '../../scripts/core/layout/factory-paths.js'
 import { coversByImport, isTest, withinTouches } from '../../scripts/policy/touch-scope.js'
 import { RUNS_PREFIX } from './grammar.js'
 

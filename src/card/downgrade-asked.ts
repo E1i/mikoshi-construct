@@ -1,4 +1,4 @@
-import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../scripts/core/events.js'
+import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../scripts/core/events/events.js'
 
 export const DOWNGRADE_WAIT_PREFIX = 'W'
 

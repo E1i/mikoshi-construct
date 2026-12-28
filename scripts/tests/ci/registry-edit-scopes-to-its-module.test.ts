@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { MODULE_FILES, NO_BASE, registryModules, selectRun, sessionRun, windowGate } from '../../ci/layers.js'
 import { baseRevOf, baseTextOf, CI_BASE, UNREAD_WINDOW_CARD, windowGatePlan } from '../../ci/select.js'
-import { layersInOf, repositoryLayerMap } from '../../core/layer-map.js'
+import { layersInOf, repositoryLayerMap } from '../../core/quality/layer-map.js'
 
 const LADDER_TEST = 'scripts/tests/ladder/probe.test.ts'
 const LADDER_LAUNCH_TEST = 'scripts/tests/ladder/launch.test.ts'
@@ -15,9 +15,9 @@ const LAUNCHER_TEST = 'scripts/tests/core/built-entry.test.ts'
 const WIDE_TEST = 'scripts/tests/bus/policy.test.ts'
 
 const GRAPH: Graph = new Map([
-  ['scripts/core/built-entry.ts', []],
-  ['scripts/core/declarations.ts', ['scripts/core/built-entry.ts']],
-  ['scripts/contract/factory/modules.ts', ['scripts/core/declarations.ts']],
+  ['scripts/core/layout/built-entry.ts', []],
+  ['scripts/core/layout/declarations.ts', ['scripts/core/layout/built-entry.ts']],
+  ['scripts/contract/factory/modules.ts', ['scripts/core/layout/declarations.ts']],
   ['scripts/policy/touch-scope.ts', []],
   ['scripts/core/queue.ts', ['scripts/policy/touch-scope.ts']],
   ['scripts/ladder/launch.ts', []],
@@ -26,9 +26,9 @@ const GRAPH: Graph = new Map([
   [LADDER_TEST, ['scripts/ladder/probe.ts']],
   [LADDER_LAUNCH_TEST, ['scripts/ladder/launch.ts']],
   [WINDOW_TEST, ['scripts/window/view.ts']],
-  [GENERATOR_TEST, ['scripts/core/declarations.ts']],
+  [GENERATOR_TEST, ['scripts/core/layout/declarations.ts']],
   [OWNERSHIP_TEST, ['scripts/contract/factory/modules.ts']],
-  [LAUNCHER_TEST, ['scripts/core/built-entry.ts']],
+  [LAUNCHER_TEST, ['scripts/core/layout/built-entry.ts']],
   [REGISTRY_READER, []],
   [WIDE_TEST, ['scripts/core/queue.ts']],
 ])
@@ -36,7 +36,7 @@ const GRAPH: Graph = new Map([
 const BEFORE = { ladder: ['scripts/ladder/launch.ts'], window: ['scripts/window/view.ts'] }
 const AFTER = { ladder: ['scripts/ladder/launch.ts', 'scripts/ladder/probe.ts'], window: ['scripts/window/view.ts'] }
 
-const PACKAGE = JSON.stringify({ scripts: { 'declarations:update': 'git ls-files | node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/core/declarations.ts && node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/contract/factory/modules.ts' } })
+const PACKAGE = JSON.stringify({ scripts: { 'declarations:update': 'git ls-files | node --disable-warning=ExperimentalWarning scripts/core/layout/built-entry.ts scripts/core/layout/declarations.ts && node --disable-warning=ExperimentalWarning scripts/core/layout/built-entry.ts scripts/contract/factory/modules.ts' } })
 
 const TEXTS: Readonly<Record<string, string>> = {
   'package.json': PACKAGE,

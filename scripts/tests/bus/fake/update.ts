@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCandidateRules, BusCardTransitions, BusContract } from '../../../core/bus-contract.js'
+import type { BusCandidateRules, BusCardTransitions, BusContract } from '../../../core/ports/bus-contract.js'
 import type { UpdateBusReads } from '../../../core/repositories/update-repository.js'
 import type { UpdateExecutor, UpdateRepositories } from '../../../nodes/update/update-executor.js'
 import type { UpdateNodeParts, updateStepLine } from '../../../nodes/update/update-worker.js'

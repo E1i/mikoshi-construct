@@ -1,5 +1,5 @@
 import type { RequestExecutor } from './context.js'
-import { INTAKE_COMMAND, ownerMoveAnswerLine } from '../../core/owner-commands.js'
+import { INTAKE_COMMAND, ownerMoveAnswerLine } from '../../core/command-registry/owner-commands.js'
 import { CARD_DROPPED, cardIdOf, DROPPED_CARD } from './reach.js'
 import { ENDED_CARDS, text } from './request.js'
 

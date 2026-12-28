@@ -1,13 +1,13 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3363 asks each title to be the id of its mutation */
 import type { NightMutant, NightOfRun, NightReport, NightUnchecked } from '../../ci/mutants/survivors.js'
-import type { MutationRecord } from '../../core/mutation-record.js'
+import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import type { SurvivorsOutcome } from '../../nodes/merge/mutation-survivors.js'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, expect, it } from 'vitest'
-import { KILLED_MUTATION, OPEN_MUTATION } from '../../core/mutation-record.js'
+import { KILLED_MUTATION, OPEN_MUTATION } from '../../core/quality/mutation-record.js'
 import { MutationSurvivorsWatch, survivorsLine } from '../../nodes/merge/mutation-survivors.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

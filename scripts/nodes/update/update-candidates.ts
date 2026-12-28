@@ -1,4 +1,4 @@
-import type { BusLease, BusQueueName } from '../../core/bus-contract.js'
+import type { BusLease, BusQueueName } from '../../core/ports/bus-contract.js'
 import type { AdmitsUpdate, QueuedUpdate, UpdateBusReads, UpdateCauses, UpdateRepository, UpdateRow } from '../../core/repositories/update-repository.js'
 import { withTheRerunsMarked } from './update-action.js'
 

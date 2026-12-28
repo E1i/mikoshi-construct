@@ -1,7 +1,7 @@
 import type { OpenWindowRoles } from '../core/repositories/window-presence-repository.js'
-import type { RoleStop } from '../core/roles.js'
+import type { RoleStop } from '../core/session/roles.js'
 import process from 'node:process'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { observeRoleStop } from '../nodes/restart/role.js'
 
 export interface RoleBus {

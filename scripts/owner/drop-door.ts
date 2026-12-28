@@ -1,5 +1,5 @@
 import type { Invoker } from './channel.js'
-import { DECISIONS_DROP_REQUEST, decisionsDropAskOf, pnpmCommand, USAGE_EXIT } from '../core/owner-commands.js'
+import { DECISIONS_DROP_REQUEST, decisionsDropAskOf, pnpmCommand, USAGE_EXIT } from '../core/command-registry/owner-commands.js'
 import { PREFIX } from '../policy/decisions/decisions.js'
 import { asksForHelp } from './channel.js'
 import { REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'

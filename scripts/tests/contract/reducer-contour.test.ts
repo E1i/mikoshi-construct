@@ -6,7 +6,7 @@ import { MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { specifiersIn } from '../../contract/module-graph/imports.js'
 import { ownerOf } from '../../contract/module-graph/ownership.js'
 import { generateNumbers, readRatchet, rowsGrownOverBase, thresholdOf } from '../../contract/ratchet.js'
-import { CARD_ADMITTED, CARD_DROPPED, DECISION_RECORDED, MAIN_ADVANCED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED, DECISION_RECORDED, MAIN_ADVANCED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED } from '../../core/events/events.js'
 import { reducedTypes } from '../../core/reducer.js'
 import { busProjections } from '../../supervisor/composition.js'
 
@@ -14,16 +14,16 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const REDUCER = 'scripts/core/reducer.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const PLAN_FOLDS = 'scripts/window/plan-folds.ts'
-const FORBIDDEN_FILES = new Set(['scripts/core/card-automaton.ts', 'scripts/core/card-bodies.ts', 'scripts/core/owner-commands.ts'])
+const FORBIDDEN_FILES = new Set(['scripts/core/card/card-automaton.ts', 'scripts/core/card/card-bodies.ts', 'scripts/core/command-registry/owner-commands.ts'])
 const FORBIDDEN_MODULE = 'decisions'
 const BUS = 'bus'
 const PLAN_TO_BUS = 'boundary:plan->bus'
 const OWNERS: Readonly<Record<string, string>> = {
-  'scripts/core/pr-folds.ts': 'pr',
-  'scripts/core/card-bodies.ts': 'card',
+  'scripts/core/pr/pr-folds.ts': 'pr',
+  'scripts/core/card/card-bodies.ts': 'card',
   'scripts/policy/decisions/wait-folds.ts': 'decisions',
   'scripts/supervisor/card-waits.ts': 'card',
-  'scripts/core/stored-event.ts': 'events',
+  'scripts/core/events/stored-event.ts': 'events',
 }
 const JUDGED_ROWS = /^(?:boundary|lines):/
 const BUS_READ = 'overlaps:bus-read'

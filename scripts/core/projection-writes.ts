@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT } from './factory-paths.js'
-import { knownSiteRatchet } from './known-sites.js'
+import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT } from './layout/factory-paths.js'
+import { knownSiteRatchet } from './layout/known-sites.js'
 import { PROJECTION_KEYS } from './reducer.js'
 
 export const KNOWN_WRITES = FACTORY_NAMED.knownProjectionWrites

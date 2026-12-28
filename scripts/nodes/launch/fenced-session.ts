@@ -1,6 +1,6 @@
-import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
+import type { BusEventDraft, BusEventRow } from '../../core/ports/bus-contract.js'
 import type { CardEventReader } from '../../supervisor/readmission.js'
-import { CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import { CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events/events.js'
 import { readmission } from '../../supervisor/readmission.js'
 
 export const FENCED_SESSION = 'fenced-session'

@@ -1,6 +1,6 @@
-import type { Question } from '../core/question.js'
+import type { Question } from '../core/ports/question.js'
 import { riskOf } from '../../src/card/risk.js'
-import { QUESTION_KINDS } from '../core/question.js'
+import { QUESTION_KINDS } from '../core/ports/question.js'
 
 export function r1PathOf(question: Question): string | undefined {
   return question.paths.find(file => riskOf(file).level === 'R1')

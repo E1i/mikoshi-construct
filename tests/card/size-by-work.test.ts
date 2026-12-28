@@ -9,7 +9,7 @@ const PACKAGE = readFileSync(path.join(REPOSITORY, 'package.json'), 'utf8')
 const FILLER_LINE = 'export const filler = computeSomethingUnrelated(input, other, third)'
 const LARGE_FILE_LINE_COUNT = 1200
 const GENERATED_TWIN = 'contract/module-files.json'
-const GENERATED_SOURCE_TWIN = 'scripts/core/events.ts'
+const GENERATED_SOURCE_TWIN = 'scripts/core/events/events.ts'
 const LARGE_FILE = 'src/card/large.ts'
 const SYMBOL = 'sizeTheWork'
 
@@ -100,7 +100,7 @@ describe('a card is sized by the work it names, not by the files it touches', ()
   })
 
   it('a generated output whose row names a package script is read again when the card touches the script file that script runs', () => {
-    const generator = 'scripts/core/declarations.ts'
+    const generator = 'scripts/core/layout/declarations.ts'
     const sources = sourcesOf({ 'package.json': PACKAGE, [GENERATED_TWIN]: HUGE, [GENERATED_SOURCE_TWIN]: 'export const EVENT = 1', [generator]: 'export const g = 1' })
 
     expect(workReadings([GENERATED_TWIN, GENERATED_SOURCE_TWIN], sources).map(reading => reading.characters)).toEqual([0, 0])

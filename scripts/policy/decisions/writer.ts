@@ -1,11 +1,11 @@
-import type { OwnerDecision } from '../../core/decision-tables.js'
+import type { OwnerDecision } from '../../core/decisions/decision-tables.js'
 import type { DecisionsDisk } from '../../ports/decisions-disk.js'
 import type { DecisionTails } from './decisions.js'
-import { quotedWords, STANDING_FLAG } from '../../core/consumer-commands.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { quotedWords, STANDING_FLAG } from '../../core/command-registry/consumer-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { boundText, calendarTerm, decisionsRefusals, hasNoEnd, noEndRefusal, OWNER_SOURCE, parseDecisions, PREFIX, writtenLine } from './decisions.js'
 
-export { STANDING_FLAG } from '../../core/consumer-commands.js'
+export { STANDING_FLAG } from '../../core/command-registry/consumer-commands.js'
 
 export const ADD_COMMAND = pnpmCommand('decisions:add')
 export const FILE_FLAG = '--file'

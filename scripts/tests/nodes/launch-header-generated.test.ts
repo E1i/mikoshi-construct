@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GENERATED_FILES, RATCHET_FILE } from '../../core/factory-paths.js'
-import { DECLARATIONS_FOLDER, GENERATED_KIND } from '../../core/generated-files.js'
+import { GENERATED_FILES, RATCHET_FILE } from '../../core/layout/factory-paths.js'
+import { DECLARATIONS_FOLDER, GENERATED_KIND } from '../../core/layout/generated-files.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEADER = readFileSync(path.join(REPOSITORY, 'scripts', 'nodes', 'launch', 'header.md'), 'utf8')

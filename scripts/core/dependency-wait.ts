@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { archivedInState } from './archive.js'
 import { latestEventIdWhere } from './events-query.js'
-import { afterTheLastRevive } from './stored-event.js'
+import { afterTheLastRevive } from './events/stored-event.js'
 
 export interface DependencyWaitNames {
   admitted: string

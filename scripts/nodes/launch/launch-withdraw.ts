@@ -1,8 +1,8 @@
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { LaunchQueue } from './launch-executor.js'
-import { TASK_FAILED, TASK_LEASED, TASK_REQUEUED } from '../../core/events.js'
-import { QUEUE_ACTOR, QUEUED, WITHDRAWN } from '../../core/stored-event.js'
+import { TASK_FAILED, TASK_LEASED, TASK_REQUEUED } from '../../core/events/events.js'
+import { QUEUE_ACTOR, QUEUED, WITHDRAWN } from '../../core/events/stored-event.js'
 
 export const WITHDRAW_LEGACY_FLAG = '--withdraw-legacy'
 export const LEGACY_REASON = 'legacy'

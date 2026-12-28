@@ -1,4 +1,4 @@
-import type { Question } from '../../core/question.js'
+import type { Question } from '../../core/ports/question.js'
 
 function asksForPaths({ kind, paths = [] }: Partial<Question>): boolean {
   return paths.length > 0 && kind !== 'ratchet-growth'

@@ -98,7 +98,7 @@ describe('the board reads the bus through a port its roots bind', () => {
       `import type { BusCardReads } from '../../core/bus-readings.js'`,
       `export { openBus } from '../../core/db.js'`,
       `import {\n  BusRead,\n} from '../../core/bus-read/index.js'`,
-      `import { CARD_HELD } from '../../core/events.js'`,
+      `import { CARD_HELD } from '../../core/events/events.js'`,
     ].join('\n')
     expect(busImportsOf('scripts/cli/board-page/sample.ts', sample, busOwnedPaths())).toEqual(['scripts/core/bus-read/index.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts'])
   })

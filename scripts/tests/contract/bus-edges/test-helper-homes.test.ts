@@ -40,7 +40,7 @@ describe('the shared test helpers stand off the bus', () => {
       `export { ghostLines } from '../../core/bus-history.js'`,
       `import {\n  BUS_CONTRACT,\n} from '../../core/bus-adapter.js'`,
       `const db = await import('../../core/db.js')`,
-      `import { CARD_STARTED } from '../../core/events.js'`,
+      `import { CARD_STARTED } from '../../core/events/events.js'`,
     ].join('\n')
     expect(busImportsOf(HELPERS[0]!, sample)).toEqual([DB, BUS_HISTORY, BUS_ADAPTER, DB])
   })

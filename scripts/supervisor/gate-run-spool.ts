@@ -1,8 +1,8 @@
-import type { BusEventDraft } from '../core/bus-contract.js'
+import type { BusEventDraft } from '../core/ports/bus-contract.js'
 import type { GateRunRecords } from '../core/repositories/bus-run-repository.js'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { GATE_RUN } from '../core/events.js'
+import { GATE_RUN } from '../core/events/events.js'
 
 export interface SpoolPlaces {
   homes: readonly string[]

@@ -4,7 +4,7 @@ import type { LaunchDutyParts } from './launch-duty-contract.js'
 import type { StartedCard } from './launch-executor.js'
 import type { SessionStart } from './session-continuation.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
-import { CARD_SESSION_ENDED, CARD_VERIFIED } from '../../core/events.js'
+import { CARD_SESSION_ENDED, CARD_VERIFIED } from '../../core/events/events.js'
 import { reportClosingOf } from './tree-pr-format.js'
 
 export interface SessionPublicationParts extends Pick<LaunchDutyParts, 'launches' | 'clock' | 'reportOf' | 'publish' | 'warned' | 'committed'> {

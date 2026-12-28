@@ -1,4 +1,4 @@
-import { Rejection } from '../../core/stored-event.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { intakeOnFakeStore, intakePortsOnFakeStore } from './bus-fake.js'

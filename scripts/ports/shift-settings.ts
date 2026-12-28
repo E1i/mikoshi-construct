@@ -6,7 +6,7 @@ import process from 'node:process'
 import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../src/client-record.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/materialize/daemon-commands.js'
 import { isJsonObject } from '../../src/materialize/strategies.js'
-import { LISTING_COMMAND } from '../core/process-listing.js'
+import { LISTING_COMMAND } from '../core/ports/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
 import { WIDE_VITEST_HOOKS } from './wide-vitest-guard.js'
 

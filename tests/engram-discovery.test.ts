@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ENGRAM_HOME_DIR, engramDirectoryName } from '../scripts/core/factory-paths.js'
+import { ENGRAM_HOME_DIR, engramDirectoryName } from '../scripts/core/layout/factory-paths.js'
 import { writeEngram } from '../src/atlas/index.js'
 import { runAttach } from '../src/commands/attach/index.js'
 import { runInit } from '../src/commands/init.js'

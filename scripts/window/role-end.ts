@@ -1,5 +1,5 @@
 import type { OpenWindowRoles } from '../core/repositories/window-presence-repository.js'
-import type { WindowEnd } from '../core/roles.js'
+import type { WindowEnd } from '../core/session/roles.js'
 import { returnEndedRole } from '../nodes/restart/role.js'
 
 export interface WindowBus {

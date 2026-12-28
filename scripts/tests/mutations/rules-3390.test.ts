@@ -1,5 +1,5 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3390 asks each title to be the id of its mutation */
-import type { ScopedDecision } from '../../core/decision-tables.js'
+import type { ScopedDecision } from '../../core/decisions/decision-tables.js'
 import type { DropRequests } from '../../policy/decisions-drop.js'
 import type { DecisionUseReads } from '../../policy/decisions-in-use.js'
 import { execFileSync } from 'node:child_process'

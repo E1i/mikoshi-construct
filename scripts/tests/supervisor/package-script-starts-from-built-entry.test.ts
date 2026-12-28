@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { builtFromFile, CHECKOUT_BUILD_DIR, checkoutHead, PACKAGE_SCRIPT_LAUNCHER } from '../../core/built-entry.js'
+import { builtFromFile, CHECKOUT_BUILD_DIR, checkoutHead, PACKAGE_SCRIPT_LAUNCHER } from '../../core/layout/built-entry.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const LAUNCHER = 'scripts/core/built-entry.ts'
+const LAUNCHER = 'scripts/core/layout/built-entry.ts'
 const HEAD = 'a'.repeat(40)
 const OTHER_HEAD = 'b'.repeat(40)
 const PROBE = 'scripts/probe/probe.ts'
@@ -18,7 +18,7 @@ const FORKING_SCRIPT = 'forks'
 const TSX_CACHE = /^tsx-/
 
 const PROBE_SOURCE = `import { realpathSync } from 'node:fs'
-import { CHECKOUT_BUILD_DIR } from '../core/built-entry.js'
+import { CHECKOUT_BUILD_DIR } from '../core/layout/built-entry.js'
 import { Origin } from './origin.js'
 
 const report: Record<string, unknown> = { origin: Origin.Source, build: CHECKOUT_BUILD_DIR, url: import.meta.url, execArgv: process.execArgv, args: process.argv.slice(2), main: realpathSync(process.argv[1] ?? '') === import.meta.filename }

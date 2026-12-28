@@ -1,5 +1,5 @@
-import type { ContentionArea, Declarations, ModuleDeclaration } from '../declarations.js'
-import { matches, ownershipOf, readDeclarations } from '../declarations.js'
+import type { ContentionArea, Declarations, ModuleDeclaration } from '../layout/declarations.js'
+import { matches, ownershipOf, readDeclarations } from '../layout/declarations.js'
 
 export interface OverlapDeclarations {
   modules: readonly ModuleDeclaration[]

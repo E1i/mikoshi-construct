@@ -1,7 +1,7 @@
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { BoardPageRepository } from './bus-port.js'
 import type { ConfigReading, LimitChangesAfter } from './config-tree.js'
-import { machineDir } from '../../core/machine-sessions.js'
+import { machineDir } from '../../core/quality/machine-sessions.js'
 import { WindowOverhead } from '../../window/board.js'
 import { ConfigTreeReader, limitFileSources, measuredNow } from './config-tree.js'
 

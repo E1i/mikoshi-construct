@@ -5,7 +5,7 @@ import type { Mutant } from './generate.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { messageOf } from '../../core/errors.js'
+import { messageOf } from '../../core/layout/errors.js'
 
 export const MUTATIONS_JOB = 'mutations'
 export const SURVIVORS_ARTIFACT = 'mutation-survivors'

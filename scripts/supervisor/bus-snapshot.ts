@@ -1,4 +1,4 @@
-import type { BusSupervisorDb } from '../core/bus-contract.js'
+import type { BusSupervisorDb } from '../core/ports/bus-contract.js'
 import type { BusFile, BusFileCopying, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
 import type { ProgramEnd, Programs, StartedProgram } from '../ports/child-process.js'
 import { mkdirSync, rmSync } from 'node:fs'

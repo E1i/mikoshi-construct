@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardTransitions, BusEventDraft, BusHeavyRun, BusLease, BusLeaseHolders, BusQueueName, BusReduceCount, BusSupervisorDb } from '../bus-contract.js'
-import { REDUCED, WORKER_DOWN } from '../events.js'
+import type { BusCardTransitions, BusEventDraft, BusHeavyRun, BusLease, BusLeaseHolders, BusQueueName, BusReduceCount, BusSupervisorDb } from '../ports/bus-contract.js'
+import { REDUCED, WORKER_DOWN } from '../events/events.js'
 
 const DOWN_ACTOR = 'policy'
 const REDUCER_ACTOR = 'reducer'

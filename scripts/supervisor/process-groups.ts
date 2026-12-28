@@ -1,4 +1,4 @@
-import type { BusHolderProcess } from '../core/bus-contract.js'
+import type { BusHolderProcess } from '../core/ports/bus-contract.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ProcessList, RunningProcess } from './bg.js'
 import type { LivesNow } from './generation-handover.js'

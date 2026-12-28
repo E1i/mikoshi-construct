@@ -3,8 +3,8 @@ import type { ScanMemory } from './scan-memory.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { FACTORY_NAMED } from '../../core/factory-paths.js'
-import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
+import { FACTORY_NAMED } from '../../core/layout/factory-paths.js'
+import { GENERATED_FILES, GENERATED_PATHS } from '../../core/layout/generated-files.js'
 import {
   adjacentLiterals,
   called,
@@ -418,7 +418,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'layers',
     title: 'which layer a file belongs to',
-    owner: 'scripts/core/layer-map.ts',
+    owner: 'scripts/core/quality/layer-map.ts',
     ownerExists: true,
     ownerExport: 'layersOf',
     axis: 'architecture',
@@ -443,7 +443,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'handoff-status',
     title: 'the STATUS line of a handoff',
-    owner: 'scripts/core/handoff-status.ts',
+    owner: 'scripts/core/session/handoff-status.ts',
     ownerExists: true,
     ownerExport: 'statusOf',
     axis: 'architecture',
@@ -476,7 +476,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'generated-files',
     title: 'the list of generated files',
-    owner: 'scripts/core/generated-files.ts',
+    owner: 'scripts/core/layout/generated-files.ts',
     ownerExists: true,
     ownerExport: 'GENERATED_FILES',
     axis: 'architecture',
@@ -486,7 +486,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'owner-commands',
     title: 'the command lines the owner is told to run',
-    owner: 'scripts/core/owner-commands.ts',
+    owner: 'scripts/core/command-registry/owner-commands.ts',
     ownerExists: true,
     ownerExport: 'pnpmCommand',
     axis: 'interface',
@@ -598,7 +598,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'wait',
     title: 'a wait for the answer of the owner, not any wait of a card and not the delay of a task',
-    owner: 'scripts/core/card-wait-rows.ts',
+    owner: 'scripts/core/card/card-wait-rows.ts',
     ownerExists: true,
     ownerExport: 'waitRowsOf',
     axis: 'architecture',
@@ -608,7 +608,7 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'stop',
     title: 'why a card stopped',
-    owner: 'scripts/core/card-automaton.ts',
+    owner: 'scripts/core/card/card-automaton.ts',
     ownerExists: true,
     ownerExport: 'STOP_REASONS',
     axis: 'architecture',

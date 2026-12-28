@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { riskOf } from '../../src/card/risk.js'
-import { CARD_STARTED, PR_OBSERVED } from '../core/events.js'
-import { FACTORY_LISTS, FACTORY_NAMED, FACTORY_WORKERS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
+import { CARD_STARTED, PR_OBSERVED } from '../core/events/events.js'
+import { FACTORY_LISTS, FACTORY_NAMED, FACTORY_WORKERS, GENERATED_FILES, RATCHET_FILE } from '../core/layout/factory-paths.js'
 import { KNOWN_VIOLATIONS, under } from '../policy/touch-scope.js'
 
 export const STARTER_ACTOR = 'worker:start:'

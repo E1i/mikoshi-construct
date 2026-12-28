@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { ALLOWED_DOMAINS } from './allowlist.js'
 
 export const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')

@@ -1,6 +1,6 @@
 import path from 'node:path'
-import { consumerDecisionCommand, STANDING_FLAG } from '../../core/consumer-commands.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { consumerDecisionCommand, STANDING_FLAG } from '../../core/command-registry/consumer-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 
 export const DECISIONS_FILE = 'owner-decisions.md'
 

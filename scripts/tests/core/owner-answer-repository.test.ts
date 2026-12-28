@@ -2,8 +2,8 @@ import type { OwnerAnswerRepository } from '../../core/repositories/owner-answer
 import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { Rejection } from '../../core/events/stored-event.js'
 import { ownerAnswerRepositoryOf } from '../../core/repositories/owner-answer-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore, openOwnerWaitOnFakeStore } from '../bus/bus-fake.js'
 import { cardBusOnTheFake, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
