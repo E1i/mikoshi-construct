@@ -22,7 +22,7 @@ import { IDLE_SLOT } from '../../nodes/launch/lane-assign.js'
 import { FOREIGN_DIVERGENCE } from '../../nodes/review/divergence-alarm.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM } from '../../supervisor/alarm-clears.js'
+import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM, OWNER_WORD_UNREAD_ALARM } from '../../supervisor/alarm-clears.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { liftOfAWaitOpenedBeforeLifts, taskAfterALiftedStop, WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
@@ -322,7 +322,7 @@ describe('an alarm is closed by the event that ends its cause', () => {
   })
 
   it('the reasons the sweep reads are the ones their raisers write', () => {
-    expect([IDLE_SLOT_ALARM, DEPENDENCY_DROPPED_ALARM, ALARMS_CLEARED_BY_THEIR_WRITER]).toEqual([IDLE_SLOT, DEPENDENCY_DROPPED, [FOREIGN_DIVERGENCE]])
+    expect([IDLE_SLOT_ALARM, DEPENDENCY_DROPPED_ALARM, ALARMS_CLEARED_BY_THEIR_WRITER]).toEqual([IDLE_SLOT, DEPENDENCY_DROPPED, [FOREIGN_DIVERGENCE, OWNER_WORD_UNREAD_ALARM]])
   })
 })
 

@@ -1,9 +1,21 @@
+import type { UnreadWord } from '../../owner/channel.js'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { consumeOwnerWord, OWNER_CHANNEL_HOME, OWNER_ITSELF, ownerChannelOf, SAID_PREFIX, USED_WORD } from '../../owner/channel.js'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { TICK_MS } from '../../core/session/cadence.js'
+import { consumeOwnerWord, OWNER_CHANNEL_HOME, OWNER_ITSELF, OWNER_WORD_TERM_MS, OWNER_WORD_UNREAD_MS, ownerChannelOf, ownerChannelOfBus, SAID_PREFIX, unreadWordsOf, USED_WORD } from '../../owner/channel.js'
 import { runOwnerSay as sayWith } from '../../owner/say.js'
+import { OWNER_WORD_UNREAD_ALARM, UNREAD_WORDS_ACTOR } from '../../supervisor/alarm-clears.js'
+import { QUIET_WAKING_EVENTS } from '../../window/watch.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { Clock, FakeGitHub } from '../bus/github-fake.js'
+import { composeBusTickOnTheFake } from '../bus/run-on-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 function runOwnerSay(args: readonly string[], channel: string, now: Date, out: (line: string) => void): number {
   return sayWith(args, channel, now, out, OWNER_ITSELF)
@@ -15,8 +27,12 @@ const GLOB = /[*?[{]/
 const NOW = new Date('2026-10-23T09:00:00.000Z')
 
 const roots: string[] = []
+const opened: DatabaseSync[] = []
 
 afterEach(() => {
+  vi.restoreAllMocks()
+  for (const db of opened.splice(0))
+    db.close()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -103,5 +119,56 @@ describe('the owner channel', () => {
 
   it('a channel that does not exist holds no word', () => {
     expect(consumeOwnerWord(channel(), 'anything', NOW)).toBeNull()
+    expect(unreadWordsOf(channel(), NOW)).toEqual([])
+  })
+
+  it('a word is unread from ten minutes after it was said to the end of its term, unless it was used', () => {
+    const answers = channel()
+    runOwnerSay(['go on 24h\nplease'], answers, NOW, () => {})
+    const unreadAfter = (ms: number): UnreadWord[] => unreadWordsOf(answers, new Date(NOW.getTime() + ms))
+    const word = { name: path.basename(readdirSync(answers)[0]!, '.md'), said: NOW.toISOString(), text: 'go on 24h\nplease' }
+
+    expect(unreadAfter(OWNER_WORD_UNREAD_MS - 1)).toEqual([])
+    expect(unreadAfter(OWNER_WORD_UNREAD_MS)).toEqual([word])
+    expect(unreadAfter(OWNER_WORD_TERM_MS)).toEqual([word])
+    expect(unreadAfter(OWNER_WORD_TERM_MS + 1)).toEqual([])
+
+    consumeOwnerWord(answers, 'please', NOW)
+    expect(unreadAfter(OWNER_WORD_UNREAD_MS)).toEqual([])
+  })
+})
+
+describe('the bus tick and the owner channel', () => {
+  it('an owner word no reader takes reaches the window as unrecognised', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const root = path.dirname(channel())
+    const busPath = path.join(root, 'bus.db')
+    const answers = ownerChannelOfBus(root, busPath)
+    const db = openBus(busPath)
+    opened.push(db)
+    const clock = new Clock()
+    const { busTick } = composeBusTickOnTheFake(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, root)
+    const said = clock.now().toISOString()
+    runOwnerSay(['go on 24h'], answers, clock.now(), () => {})
+    const alarms = (type: string): { payload: string }[] => db.prepare('SELECT payload FROM events WHERE type = ? AND actor = ?').all(type, UNREAD_WORDS_ACTOR) as { payload: string }[]
+    const tickAfter = (ms: number): void => {
+      clock.advance(ms)
+      expect(busTick.run()).toMatchObject({ poll: { kind: 'ticked' } })
+    }
+
+    tickAfter(TICK_MS)
+    expect(alarms(BOARD_ALARM)).toEqual([])
+
+    tickAfter(OWNER_WORD_UNREAD_MS)
+    tickAfter(TICK_MS)
+    expect(alarms(BOARD_ALARM).map(row => JSON.parse(row.payload) as unknown)).toEqual([{ reason: OWNER_WORD_UNREAD_ALARM, ref: path.basename(readdirSync(answers)[0]!, '.md'), detail: `unrecognised: no reader has taken the owner word "go on 24h", said at ${said}` }])
+    expect(QUIET_WAKING_EVENTS).toContain(BOARD_ALARM)
+    expect(alarms(BOARD_ALARM_CLEARED)).toEqual([])
+
+    consumeOwnerWord(answers, 'go on 24h', clock.now())
+    tickAfter(TICK_MS)
+    tickAfter(TICK_MS)
+    expect(alarms(BOARD_ALARM_CLEARED)).toHaveLength(1)
+    expect(alarms(BOARD_ALARM)).toHaveLength(1)
   })
 })

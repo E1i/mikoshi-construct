@@ -1,10 +1,14 @@
 import type { BusEventRow as EventRow } from '../core/ports/bus-contract.js'
+import type { RoundRepository } from '../core/repositories/round-repository.js'
 import type { WaitRepository } from '../core/repositories/wait-repository.js'
+import type { UnreadWord } from '../owner/channel.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../core/events/events.js'
 
 export type AlarmClearRepository = Pick<WaitRepository, 'events' | 'cardsWithAState' | 'currentHeadOf' | 'clearAlarm'>
 
-export const ALARMS_CLEARED_BY_THEIR_WRITER: readonly string[] = ['foreign-divergence']
+export const OWNER_WORD_UNREAD_ALARM = 'owner_word_unread'
+export const UNREAD_WORDS_ACTOR = 'worker:supervisor:unread-words'
+export const ALARMS_CLEARED_BY_THEIR_WRITER: readonly string[] = ['foreign-divergence', OWNER_WORD_UNREAD_ALARM]
 export const IDLE_SLOT_ALARM = 'idle_slot'
 export const DEPENDENCY_DROPPED_ALARM = 'dependency_dropped'
 export const READY_UNMERGED_ALARM = 'ready_unmerged'
@@ -115,5 +119,43 @@ export class AlarmClears {
     const parent = cardNumberOf(alarm.dedupe_key.split(':').at(-1))
     const depends = this.waits.events({ types: [CARD_ADMITTED], card, since: alarm.id, newestFirst: true, limit: 1 })[0]?.data?.depends
     return Array.isArray(depends) && !depends.map(cardNumberOf).includes(parent) ? `card #${card} no longer depends on #${parent}` : null
+  }
+}
+
+export type UnreadWordAlarms = Pick<RoundRepository, 'append' | 'events'>
+
+export function unreadWordLine({ said, text }: UnreadWord): string {
+  return `unrecognised: no reader has taken the owner word "${text}", said at ${said}`
+}
+
+export class UnreadWords {
+  constructor(private readonly alarms: UnreadWordAlarms, private readonly clock: () => Date, private readonly unread: (now: Date) => readonly UnreadWord[]) {}
+
+  step(): string[] {
+    const now = this.clock()
+    const ts = now.toISOString()
+    const unread = this.unread(now)
+    const names = new Set<unknown>(unread.map(word => word.name))
+    const cleared = new Set(this.alarms.events({ types: [BOARD_ALARM_CLEARED], actorPrefix: UNREAD_WORDS_ACTOR }).map(clearing => clearing.data?.alarm))
+    const raised = this.alarms.events({ types: [BOARD_ALARM], actorPrefix: UNREAD_WORDS_ACTOR })
+    const standing = raised.filter(alarm => !cleared.has(alarm.dedupe_key))
+    const alarmed = new Set(standing.map(alarm => alarm.data?.ref))
+    return [
+      ...standing.filter(alarm => !names.has(alarm.data?.ref)).flatMap(alarm => this.clear(ts, alarm)),
+      ...unread.filter(word => !alarmed.has(word.name)).flatMap(word => this.raise(ts, word, raised.filter(alarm => alarm.data?.ref === word.name).length)),
+    ]
+  }
+
+  private raise(ts: string, word: UnreadWord, raisedBefore: number): string[] {
+    const detail = unreadWordLine(word)
+    return this.append(ts, BOARD_ALARM, `${BOARD_ALARM}:${OWNER_WORD_UNREAD_ALARM}:${word.name}:${raisedBefore}`, { reason: OWNER_WORD_UNREAD_ALARM, ref: word.name, detail }) ? [`${BOARD_ALARM} ${detail}`] : []
+  }
+
+  private clear(ts: string, alarm: EventRow): string[] {
+    return this.append(ts, BOARD_ALARM_CLEARED, `${BOARD_ALARM_CLEARED}:${alarm.dedupe_key}`, { reason: OWNER_WORD_UNREAD_ALARM, alarm: alarm.dedupe_key }) ? [`alarm ${alarm.id} cleared: the owner word was used or its term ended`] : []
+  }
+
+  private append(ts: string, type: string, dedupeKey: string, payload: Record<string, unknown>): boolean {
+    return this.alarms.append({ ts, type, actor: UNREAD_WORDS_ACTOR, cardId: null, pr: null, head: null, dedupeKey, payload, legacy: false })
   }
 }

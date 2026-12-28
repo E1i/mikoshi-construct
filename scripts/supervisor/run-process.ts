@@ -3,6 +3,7 @@ import type { StepStatus } from '../core/pr/pr-status.js'
 import type { BoardThreadDown, BusRunRepository, EventsWaker, ReducerRecords } from '../core/repositories/bus-run-repository.js'
 import type { StalledRounds } from '../core/repositories/round-repository.js'
 import type { OpenSessionBeats } from '../core/repositories/session-beat-repository.js'
+import type { UnreadWord } from '../owner/channel.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, ProcessList } from './bg.js'
 import type { LockedBus, StartedReducerLoop } from './reducer-loop.js'
@@ -12,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { WINDOW_REQUEST } from '../core/events/events.js'
 import { statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr/pr-status.js'
 import { CHECK_MS, TICK_MS } from '../core/session/cadence.js'
+import { UnreadWords } from './alarm-clears.js'
 import { BUS_RUN_MARKERS, instancesOf, RUN_SCRIPT } from './bg.js'
 import { DeadEnds } from './dead-ends.js'
 import { processBeatsOn, sessionLifeIn } from './recorded-worker.js'
@@ -71,6 +73,7 @@ export interface TickParts {
   stalledRounds: StalledRounds
   deadEnds: ConstructorParameters<typeof DeadEnds>[1]
   spools: () => string[]
+  unreadWords: (now: Date) => readonly UnreadWord[]
 }
 
 function lockHolder(lock: string): number | null {
@@ -180,7 +183,7 @@ export function holdRunLockOn(bus: Pick<RunBus, 'dirOf' | 'openBeats' | 'answers
   return refusedRun(`${lock} was taken again while this bus:run removed a stale one; this one exits and starts nothing`)
 }
 
-export const TICK_STEPS = ['NetWatch.poll', 'deriveQueues', 'setStepStatuses', 'StalledSessions', 'GateRunSpool', 'DeadEnds'] as const
+export const TICK_STEPS = ['NetWatch.poll', 'deriveQueues', 'setStepStatuses', 'StalledSessions', 'GateRunSpool', 'DeadEnds', 'UnreadWords'] as const
 
 export const INLINE_REDUCER_STEP = 'reducer pass'
 
@@ -202,7 +205,7 @@ export interface Tick {
 export class BusTickOn {
   lastSteps: readonly StepTiming[] = []
 
-  constructor(private readonly deriveQueues: TickParts['deriveQueues'], private readonly inlineReducer: TickParts['reducer'], private readonly netWatch: NetWatchReading, private readonly clock: () => Date, private readonly statuses: () => void = () => {}, private readonly stalled: () => void = () => {}, private readonly spools: () => string[] = () => [], private readonly elapsedMs: () => number = () => performance.now(), private readonly deadEnds: () => void = () => {}) {}
+  constructor(private readonly deriveQueues: TickParts['deriveQueues'], private readonly inlineReducer: TickParts['reducer'], private readonly netWatch: NetWatchReading, private readonly clock: () => Date, private readonly statuses: () => void = () => {}, private readonly stalled: () => void = () => {}, private readonly spools: () => string[] = () => [], private readonly elapsedMs: () => number = () => performance.now(), private readonly deadEnds: () => void = () => {}, private readonly unreadWords: () => void = () => {}) {}
 
   run(): Tick | null {
     const steps: StepTiming[] = []
@@ -229,6 +232,7 @@ export class BusTickOn {
     timed('StalledSessions', this.stalled)
     const spooled = timed('GateRunSpool', this.spools)
     timed('DeadEnds', this.deadEnds)
+    timed('UnreadWords', this.unreadWords)
     return { poll, reduced, derived, spooled, steps }
   }
 }
@@ -300,7 +304,12 @@ export function composeBusTickOn(parts: TickParts, busPath: string, clock: () =>
     for (const line of ends.step())
       console.log(`${PREFIX}${line}`)
   }
-  return { busTick: new BusTickOn(parts.deriveQueues, parts.reducer, parts.netWatch, clock, statuses, stalled, parts.spools, () => performance.now(), deadEnds) }
+  const words = new UnreadWords(parts.deadEnds.events.rounds, clock, parts.unreadWords)
+  const unreadWords = (): void => {
+    for (const line of words.step())
+      console.log(`${PREFIX}${line}`)
+  }
+  return { busTick: new BusTickOn(parts.deriveQueues, parts.reducer, parts.netWatch, clock, statuses, stalled, parts.spools, () => performance.now(), deadEnds, unreadWords) }
 }
 
 export function startBusOn(records: Pick<BusRunRepository, 'closeWaitsOfEndedCards'>, clock: () => Date): string[] {
