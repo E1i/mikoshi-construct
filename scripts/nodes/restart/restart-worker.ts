@@ -1,5 +1,5 @@
-import type { BusWorkerIdentity } from '../../core/bus-contract.js'
-import type { RoleRepository } from '../../core/roles.js'
+import type { BusWorkerIdentity } from '../../core/ports/bus-contract.js'
+import type { RoleRepository } from '../../core/session/roles.js'
 import type { ProcessControl } from './chain-process.js'
 import type { DeadChain, Lease, RestartOutcome, RestartParts, RestartTasks } from './restart-executor.js'
 import type { RoleReturned, RoleToOwner } from './role.js'

@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, expect, it } from 'vitest'
-import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events/events.js'
 import { MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, MutationSurvivorsWatch, NIGHT_READ_COMMAND, nightReadDraft, unreadAlarm } from '../../nodes/merge/mutation-survivors.js'
 import { STAMP_ENV } from '../../supervisor/stamp.js'
 

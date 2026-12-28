@@ -1,4 +1,4 @@
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { findSites, siteLine } from './factory/overlaps.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')

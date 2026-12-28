@@ -2,7 +2,7 @@ import type { UpdateBusReads, UpdateCauses, UpdateRow } from '../../core/reposit
 import type { MergeBench } from '../bus/merge-bench.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, PR_OBSERVED } from '../../core/events.js'
+import { CARD_ADMITTED, PR_OBSERVED } from '../../core/events/events.js'
 import { updateRepositoryOf } from '../../core/repositories/update-repository.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, liveBench } from '../bus/merge-bench.js'

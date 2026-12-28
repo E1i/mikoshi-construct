@@ -1,15 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from '../../ports/bus-shapes.js'
-import type { CardStates, DecisionEnd, DecisionJournal, DecisionProjections, DecisionRepository, OwnerDecision, RecordedQuery, StoredDecision } from '../decision-tables.js'
-import type { EventPayload } from '../events.js'
-import type { StoredEvent } from '../stored-event.js'
-import { allDecisions, decisionNumbers, decisionReadsOf, decisionsArchivedByAnEarlierVersion, decisionsOfEvent, dropTheStateColumn, holdsDecision, holdsDecisionOnTheCardAfter, insertDecision, keepsTheStateOfAnEarlierVersion, putDecisionInForce, removeDecision } from '../decision-tables.js'
-import { CLOSED_PLAN, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_PROJECTED, OPEN_PLAN } from '../events.js'
-import { OWNER } from '../inbox.js'
-import { payloadOf, Rejection } from '../stored-event.js'
+import type { CardStates, DecisionEnd, DecisionJournal, DecisionProjections, DecisionRepository, OwnerDecision, RecordedQuery, StoredDecision } from '../decisions/decision-tables.js'
+import type { EventPayload } from '../events/events.js'
+import type { StoredEvent } from '../events/stored-event.js'
+import { allDecisions, decisionNumbers, decisionReadsOf, decisionsArchivedByAnEarlierVersion, decisionsOfEvent, dropTheStateColumn, holdsDecision, holdsDecisionOnTheCardAfter, insertDecision, keepsTheStateOfAnEarlierVersion, putDecisionInForce, removeDecision } from '../decisions/decision-tables.js'
+import { OWNER } from '../decisions/inbox.js'
+import { CLOSED_PLAN, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_PROJECTED, OPEN_PLAN } from '../events/events.js'
+import { payloadOf, Rejection } from '../events/stored-event.js'
 
-export type { DecisionJournal, DecisionProjections, DecisionRepository, OwnerDecision, StoredDecision } from '../decision-tables.js'
-export { decisionReadsOf } from '../decision-tables.js'
+export type { DecisionJournal, DecisionProjections, DecisionRepository, OwnerDecision, StoredDecision } from '../decisions/decision-tables.js'
+export { decisionReadsOf } from '../decisions/decision-tables.js'
 
 export interface DecisionPort {
   actorOf: (db: DatabaseSync, eventId: number) => string | null

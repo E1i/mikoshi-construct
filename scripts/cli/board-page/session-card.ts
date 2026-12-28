@@ -1,5 +1,5 @@
-import type { EventType } from '../../core/events.js'
-import { ANSWER_STEP, CARD_CLOSED, MERGE_DONE, TASK_LEASED, UPDATE_DONE, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import type { EventType } from '../../core/events/events.js'
+import { ANSWER_STEP, CARD_CLOSED, MERGE_DONE, TASK_LEASED, UPDATE_DONE, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events/events.js'
 import { isUnread } from '../../ports/client/contract.js'
 
 export interface AgentReading {

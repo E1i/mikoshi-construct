@@ -6,7 +6,7 @@ import { exportedLiteral, exportedNumber, exportedString, exportedStrings } from
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
-const FACTORY_PATHS = 'scripts/core/factory-paths.ts'
+const FACTORY_PATHS = 'scripts/core/layout/factory-paths.ts'
 const CONTRACT_FILES = [
   'scripts/contract/factory/concepts.ts',
   'scripts/contract/factory/card.ts',

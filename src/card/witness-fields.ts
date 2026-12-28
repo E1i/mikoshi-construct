@@ -1,5 +1,5 @@
 import type { ShiftTask } from './task-file.js'
-import { FACTORY_LISTS, FACTORY_RUNTIME, GENERATED_FILES } from '../../scripts/core/factory-paths.js'
+import { FACTORY_LISTS, FACTORY_RUNTIME, GENERATED_FILES } from '../../scripts/core/layout/factory-paths.js'
 import { isLayerEntry, LAYER_ENTRY_PREFIX, layerNamedBy } from '../../scripts/policy/touch-scope.js'
 import { parseParkingFile } from './parking.js'
 import { touchError } from './task-file.js'

@@ -1,6 +1,6 @@
-import type { BusEventDraft } from '../core/bus-contract.js'
+import type { BusEventDraft } from '../core/ports/bus-contract.js'
 import type { CardEventReader } from './readmission.js'
-import { CARD_STOPPED } from '../core/events.js'
+import { CARD_STOPPED } from '../core/events/events.js'
 import { readmission } from './readmission.js'
 
 export const UNDRIVEN_SESSION = 'undriven-session'

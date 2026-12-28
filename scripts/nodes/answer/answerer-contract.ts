@@ -1,6 +1,6 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusCatalog } from '../../ci/card-runs.js'
-import type { MachineGate } from '../../core/machine-sessions.js'
+import type { MachineGate } from '../../core/quality/machine-sessions.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
 import type { ClientAdapter, RoleStamp, SessionTool } from '../../ports/client/contract.js'

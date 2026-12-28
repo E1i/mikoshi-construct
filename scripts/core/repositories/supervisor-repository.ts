@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft, BusEventRow, BusIdentityReader, BusJournal, BusReduceCount, BusReduceScope, BusSupervisorDb, BusWaitAsk, BusWatermarkRow } from '../bus-contract.js'
-import type { EventPayload } from '../events.js'
+import type { EventPayload } from '../events/events.js'
+import type { BusEventDraft, BusEventRow, BusIdentityReader, BusJournal, BusReduceCount, BusReduceScope, BusSupervisorDb, BusWaitAsk, BusWatermarkRow } from '../ports/bus-contract.js'
 import type { OpenSessionBeats, SessionBeatBus } from './session-beat-repository.js'
 import type { OpenWorkers, WorkerBus } from './worker-repository.js'
 import { renameSync } from 'node:fs'
-import { BUS_HEAL_HELD, BUS_HEALED, MAIN_ADVANCED, MERGE_DONE, RESTARTED } from '../events.js'
+import { BUS_HEAL_HELD, BUS_HEALED, MAIN_ADVANCED, MERGE_DONE, RESTARTED } from '../events/events.js'
 import { sessionBeatsAt } from './session-beat-repository.js'
 import { workersAt } from './worker-repository.js'
 

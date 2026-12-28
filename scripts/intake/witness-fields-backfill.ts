@@ -6,7 +6,7 @@ import { RUNS_PREFIX, runsOf, WITNESSES_HEADING } from '../../src/card/grammar.j
 import { textSha } from '../../src/card/text-sha.js'
 import { parseWitnessList, runsFieldLine, witnessesOf, witnessFieldRefusals, witnessFieldsOf } from '../../src/card/witness-fields.js'
 import { withoutWitnessKind } from '../../src/commands/intake/draft.js'
-import { WITNESS_FIELDS_BACKFILLED } from '../core/events.js'
+import { WITNESS_FIELDS_BACKFILLED } from '../core/events/events.js'
 import { cardWitnessesOf } from '../policy/witness-denial.js'
 
 const BACKFILL_ACTOR = 'worker:witness-backfill:by-hand'

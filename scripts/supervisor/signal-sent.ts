@@ -2,8 +2,8 @@ import type { BeatRecorder } from '../core/repositories/session-beat-repository.
 import type { WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { ProcessList, RunningProcess } from './bg.js'
 import process from 'node:process'
-import { SIGNAL_SENT } from '../core/events.js'
-import { QUEUE_ACTOR } from '../core/stored-event.js'
+import { SIGNAL_SENT } from '../core/events/events.js'
+import { QUEUE_ACTOR } from '../core/events/stored-event.js'
 
 const STOP_WAIT_MS = 10_000
 const STOP_POLL_MS = 100

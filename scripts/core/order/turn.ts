@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract } from '../bus-contract.js'
+import type { BusContract } from '../ports/bus-contract.js'
 import type { PrGroup, PrPaths } from './group.js'
 import type { OverlapDeclarations } from './overlap.js'
-import { CARD_HELD, CARD_RELEASED, CONTENTION_SUSPENDED, declaredPayload, MAIN_ADVANCED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, PR_ORDERED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN } from '../events.js'
+import { CARD_HELD, CARD_RELEASED, CONTENTION_SUSPENDED, declaredPayload, MAIN_ADVANCED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, PR_ORDERED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN } from '../events/events.js'
 import { groupsOf } from './group.js'
 import { modulesOf, orderDeclarationsAt, overlaps } from './overlap.js'
 

@@ -1,9 +1,9 @@
-import type { WaitGround } from '../../core/bus-contract.js'
+import type { WaitGround } from '../../core/ports/bus-contract.js'
 import type { OwnerWaitClass, RecordedEvent, RecordedWait } from './owner-waits-replay.js'
 import { describe, expect, it } from 'vitest'
 import { riskOf } from '../../../src/card/risk.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
-import { windowDecisionOf as decisionUnder, ownersAuthorityUnder, RECOMPUTED_TABLE_DECIDED_BY_THE_WINDOW, unpatchedFileOf, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/bus-contract.js'
+import { windowDecisionOf as decisionUnder, ownersAuthorityUnder, RECOMPUTED_TABLE_DECIDED_BY_THE_WINDOW, unpatchedFileOf, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/ports/bus-contract.js'
 import { namedPathsIn } from '../../intake/card-closure.js'
 import { CLIENT_DIR, SANDBOX_UNMET, sessionSandbox } from '../../nodes/launch/sandbox-contract.js'
 import { opensAWaitForTheOwner, opensOwnerWait, recordedWaits, replayOwnerWaits } from './owner-waits-replay.js'
@@ -106,7 +106,7 @@ describe('a wait opened with a decision named', () => {
 
 describe('the one rule over a wait\'s ground', () => {
   it('leaves a widen outside R1 and the security invariants to the window under D-441', () => {
-    expect(windowDecisionOf({ kind: 'widen', paths: ['scripts/supervisor/composition.ts', 'scripts/core/factory-paths.ts'] })).toBe(WIDEN_DECIDED_BY_THE_WINDOW)
+    expect(windowDecisionOf({ kind: 'widen', paths: ['scripts/supervisor/composition.ts', 'scripts/core/layout/factory-paths.ts'] })).toBe(WIDEN_DECIDED_BY_THE_WINDOW)
   })
 
   it('keeps a widen to the security invariants or to an R1 path the owner\'s', () => {

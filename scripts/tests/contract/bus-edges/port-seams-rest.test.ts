@@ -14,8 +14,8 @@ const REMAINING_SEAMS = [
   'scripts/cli/card-chain.ts',
   'scripts/cli/mutate.ts',
   'scripts/cli/task-start.ts',
-  'scripts/core/pr-status.ts',
-  'scripts/core/pr-live-verdict.ts',
+  'scripts/core/pr/pr-status.ts',
+  'scripts/core/pr/pr-live-verdict.ts',
   'scripts/contract/factory/bus.ts',
   'scripts/contract/factory/nodes.ts',
   'scripts/policy/decisions/add.ts',
@@ -56,12 +56,12 @@ describe('the port seams outside the nodes and the supervisor stand off the bus'
   const busPaths = busOwnedPaths(read(MODULE_OWNS))
 
   it('the reader sees a type import, a value import, a re-export and a dynamic import of a bus file', () => {
-    expect(busImportsOf('scripts/core/pr-status.ts', [
-      `import type { EventRow } from './events-query.js'`,
-      `import {\n  moveCursor,\n} from './node.js'`,
-      `export { cardTree } from '../ports/worktree-home.js'`,
-      `const db = await import('./db.js')`,
-      `import { objectOrEmpty } from './stored-event.js'`,
+    expect(busImportsOf('scripts/core/pr/pr-status.ts', [
+      `import type { EventRow } from '../events-query.js'`,
+      `import {\n  moveCursor,\n} from '../node.js'`,
+      `export { cardTree } from '../../ports/worktree-home.js'`,
+      `const db = await import('../db.js')`,
+      `import { objectOrEmpty } from '../events/stored-event.js'`,
     ].join('\n'), busPaths)).toEqual(['scripts/core/events-query.ts', 'scripts/core/node.ts', 'scripts/ports/worktree-home.ts', 'scripts/core/db.ts'])
   })
 

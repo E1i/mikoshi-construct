@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'

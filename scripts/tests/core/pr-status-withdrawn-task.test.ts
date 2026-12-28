@@ -1,7 +1,7 @@
-import type { RestoredStatus } from '../../core/withdrawn-status.js'
+import type { RestoredStatus } from '../../core/pr/withdrawn-status.js'
 import { describe, expect, it } from 'vitest'
-import { PR_STATUS_SET, TASK_FAILED, TASK_LEASED, TASK_WITHDRAWN } from '../../core/events.js'
-import { sourceIdsOf, statusTheWithdrawalRestores, TASK_ENDS } from '../../core/withdrawn-status.js'
+import { PR_STATUS_SET, TASK_FAILED, TASK_LEASED, TASK_WITHDRAWN } from '../../core/events/events.js'
+import { sourceIdsOf, statusTheWithdrawalRestores, TASK_ENDS } from '../../core/pr/withdrawn-status.js'
 import { BusFake } from '../bus/bus-fake.js'
 
 const PR = 950

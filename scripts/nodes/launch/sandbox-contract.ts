@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { createdPaths, entryUnder, PREFIX_SUFFIX, reaches } from '../../policy/touch-scope.js'
 import { EDDIES_CONFIG_FILE } from '../../ports/client/claude/adapter.js'
 

@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { repositoryRoot } from '../../../core/built-entry.js'
+import { repositoryRoot } from '../../../core/layout/built-entry.js'
 
 export const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
 export const EXEC_TOOL = 'Bash'

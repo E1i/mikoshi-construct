@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { boundaryKey, boundaryReport, boundaryViolations } from '../../contract/module-graph/boundary.js'
-import { RATCHET_FILE } from '../../core/factory-paths.js'
+import { RATCHET_FILE } from '../../core/layout/factory-paths.js'
 import { boundaryRowOf, boundaryRowsOf, placementGraphOf, placementGrowth } from '../../policy/placement-growth.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

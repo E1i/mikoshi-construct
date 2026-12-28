@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { MergeFacts, PatchedFile } from './reach.js'
 import { Buffer } from 'node:buffer'
-import { windowQuestion } from '../../core/bus-questions.js'
+import { windowQuestion } from '../../core/ports/bus-questions.js'
 import { cardIdOf, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR, WEIGHTS_PATH } from './reach.js'
 import { text } from './request.js'
 

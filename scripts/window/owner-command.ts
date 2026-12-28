@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { OWNER_COMMAND_COMMAND } from '../core/owner-commands.js'
+import { OWNER_COMMAND_COMMAND } from '../core/command-registry/owner-commands.js'
 import { withinTouches } from '../policy/touch-scope.js'
 
 export const PREFIX = '[owner:command] '

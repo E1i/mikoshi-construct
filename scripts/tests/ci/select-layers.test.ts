@@ -1,11 +1,12 @@
 import type { Graph } from '../../ci/layers.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, TRACED_TREE_SPAWNERS, TRACED_TREE_WALKERS } from '../../../src/card/covering-tests.js'
 import { BUS_CORE as CORE_PATTERN, selectRun, BUS_SERVICE as SERVICE_PATTERN, windowGate } from '../../ci/layers.js'
 import { changedPathsOf, outputLines, pathsOf, reportedRun, runSummary, windowLines } from '../../ci/select.js'
-import { layerOf } from '../../core/layer-map.js'
+import { layerOf } from '../../core/quality/layer-map.js'
 
 const GRAPH: Graph = new Map([
   ['scripts/core/db.ts', []],
@@ -280,16 +281,23 @@ describe('the lines written for the workflow are the contract with ci.yml', () =
 })
 
 describe('the changed paths come from argv, or from NUL-separated stdin under --stdin', () => {
-  it('keeps argv paths when --stdin is absent', () => {
-    expect(pathsOf(['a.ts', 'b.ts'], () => 'ignored')).toEqual(['a.ts', 'b.ts'])
+  it('keeps argv paths when --stdin is absent', async () => {
+    expect(await pathsOf(['a.ts', 'b.ts'], () => Readable.from(['ignored']))).toEqual(['a.ts', 'b.ts'])
   })
 
-  it('splits stdin on NUL and drops the empty tail', () => {
-    expect(pathsOf(['--stdin'], () => 'src/a.ts\0docs/b md\0')).toEqual(['src/a.ts', 'docs/b md'])
+  it('splits stdin on NUL and drops the empty tail', async () => {
+    expect(await pathsOf(['--stdin'], () => Readable.from(['src/a.ts\0docs/b md\0']))).toEqual(['src/a.ts', 'docs/b md'])
   })
 
-  it('reads no path from an empty stdin', () => {
-    expect(pathsOf(['--stdin'], () => '')).toEqual([])
+  it('reads no path from an empty stdin', async () => {
+    expect(await pathsOf(['--stdin'], () => Readable.from([]))).toEqual([])
+  })
+
+  it('reads a list longer than a pipe holds to its end when it arrives in parts cut inside a path', async () => {
+    const paths = Array.from({ length: 2000 }, (_, index) => `scripts/core/session/a-long-enough-path-${index}.ts`)
+    const listed = paths.map(entry => `${entry}\0`).join('')
+    expect(listed.length).toBeGreaterThan(65536)
+    expect(await pathsOf(['--stdin'], () => Readable.from([listed.slice(0, 65536), listed.slice(65536)]))).toEqual(paths)
   })
 })
 

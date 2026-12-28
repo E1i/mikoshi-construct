@@ -1,5 +1,5 @@
 import type { Graph } from '../../ci/layers.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { describe, expect, it } from 'vitest'
 import { narrowRun } from '../../ci/layers.js'
 import { budgetLine, budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS, UNREAD_WINDOW_CARD, windowGatePlan, windowLines, windowPlan } from '../../ci/select.js'
@@ -10,7 +10,7 @@ interface Fixture { card: number, changed: string[], witnesses: string[] }
 
 const MERGED_CARDS: readonly Fixture[] = [
   { card: 2508, changed: ['.changeset/answer-touches-at-the-edit.md', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/nodes/answer/answer-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/stream-edits.ts', 'scripts/tests/ci/prepush-session-selection.test.ts', 'scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'], witnesses: ['scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'] },
-  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
+  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/session/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
 ]
 const SIZED = ['M', 'L'] as const
 const CASES = MERGED_CARDS.flatMap(fixture => SIZED.map(size => ({ ...fixture, size })))

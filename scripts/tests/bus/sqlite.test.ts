@@ -9,7 +9,7 @@ import { SQLITE_EXPERIMENTAL_WARNING } from '../../core/sqlite.js'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const SCRIPTS = path.join(REPO_ROOT, 'scripts')
 const LOADER = path.join(SCRIPTS, 'core/sqlite.ts')
-const PRODUCT_OPENER = path.join(SCRIPTS, 'core/read-only-bus.ts')
+const PRODUCT_OPENER = path.join(SCRIPTS, 'core/ports/read-only-bus.ts')
 const PRODUCT_READER = path.join(REPO_ROOT, 'src/commands/cost/bus.ts')
 const DB_MODULE = path.join(SCRIPTS, 'core/db.ts')
 const TSX_LOADER = import.meta.resolve('tsx')

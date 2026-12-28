@@ -1,10 +1,10 @@
-import type { BusEventDraft } from '../core/bus-contract.js'
+import type { BusEventDraft } from '../core/ports/bus-contract.js'
 import type { CardBodyReads } from '../core/repositories/card-body-repository.js'
 import type { MutationRepository, Survivor } from '../core/repositories/mutation-repository.js'
 import { WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { bodySha } from '../../src/commands/intake/confirm.js'
-import { CARD_DROPPED } from '../core/events.js'
-import { mutationIdOf } from '../core/mutation-record.js'
+import { CARD_DROPPED } from '../core/events/events.js'
+import { mutationIdOf } from '../core/quality/mutation-record.js'
 
 export const TAILS_ACTOR = 'worker:tails-to-records:by-hand'
 export const READ_FROM_PROSE = 'review:prose'

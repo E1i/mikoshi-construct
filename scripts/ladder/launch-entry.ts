@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { ghostLinesText } from '../core/bus-history.js'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { ghostJournalAt } from './journal.js'
 import { runLaunch } from './launch.js'
 

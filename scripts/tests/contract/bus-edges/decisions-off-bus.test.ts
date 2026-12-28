@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const DB = 'scripts/core/db.ts'
-const CARD_DECISIONS = 'scripts/core/card-decisions.ts'
+const CARD_DECISIONS = 'scripts/core/decisions/card-decisions.ts'
 const READERS = [CARD_DECISIONS, 'scripts/policy/decisions/index.ts', 'scripts/policy/decisions/read.ts', 'scripts/policy/decisions/projection.ts']
 const FACTORY_ROOT_TEMPLATE = ['$', '{FACTORY_ROOT}/'].join('')
 const FACTORY_ROOT = 'scripts/'
@@ -43,10 +43,10 @@ describe('the decisions readers stand off the bus', () => {
 
   it('the reader flags a value import, a type import and a re-export of a bus file', () => {
     const sample = [
-      `import type { BusEvent } from './db.js'`,
+      `import type { BusEvent } from '../db.js'`,
       `import { existsSync } from 'node:fs'`,
-      `import { DECISION_RECORDED } from './events.js'`,
-      `export { openBus } from './db.js'`,
+      `import { DECISION_RECORDED } from '../events/events.js'`,
+      `export { openBus } from '../db.js'`,
     ].join('\n')
     expect(busPaths).toContain(DB)
     expect(busImportsOf(CARD_DECISIONS, sample, busPaths)).toEqual([DB, DB])

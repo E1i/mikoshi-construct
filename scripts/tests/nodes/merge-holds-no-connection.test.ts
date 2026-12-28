@@ -4,7 +4,7 @@ import type { Lease, MergeCardReads, MergeShards, MergeTasks } from '../../nodes
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events.js'
+import { COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events/events.js'
 import { mergeSource } from '../../nodes/merge/merge-candidates.js'
 import { HEAD_OUTSIDE_TOUCHES, HELD_FOR_OWNER, MERGE_METHOD, MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { Clock, FakeGitHub, MAIN_2, REPO, sha } from '../bus/github-fake.js'

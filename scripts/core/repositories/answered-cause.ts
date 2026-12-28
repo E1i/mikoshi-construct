@@ -1,6 +1,6 @@
 import type { AnswerLease, AnswerReadings } from './answer-repository.js'
-import { AMENDING_SOURCES } from '../card-automaton.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED } from '../events.js'
+import { AMENDING_SOURCES } from '../card/card-automaton.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED } from '../events/events.js'
 
 export type AnsweredTask = Pick<AnswerLease, 'taskKey' | 'cardId' | 'pr' | 'head'>
 

@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventRow, BusEventsQuery, BusQueuedTask } from '../bus-contract.js'
+import type { BusEventRow, BusEventsQuery, BusQueuedTask } from '../ports/bus-contract.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
-import { aCardInStates, cardBodiesWhere } from '../card-reads.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, POLICY_DENIED, REVIVE_SOURCE, WITNESS_RECORDED } from '../events.js'
-import { A_MAIN_RECORDED, anOpenPrOnTheHead, aPrOfCard, LATEST_MAIN_SHA, openPrsWhere } from '../pr-readings.js'
-import { afterTheLastRevive } from '../stored-event.js'
+import { aCardInStates, cardBodiesWhere } from '../card/card-reads.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, POLICY_DENIED, REVIVE_SOURCE, WITNESS_RECORDED } from '../events/events.js'
+import { afterTheLastRevive } from '../events/stored-event.js'
+import { A_MAIN_RECORDED, anOpenPrOnTheHead, aPrOfCard, LATEST_MAIN_SHA, openPrsWhere } from '../pr/pr-readings.js'
 
 export interface WitnessRow {
   pr: number | null

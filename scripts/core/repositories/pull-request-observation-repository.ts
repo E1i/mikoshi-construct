@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract, BusEventDraft, BusEventRow, BusInTransaction, BusStoredEvent } from '../bus-contract.js'
-import { admittedCardRow } from '../card-bodies.js'
-import { CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../events.js'
+import type { BusContract, BusEventDraft, BusEventRow, BusInTransaction, BusStoredEvent } from '../ports/bus-contract.js'
+import { admittedCardRow } from '../card/card-bodies.js'
+import { CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../events/events.js'
 
 const MERGED_FLAGS: readonly unknown[] = [true, 1]
 

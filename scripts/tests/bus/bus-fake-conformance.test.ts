@@ -1,12 +1,12 @@
 import type { BusPorts } from '../../../src/command-tree.js'
-import type { BusHolderProcess } from '../../core/bus-contract.js'
 import type { BusEvent } from '../../core/db.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
+import type { WaitLift, WaitLiftKind } from '../../core/events/stored-event.js'
 import type { NodeDeclaration } from '../../core/node.js'
-import type { Question } from '../../core/question.js'
+import type { BusHolderProcess } from '../../core/ports/bus-contract.js'
+import type { Question } from '../../core/ports/question.js'
 import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
-import type { RolePort } from '../../core/roles.js'
-import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
+import type { RolePort } from '../../core/session/roles.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
 import type { BusOnFakeStore, FakeFold, Lease, QueuedTask } from './bus-fake.js'
@@ -28,38 +28,38 @@ import { busIntakePorts, runBusIntake } from '../../cli/intake-root.js'
 import { USAGE as MEASURES_USAGE, runMeasures } from '../../cli/measures-root.js'
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
 import { measureLines, measures as measuresOn } from '../../conveyor/measures.js'
-import { archivePathOf, busDirOf, busWorktreeHome } from '../../core/bus-path.js'
-import { lostRecutQuestion, windowQuestion } from '../../core/bus-questions.js'
 import { IN_ORDER_MARK, REBUILD_RULES_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
-import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { admittedCardVersion } from '../../core/card-bodies.js'
-import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
-import { registerCardFunctions } from '../../core/card-functions.js'
-import * as cardHold from '../../core/card-hold.js'
+import { admittedCardVersion } from '../../core/card/card-bodies.js'
+import { registerCardFunctions } from '../../core/card/card-functions.js'
+import * as cardHold from '../../core/card/card-hold.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
+import { reviewsTheCardDecisionReopens } from '../../core/decisions/card-decisions.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/decisions/inbox.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
-import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events/events.js'
 import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
-import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { archivePathOf, busDirOf, busWorktreeHome } from '../../core/layout/bus-path.js'
+import { FACTORY_WORKERS } from '../../core/layout/factory-paths.js'
 import * as leaseModule from '../../core/lease.js'
-import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import { DERIVE_EVERY_TICKS, eventsIn, ForeignVersion, NODE_CURSORS, nodeProcess, NodeRefused, UNDERSTOOD_NOW } from '../../core/node.js'
-import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
-import { setStepStatuses, STATUS_CURSOR } from '../../core/pr-status.js'
+import { lostRecutQuestion, windowQuestion } from '../../core/ports/bus-questions.js'
+import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr/pr-readings.js'
+import { setStepStatuses, STATUS_CURSOR } from '../../core/pr/pr-status.js'
 import { PROJECTION_TYPES } from '../../core/projection-types.js'
+import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/quality/machine-sessions.js'
 import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
-import { replayDifferences } from '../../core/report.js'
 import { eventsWakerOf } from '../../core/repositories/bus-run-repository.js'
 import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { roundReadsOf } from '../../core/repositories/round-repository.js'
 import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
+import { CHECK_MS, TICK_MS } from '../../core/session/cadence.js'
+import { replayDifferences } from '../../core/session/report.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
@@ -693,13 +693,13 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
   })
 
   it('the fake imports no bus file but the types of its contract and the pure questions of an owner wait', () => {
-    const questions = readFileSync(new URL('../../core/bus-questions.ts', import.meta.url), 'utf8')
-    expect([...questions.matchAll(/^import (?!type )[^\n]* from '([^']+)'$/gm)].map(([, from]) => from)).toEqual(['./factory-paths.js', './question.js'])
+    const questions = readFileSync(new URL('../../core/ports/bus-questions.ts', import.meta.url), 'utf8')
+    expect([...questions.matchAll(/^import (?!type )[^\n]* from '([^']+)'$/gm)].map(([, from]) => from)).toEqual(['../layout/factory-paths.js', './question.js'])
     const folder = new URL('./fake/', import.meta.url)
     const sources = readdirSync(folder).map(file => readFileSync(new URL(file, folder), 'utf8'))
     const imports = sources.flatMap(source => source.split('\n').filter(line => line.startsWith('import ')))
     expect(imports.filter(line => line.startsWith('import type ')).length).toBeGreaterThan(0)
-    expect(imports.filter(line => !line.startsWith('import type ') && !/ from '(?:\.\/[\w-]+|\.\.\/\.\.\/\.\.\/core\/bus-questions)\.js'$/.test(line))).toEqual([])
+    expect(imports.filter(line => !line.startsWith('import type ') && !/ from '(?:\.\/[\w-]+|\.\.\/\.\.\/\.\.\/core\/ports\/bus-questions)\.js'$/.test(line))).toEqual([])
   })
 })
 

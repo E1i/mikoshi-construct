@@ -52,7 +52,7 @@ describe('card-readings is off the nodes importers', () => {
       `export { closedWaitIds } from '../../../core/card-readings.js'`,
       `import {\n  downgradeWaitOpenOn,\n} from '../../../core/card-readings.js'`,
       `import '../../../core/card-readings.js'`,
-      `import { cardReadsOf } from '../../../core/card-reads.js'`,
+      `import { cardReadsOf } from '../../../core/card/card-reads.js'`,
     ].join('\n')
     expect(cardReadingsImportsOf('scripts/nodes/answer/duties/sample.ts', sample)).toHaveLength(4)
   })

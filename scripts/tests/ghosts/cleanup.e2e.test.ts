@@ -6,7 +6,7 @@ import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ghostLines } from '../../core/bus-history.js'
 import { BUS_DB_VARIABLE } from '../../core/db.js'
-import { GHOST_ROW } from '../../core/events.js'
+import { GHOST_ROW } from '../../core/events/events.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { ghostRowState, upsertGhostRow, writingRow } from '../../ladder/status.js'
 

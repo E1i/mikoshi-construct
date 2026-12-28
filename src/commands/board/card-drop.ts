@@ -1,7 +1,7 @@
 import type { CardDropPort } from './server.js'
 import { existsSync } from 'node:fs'
 import { setTimeout as pause } from 'node:timers/promises'
-import { busPathOfId } from '../../../scripts/core/bus-path.js'
+import { busPathOfId } from '../../../scripts/core/layout/bus-path.js'
 
 export const DROP_ANSWERED_WITHIN_MS = 15_000
 const DROP_ASKED_EVERY_MS = 250

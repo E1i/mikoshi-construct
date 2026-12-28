@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventType } from '../../../core/events.js'
+import type { EventType } from '../../../core/events/events.js'
 import type { EventsWakerPort } from '../../../core/repositories/bus-run-repository.js'
 import type { Lease, QueuedTask } from './names.js'
 import type { FakeNodeKind, FakeNodeTurns, NodeOnFakeStore } from './node-base.js'

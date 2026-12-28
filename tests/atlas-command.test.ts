@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, wri
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ENGRAM_HOME_DIR, engramDirectoryName } from '../scripts/core/factory-paths.js'
+import { ENGRAM_HOME_DIR, engramDirectoryName } from '../scripts/core/layout/factory-paths.js'
 import { ATLAS_EXIT, AtlasRefusedUnconstructed, printAtlas, runAtlas } from '../src/atlas/index.js'
 import { readRemoteBlob } from '../src/atlas/remote.js'
 import { EDITOR_PRESETS, editorTemplate } from '../src/atlas/source-link.js'

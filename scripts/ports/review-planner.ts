@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
-import { builtEntry } from '../core/built-entry.js'
+import { builtEntry } from '../core/layout/built-entry.js'
 
 export const REVIEW_PLAN_FLAG = '--plan'
 const PLANNER = builtEntry(new URL('../nodes/review/review-planner-worker.ts', import.meta.url), import.meta.url)

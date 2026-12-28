@@ -1,8 +1,8 @@
-import type { BusGlancer, MachineBus } from '../../core/bus-path.js'
+import type { BusGlancer, MachineBus } from '../../core/layout/bus-path.js'
 import os from 'node:os'
 import { REPO_PARAMETER } from '../../../src/commands/board/server.js'
 import { BANNER, BUS_PICKER_MARK, LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { busFolderOf, busIdOfPath, machineBuses } from '../../core/bus-path.js'
+import { busFolderOf, busIdOfPath, machineBuses } from '../../core/layout/bus-path.js'
 import { escaped } from './session-card.js'
 
 export const BUS_LIST_ID = 'bus-list'

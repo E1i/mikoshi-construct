@@ -2,8 +2,8 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath, SNAPSHOT_FILE, snapshotPathOf } from '../core/bus-path.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { defaultBusPath, SNAPSHOT_FILE, snapshotPathOf } from '../core/layout/bus-path.js'
 
 export const COPY_FILE = 'bus.copy.db'
 

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const BACKFILL = 'scripts/core/backfill-source.ts'
+const BACKFILL = 'scripts/core/card/backfill-source.ts'
 const IDENTIFIERS = 'scripts/core/identifiers.ts'
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const FACTORY_ROOT_TEMPLATE = ['$', '{FACTORY_ROOT}/'].join('')
@@ -45,10 +45,10 @@ describe('backfill-source is off the bus identifiers', () => {
 
   it('the reader sees a type-only import, a re-export and a value import of a bus file', () => {
     const sample = [
-      `import type { Queue } from './identifiers.js'`,
-      `export { BACKFILL_SOURCE } from './identifiers.js'`,
-      `import {\n  QUEUES,\n} from './queue.js'`,
-      `import { BACKFILL_SOURCE } from '../ports/identifier-shapes.js'`,
+      `import type { Queue } from '../identifiers.js'`,
+      `export { BACKFILL_SOURCE } from '../identifiers.js'`,
+      `import {\n  QUEUES,\n} from '../queue.js'`,
+      `import { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'`,
     ].join('\n')
     expect(busImportsOf(BACKFILL, sample, busPaths)).toHaveLength(3)
   })

@@ -1,6 +1,6 @@
-import { writtenBeforeHistoryEnds } from '../../scripts/core/events.js'
+import { writtenBeforeHistoryEnds } from '../../scripts/core/events/events.js'
 
-export { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../scripts/core/events.js'
+export { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../scripts/core/events/events.js'
 
 export const ENDED_IN_BUS: ReadonlySet<string> = new Set(['merged', 'closed'])
 

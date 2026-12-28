@@ -7,9 +7,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, PR_OBSERVED, SIGNAL_SENT, TASK_COMPLETED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../../core/events.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { Rejection } from '../../../core/stored-event.js'
+import { CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, PR_OBSERVED, SIGNAL_SENT, TASK_COMPLETED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { InMemoryProcessTable, OsProcessTable } from '../../../ports/process-table.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
@@ -46,7 +46,7 @@ import { nodeRepositoryOf } from '${ROOT}/scripts/core/repositories/node-reposit
 import { OsProcessTable } from '${ROOT}/scripts/ports/process-table.ts'
 import { cardTransitions } from '${ROOT}/scripts/supervisor/composition.ts'
 import { ownIdentity, tableIdentity } from '${ROOT}/scripts/supervisor/recorded-worker.ts'
-import { all as pullRequests } from '${ROOT}/scripts/core/pr-readings.ts'
+import { all as pullRequests } from '${ROOT}/scripts/core/pr/pr-readings.ts'
 
 const config = JSON.parse(process.env.K3_WORKER)
 const table = new OsProcessTable()

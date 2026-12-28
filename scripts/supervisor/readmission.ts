@@ -1,6 +1,6 @@
-import type { BusEventDraft, BusEventRow } from '../core/bus-contract.js'
-import { isBackfill } from '../core/backfill-source.js'
-import { CARD_ADMITTED } from '../core/events.js'
+import type { BusEventDraft, BusEventRow } from '../core/ports/bus-contract.js'
+import { isBackfill } from '../core/card/backfill-source.js'
+import { CARD_ADMITTED } from '../core/events/events.js'
 
 export interface CardEventsQuery {
   card: number

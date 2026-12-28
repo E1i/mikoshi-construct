@@ -1,6 +1,6 @@
-import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events.js'
+import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events/events.js'
 import type { ParkedTask } from './parking.js'
-import { GENERATED_FILES } from '../../scripts/core/factory-paths.js'
+import { GENERATED_FILES } from '../../scripts/core/layout/factory-paths.js'
 import { createdPaths, isLayerEntry, isTestScope, layerNamedBy, pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
 import { runsFieldOf } from './witness-fields.js'
 

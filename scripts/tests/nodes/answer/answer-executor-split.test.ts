@@ -1,4 +1,4 @@
-import type { BusCarriedTree, BusEventRow } from '../../../core/bus-contract.js'
+import type { BusCarriedTree, BusEventRow } from '../../../core/ports/bus-contract.js'
 import type { AnswerRounds } from '../../../core/repositories/answer-repository.js'
 import type { Lease } from '../../../nodes/answer/answer-source.js'
 import type { AnswerTwins, CarriedTreeParts } from '../../../nodes/answer/carried-tree.js'
@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, TASK_FAILED, TOUCHES_FOLLOWED, WINDOW_REQUEST } from '../../../core/events.js'
-import { QUEUED } from '../../../core/stored-event.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, TASK_FAILED, TOUCHES_FOLLOWED, WINDOW_REQUEST } from '../../../core/events/events.js'
+import { QUEUED } from '../../../core/events/stored-event.js'
 import { answerToResumeAfterAmend, closeWaitOfAWidenStopTheAmendLifted } from '../../../nodes/answer/amended-stop.js'
 import * as executor from '../../../nodes/answer/answer-executor.js'
 import { CardTreeCarrier, CARRIED_TREE, REGENERATED_TWIN } from '../../../nodes/answer/carried-tree.js'
@@ -27,7 +27,7 @@ const NEXT_HEAD = 'b'.repeat(40)
 const WORKTREE = '/trees/7'
 const TWIN = 'contract/factory.json'
 const TOUCHED = 'scripts/nodes/answer/answerer.ts'
-const FOREIGN = 'scripts/core/card-bodies.ts'
+const FOREIGN = 'scripts/core/card/card-bodies.ts'
 const SILENT_MS = 1000
 const RESTART_CUT = 'restart_cut'
 const LEASE: Lease = { taskKey: `answer:${CARD}:5`, queue: 'answer', cardId: CARD, pr: null, head: HEAD, leaseGen: 1, actor: 'worker:answer:w' }

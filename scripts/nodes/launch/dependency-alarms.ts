@@ -1,9 +1,9 @@
-import type { UnsatisfiedDependencies } from '../../core/card-automaton.js'
+import type { UnsatisfiedDependencies } from '../../core/card/card-automaton.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { CardLife } from './card-lives.js'
 import type { LaunchCatch } from './launch-holds.js'
-import { BOARD_ALARM, CARD_ADMITTED } from '../../core/events.js'
-import { BUS_REQUEST_COMMAND } from '../../core/owner-commands.js'
+import { BUS_REQUEST_COMMAND } from '../../core/command-registry/owner-commands.js'
+import { BOARD_ALARM, CARD_ADMITTED } from '../../core/events/events.js'
 
 export const DEPENDENCY_DROPPED = 'dependency_dropped'
 export const DEPENDENCY_ABSENT = 'dependency_absent'

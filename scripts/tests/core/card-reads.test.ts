@@ -1,8 +1,8 @@
-import type { CardEvent, CardEventReads, CardEventRow, CardEventsQuery } from '../../core/card-reads.js'
+import type { CardEvent, CardEventReads, CardEventRow, CardEventsQuery } from '../../core/card/card-reads.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { aCardInStates, aDowngradeWaitOpenOn, cardBodiesWhere, cardPriorityOf, cardReadsOf, closedWaitIds, notACardOf } from '../../core/card-reads.js'
-import { CARD_ANSWERED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { aCardInStates, aDowngradeWaitOpenOn, cardBodiesWhere, cardPriorityOf, cardReadsOf, closedWaitIds, notACardOf } from '../../core/card/card-reads.js'
+import { CARD_ANSWERED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events/events.js'
 
 const TABLES = `
   CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER NOT NULL);

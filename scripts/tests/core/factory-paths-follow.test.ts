@@ -14,20 +14,20 @@ function sourceOf(file: string): string {
 }
 
 afterEach(() => {
-  vi.doUnmock('../../core/factory-paths.js')
+  vi.doUnmock('../../core/layout/factory-paths.js')
   vi.resetModules()
 })
 
 describe('a path moved in the factory registry', () => {
   it('the spawners and markers follow a path moved in the registry', async () => {
     vi.resetModules()
-    vi.doMock('../../core/factory-paths.js', async (importOriginal) => {
-      const real = await importOriginal<typeof import('../../core/factory-paths.js')>()
+    vi.doMock('../../core/layout/factory-paths.js', async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../core/layout/factory-paths.js')>()
       const moved = <T extends Record<string, string>>(paths: T) => Object.fromEntries(Object.entries(paths).map(([id, file]) => [id, file.replace('scripts/', `${MOVED}/`)])) as T
       return { ...real, FACTORY_RUNTIME: moved(real.FACTORY_RUNTIME), FACTORY_WORKERS: moved(real.FACTORY_WORKERS), FACTORY_NAMED: moved(real.FACTORY_NAMED) }
     })
     const { BUS_RUN_MARKERS } = await import('../../supervisor/bg.js')
-    const { FACTORY_RUNTIME, FACTORY_WORKERS } = await import('../../core/factory-paths.js')
+    const { FACTORY_RUNTIME, FACTORY_WORKERS } = await import('../../core/layout/factory-paths.js')
     const { fakeReviewLaunch } = await import('../bus/bus-fake.js')
     const composition = sourceOf('supervisor/composition.ts')
     expect(composition).toMatch(REVIEW_MARKERS_OF_THE_REGISTRY)
@@ -46,7 +46,7 @@ describe('a path moved in the factory registry', () => {
     expect(sourceOf('nodes/launch/launch-root.ts')).toMatch(HEADER_OF_THE_REGISTRY)
     const headerFile = path.join(SCRIPTS, '..', FACTORY_RUNTIME.shiftHeader)
     const { BRIEF_FINISH_CLI } = await import('../../ladder/ladder-starter.js')
-    const { OWNER_AGENT, OWNER_AGENT_FILE } = await import('../../core/bus-path.js')
+    const { OWNER_AGENT, OWNER_AGENT_FILE } = await import('../../core/layout/bus-path.js')
     expect(TREE_PR_ENTRY).toBe(`${MOVED}/nodes/launch/tree-pr-cli`)
     expect(headerFile.endsWith(`${MOVED}/nodes/launch/header.md`)).toBe(true)
     expect(BRIEF_FINISH_CLI).toBe(`${MOVED}/ladder/brief-finish-entry.ts`)

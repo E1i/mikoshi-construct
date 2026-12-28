@@ -1,4 +1,4 @@
-import type { CardReads } from '../../core/card-reads.js'
+import type { CardReads } from '../../core/card/card-reads.js'
 import type { RoundRulePort, WindowShardPort } from '../../core/repositories/rule-repository.js'
 import type { OpenOwnerStop, WindowRequestReads, WindowRequestRepository, WindowRequestWrites } from '../../core/repositories/window-request-repository.js'
 import type { bodyNotFoldedYet, GitHub, HoldBus } from './reach.js'

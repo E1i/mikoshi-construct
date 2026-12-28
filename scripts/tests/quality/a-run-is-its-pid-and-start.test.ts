@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
-import { SAME_START_MS } from '../../core/process-listing.js'
+import { SAME_START_MS } from '../../core/ports/process-listing.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/quality/machine-sessions.js'
 import { grantedWorkers, joinSession, LOCK_DIR_VARIABLE, runGrant, sessionWorkers, startsIn } from '../../quality/lock.js'
 
 const CORES = 16

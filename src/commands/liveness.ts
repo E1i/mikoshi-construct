@@ -1,8 +1,8 @@
-import type { EventType } from '../../scripts/core/events.js'
+import type { EventType } from '../../scripts/core/events/events.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
+import { WINDOW_HEARTBEAT } from '../../scripts/core/events/events.js'
 import { claudeProjectsDirUnder, projectKey } from '../client-record.js'
 
 export const WINDOW_SILENT_MS = 20 * 60_000

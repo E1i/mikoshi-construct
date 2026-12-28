@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardStart, BusCardTransitions, BusChildStart, BusEventDraft, BusHolderReading, BusLeaseHolders, BusProcessStartOf, BusRetirement, BusWorkerIdentity } from '../bus-contract.js'
+import type { BusCardStart, BusCardTransitions, BusChildStart, BusEventDraft, BusHolderReading, BusLeaseHolders, BusProcessStartOf, BusRetirement, BusWorkerIdentity } from '../ports/bus-contract.js'
 import { UNHANDED } from '../../ports/bus-process-flags.js'
-import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../events.js'
-import { payloadOf } from '../stored-event.js'
+import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../events/events.js'
+import { payloadOf } from '../events/stored-event.js'
 
 export type WorkerPort = Pick<BusLeaseHolders, 'appendEvent' | 'matchingEvents' | 'executorModes' | 'recordWorkerIdentity' | 'cardsWithAState' | 'lastStartOfEachCard' | 'leasesHeldBy' | 'expireLeasesHeldBy' | 'judgeHolders' | 'generationStartedAt' | 'codeHandedSinceStart' | 'leasedBy' | 'workerRetiring' | 'retireHolders'>
 

@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED } from '../../../core/events.js'
-import { all as pullRequests } from '../../../core/pr-readings.js'
-import { Rejection } from '../../../core/stored-event.js'
+import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED } from '../../../core/events/events.js'
+import { Rejection } from '../../../core/events/stored-event.js'
+import { all as pullRequests } from '../../../core/pr/pr-readings.js'
 import { cardSessionOf } from '../../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
@@ -141,7 +141,7 @@ describe('scenario 08: the session carries over between rounds', () => {
     const source = readFileSync('scripts/nodes/answer/answer-source.ts', 'utf8')
     const repository = readFileSync('scripts/core/repositories/answer-repository.ts', 'utf8')
     const launchRoot = readFileSync('scripts/nodes/launch/launch-root.ts', 'utf8')
-    const sharedReading = /import \{[^}]*\bcardSessionsIn\b[^}]*\} from '(?:\.\.\/\.\.\/core|\.\.)\/card-bodies\.js'/
+    const sharedReading = /import \{[^}]*\bcardSessionsIn\b[^}]*\} from '(?:\.\.\/\.\.\/core|\.\.)\/card\/card-bodies\.js'/
 
     expect(source).toContain('answers.sessionsOf(cardId)')
     expect(repository).toMatch(sharedReading)

@@ -3,7 +3,7 @@ import type { LivenessSite } from '../../supervisor/liveness-sites.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { knownSiteRatchet } from '../../core/known-sites.js'
+import { knownSiteRatchet } from '../../core/layout/known-sites.js'
 import { sortedSites, staleSites, unrecordedSites } from '../../core/projection-writes.js'
 import { sortedLivenessSites, staleLivenessSites, unrecordedLivenessSites } from '../../supervisor/liveness-sites.js'
 

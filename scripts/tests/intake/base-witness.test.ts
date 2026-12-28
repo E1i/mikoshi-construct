@@ -12,7 +12,7 @@ import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_ADMITTED } from '../../core/events/events.js'
 import { baseWitnessEnv, baseWitnessesOn, WINDOW_BASE_RUN } from '../../intake/base-witness.js'
 import { signal } from '../../supervisor/signal-sent.js'
 

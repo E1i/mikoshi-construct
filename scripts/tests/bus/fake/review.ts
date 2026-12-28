@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardTransitions, BusLease, BusQueueName, ReadOnlyBusAccess } from '../../../core/bus-contract.js'
+import type { BusCardTransitions, BusLease, BusQueueName, ReadOnlyBusAccess } from '../../../core/ports/bus-contract.js'
 import type { PullRequestRecordsPort, VerdictPort, verdictRecordsOf } from '../../../core/repositories/pull-request-repository.js'
 import type { ReviewReadPort, ReviewRepository, reviewRepositoryOf, ReviewRules, ReviewStartPort, ReviewTaskBus } from '../../../core/repositories/review-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'

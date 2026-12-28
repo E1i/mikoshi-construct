@@ -10,7 +10,7 @@ const OWNED = JSON.parse(readFileSync(path.join(ROOT, 'contract/module-files.jso
 const BUS_READING_MODULES = ['bus', 'card']
 const BUS_READING_FILES = new Set(BUS_READING_MODULES.flatMap(module => OWNED[module] ?? []))
 const PRODUCT_BUS_READER = 'src/commands/cost/bus.ts'
-const PRODUCT_BUS_OPENER = 'scripts/core/read-only-bus.ts'
+const PRODUCT_BUS_OPENER = 'scripts/core/ports/read-only-bus.ts'
 const FILE_OPENERS = ['node:fs', PRODUCT_BUS_READER, PRODUCT_BUS_OPENER]
 const SQLITE = 'node:sqlite'
 const PORT = 'BoardBus'

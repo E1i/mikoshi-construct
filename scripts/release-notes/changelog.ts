@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { repositoryRoot } from '../core/built-entry.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 
 export const REPO_ROOT = repositoryRoot(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const CHANGELOG_PATH = path.join(REPO_ROOT, 'CHANGELOG.md')

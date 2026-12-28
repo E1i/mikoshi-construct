@@ -1,4 +1,5 @@
-import type { LayerMap } from '../core/layer-map.js'
+import type { Readable } from 'node:stream'
+import type { LayerMap } from '../core/quality/layer-map.js'
 import type { Programs } from '../ports/child-process.js'
 import type { CiRuns } from '../ports/ci-reading.js'
 import type { BaseText, Graph, Judges, LayeredRun, Run } from './layers.js'
@@ -6,8 +7,9 @@ import type { TestWeights } from './shard.js'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { repositoryRoot } from '../core/built-entry.js'
-import { pnpmCommand } from '../core/owner-commands.js'
+import { text } from 'node:stream/consumers'
+import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
@@ -53,10 +55,10 @@ export function reportedRun(run: Run): Run {
   return run
 }
 
-export function pathsOf(args: readonly string[], stdin: () => string): string[] {
+export async function pathsOf(args: readonly string[], stdin: () => Readable): Promise<string[]> {
   if (!args.includes('--stdin'))
     return [...args]
-  return [...args.filter(arg => arg !== '--stdin'), ...stdin().split('\0').filter(entry => entry !== '')]
+  return [...args.filter(arg => arg !== '--stdin'), ...(await text(stdin())).split('\0').filter(entry => entry !== '')]
 }
 
 export function outputLines(run: Run): string {
@@ -261,12 +263,12 @@ function windowMain(): void {
   console.log(`${windowLines(plan.run)}\n${budgetLine('window', plan.budget)}`)
 }
 
-function main(): void {
+async function main(): Promise<void> {
   if (process.argv.includes('--window'))
     return windowMain()
   const { rev, rest } = baseRevOf(process.argv.slice(2))
   requireBase(git, rev)
-  const changed = pathsOf(rest, () => readFileSync(0, 'utf8'))
+  const changed = await pathsOf(rest, () => process.stdin)
   const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
   console.log(runSummary(run))
   if (process.env.GITHUB_OUTPUT)
@@ -276,4 +278,4 @@ function main(): void {
 }
 
 if (process.argv[1] === import.meta.filename)
-  main()
+  await main()

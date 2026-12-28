@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
-import type { CardEventReads, EitherJournal, OpenDecisionWait } from '../card-reads.js'
-import { cardReadsOf } from '../card-reads.js'
-import { anOpenPrOnTheHead } from '../pr-readings.js'
+import type { CardEventReads, EitherJournal, OpenDecisionWait } from '../card/card-reads.js'
+import { cardReadsOf } from '../card/card-reads.js'
+import { anOpenPrOnTheHead } from '../pr/pr-readings.js'
 
 export type MergeQueue = 'merge'
 

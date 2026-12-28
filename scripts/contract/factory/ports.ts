@@ -2,7 +2,7 @@ import type { ParsedFile } from './walk.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { FACTORY_FOLDERS } from '../../core/factory-paths.js'
+import { FACTORY_FOLDERS } from '../../core/layout/factory-paths.js'
 import { parsedFiles } from './walk.js'
 
 export interface PortModule {

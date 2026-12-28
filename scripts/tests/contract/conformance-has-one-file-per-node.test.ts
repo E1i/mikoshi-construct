@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { MODULE_CONTRACTS, MODULE_OWNS } from '../../contract/factory/module-owns.js'
 import { heldBy, MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { ownerOf } from '../../contract/module-graph/ownership.js'
-import { readDeclarations } from '../../core/declarations.js'
+import { readDeclarations } from '../../core/layout/declarations.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const BUS_TESTS = path.join(REPO_ROOT, 'scripts/tests/bus')
@@ -108,7 +108,7 @@ describe('the repositories of the nodes have one folder', () => {
   })
 
   it('the chain table does not import the chain repository back', () => {
-    expect(importsOf(path.join(REPO_ROOT, `${REPOSITORIES}chain-repository.ts`))).toContain('scripts/core/chain.ts')
-    expect(importsOf(path.join(REPO_ROOT, 'scripts/core/chain.ts')).filter(imported => imported.startsWith(REPOSITORIES))).toEqual([])
+    expect(importsOf(path.join(REPO_ROOT, `${REPOSITORIES}chain-repository.ts`))).toContain('scripts/core/session/chain.ts')
+    expect(importsOf(path.join(REPO_ROOT, 'scripts/core/session/chain.ts')).filter(imported => imported.startsWith(REPOSITORIES))).toEqual([])
   })
 })

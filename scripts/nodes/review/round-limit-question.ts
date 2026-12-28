@@ -1,4 +1,4 @@
-import type { Question, QuestionOption } from '../../core/question.js'
+import type { Question, QuestionOption } from '../../core/ports/question.js'
 
 export interface LimitStop {
   cardId: number

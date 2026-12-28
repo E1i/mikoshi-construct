@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { FILE_WEIGHTS_NAME } from '../../ci/file-weights-reporter.js'
 import { updateWeights } from '../../ci/shard.js'
 import { MAX_DRIFTED_SHARE, MAX_UNWEIGHTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, measurementFromRuns, RECOMPUTE_COMMAND, WEIGHTS_PATH, weightsDrift, weightsFreshness } from '../../ci/test-weights.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { processGit } from '../../ports/git.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')

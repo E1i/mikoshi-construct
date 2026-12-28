@@ -12,7 +12,7 @@ const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const PACKAGE_NAME = 'mikoshi-construct'
 const PACKED_BESIDE_THE_BUILD = ['package.json', 'README.md', 'LICENSE', 'templates']
 const PACK_TIMEOUT_MS = 300_000
-const REGISTRY_MODULE = 'scripts/core/factory-paths.js'
+const REGISTRY_MODULE = 'scripts/core/layout/factory-paths.js'
 const TYPESCRIPT = '.ts'
 const TARBALL_ROOT = 'package'
 
@@ -20,7 +20,7 @@ const OPENERS: Record<string, { module: string, exported: string }> = {
   'the window session': { module: 'scripts/ports/client/claude/adapter.js', exported: 'WINDOW_MCP_CONFIG' },
   'the launch node': { module: 'scripts/nodes/launch/launch-root.js', exported: 'HEADER_FILE' },
   'the supervisor liveness check': { module: 'scripts/supervisor/liveness-sites.js', exported: 'KNOWN_LIVENESS_SITES' },
-  'the layer map reader': { module: 'scripts/core/layer-map.js', exported: 'LAYER_MAP' },
+  'the layer map reader': { module: 'scripts/core/quality/layer-map.js', exported: 'LAYER_MAP' },
 }
 
 interface Installed {

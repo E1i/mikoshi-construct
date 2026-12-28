@@ -1,5 +1,5 @@
-import type { BusCarriedTree, BusEventDraft, BusProcessStartOf } from '../../../core/bus-contract.js'
-import type { EventType } from '../../../core/events.js'
+import type { EventType } from '../../../core/events/events.js'
+import type { BusCarriedTree, BusEventDraft, BusProcessStartOf } from '../../../core/ports/bus-contract.js'
 import type { EventsOf, ExecutorAlive, HeldByExecutors, HolderStart, Lease, LiveIdentity, Queue, QueuedTask, QueueHolder, RegisteredExecutor, TaskRow } from './names.js'
 import type { BusEvent, EventData, JournalRow } from './store.js'
 import { generationOf, keyOf, RETRY_AFTER } from './keys.js'

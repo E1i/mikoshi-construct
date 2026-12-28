@@ -1,5 +1,5 @@
 import type { Graph } from '../../ci/layers.js'
-import type { LayerMap } from '../../core/layer-map.js'
+import type { LayerMap } from '../../core/quality/layer-map.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, sealsIn, selectRun, touchesShared } from '../../ci/layers.js'
@@ -66,9 +66,9 @@ describe('the session gate width is set by what the change touches, not by the c
   })
 
   it('a shared module, a declaration and the layer map each keep the closure', () => {
-    expect(touchesShared(['scripts/core/errors.ts'])).toBe(true)
+    expect(touchesShared(['scripts/core/layout/errors.ts'])).toBe(true)
     expect(touchesShared(['declarations/modules/ci.json'])).toBe(true)
-    expect(touchesShared(['scripts/core/layer-map.ts'])).toBe(true)
+    expect(touchesShared(['scripts/core/quality/layer-map.ts'])).toBe(true)
     expect(touchesShared(['scripts/board/board-page.ts', 'docs/cli.md'])).toBe(false)
   })
 

@@ -2,7 +2,7 @@ import path from 'node:path'
 import { SIZES } from '../../../src/card/grammar.js'
 import { CARD_STAGES } from '../../../src/commands/board/live-view.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { repositoryRoot } from '../../core/built-entry.js'
+import { repositoryRoot } from '../../core/layout/built-entry.js'
 import { UNKNOWN_CONTOUR } from './card-contour.js'
 import { FILTER_ATTRIBUTE, filterId, LIVE_FILTER } from './live-cards.js'
 

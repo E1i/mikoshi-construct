@@ -1,8 +1,8 @@
-import type { RuleEvent, WitnessRecordRules } from '../../core/rule-reads.js'
+import type { RuleEvent, WitnessRecordRules } from '../../core/decisions/rule-reads.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_ADMITTED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, WITNESS_RECORDED } from '../../core/events/events.js'
 
 const MERGE_POLICY = '../../policy/policy.js'
 const POLICY_DIR = path.join(import.meta.dirname, '../../policy')

@@ -1,4 +1,4 @@
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { Catalog, CheckCatalogRepository, CheckCatalogs, RecordedMutation } from '../../core/repositories/check-catalog-repository.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -7,7 +7,7 @@ import { selectingNodes } from '../../ci/card-automaton.js'
 import { branchCardRuns, busCheckCatalog, runsSourceOfBranch } from '../../ci/card-runs.js'
 import { busGateRunPayloads, cardSizeOf } from '../../ci/prepush.js'
 import { appendMatrix, busMatrix } from '../../cli/check-matrix.js'
-import { CHECKS_MATRIX_EVENT } from '../../core/events.js'
+import { CHECKS_MATRIX_EVENT } from '../../core/events/events.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const CI = 'scripts/ci'

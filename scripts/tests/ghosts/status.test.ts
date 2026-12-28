@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLinesText } from '../../core/bus-history.js'
 import { openBus } from '../../core/db.js'
-import { GHOST_ROW } from '../../core/events.js'
+import { GHOST_ROW } from '../../core/events/events.js'
 import { ghostJournalAt } from '../../ladder/journal.js'
 import { freeRow, ghostRowSessionId, ghostRowState, ghostRowSupervisor, installFailedOutcome, installUnspawnableOutcome, rowTimestamp, sessionOutcome, sessionUnspawnableOutcome, upsertGhostRow, writeGhostRow, writingRow } from '../../ladder/status.js'
 

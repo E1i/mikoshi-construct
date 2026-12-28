@@ -139,7 +139,7 @@ describe('module graph boundary (law 3)', () => {
 })
 
 describe('module graph boundary (law 3) holds the edges the unranked core and ports contours left to it', () => {
-  const LOWEST_LAYER = ['scripts/core/built-entry.ts', 'scripts/ports/git.ts']
+  const LOWEST_LAYER = ['scripts/core/layout/built-entry.ts', 'scripts/ports/git.ts']
   const RANKED_CONTOURS = ['scripts/policy/policy.ts', 'scripts/nodes/review/review-worker.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/window/loop.ts']
 
   it('an import from a core or ports file of the lowest layer into policy, nodes, supervisor or window is not in may_use', () => {
@@ -338,7 +338,7 @@ describe('module graph boundary: the status of each side of an edge', () => {
 
   it('an owner-commands reader imports the command-registry contract with no violation', () => {
     const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore/lore.ts']
-    const registry = 'scripts/core/owner-commands.ts'
+    const registry = 'scripts/core/command-registry/owner-commands.ts'
     const root = treeOf({
       [registry]: 'export const commands = 1\n',
       ...Object.fromEntries(readers.map(reader => [reader, `import '${path.relative(path.dirname(reader), registry).replace(/\.ts$/, '.js')}'\n`])),

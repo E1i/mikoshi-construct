@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { messageOf } from '../../core/errors.js'
+import { messageOf } from '../../core/layout/errors.js'
 
 interface Resolution { options: TS.CompilerOptions, cache: TS.ModuleResolutionCache }
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE } from '../../cli/board-page.js'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
-import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
+import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { printBoardOnTheFake } from './board-on-fake.js'
 import { busVersionOfTheContract } from './bus-fake.js'
 

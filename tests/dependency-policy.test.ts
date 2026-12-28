@@ -95,20 +95,20 @@ describe('dependency policy in eslint.config.mjs', () => {
   })
 
   it('lets the program reach the factory only through scripts/core and the owner channel, so the bus, shift and ghosts code never lands in dist/cli.js', async () => {
-    expect(await violations('src/program.ts', 'import { defaultBusPath } from \'../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual([])
+    expect(await violations('src/program.ts', 'import { defaultBusPath } from \'../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual([])
     expect(await violations('src/program.ts', 'import { sayToOwnerChannel } from \'../scripts/owner/channel.js\'\n\nexport const probe = sayToOwnerChannel\n')).toEqual([])
     expect(await violations('src/program.ts', 'import { runOwnerSay } from \'../scripts/owner/say.js\'\n\nexport const probe = runOwnerSay\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/program.ts', 'import { BUS_DB_VARIABLE } from \'../scripts/bus/db.js\'\n\nexport const probe = BUS_DB_VARIABLE\n')).toEqual(['no-restricted-imports'])
-    expect(await violations('src/commands/board/probe.ts', 'import { EVENT_TYPES } from \'../../../scripts/core/events.js\'\n\nexport const probe = EVENT_TYPES\n')).toEqual([])
+    expect(await violations('src/commands/board/probe.ts', 'import { EVENT_TYPES } from \'../../../scripts/core/events/events.js\'\n\nexport const probe = EVENT_TYPES\n')).toEqual([])
     expect(await violations('src/program.ts', 'import { openBus } from \'../scripts/core/db.js\'\n\nexport const probe = openBus\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/commands/board/probe.ts', 'import { openBus } from \'../../../scripts/core/db.js\'\n\nexport const probe = openBus\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/commands/doctor/probe.ts', 'import { sayToOwnerChannel } from \'../../../scripts/owner/channel.js\'\n\nexport const probe = sayToOwnerChannel\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/commands/attach/probe.ts', 'import { BUS_DB_VARIABLE } from \'../../../scripts/bus/db.js\'\n\nexport const probe = BUS_DB_VARIABLE\n')).toEqual(['no-restricted-imports'])
-    expect(await violations('src/model/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
+    expect(await violations('src/model/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
   })
 
   it('src modules may import core/owner-commands as dependency-cruiser allows', async () => {
-    const ownerCommands = (base: string) => `import { constructCommand } from '${base}/scripts/core/owner-commands.js'\n\nexport const probe = constructCommand\n`
+    const ownerCommands = (base: string) => `import { constructCommand } from '${base}/scripts/core/command-registry/owner-commands.js'\n\nexport const probe = constructCommand\n`
     expect(await violations('src/atlas/probe.ts', ownerCommands('../..'))).toEqual([])
     expect(await violations('src/ui/probe.ts', ownerCommands('../..'))).toEqual([])
     expect(await violations('src/program.ts', ownerCommands('..'))).toEqual([])
@@ -117,14 +117,14 @@ describe('dependency policy in eslint.config.mjs', () => {
     expect(await violations('src/commands/doctor/probe.ts', ownerCommands('../../..'))).toEqual([])
     expect(await violations('src/commands/intake/probe.ts', ownerCommands('../../..'))).toEqual([])
     expect(await violations('src/commands/attach/probe.ts', ownerCommands('../../..'))).toEqual([])
-    expect(await violations('src/atlas/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
+    expect(await violations('src/atlas/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/ui/probe.ts', 'import { openBus } from \'../../scripts/core/db.js\'\n\nexport const probe = openBus\n')).toEqual(['no-restricted-imports'])
     expect(await violations('src/model/probe.ts', ownerCommands('../..'))).toEqual(['no-restricted-imports'])
   })
 
   it('lets the card module read the factory path registry and nothing else under scripts', async () => {
-    expect(await violations('src/card/probe.ts', 'import { FACTORY_ROOT } from \'../../scripts/core/factory-paths.js\'\n\nexport const probe = FACTORY_ROOT\n')).toEqual([])
-    expect(await violations('src/card/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
+    expect(await violations('src/card/probe.ts', 'import { FACTORY_ROOT } from \'../../scripts/core/layout/factory-paths.js\'\n\nexport const probe = FACTORY_ROOT\n')).toEqual([])
+    expect(await violations('src/card/probe.ts', 'import { defaultBusPath } from \'../../scripts/core/layout/bus-path.js\'\n\nexport const probe = defaultBusPath\n')).toEqual(['no-restricted-imports'])
   })
 
   it('keeps the entry point to running the program', async () => {

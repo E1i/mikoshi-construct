@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
-import { DECISIONS_DROP_REQUEST, pnpmCommand, REASON_FLAG, YES_FLAG } from '../core/owner-commands.js'
+import { DECISIONS_DROP_REQUEST, pnpmCommand, REASON_FLAG, YES_FLAG } from '../core/command-registry/owner-commands.js'
 import { sayToOwnerChannel } from '../owner/channel.js'
 import { dropBeforeTheBus } from '../owner/drop-door.js'
 import { invokerOf } from '../owner/say.js'

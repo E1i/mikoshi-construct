@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCloseContract, BusEventRow } from '../bus-contract.js'
-import { PR_CLOSED, WITNESS_RECORDED } from '../events.js'
-import { all } from '../pr-readings.js'
+import type { BusCloseContract, BusEventRow } from '../ports/bus-contract.js'
+import { PR_CLOSED, WITNESS_RECORDED } from '../events/events.js'
+import { all } from '../pr/pr-readings.js'
 
 export type EvidenceBus = Pick<BusCloseContract, 'eventsOf' | 'readOnlyPortAt'>
 

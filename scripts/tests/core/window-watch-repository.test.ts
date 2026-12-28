@@ -2,10 +2,10 @@ import type { DatabaseSync as Connection } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardHoldOn, holdLayersOn } from '../../core/card-hold.js'
-import { CARD_HELD, CARD_RELEASED, CARD_STARTED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { cardHoldOn, holdLayersOn } from '../../core/card/card-hold.js'
+import { CARD_HELD, CARD_RELEASED, CARD_STARTED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events/events.js'
+import { Rejection } from '../../core/events/stored-event.js'
 import { windowTurnAt, windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { watchBusOnFakeStore } from '../bus/bus-fake.js'
 
 const BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)

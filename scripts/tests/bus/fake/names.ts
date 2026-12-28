@@ -1,6 +1,6 @@
-import type { BusLease } from '../../../core/bus-contract.js'
-import type { EventType, REVIVE_SOURCE } from '../../../core/events.js'
-import type { StoredEvent, WaitLift } from '../../../core/stored-event.js'
+import type { EventType, REVIVE_SOURCE } from '../../../core/events/events.js'
+import type { StoredEvent, WaitLift } from '../../../core/events/stored-event.js'
+import type { BusLease } from '../../../core/ports/bus-contract.js'
 import type { BACKFILL_SOURCE } from '../../../ports/identifier-shapes.js'
 
 export const QUEUE_NAMES = ['review', 'update', 'merge', 'answer', 'launch', 'restart', 'close', 'witness', 'quality', 'vitest'] as const

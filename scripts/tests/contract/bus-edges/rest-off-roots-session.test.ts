@@ -8,7 +8,7 @@ import { sourceFiles } from '../../../contract/module-graph/ownership.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const SLOT = 'scripts/cli/slot.ts'
-const REPORT = 'scripts/core/report.ts'
+const REPORT = 'scripts/core/session/report.ts'
 const HANDOFF_CHECK = 'scripts/window/handoff-check.ts'
 const LIBRARIES = [SLOT, REPORT, HANDOFF_CHECK]
 const ROOT_OF_COMMAND: Readonly<Record<string, string>> = {

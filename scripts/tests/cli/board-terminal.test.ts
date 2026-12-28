@@ -8,7 +8,7 @@ import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { ALIVE_PREFIX, CLOSE_PREFIX, EXIT_CLOSE_CODE, LINK_SILENCE_MS, mikoPanel, mikoTerminal, REASON_MARK, RECONNECT_DELAYS_MS, RESIZE_PREFIX, TAKEN_CLOSE_CODE, TERMINAL_CLOSE, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, TERMINAL_SHELLS_KEY, TERMINAL_TOKEN_KEY, TERMINAL_TREE, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 
-import { constructCommand } from '../../core/owner-commands.js'
+import { constructCommand } from '../../core/command-registry/owner-commands.js'
 
 const BOARD_PAGE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page.ts'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')

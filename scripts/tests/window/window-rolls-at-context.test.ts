@@ -1,11 +1,11 @@
-import type { StopReadings } from '../../core/eddies.js'
+import type { StopReadings } from '../../core/session/eddies.js'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf, windowStartKeyOf } from '../../core/eddies.js'
+import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf, windowStartKeyOf } from '../../core/session/eddies.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const REPO_CONFIG_FILE = path.join(REPO, '.claude/eddies.json')

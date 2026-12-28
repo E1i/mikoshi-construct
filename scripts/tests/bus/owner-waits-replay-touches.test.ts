@@ -22,8 +22,18 @@ const MEASURED = { scoped: 47, settled: 9 }
 const RENAMED_SINCE_RECORDED: Readonly<Record<string, string>> = { 'src/ui/lore.ts': 'src/ui/lore/index.ts' }
 const LORE_READER_SINCE_RECORDED: Readonly<Record<string, string>> = { 'src/commands/board/bus.ts': 'src/commands/board/bus-sessions.ts' }
 
+const CORE_FILE_IN_A_FOLDER = /^scripts\/core\/[^/]+\/([^/]+)$/
+const MOVED_FROM_FLAT_CORE = new Map<string, string>(REPOSITORY.files.flatMap((file) => {
+  const name = CORE_FILE_IN_A_FOLDER.exec(file)?.[1]
+  return name === undefined ? [] : [[`scripts/core/${name}`, file] as const]
+}))
+
+function todaysPath(recorded: string): string {
+  return RENAMED_SINCE_RECORDED[recorded] ?? (REPOSITORY.files.includes(recorded) ? recorded : MOVED_FROM_FLAT_CORE.get(recorded) ?? recorded)
+}
+
 function onTodaysTree(scope: ClosureScope & { admission: number }): ClosureScope & { admission: number } {
-  return { ...scope, touches: scope.touches.map(touch => RENAMED_SINCE_RECORDED[touch] ?? touch) }
+  return { ...scope, touches: scope.touches.map(todaysPath) }
 }
 
 let trackedFiles: ReadonlySet<string> | undefined
@@ -31,7 +41,7 @@ let trackedFiles: ReadonlySet<string> | undefined
 function trackedPathsIn(text: string): string[] {
   trackedFiles ??= new Set(REPOSITORY.files)
   const tracked = trackedFiles
-  return [...new Set(namedPathsIn(text).flatMap(named => [named, `${SHORTHAND_ROOT}/${named}`].filter(file => tracked.has(file)).slice(0, 1)))]
+  return [...new Set(namedPathsIn(text).flatMap(named => [named, `${SHORTHAND_ROOT}/${named}`].map(todaysPath).filter(file => tracked.has(file)).slice(0, 1)))]
 }
 
 const OPENING = new Map<string, string[]>()
@@ -84,7 +94,7 @@ describe('the owner waits since 2026-12-05 17:00Z, replayed through the answer\'
   })
 
   it('names the paths a wait text carries, and the replay keeps only the tracked ones', () => {
-    expect(namedPathsIn('left changes to scripts/core/events.ts, scripts/core/queue.ts, outside the touches')).toEqual(['scripts/core/events.ts', 'scripts/core/queue.ts'])
+    expect(namedPathsIn('left changes to scripts/core/events/events.ts, scripts/core/queue.ts, outside the touches')).toEqual(['scripts/core/events/events.ts', 'scripts/core/queue.ts'])
     expect(trackedPathsIn('may this card edit core/db.ts, ./events.js or .construct/eddies.d/x.json')).toEqual(['scripts/core/db.ts'])
   })
 })

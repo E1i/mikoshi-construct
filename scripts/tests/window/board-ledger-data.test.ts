@@ -1,6 +1,6 @@
 import type { LedgerEvent, LedgerQuery } from '../../window/card-overhead.js'
 import { describe, expect, it } from 'vitest'
-import { ANSWER_STEP, CARD_ADMITTED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events/events.js'
 import { CARD_ENDS, cardOverheadRowOf, DayLedger, InFlightOverheads, ownerDayOf, ownerDayStartOf, shapeDays, UNREAD } from '../../window/card-overhead.js'
 
 const MINUTE_MS = 60_000

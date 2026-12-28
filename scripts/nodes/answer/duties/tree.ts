@@ -1,4 +1,4 @@
-import type { BusCarriedTree as CarriedTree } from '../../../core/bus-contract.js'
+import type { BusCarriedTree as CarriedTree } from '../../../core/ports/bus-contract.js'
 import type { UnselectedWitness } from '../../../ports/witnesses.js'
 import type { CardSession } from '../answer-source.js'
 import { existsSync, readFileSync } from 'node:fs'

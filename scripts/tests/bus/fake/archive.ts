@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventType } from '../../../core/events.js'
+import type { EventType } from '../../../core/events/events.js'
 import type { LaunchReads } from '../../../nodes/launch/launch-executor.js'
 import type { WindowRequestBus } from '../../../window/window-requests.js'
 import type { StoreDatabase } from './queue.js'

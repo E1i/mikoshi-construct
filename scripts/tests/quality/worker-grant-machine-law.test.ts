@@ -1,10 +1,10 @@
-import type { MachineLoad } from '../../core/machine-sessions.js'
+import type { MachineLoad } from '../../core/quality/machine-sessions.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, setMachineLimit } from '../../core/machine-sessions.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, setMachineLimit } from '../../core/quality/machine-sessions.js'
 import { joinSession, LOCK_DIR_VARIABLE, sessionWorkers } from '../../quality/lock.js'
 
 const CORES = 8

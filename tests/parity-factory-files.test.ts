@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BUS_DB_VARIABLE, repoHome, repoIdOf } from '../scripts/core/bus-path.js'
+import { BUS_DB_VARIABLE, repoHome, repoIdOf } from '../scripts/core/layout/bus-path.js'
 import { DECISIONS_FILE, decisionsRefusals } from '../scripts/policy/decisions/decisions.js'
 import { mergePolicy } from '../scripts/policy/policy.js'
 import { OWNER_DECISIONS_HEADER, writeOwnerDecisionsBeside } from '../src/commands/attach/index.js'

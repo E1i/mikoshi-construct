@@ -1,6 +1,6 @@
 import os from 'node:os'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { defaultBusPath } from '../core/bus-path.js'
+import { defaultBusPath } from '../core/layout/bus-path.js'
 import { ownerChannelOfBus } from './channel.js'
 
 type OpenedBus = ReturnType<typeof BUS_CONTRACT.open>

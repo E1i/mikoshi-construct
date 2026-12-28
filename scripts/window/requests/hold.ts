@@ -1,6 +1,6 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed, RequestPayload } from './request.js'
-import { heldLiftOf, holdEndOf, holdRefusalOf, releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
+import { heldLiftOf, holdEndOf, holdRefusalOf, releaseHoldAndQueueAgainOn } from '../../core/card/card-hold.js'
 import { CARD_HELD, CARD_RELEASED, cardIdOf, holdThatStaysOn, QUEUE_ACTOR, withdrawQueuedTasksOfHeldCardOn } from './reach.js'
 import { text } from './request.js'
 

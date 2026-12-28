@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { machineBusPath, snapshotPathOf } from '../../core/bus-path.js'
+import { machineBusPath, snapshotPathOf } from '../../core/layout/bus-path.js'
 import { RUN_ROOT_VARIABLE } from '../../scratch/run-root.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

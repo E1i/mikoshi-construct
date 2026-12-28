@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { isMachineBus } from '../core/bus-path.js'
-import { CARD_VARIABLE, windowModeOf } from '../core/session-marks.js'
+import { isMachineBus } from '../core/layout/bus-path.js'
+import { CARD_VARIABLE, windowModeOf } from '../core/layout/session-marks.js'
 
 export const OWNER_CHANNEL_HOME = '.construct-owner'
 export const OWNER_ANSWERS = 'answers'

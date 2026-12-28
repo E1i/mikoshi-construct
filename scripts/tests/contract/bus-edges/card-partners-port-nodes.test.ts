@@ -24,13 +24,13 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
 }
 const NODES_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
-  'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
-  'scripts/core/cards-nobody-holds.ts': ['cardsNobodyHolds'],
+  'scripts/core/card/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
+  'scripts/core/pr/cards-nobody-holds.ts': ['cardsNobodyHolds'],
   'scripts/intake/parking-reads.ts': ['busCardBodies', 'busParkedDepends', 'cardBodies', 'parkedDepends'],
 }
 const PORT_FORMS: Readonly<Record<string, RegExp>> = {
-  'scripts/core/card-hold.ts': /On$/,
-  'scripts/core/cards-nobody-holds.ts': /On$/,
+  'scripts/core/card/card-hold.ts': /On$/,
+  'scripts/core/pr/cards-nobody-holds.ts': /On$/,
   'scripts/intake/parking-reads.ts': /^(?:cardBodyReaderOf|cardBodiesOf|parkedDependsOf)$/,
 }
 const PARTNERS = Object.keys(DB_FORMS)
@@ -98,8 +98,8 @@ function dbFormsImported(file: string, source: string): string[] {
 describe('the nodes importers pass the bus port bound at a node root into the card partners', () => {
   it('the readers see a db form, a port call on a bare db or bus path, and a port call on the port', () => {
     const sample = [
-      `import { cardHoldOf, cardHoldOn } from '../../core/card-hold.js'`,
-      `import type { HoldBus } from '../../core/card-hold.js'`,
+      `import { cardHoldOf, cardHoldOn } from '../../core/card/card-hold.js'`,
+      `import type { HoldBus } from '../../core/card/card-hold.js'`,
       `import { busCardBodies, cardBodyReaderOf } from '../../intake/parking-reads.js'`,
       `cardHoldOn(this.parts.db, card)`,
       `cardHoldOn(this.parts.cards.busOf(this.parts.db), card)`,

@@ -1,4 +1,4 @@
-import type { QuestionDecider, QuestionKind } from '../../core/question.js'
+import type { QuestionDecider, QuestionKind } from '../../core/ports/question.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { PreparedTask } from '../../ladder/supervise.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
@@ -12,10 +12,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { contourSchemaNames, readContourSchema, violations } from '../../contract/contours.js'
-import { FACTORY_ROOT, FACTORY_RUNTIME } from '../../core/factory-paths.js'
-import { QUESTION_KINDS } from '../../core/question.js'
+import { Rejection } from '../../core/events/stored-event.js'
+import { FACTORY_ROOT, FACTORY_RUNTIME } from '../../core/layout/factory-paths.js'
+import { QUESTION_KINDS } from '../../core/ports/question.js'
 import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
-import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { sessionParams } from '../../ladder/supervise.js'
 import { ownerQuestionPath } from '../../nodes/answer/answer-prompts.js'
@@ -47,7 +47,7 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
 })
 
-const SHIFT_FILES = [FACTORY_RUNTIME.shiftHeader, ...inTheFactory('nodes/launch/prompt.ts', 'core/handoff-fields.ts', 'core/card-decisions.ts')]
+const SHIFT_FILES = [FACTORY_RUNTIME.shiftHeader, ...inTheFactory('nodes/launch/prompt.ts', 'core/session/handoff-fields.ts', 'core/decisions/card-decisions.ts')]
 
 const RECORD_SCHEMAS: Readonly<Record<string, string | null>> = {
   'question': 'question',
@@ -86,7 +86,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
     accepts: ['card', 'bus-verdict', 'answer', 'handoff'],
     returns: ['question', 'proofs', 'handoff'],
     instruction: [
-      ...inTheFactory('nodes/answer/duties/prompt.ts', 'nodes/answer/duties/source.ts', 'nodes/answer/answer-prompts.ts', 'nodes/answer/finding-proofs.ts', 'ports/wide-vitest-guard.ts', 'core/card-decisions.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
+      ...inTheFactory('nodes/answer/duties/prompt.ts', 'nodes/answer/duties/source.ts', 'nodes/answer/answer-prompts.ts', 'nodes/answer/finding-proofs.ts', 'ports/wide-vitest-guard.ts', 'core/decisions/card-decisions.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
       'src/ci-state.ts',
     ],
   },

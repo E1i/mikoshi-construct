@@ -1,8 +1,8 @@
 import type { CardReadingsAt } from '../core/repositories/card-readings-repository.js'
 import type { CardBody, Contract } from '../intake/card-contract.js'
 import { parseParkingFile } from '../../src/card/parking.js'
-import { CARD_BODIES } from '../core/card-bodies.js'
-import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
+import { CARD_BODIES } from '../core/card/card-bodies.js'
+import { ADMIT_COMMAND, pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { cardFields, contractOf } from '../intake/card-contract.js'
 import { cardChain } from './card-chain.js'
 

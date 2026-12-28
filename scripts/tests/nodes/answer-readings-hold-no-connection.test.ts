@@ -1,12 +1,12 @@
-import type { CardBusEvent, CardBusTask } from '../../core/card-reads.js'
-import type { EventType } from '../../core/events.js'
-import type { PrRow } from '../../core/pr-readings.js'
+import type { CardBusEvent, CardBusTask } from '../../core/card/card-reads.js'
+import type { EventType } from '../../core/events/events.js'
+import type { PrRow } from '../../core/pr/pr-readings.js'
 import type { AnswerCandidate, AnswerRepository, AnswerSlice, AnswerSlices, AnswerTask, Continuing } from '../../core/repositories/answer-repository.js'
 import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CARD_ANSWERED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events.js'
+import { CARD_ANSWERED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events/events.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/answer')

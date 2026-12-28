@@ -1,8 +1,8 @@
 import type { OwnerWait } from '../../../src/commands/board/index.js'
 import type { Lore } from '../../../src/ui/lore/index.js'
 import { waitTarget } from '../../../src/commands/board/screens.js'
-import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
-import { parseQuestion } from '../../core/question.js'
+import { OWNER_ANSWER_START } from '../../core/command-registry/consumer-commands.js'
+import { parseQuestion } from '../../core/ports/question.js'
 import { isTheOwners } from '../../policy/question-decider.js'
 
 export function questionLines(wait: OwnerWait, lore: Lore): string[] | null {

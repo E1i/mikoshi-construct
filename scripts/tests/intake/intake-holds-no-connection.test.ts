@@ -3,7 +3,7 @@ import type { CardEventWrites, HeldCardReads } from '../../intake/bus-intake.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED } from '../../core/events/events.js'
 import { busCardEvents, busHeldCards } from '../../intake/bus-intake.js'
 
 const SCRIPTS_DIR = path.join(import.meta.dirname, '../..')

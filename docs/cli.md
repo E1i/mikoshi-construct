@@ -2425,7 +2425,7 @@ line works as before. A field takes these keys and no other:
 | `proves` | What the witness proves, in words. |
 
 `runs`, optional, lists what the card runs: test paths, trailing `/**` globs, and `layer:<id>` entries,
-each naming a layer of `scripts/core/layer-map.json` and standing for the tests of that layer. A card
+each naming a layer of `scripts/core/quality/layer-map.json` and standing for the tests of that layer. A card
 with no `runs` field runs the tests of the layers of its touches. The older `Runs: <path>, <path>` line
 is read the same way. A `touches` entry that `runs` also names does not count towards launch overlap
 between two cards, and a changed test that `runs` covers is not outside the card. An entry that is no

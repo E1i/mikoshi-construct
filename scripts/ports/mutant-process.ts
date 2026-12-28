@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import type { BuiltEntry } from '../core/built-entry.js'
+import type { BuiltEntry } from '../core/layout/built-entry.js'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
 

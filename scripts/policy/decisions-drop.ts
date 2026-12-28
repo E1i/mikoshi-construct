@@ -1,6 +1,6 @@
-import type { ScopedDecision } from '../core/decision-tables.js'
+import type { ScopedDecision } from '../core/decisions/decision-tables.js'
 import type { DecisionUseReads, DropPlan } from './decisions-in-use.js'
-import { DECISIONS_DROP_REQUEST, decisionsDropArguments, decisionsDropAskOf, decisionsDropCommand, USAGE_EXIT } from '../core/owner-commands.js'
+import { DECISIONS_DROP_REQUEST, decisionsDropArguments, decisionsDropAskOf, decisionsDropCommand, USAGE_EXIT } from '../core/command-registry/owner-commands.js'
 import { dropPlanOf } from './decisions-in-use.js'
 import { PREFIX } from './decisions/decisions.js'
 

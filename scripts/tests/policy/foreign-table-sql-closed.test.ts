@@ -15,7 +15,7 @@ const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/modu
 
 const RULE = 'tables/no-foreign-table-sql'
 const THE_RATCHET = 'scripts/quality/foreign-table-sql-excepted.json'
-const THE_REPORT_REPLAY = 'scripts/core/report.ts'
+const THE_REPORT_REPLAY = 'scripts/core/session/report.ts'
 const TEST_TREES = ['scripts/tests/**', 'tests/**']
 const SOURCE = /^(?:scripts|src)\/.+\.[cm]?[jt]s$/
 const TEST_ROOT = 'scripts/tests/'

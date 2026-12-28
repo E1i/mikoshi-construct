@@ -1,14 +1,14 @@
-import type { ModuleDeclaration } from '../../core/declarations.js'
+import type { ModuleDeclaration } from '../../core/layout/declarations.js'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MODULE_CONTRACTS, MODULE_OWNS } from '../../contract/factory/module-owns.js'
 import { DRAWN, MODULE_GRAPH, moduleGraphOf, moduleOwnershipProblems, moduleOwnsOf, renderModuleOwns, writeModuleOwns } from '../../contract/factory/modules.js'
 import { ownerOf, sourceFiles } from '../../contract/module-graph/ownership.js'
-import { ownershipOf, readDeclarations } from '../../core/declarations.js'
-import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
+import { ownershipOf, readDeclarations } from '../../core/layout/declarations.js'
+import { GENERATED_FILES, GENERATED_PATHS } from '../../core/layout/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const DECLARED = readDeclarations(REPO_ROOT).modules
@@ -23,6 +23,27 @@ function declarationOf(module: string): ModuleDeclaration {
 
 function withDeclaration(changed: ModuleDeclaration): ModuleDeclaration[] {
   return [...DECLARED.filter(declared => declared.module !== changed.module), changed]
+}
+
+const CORE = 'scripts/core/'
+const FLAT_CORE_MODULE = 'bus'
+const OLDER_CORE_FOLDERS: Record<string, string> = { 'order': 'plan', 'repositories': 'session', 'bus-read': 'bus' }
+
+function coreFiles(): string[] {
+  return readdirSync(path.join(REPO_ROOT, CORE), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
+    .map(entry => path.relative(REPO_ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+}
+
+function outOfPlace(files: readonly string[], declared: readonly ModuleDeclaration[]): string[] {
+  return files.flatMap((file) => {
+    const { owner } = ownershipOf(declared, file)
+    if (owner === null)
+      return [`${file}: no module owns it`]
+    const [folder, ...inside] = file.slice(CORE.length).split('/')
+    const place = inside.length === 0 ? FLAT_CORE_MODULE : OLDER_CORE_FOLDERS[folder!] ?? folder
+    return owner === place ? [] : [`${file}: ${owner} owns it, and its place holds ${place}`]
+  })
 }
 
 function withoutContract(name: string): ModuleDeclaration {
@@ -86,6 +107,25 @@ describe('the module ownership of the module graph is generated from declaration
     })
 
     expect(drift).toEqual([])
+  })
+
+  it('every file directly in scripts/core belongs to bus and every other module stands in its folder', () => {
+    const files = coreFiles()
+
+    expect(files).toContain('scripts/core/queue.ts')
+    expect(outOfPlace(files, DECLARED)).toEqual([])
+  })
+
+  it('a planted flat file of another module and a file no module owns are each found', () => {
+    const card = declarationOf('card')
+    const declared = withDeclaration({ ...card, paths: [...card.paths, 'scripts/core/planted-card.ts', 'scripts/core/order/planted-card.ts'] })
+    const planted = ['scripts/core/planted-card.ts', 'scripts/core/planted-stray.ts', 'scripts/core/order/planted-card.ts', 'scripts/core/card/card-reads.ts', 'scripts/core/order/turn.ts', 'scripts/core/queue.ts']
+
+    expect(outOfPlace(planted, declared)).toEqual([
+      'scripts/core/planted-card.ts: card owns it, and its place holds bus',
+      'scripts/core/planted-stray.ts: no module owns it',
+      'scripts/core/order/planted-card.ts: card owns it, and its place holds plan',
+    ])
   })
 
   it('a mismatch between the declarations and the generated ownership fails the check', () => {

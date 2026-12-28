@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { MODULE_GRAPH } from '../../../contract/factory/modules.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import * as cardHold from '../../../core/card-hold.js'
-import * as events from '../../../core/events.js'
+import * as cardHold from '../../../core/card/card-hold.js'
+import * as events from '../../../core/events/events.js'
 
 const REPO_RUN_TIMEOUT = 180_000
 
-const EVENTS = 'scripts/core/events.ts'
-const STORED_EVENT = 'scripts/core/stored-event.ts'
-const ENTRY_LINE = 'scripts/core/entry-line.ts'
+const EVENTS = 'scripts/core/events/events.ts'
+const STORED_EVENT = 'scripts/core/events/stored-event.ts'
+const ENTRY_LINE = 'scripts/core/events/entry-line.ts'
 const NODE_ROWS = 'scripts/nodes/node-rows.ts'
 
 const DECIDED_IMPORTERS = [
   ['scripts/supervisor/run-process.ts', EVENTS],
-  ['scripts/core/card-automaton.ts', EVENTS],
+  ['scripts/core/card/card-automaton.ts', EVENTS],
   ['scripts/nodes/answer/answer-root.ts', NODE_ROWS],
 ] as const
 

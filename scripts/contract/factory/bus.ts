@@ -3,7 +3,7 @@ import type { EventWrites } from './payloads.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { EVENT_CATALOG } from '../../core/declared-events.js'
+import { EVENT_CATALOG } from '../../core/layout/declared-events.js'
 import { catalogueOf, typedReading, writtenEvents } from './payloads.js'
 import { parsedFiles } from './walk.js'
 

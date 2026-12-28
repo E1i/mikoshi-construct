@@ -1,4 +1,4 @@
-import type { DecisionJournal, DecisionProjections } from '../../core/decision-tables.js'
+import type { DecisionJournal, DecisionProjections } from '../../core/decisions/decision-tables.js'
 import type { DecisionsDisk } from '../../ports/decisions-disk.js'
 import { decisionsFileOf, PREFIX, projectDecisions } from './decisions.js'
 import { decisionRows, expireDecisions, recordDecision, recordedNumbers } from './index.js'

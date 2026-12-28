@@ -1,4 +1,4 @@
-import type { ChainRow, ChainState } from '../../core/chain.js'
+import type { ChainRow, ChainState } from '../../core/session/chain.js'
 import type { ProcessTable, StoredProcessTable } from '../../ports/process-table.js'
 import process from 'node:process'
 import { rowOf } from '../../ports/process-table.js'

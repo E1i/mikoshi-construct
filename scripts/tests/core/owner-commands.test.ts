@@ -6,13 +6,13 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, movingRefRefusal, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/owner-commands.js'
+import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, movingRefRefusal, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/command-registry/owner-commands.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { isRequestKind, requestOf, USAGE } from '../../window/window-requests.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CONCEPT_ID = 'owner-commands'
-const OWNER = 'scripts/core/owner-commands.ts'
+const OWNER = 'scripts/core/command-registry/owner-commands.ts'
 const RETIRED_PENDING_TABLE = path.join(import.meta.dirname, 'owner-commands-pending.json')
 const TOLD_TO_THE_OWNER = `export const told = 'run pnpm lint yourself'\n`
 
