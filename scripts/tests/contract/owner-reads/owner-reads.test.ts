@@ -24,7 +24,7 @@ const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'cli': ['scripts/cli/card.ts'],
   'decisions': ['scripts/core/inbox.ts', 'scripts/core/card-decisions.ts', 'scripts/policy/decisions/index.ts'],
   'intake': ['scripts/intake/intake.ts'],
-  'ladder': ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts', 'scripts/ladder/ledger.ts', 'scripts/ladder/task-start.ts', 'scripts/core/journal.ts'],
+  'ladder': ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts', 'scripts/ladder/ledger.ts', 'scripts/ladder/task-start.ts', 'scripts/ladder/journal.ts'],
   'node-answer': ['scripts/nodes/answer/answer-candidates.ts', 'scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/answer/duties/publishing.ts', 'scripts/nodes/answer/duties/source.ts', 'scripts/nodes/answer/duties/stale-question.ts', 'scripts/nodes/answer/card-tree.ts'],
   'node-close': ['scripts/nodes/close/close-executor.ts', 'scripts/nodes/close/task-close.ts', 'scripts/nodes/close/ended-card-trees.ts', 'scripts/nodes/close/task-merged.ts'],
   'node-launch': ['scripts/nodes/launch/launch-worker.ts', 'scripts/nodes/launch/card-lives.ts', 'scripts/nodes/launch/launch-candidates.ts', 'scripts/nodes/launch/launch-holds.ts', 'scripts/nodes/launch/lane-assign.ts', 'scripts/nodes/launch/tree-pr-cli.ts', 'scripts/nodes/launch/launch-executor.ts', 'scripts/nodes/launch/launch-withdraw.ts'],

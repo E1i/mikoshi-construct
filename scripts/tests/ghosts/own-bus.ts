@@ -1,4 +1,4 @@
-import type { GhostJournal, LadderBus } from '../../core/journal.js'
+import type { GhostJournal, LadderBus } from '../../ladder/journal.js'
 import type { BusFileWriter, StartedBus } from './card-started-bus.js'
 import process from 'node:process'
 import { afterEach, beforeEach } from 'vitest'

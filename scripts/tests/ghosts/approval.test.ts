@@ -1,4 +1,4 @@
-import type { GhostJournal } from '../../core/journal.js'
+import type { GhostJournal } from '../../ladder/journal.js'
 import type { Preflight } from '../../ladder/preflight.js'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

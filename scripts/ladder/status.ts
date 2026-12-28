@@ -1,4 +1,4 @@
-import type { GhostJournal } from '../core/journal.js'
+import type { GhostJournal } from './journal.js'
 import { createHash } from 'node:crypto'
 import { GHOST_ROW } from '../core/events.js'
 

@@ -1,12 +1,12 @@
 import type { Card } from '../../src/card/grammar.js'
-import type { GhostJournal } from '../core/journal.js'
 import type { Expect } from './expect.js'
+import type { GhostJournal } from './journal.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { journalText } from '../core/journal.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { formatTokens } from './expect-sample.js'
+import { journalText } from './journal.js'
 
 export type ApprovalCheck
   = | { ok: true, text: string, sha256: string, approvedSketch: string }

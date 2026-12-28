@@ -1,4 +1,4 @@
-import type { LadderBus } from '../../core/journal.js'
+import type { LadderBus } from '../../ladder/journal.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import { GHOST_LINE } from '../../core/events.js'
 
