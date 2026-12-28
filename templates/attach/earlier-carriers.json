@@ -910,6 +910,36 @@
     "date": "2026-12-28"
   },
   {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "18f84e97f42aa48736163da184009f92ab374d3bd3f7cee1577c572c7b006749",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon.workflow",
+    "sha256": "0158023025a4a041a1be84e3b02143f1f975c701067f090b9c9f4f7864079112",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "f9db649f7b48d55b558e600e2f6ed360a9b3d7c9bc5846969bf57600abeae8ee",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon.workflow",
+    "sha256": "64451e9575fd90476d54f05b226b9d028516fea8a07dd1854a154c4dbad9578b",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "1a408f003c22065bf213e9d1f245651deb623a9561cc2ca34976e43fe84bb606",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "336078029dbec75a09f044d27d188beb8dc187d9b6209419b810b3a450197ae9",
+    "date": "2026-12-28"
+  },
+  {
     "target": ".claude/skills/browser-lab/SKILL.md",
     "sha256": "c7ba2816f6ac20d7240e60ee0530b2f54ce9de5010d0afa016ea83017ca1763c",
     "date": "2026-12-29"

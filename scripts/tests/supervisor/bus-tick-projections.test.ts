@@ -6,6 +6,7 @@ import { Rejection } from '../../core/events/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { busTickOver } from '../bus/bound-run.js'
 import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
@@ -14,7 +15,7 @@ import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { RUN_BUS_ON_THE_FAKE } from '../bus/run-on-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection), recordProcessBeat: recordProcessHeartbeatOn }
 const PR_FOLDS = projectionsOnTheFake().folds.slice(0, 1)
 
 const PR = 52

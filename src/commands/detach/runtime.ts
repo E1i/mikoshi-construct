@@ -3,6 +3,8 @@ import { lstatSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { ATTACH_RUNTIME_BROWSER, ATTACH_RUNTIME_DAEMON, ATTACH_RUNTIME_FILES, ATTACH_RUNTIME_RUN_DIRECTORY, ATTACH_RUNTIME_SHOT_SUFFIX } from '../attach/carriers.js'
 
+const DAEMON_RUN_COST_FILE = 'cost.json'
+
 export interface RunListing {
   name: string
   directory: boolean
@@ -13,6 +15,7 @@ export interface DaemonRunListing {
   name: string
   directory: boolean
   objects: RunListing[]
+  files: string[]
 }
 
 export interface RuntimeListing {
@@ -52,8 +55,10 @@ function listRun(root: string, parent: string, name: string): RunListing {
 function listDaemonRun(root: string, name: string): DaemonRunListing {
   const run = `${ATTACH_RUNTIME_DAEMON}/${name}`
   if (kindOf(path.join(root, run)) !== 'directory')
-    return { name, directory: false, objects: [] }
-  return { name, directory: true, objects: readdirSync(path.join(root, run)).map(object => listRun(root, run, object)) }
+    return { name, directory: false, objects: [], files: [] }
+  const names = readdirSync(path.join(root, run))
+  const files = names.filter(entry => entry === DAEMON_RUN_COST_FILE && kindOf(path.join(root, run, entry)) === 'file')
+  return { name, directory: true, objects: names.filter(entry => !files.includes(entry)).map(object => listRun(root, run, object)), files }
 }
 
 function directoryKind(kind: ReturnType<typeof kindOf>): 'absent' | 'directory' | 'other' {
@@ -91,7 +96,8 @@ function isShot(entry: { name: string, regular: boolean }): boolean {
 }
 
 function daemonRunRemovable(run: DaemonRunListing, tracked: Set<string>): boolean {
-  return ATTACH_RUNTIME_RUN_DIRECTORY.test(run.name) && run.directory && run.objects.every(object => object.directory
+  const filesFree = run.files.every(file => !tracked.has(`${ATTACH_RUNTIME_DAEMON}/${run.name}/${file}`))
+  return ATTACH_RUNTIME_RUN_DIRECTORY.test(run.name) && run.directory && filesFree && run.objects.every(object => object.directory
     && object.entries.every(entry => entry.regular && !tracked.has(`${ATTACH_RUNTIME_DAEMON}/${run.name}/${object.name}/${entry.name}`)))
 }
 
@@ -99,7 +105,7 @@ function daemonRemoval(listing: RuntimeListing, tracked: Set<string>): RuntimeRe
   const runs = listing.daemonRuns.filter(run => daemonRunRemovable(run, tracked)).flatMap((run) => {
     const directory = `${ATTACH_RUNTIME_DAEMON}/${run.name}`
     const objects = run.objects.map(object => ({ directory: `${directory}/${object.name}`, shots: object.entries.map(entry => `${directory}/${object.name}/${entry.name}`) }))
-    return [...objects, { directory, shots: [] }]
+    return [...objects, { directory, shots: run.files.map(file => `${directory}/${file}`) }]
   })
   return [...runs, { directory: ATTACH_RUNTIME_DAEMON, shots: [] }]
 }

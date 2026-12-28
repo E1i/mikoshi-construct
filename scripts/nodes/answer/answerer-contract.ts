@@ -62,7 +62,7 @@ export interface AnswererTools {
   remoteHead: (card: CardSession) => string | null
   spawn: (run: AnswerRun) => Promise<number>
   newSession: () => string
-  publish: (card: CardSession, commitMessage: string) => void
+  publish: (card: CardSession, commitMessage: string, lease?: Lease) => void
   unselected?: (card: CardSession, cardBody: string | null) => UnselectedWitness[]
   pushPolicy?: (card: CardSession) => PushPolicy
   pulse?: AnswerPulse

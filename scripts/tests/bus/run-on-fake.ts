@@ -18,6 +18,7 @@ import { cardDecisionCommand } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { watchedOn } from './bound-netwatch.js'
 import { composeBusTickOver } from './bound-run.js'
@@ -31,7 +32,7 @@ const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...WINDOW_REQUEST_BUS }
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all), recordProcessBeat: recordProcessHeartbeatOn }
 
 export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
   compose: (db) => {

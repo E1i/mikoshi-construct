@@ -19,6 +19,7 @@ export const CARD_PLANNED = 'card.planned'
 export const CARD_PULSE = 'card.pulse'
 export const CARD_RELEASED = 'card.released'
 export const CARD_SESSION_ENDED = 'card.session.ended'
+export const CARD_START_HELD = 'card.start.held'
 export const CARD_STARTED = 'card.started'
 export const CARD_STOPPED = 'card.stopped'
 export const CARD_TAKEOVER = 'card.takeover'
@@ -197,6 +198,7 @@ export const EVENT_PAYLOADS = {
   [CARD_PULSE]: ['pgid', 'session', 'since'],
   [CARD_RELEASED]: ['reason', 'request', 'takeover'],
   [CARD_SESSION_ENDED]: ['detail', 'pgid', 'published', 'session', 'stopped'],
+  [CARD_START_HELD]: ['hold', 'reason'],
   [CARD_STARTED]: ['admission', 'adopts', 'base', 'branch', 'card', 'contour', 'entry', 'forecast', 'instruction_sha', 'instruction_unread', 'isolation', 'isolationGaps', 'lease_gen', 'path', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'risk', 'role', 'role_version', 'session', 'shift', 'started', 'step', 'tree_origin', 'who', 'worktree'],
   [CARD_STOPPED]: ['blocker', 'code', 'detail', 'dropped', 'paths', 'questions', 'reason', 'stop_reason', 'touches', 'widen', 'window'],
   [CARD_TAKEOVER]: ['ground', 'reason', 'request'],

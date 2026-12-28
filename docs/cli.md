@@ -1866,12 +1866,26 @@ figure quoted without the version of the binary that measured it says nothing ab
 `candidates` where the project key is in question, `runs` when there are any, `daemon` when
 `.construct/daemon/<run>/<object>/evidence.json` files exist and the report is not `unsupported` (the
 runtime is `cursor`, or the Claude Code projects directory cannot be read), `ledger` and
-`reconciliation` as described below, and `turns` in every report: the turn journal, described below.
+`reconciliation` as described below, and `turns` and `eddies` in every report: the turn journal and the
+spend the eddies hook measured, both described below.
 `daemon` holds one element per object whose `evidence.json` parses with a string `verdict`: `run`,
 `object`, `verdict`, `agent` (the label of the object's agent, `null` for an object recorded unobserved
 before an agent started) and `tokens`, the token sum of that agent's transcript without cache reads, `null`
-when `agent` is `null` or no transcript under the projects directory carries that label. The key is in
-`--json` only; the text report does not print it.
+when `agent` is `null` or no transcript under the projects directory carries that label. `steps` holds one
+element per agent of the object whose transcript was found: `step` (`prepare`, `observe`, `verdict`,
+`unobserved` or `triage`), `seconds` from the first to the last line of its transcript, `tokens` without
+cache reads, `models` (per model `model`, `input`, `cacheWrite`, `cacheRead`, `output` and `dollars`),
+`dollars`, the list price of the provider's API with the cache reads in it, and `unpriced`, the models this
+build has no price for. One unpriced model makes the `dollars` of its step `null`, never zero. Every cache
+write is priced as a five-minute one, and fast mode, batch and regional prices are not read, so the
+`dollars` are an estimate and not a bill. An answer is counted once, by its message id, or by its request
+id when it has none. In a run of an earlier `daemon.workflow` only `observe` is found, because the labels
+of the other steps did not carry the run id. The key is in `--json` only; the text report does not print it.
+
+`node scripts/construct/daemon-run.mjs report <run>`, the last step of the daemon workflow, writes the rows
+of its run to `.construct/daemon/<run>/cost.json` and prints the sums of each verdict. A sum with an unknown
+part is `null`: `uncounted` names the objects with a step that ran and was not found, `unpriced` the models with no price, and
+`notCounted` the steps that belong to no object, `objects` and `report`.
 
 ### The run ledger
 
@@ -2006,6 +2020,26 @@ turn `usage: "unknown"` with a `reset` naming why, never a number, and the next 
 usage is `unknown`), `unread` (events the hook could not read), `gaps` and `malformed` (each with its line and reason). An absent journal reads
 `not recorded`, never as zero: it means no hook ran here, not that nothing was spent. The figures are
 never added to the runs' figures above.
+
+### The spend the eddies hook measured
+
+The eddies hook measures the sessions of a repository whether or not a ladder ever ran there, and `cost`
+reads both places it writes, on every runtime and with no `.construct/runs.jsonl`:
+
+- `.construct/eddies.d/` holds one state per transcript the hook read. Their sum is the total: input,
+  cache-write and cache-read tokens over all those transcripts.
+- `.construct/eddies.jsonl` gets a spend line only once a threshold is passed. Each session with a
+  `session-spend` line is shown at its latest one: what it had spent (input, cache writes at 1.25 and
+  cache reads at 0.1, its subagents included), its limit and the time. Lines of one session are never
+  summed, because each already holds the whole session up to that moment; the session may have spent more
+  since. `session-context` lines are a context size, not spend, and are not counted.
+
+The hook counts no output tokens, so these figures stand on lines of their own and are never added to the
+runs' figures above.
+
+`eddies` in `--json` is `{ "status": "not recorded" }` when the hook wrote neither, and otherwise `status`
+`recorded` with `measured` (`transcripts` and `tokens`, or `null` when no state could be read), `unreadStates`,
+`sessions` (`session`, `spent`, `limit`, `at`) and `malformed` (each with its line and reason).
 
 ### A forecast by task class
 
