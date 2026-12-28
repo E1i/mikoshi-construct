@@ -2776,6 +2776,7 @@
     "tests/board-thread-lives.test.ts",
     "tests/board.test.ts",
     "tests/board/board-live.test.ts",
+    "tests/board/board-spend-is-the-hook-figure.test.ts",
     "tests/board/board-text-english.test.ts",
     "tests/board/boardread.test.ts",
     "tests/board/boardtruth.test.ts",
