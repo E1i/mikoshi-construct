@@ -12,12 +12,13 @@ import { TICK_MS } from '../../../core/session/cadence.js'
 import { NetWatch } from '../../../ports/netwatch.js'
 import { MAIN_FILES_CAP, PULL_FILES_PAGE, PULL_FILES_PAGES, requiredCheckOf } from '../../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../../supervisor/heartbeat.js'
 import { watchedOn } from '../bound-netwatch.js'
 import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, REPO, sha } from '../github-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), recordProcessBeat: recordProcessHeartbeatOn }
 
 const roots: string[] = []
 
