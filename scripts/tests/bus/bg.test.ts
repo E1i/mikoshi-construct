@@ -1,4 +1,4 @@
-import type { BgResult, DetachedLaunch, ProcessList, RunningProcess } from '../../supervisor/bg.js'
+import type { BgResult, DetachedLaunch, ProcessList, RunningProcess, Starter } from '../../supervisor/bg.js'
 import type { BusCode } from '../../supervisor/supervisor.js'
 import type { WaitClock } from '../wait-for.js'
 import type { MergeBench } from './merge-bench.js'
@@ -13,7 +13,7 @@ import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
 import { busDirOf, machineBusPath } from '../../core/bus-path.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
-import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { InMemoryProcessTable, OsProcessTable } from '../../ports/process-table.js'
 import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
 import { NODES_RECORD } from '../../supervisor/bus-heal.js'
 import { REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
@@ -46,6 +46,7 @@ afterEach(() => {
 const SYSTEM_BIN_DIRS = ['/bin', '/usr/bin']
 const NO_PREFLIGHT = (): string[] => []
 const NO_REVIEW_PREFLIGHT = reviewLaunch(NO_PREFLIGHT)
+const startsReviewWorker: Starter = (launch, busDir, env, processes) => startReviewWorker(launch, busDir, env, processes, new OsProcessTable())
 const UNREAD_INSTANCE_FILE = 'bus-run.pid'
 const SUPERVISOR_ENTRY = path.resolve(import.meta.dirname, '..', '..', '..', entryOf(SUPERVISOR_LAUNCH)!)
 
@@ -86,7 +87,7 @@ function world(): World {
   stub(bin, 'nohup', 'exec "$@"')
   stub(bin, 'pnpm', `echo "bus:run output"\nprintf '%s\\n' "$*" >> "$STUB_OUT/pnpm.argv"\necho $$ > "$STUB_OUT/pid"\nsleep 30`)
   const env = { PATH: bin, STUB_OUT: out }
-  return { busDir: path.join(root, 'bus'), out, env, processes: () => psList()().filter(candidate => candidate.args.includes(bin)) }
+  return { busDir: path.join(root, 'bus'), out, env, processes: () => psList(new OsProcessTable())().filter(candidate => candidate.args.includes(bin)) }
 }
 
 function detachedSleep(): number {
@@ -483,7 +484,7 @@ describe('pnpm bus:bg', () => {
     recordProcessHeartbeatOn(SESSION_BUS, db, new Date().toISOString(), 'bus:review')
     db.close()
     const table = new InMemoryProcessTable({ rows: [{ pid: process.ppid, ppid: 1, pgid: process.ppid, started: 'Sun Nov  8 10:00:00 2026', command: `node --import tsx ${REVIEW_WORKER_MARKERS[0]} ${BUS_FLAG} ${bus}` }] })
-    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(table), startReviewWorker)
+    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(table), startsReviewWorker)
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toEqual([`${PREFIX}bus:review --on is already running as pid ${process.ppid}; left alone`])
     expect(w.processes()).toEqual([])
@@ -497,7 +498,7 @@ describe('pnpm bus:bg', () => {
     const db = openBus(bus)
     recordProcessHeartbeatOn(SESSION_BUS, db, new Date().toISOString(), 'bus:review')
     db.close()
-    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(new InMemoryProcessTable({ rows: [] })), startReviewWorker)
+    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(new InMemoryProcessTable({ rows: [] })), startsReviewWorker)
     expect(result.exitCode).toBe(0)
     expect(pidsOf(result)).toHaveLength(1)
     expect(JSON.parse(readFileSync(path.join(w.busDir, NODES_RECORD), 'utf8'))).toEqual([{ script: 'bus:review', pid: Number(pidsOf(result)[0]), bus: path.resolve(bus) }])
@@ -609,7 +610,7 @@ describe('pnpm bus:bg', () => {
     switchWorker(busDir, 'review', true)
     const launches = wantedLaunches(busDir, NO_REVIEW_PREFLIGHT)
     const factoryOfA = launches.map((launch, index) => ({ pid: 4242 + index, args: `node /x/node_modules/tsx/dist/cli.mjs ${launch.markers[0]}`, bus: machine }))
-    const result = runBusBg(busDir, launches, w.env, () => [...w.processes(), ...factoryOfA], startReviewWorker)
+    const result = runBusBg(busDir, launches, w.env, () => [...w.processes(), ...factoryOfA], startsReviewWorker)
     started.push(...pidsOf(result))
     expect(result.stderr).toEqual([])
     expect(result.exitCode).toBe(0)

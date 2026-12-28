@@ -14,9 +14,7 @@ import { EITHER_JOURNAL } from '../core/bus-contract.js'
 import { spendStopOf } from '../core/eddies.js'
 import { messageOf } from '../core/errors.js'
 import { BOARD_ALARM, CARD_SESSION_ENDED, CARD_STARTED, PR_OBSERVED, PR_OPENED, SESSION_STALLED, TASK_LEASED } from '../core/events.js'
-import { machineProcesses } from '../core/machine-sessions.js'
 import { processGit } from '../ports/git.js'
-import { StoredProcessTable } from '../ports/process-table.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
 import { beatsOfLeaseOn, heartbeatsOfLeaseOn } from './heartbeat.js'
 import { minutesSince, withinReviewRound } from './review-round.js'
@@ -297,7 +295,7 @@ export function stopSessionIn(table: ProcessTable, end: (pid: number) => void = 
   }
 }
 
-export function snapshotSessionPorts(table: ProcessTable = new StoredProcessTable(machineProcesses())): { stop: StopSession, pulseOf: PulseOf } {
+export function snapshotSessionPorts(table: ProcessTable): { stop: StopSession, pulseOf: PulseOf } {
   return { stop: stopSessionIn(table), pulseOf: pulseIn(table) }
 }
 
@@ -360,7 +358,7 @@ export class StalledSessions {
     this.overTime = ports.overTime ?? new RoundOverTime(ports.rounds, clock, actionInCardTree(ports.rounds, clock))
     this.lines = ports.lines ?? NO_PROGRESS_LINES
     this.spendOf = ports.spendOf ?? spendInCardTree(ports.rounds)
-    const snapshot = snapshotSessionPorts()
+    const snapshot = snapshotSessionPorts(ports.trees)
     this.stop = ports.stop ?? snapshot.stop
     this.save = ports.save ?? saveCardTreeIn(ports.rounds)
     this.prefix = ports.prefix ?? ''

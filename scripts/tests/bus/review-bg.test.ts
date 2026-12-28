@@ -50,7 +50,7 @@ function busShadowProblems(busPath: string): string[] {
 }
 
 function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes)
+  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table: new OsProcessTable() })
 }
 
 function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string): void {

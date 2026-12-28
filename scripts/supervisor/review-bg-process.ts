@@ -1,5 +1,6 @@
 import type { OpenSupervisor, SupervisorOpeners } from '../core/repositories/supervisor-repository.js'
-import type { BgResult, DetachedLaunch, ProcessList, StartOptions } from './bg.js'
+import type { BgResult, DetachedLaunch, ProcessList } from './bg.js'
+import type { RecordedStartOptions } from './recorded-worker.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { BUS_FILE } from '../core/bus-path.js'
@@ -27,7 +28,7 @@ export function busShadowProblemsOn(open: OpenSupervisor, busPath: string): stri
   })
 }
 
-export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: Omit<StartOptions, 'record'> = {}): BgResult {
+export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: RecordedStartOptions): BgResult {
   const held = launch.instanceFile === bus.instanceFile
     ? recordedWorker(bus.openBeats, { file: path.join(busDir, bus.instanceFile), node: bus.reviewProcess, markers: bus.markers, bus: thisBus(env) }, processes)
     : undefined
@@ -36,7 +37,7 @@ export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, la
   return recordingStart(bus.openWorkers, options)(launch, busDir, env, processes)
 }
 
-export function startReviewWorkerByHandOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: Omit<StartOptions, 'record'> = {}): BgResult {
+export function startReviewWorkerByHandOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: RecordedStartOptions): BgResult {
   const busPath = thisBus(env) ?? path.join(path.dirname(busDir), BUS_FILE)
   return registeredStart(busPath, (...asked) => startReviewWorkerOn(bus, ...asked, options))(launch, busDir, env, processes)
 }

@@ -10,6 +10,7 @@ import type { SupervisorProcessBusOnFakeStore } from './fake/supervisor.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { supervisorOpenersOf, supervisorRepositoryOf, withOpened } from '../../core/repositories/supervisor-repository.js'
 import { workerRepositoryOf, workersAt } from '../../core/repositories/worker-repository.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import * as lease from '../../supervisor/executor-lease.js'
 import * as handover from '../../supervisor/generation-handover.js'
 import * as heartbeat from '../../supervisor/heartbeat.js'
@@ -144,6 +145,7 @@ function processBusOn({ supervisor, ...parts }: SupervisorProcessBusOnFakeStore)
     ...parts,
     ...supervisorOpenersOf(supervisor as unknown as SupervisorBusParts),
     busPath: defaultBusPath,
+    table: new OsProcessTable(),
     decisionsInForce: () => withOpened(openBus, defaultBusPath(), inForceDecisions),
   }
 }

@@ -1,3 +1,4 @@
+import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList } from './bg.js'
 import type { ReviewBgBus } from './review-bg-process.js'
 import { shadowReading } from '../core/report.js'
@@ -13,6 +14,6 @@ export function busShadowProblems(busPath: string): string[] {
   return busShadowProblemsOn(REVIEW_BG_BUS.openSupervisor, busPath)
 }
 
-export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  return startReviewWorkerByHandOn(REVIEW_BG_BUS, launch, busDir, env, processes)
+export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, table: ProcessTable): BgResult {
+  return startReviewWorkerByHandOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table })
 }

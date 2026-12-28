@@ -25,6 +25,7 @@ import { requestRepositoryOver, WindowRequestRunner } from '../window/window-req
 import { alive, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
 import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, LEASE_HOLDER_BUS, NETWATCH_BUS, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
+import { tickTables } from './machine-table.js'
 import { ReducerPass } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, BusTickOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, QUIET_REDUCED_MS, reducerLoopOn, startBoardThreadOn, startBusOn, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
 
@@ -106,7 +107,7 @@ export function composeBusTick(db: BusConnection, busPath: string, gitHub: GitHu
     netWatch: new NetWatch(NETWATCH_BUS, pullRequestObservationRepositoryOf(db, NETWATCH_BUS), sessionBeatsOfTheBus(db), gitHub, clock, RUN_SCRIPT, () => requiredCheckAt()),
     deriveQueues: ts => deriveQueuesOfTheBus(db, ts),
     setStatuses: () => setStepStatuses(STATUS_BUS, db, post, clock),
-    client: clientAdapterOfTheBus(),
+    ...tickTables(clientAdapterOfTheBus()),
     stalledRounds: stalledRoundsOf(db, cardTransitions()),
     deadEnds: deadEndParts(db),
     spools,

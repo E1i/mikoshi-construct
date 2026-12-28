@@ -11,7 +11,7 @@ import { BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { processPrograms } from '../ports/child-process.js'
-import { OsProcessTable, rowsOf } from '../ports/process-table.js'
+import { rowsOf } from '../ports/process-table.js'
 import { REVIEW_MODEL_VARIABLE } from '../ports/session.js'
 import { killedAgainLine, repairedStep } from '../ports/tree-publish.js'
 import { pidAlive } from '../quality/pid-alive.js'
@@ -121,11 +121,10 @@ export function spawnedActor(script: string, instance: string): string {
   return `worker:${kind === '' ? SPAWNED_KIND : kind}:${instance}`
 }
 
-export type SpawnRecord = (env: NodeJS.ProcessEnv, script: string, handed: NodeJS.ProcessEnv, pid: number, table?: ProcessTable) => boolean
+export type SpawnRecord = (env: NodeJS.ProcessEnv, script: string, handed: NodeJS.ProcessEnv, pid: number) => boolean
 
 export interface StartOptions {
   argv?: readonly string[]
-  table?: ProcessTable
   checkout?: string
   record?: SpawnRecord
   programs?: Programs
@@ -177,7 +176,7 @@ export function withBuses<T extends RunningProcess>(processes: T[]): T[] {
   })
 }
 
-export function psList(table: ProcessTable = new OsProcessTable()): ProcessList {
+export function psList(table: ProcessTable): ProcessList {
   return () => withBuses(runningIn(table))
 }
 
@@ -254,7 +253,7 @@ function startHolder(lock: string, processes: ProcessList): number | null {
   return readStartLock(lock)?.holder ?? 0
 }
 
-export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList = psList(), options: StartOptions = {}): BgResult {
+export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: StartOptions = {}): BgResult {
   const { prefix, script } = launch
   const { programs = processPrograms } = options
   const lock = path.join(busDir, launch.startLock)
@@ -279,7 +278,7 @@ export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJ
       if (child.pid === null)
         return { stdout: [], stderr: [`${prefix}${command} did not start`], exitCode: 1 }
       if (!runsBusEntryItself(argv))
-        options.record?.(env, script, handed, child.pid, options.table)
+        options.record?.(env, script, handed, child.pid)
       if (launch.instanceFile !== undefined)
         writeFileSync(path.join(busDir, launch.instanceFile), `${child.pid}\n`)
       return { stdout: [String(child.pid), `${prefix}${args.join(' ')} · log ${log}`], stderr: [], exitCode: 0 }
@@ -325,7 +324,7 @@ export function launchName(launch: DetachedLaunch): string {
   return [launch.script, ...launch.args].join(' ')
 }
 
-export function runBusBg(busDir: string, launches: DetachedLaunch[], env: NodeJS.ProcessEnv, processes: ProcessList = psList(), start: (launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList) => BgResult = startDetached): BgResult {
+export function runBusBg(busDir: string, launches: DetachedLaunch[], env: NodeJS.ProcessEnv, processes: ProcessList, start: (launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList) => BgResult = startDetached): BgResult {
   const result: BgResult = { stdout: [], stderr: [], exitCode: 0 }
   const bus = thisBus(env)
   let up = 0
