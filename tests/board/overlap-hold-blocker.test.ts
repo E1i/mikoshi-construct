@@ -1,4 +1,5 @@
 import type { MachineHold } from '../../scripts/core/quality/machine-sessions.js'
+import type { ThermalLevel } from '../../scripts/ports/host-thermal.js'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,6 +13,7 @@ import { FALLS_BEFORE_CUT } from '../../scripts/nodes/launch/card-lives.js'
 import { laneOverlapRecorder } from '../../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
 import { FELL_TWICE } from '../../scripts/nodes/launch/launch-holds.js'
+import { fixedThermal } from '../../scripts/ports/host-thermal.js'
 import { BOARD_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, eventsOf, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
@@ -67,10 +69,10 @@ class LaneBench {
     return this.append(CARD_STARTED, id).append(PR_OBSERVED, id, { card_id: id, base: 'main', head: 'a'.repeat(40), mergeable: 'clean', ci: 'pending', auto_merge: false, draft: false }, PR)
   }
 
-  tick(hold: MachineHold | null = null): number[] {
+  tick(hold: MachineHold | null = null, thermal: ThermalLevel = 'nominal', slots = LANES): number[] {
     const launches = LAUNCH_BUS.launches(this.db)
-    const machine = { free: () => hold === null ? LANES : 0, held: () => hold, waiting: () => [] }
-    const started = launchCandidates(launches, () => false, () => NOW.getTime(), laneOverlapRecorder(launches, TS, 'worker:launch:w1'), [], () => LANES, machine)
+    const machine = { free: () => hold === null ? slots : 0, held: () => hold, waiting: () => [] }
+    const started = launchCandidates(launches, () => false, () => NOW.getTime(), laneOverlapRecorder(launches, TS, 'worker:launch:w1'), [], () => LANES, machine, fixedThermal(thermal))
     this.reduced()
     return started.map(candidate => candidate.cardId)
   }
@@ -110,6 +112,13 @@ function heldBehindTheHead(): LaneBench {
   return bench
 }
 
+function inTwoLanes(): LaneBench {
+  return new LaneBench()
+    .admit(HEAD_CARD, PR_PATH)
+    .admit(BEHIND, 'scripts/b.ts')
+    .append(LANE_ASSIGNED, BEHIND, { lane: 'lane-2', reason: 'chain', after: [], lanes: LANES })
+}
+
 describe('the board names what holds a queued card, whether or not it heads its lane', () => {
   it('a queued card behind its lane head shows the open PR and the path that hold it', () => {
     const bench = heldBehindTheHead()
@@ -138,6 +147,28 @@ describe('the board names what holds a queued card, whether or not it heads its 
     bench.tick({ live: 6, limit: 5 })
 
     expect(eventsOf(bench.db, CARD_START_HELD)).toEqual([{ hold: 'machine', reason: expect.stringContaining('5 of 5 live sessions') }])
+  })
+
+  it('a card that only the thermal level holds back names the thermal pressure, not taken slots', () => {
+    const bench = inTwoLanes()
+    expect(bench.tick(null, 'moderate', 1)).toEqual([])
+
+    for (const card of [HEAD_CARD, BEHIND]) {
+      expect(bench.lineOf(card)).toContain('waits: thermal pressure moderate keeps the free session slots of the machine back')
+      expect(bench.waitOf(card)).toEqual({ kind: 'reason', reason: expect.stringContaining('thermal pressure moderate') })
+    }
+    expect(eventsOf(bench.db, CARD_START_HELD).map(held => held.hold)).toEqual(['thermal', 'thermal'])
+  })
+
+  it('a card left over by the thermal half of the slots names the thermal pressure, and one left over by a full machine names the slots', () => {
+    const leftOver = (thermal: ThermalLevel, slots: number): unknown[] => {
+      const bench = inTwoLanes()
+      expect(bench.tick(null, thermal, slots)).toHaveLength(1)
+      return eventsOf(bench.db, CARD_START_HELD).map(held => held.hold)
+    }
+
+    expect(leftOver('moderate', 2)).toEqual(['thermal'])
+    expect(leftOver('nominal', 1)).toEqual(['slots'])
   })
 
   it('a card at its fall limit names the cut, and a card that fell once does not', () => {

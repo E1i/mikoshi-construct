@@ -219,6 +219,7 @@ export type StartableHold
     | { kind: 'dropped-depends', dropped: number }
     | { kind: 'outside-touches', stop: number, paths: string[] }
     | { kind: 'fell-twice' }
+    | { kind: 'thermal', level: string }
 
 export type MachineReader = Pick<MachineSessions, 'free' | 'held' | 'waiting'>
 export const machineHere = (): MachineReader => machineSessions(pidAlive)
@@ -259,6 +260,8 @@ export function holdReason(hold: StartableHold): string {
       return `${outsideTouchesReason(hold.stop, hold.paths)}; it starts once intake widens its touches, or a decision bound to the card or the owner's word closing its wait says no widening is needed`
     case 'fell-twice':
       return FELL_TWICE
+    case 'thermal':
+      return `thermal pressure ${hold.level} keeps the free session slots of the machine back; the card starts once the level falls back or more slots free up`
   }
 }
 

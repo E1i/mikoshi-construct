@@ -127,7 +127,9 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
   const lives = withAssignedLanes(launches, cardLives(launches))
   const inScope = releaseScopeOf(launches, lives)
   const laneLimit = lanes()
-  let free = thermalFree(machine.free(), thermal.level())
+  const [unoccupied, level] = [machine.free(), thermal.level()]
+  let free = thermalFree(unoccupied, level)
+  const noSlotLeft: StartableHold = free < unoccupied ? { kind: 'thermal', level } : { kind: 'slots' }
   const merged = cardSet(launches, MERGED_CARDS)
   const settled = settledCards(launches, merged)
   const unsatisfied = launches.unsatisfiedDependencies()
@@ -175,7 +177,7 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
       continue
     }
     if (free <= 0) {
-      heldThisTick.set(life.cardId, { kind: 'slots' })
+      heldThisTick.set(life.cardId, noSlotLeft)
       continue
     }
     free -= 1
