@@ -84,8 +84,8 @@ and `.construct/high-effort-areas.md`.
    brief — no `Acceptance:` section, an acceptance item with no witness (`no witness`), a witness
    holding a backtick (`backtick`), no harness command, a `Contract paths:` or `Contract check:` line
    found only in CLAUDE.md (`moved to AGENTS.md`), or an unreadable file — and printed nothing on
-   stdout: stop, do not call Workflow, relay its stderr verbatim, and write no line to
-   `.construct/runs.jsonl`, because there is no Workflow run identifier and step 4 forbids inventing
+   stdout: stop, do not call Workflow, relay its stderr verbatim, and record no
+   run, because there is no Workflow run identifier and step 4 forbids inventing
    one. On exit `0`, call the Workflow tool with `scriptPath` set to
    `scripts/construct/implement.workflow` (the ladder script lives with the project's scripts, not
    under `.claude/`) and `args` set to the handle the build printed on stdout, unchanged, never the
@@ -177,8 +177,10 @@ and `.construct/high-effort-areas.md`.
      tree back to the base, and run again.
    - `stopped` — the run was stopped from outside before it returned, so the runtime gave no result.
      It is the one status the script never returns; you write it.
-4. Record the run: append one JSON line to `.construct/runs.jsonl` (create the directory if needed)
-   with exactly these fields and no others:
+4. Record the run: run `construct-intake run-record -` in the task's worktree with the record on its
+   stdin, one JSON object with exactly the fields below and no others. The command alone decides where
+   the record is kept. When it exits non-zero, or is not found, relay its stderr verbatim and go on to
+   step 5: never write the record by hand and never look for another place to put it. The fields:
    - `run` — the Workflow run identifier from step 3. It is the key `construct cost` joins the entry
      to the runtime's session data on. Never invent one: an entry without it is reported as
      unjoinable, which is the truth about it.
@@ -223,7 +225,7 @@ and `.construct/high-effort-areas.md`.
      included; never take it from the result and never compute it again.
    The ledger carries counts and reasons only — never a prompt, a response or any other message
    content. This log is what tunes the ladder later; workflow scripts have no filesystem access, so
-   it is written here, not by the script. Nothing enforces this step: the ledger is L0, and
+   it is recorded here, not by the script. Nothing enforces this step: the ledger is L0, and
    `construct cost` reconciles it against the runtime instead of trusting it. `.construct/` is
    gitignored, or excluded through `.git/info/exclude` in an attached repository.
 5. Relay the result. It opens with the exit card: run
@@ -235,7 +237,7 @@ and `.construct/high-effort-areas.md`.
      in order, its `effort` and `outcome`, then the rung that passed by name: the `rung` and `effort`
      of the entry whose `outcome` is `passed`, or `passing rung not recorded in attempts` when no
      entry has that outcome.
-   - `<status>` — the `status` step 4 wrote to `.construct/runs.jsonl`, verbatim.
+   - `<status>` — the `status` of the record step 4 gave to the command, verbatim.
    Never compose, estimate or round a value: a value its source does not hold is written
    `<what> not recorded <where>`, naming the place that holds no record, and no row is left empty.
    Below the card come the files changed and the harness tail. A `done` result carries

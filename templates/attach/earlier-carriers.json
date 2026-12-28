@@ -865,6 +865,11 @@
     "date": "2026-12-28"
   },
   {
+    "target": ".claude/skills/implement/SKILL.md",
+    "sha256": "5a99fe5732401f764d2d850432fb98b4c775c8f0020b36886e77f1df6c6a21c0",
+    "date": "2026-12-28"
+  },
+  {
     "target": "scripts/construct/daemon-adapter.schema.json",
     "sha256": "eb9c3e0cb8c9ff6799ead017e034a6b544ed29550b6c5219aa513ba1700ae36d",
     "date": "2026-12-28"
