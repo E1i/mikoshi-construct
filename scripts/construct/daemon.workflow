@@ -114,8 +114,8 @@ function prepareOptions() {
   return baseProfile == null ? ' --keep' : ` --keep --profile-from ${quoted(baseProfile)}`
 }
 
-function closingOptions(prepared, removesProfile) {
-  const profileOption = removesProfile && prepared.profile != null ? ` --profile ${quoted(prepared.profile)}` : ''
+function closingOptions(prepared) {
+  const profileOption = preparationOf != null && prepared.profile != null ? ` --profile ${quoted(prepared.profile)}` : ''
   const freshOption = prepared.preparation === 'fresh' ? ' --fresh' : ''
   return ` --lab ${quoted(prepared.labCopy)}${profileOption}${freshOption}`
 }
@@ -143,10 +143,10 @@ async function observe(listing, object) {
   if (prepared.value.prepared !== true)
     return { object, verdict: 'unobserved', line: prepared.value.line, agent: null }
   const label = agentLabel(run, object)
-  const closing = closingOptions(prepared.value, preparationOf != null)
+  const closing = closingOptions(prepared.value)
   const observed = await agent(mechanicPrompt(listing, object, prepared.value), { label, phase: 'Observe', ...modelOption('object', models) })
   if (observed == null)
-    return recordUnobserved(listing, object, 'the agent did not return', label, closingOptions(prepared.value, true))
+    return recordUnobserved(listing, object, 'the agent did not return', label, closing)
   const judged = await runCommand(`${RUNNER} verdict ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --agent ${quoted(label)}${closing}`, { label: `verdict:${object}`, phase: 'Verdict' }, models)
   if (judged?.value == null)
     return recordUnobserved(listing, object, judged?.stderr || 'verdict did not report', label, closing)

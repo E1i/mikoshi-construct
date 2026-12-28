@@ -23,8 +23,10 @@ description: >-
   `--profile` and `verdict` leaves it. With `args.preparationOf`, the id of an earlier run,
   `prepare --from` returns that profile, the agent is told that the state is already prepared, and
   `verdict` and `unobserved` remove it under the guard of the lab copy. With no kept profile the object
-  is prepared as usual and its evidence says `preparation: fresh`. An agent that returns nothing leaves
-  no kept profile, because its state may be half prepared; a prepare that fails with `--from` starts no
+  is prepared as usual and its evidence says `preparation: fresh`. A kept profile is
+  reusable only once its agent has returned: `verdict` marks it `ready` in `prepared.json`, `--from`
+  takes no other, and `unobserved` removes one that no verdict marked. `--from` also clears the records
+  an unclosed hands session of the earlier pass left in the profile. A prepare that fails with `--from` starts no
   agent and leaves the profile for the next pass. Both args together are refused before any agent
   starts, and the lab copy of the extension is new in each pass.
   A step has one of three roles, `command` for the steps that run one command, `object` for the agent

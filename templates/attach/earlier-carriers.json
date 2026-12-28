@@ -887,16 +887,26 @@
   {
     "target": "scripts/construct/daemon-adapter.schema.json",
     "sha256": "9b0bc97a7f0e36f0c7f0546bc63513a7ade0c1d44eac4e9d42e1fe7460603fc5",
-    "date": "2026-12-28"
+    "date": "2026-12-29"
   },
   {
     "target": "scripts/construct/daemon-run.mjs",
     "sha256": "3d9b606ca5fdcc2f76246b2e0c88e3080a00e17234013c0533817e8f647afd49",
+    "date": "2026-12-29"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "d54c70cb82ad8ae53ba8271b72505c11ccd6dcd40b4081245f4cdc88b4e5f0ce",
     "date": "2026-12-28"
   },
   {
     "target": "scripts/construct/daemon.workflow",
     "sha256": "80b908de939c9db04f79e25279713b3591d7eef524a24768121242cb58d87851",
+    "date": "2026-12-29"
+  },
+  {
+    "target": "scripts/construct/daemon.workflow",
+    "sha256": "dd6d5624a8213ec344e95147b429b869eefda11685518f4c01e6efa390f3bacf",
     "date": "2026-12-28"
   }
 ]

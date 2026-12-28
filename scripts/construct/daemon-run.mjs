@@ -21,6 +21,7 @@ const DAEMON_HOME = path.join('.construct', 'daemon')
 const OWNER_ONLY = 0o700
 const FRESH = { preparation: 'fresh' }
 const PROFILE_RUNTIME_FILES = new Set(['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort'])
+const HANDS_RECORDS = ['hands.console-before.json', 'hands.journal.jsonl']
 
 export const VERDICTS = { 0: 'holds', 1: 'false', 3: 'triage' }
 export const UNOBSERVED = 'unobserved'
@@ -30,11 +31,12 @@ const USAGE = [
   '  objects <adapter> [--run <id>]                 build the extension, list the objects; prints {run, objects, mechanic, extension}, and models when the adapter has them',
   '  prepare <adapter> <run> <object>               copy the extension, run the adapter\'s prepare on the copy; prints {prepared, labCopy, evidence}',
   '    --keep [--profile-from <dir>]                also make a profile that outlives the run, a copy of the base profile when one is given, and name it in prepared.json; prints {profile} too',
-  '    --from <run>                                 also print the {profile} that run kept for the object, or {preparation: "fresh"} when there is none',
+  '    --from <run>                                 also print the {profile} that run kept for the object, or {preparation: "fresh"} when there is none whose agent returned',
   '  verdict <adapter> <run> <object> --agent <id> [--lab <path>]  run the adapter\'s success on the evidence directory, write evidence.json, remove the lab copy',
   '    the adapter\'s success exits 0 holds, 1 false, 3 triage: seen, and a person decides; any other end is unobserved',
   '  unobserved <adapter> <run> <object> --line <text> [--agent <id>] [--lab <path>]  write evidence.json as unobserved, remove the lab copy',
   '  verdict and unobserved also take --profile <path>, a kept profile to remove, and --fresh, which writes preparation: fresh into evidence.json',
+  '  verdict marks the profile this run kept as ready for --from, and unobserved removes it when no verdict did',
   '  exit: 0 done, 1 the adapter or a step refused, 2 a usage error',
 ].join('\n')
 
@@ -166,14 +168,35 @@ export function removeProfile(object, profile) {
 function keptProfile(directory, object) {
   const file = path.join(directory, PREPARED_FILE)
   if (!existsSync(file))
-    return undefined
+    return {}
   try {
-    const { profile } = JSON.parse(readFileSync(file, 'utf8'))
-    return ownTemporary(profile, profilePrefix(object))
+    const { profile, ready } = JSON.parse(readFileSync(file, 'utf8'))
+    return { profile: ownTemporary(profile, profilePrefix(object)), ready: ready === true }
   }
   catch {
-    return undefined
+    return {}
   }
+}
+
+function writePrepared(directory, prepared) {
+  writeFileSync(path.join(directory, PREPARED_FILE), `${JSON.stringify(prepared, null, 2)}\n`)
+}
+
+function markReady(directory, object) {
+  const { profile } = keptProfile(directory, object)
+  if (profile !== undefined)
+    writePrepared(directory, { profile, ready: true })
+}
+
+function removeUnready(directory, object) {
+  const { profile, ready } = keptProfile(directory, object)
+  if (!ready)
+    removeProfile(object, profile)
+}
+
+function belongsInCopy(source) {
+  const name = path.basename(source)
+  return !PROFILE_RUNTIME_FILES.has(name) && !HANDS_RECORDS.includes(name)
 }
 
 function makeProfile(object, base) {
@@ -183,7 +206,7 @@ function makeProfile(object, base) {
   if (base === undefined)
     return profile
   try {
-    cpSync(base, profile, { recursive: true, filter: source => !PROFILE_RUNTIME_FILES.has(path.basename(source)) })
+    cpSync(base, profile, { recursive: true, filter: belongsInCopy })
     chmodSync(profile, OWNER_ONLY)
     return profile
   }
@@ -218,8 +241,8 @@ export function prepareKeeping(argument, run, object, base) {
     const prepared = prepareObject(argument, run, object)
     if (!prepared.prepared)
       return prepared
-    removeProfile(object, keptProfile(directory, object))
-    writeFileSync(path.join(directory, PREPARED_FILE), `${JSON.stringify({ profile }, null, 2)}\n`)
+    removeProfile(object, keptProfile(directory, object).profile)
+    writePrepared(directory, { profile })
     kept = true
     return { ...prepared, profile }
   }
@@ -231,11 +254,14 @@ export function prepareKeeping(argument, run, object, base) {
 
 export function prepareFrom(argument, run, object, earlierRun) {
   const { root } = locateAdapter(argument)
-  const profile = keptProfile(objectDirectory(root, earlierRun, object), object)
-  if (profile === undefined)
+  const { profile, ready } = keptProfile(objectDirectory(root, earlierRun, object), object)
+  if (profile === undefined || !ready)
     return prepareObject(argument, run, object, FRESH)
   const prepared = prepareObject(argument, run, object)
-  return prepared.prepared ? { ...prepared, profile } : prepared
+  if (!prepared.prepared)
+    return prepared
+  HANDS_RECORDS.forEach(name => rmSync(path.join(profile, name), { force: true }))
+  return { ...prepared, profile }
 }
 
 function removeTraces(object, { lab, profile }) {
@@ -245,8 +271,10 @@ function removeTraces(object, { lab, profile }) {
 
 export function recordUnobserved(argument, run, object, line, agent = null, closing = {}) {
   const { root } = locateAdapter(argument)
-  const evidence = writeEvidence(objectDirectory(root, run, object), { ...unobservedEvidence(object, line, agent), ...closing.preparation })
+  const directory = objectDirectory(root, run, object)
+  const evidence = writeEvidence(directory, { ...unobservedEvidence(object, line, agent), ...closing.preparation })
   removeTraces(object, closing)
+  removeUnready(directory, object)
   return evidence
 }
 
@@ -264,6 +292,7 @@ export function labOutputs(root, directory) {
 export function judgeObject(argument, run, object, agent, closing = {}) {
   const { location, adapter } = readAdapter(argument)
   const directory = objectDirectory(location.root, run, object)
+  markReady(directory, object)
   const judged = shell(adapter.success, location.root, [relative(location.root, directory)])
   const verdict = VERDICTS[judged.exitCode] ?? UNOBSERVED
   const line = judged.exitCode === null ? `success ${ended(judged)}` : firstLine(judged.stdout, judged.stderr)

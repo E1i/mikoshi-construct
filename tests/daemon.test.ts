@@ -397,7 +397,7 @@ describe('a preparation kept for a later pass', () => {
     expect(path.basename(profile)).toMatch(/^daemon-profile-alpha-/)
     expect(statSync(profile).mode & 0o777).toBe(0o700)
     expect(readdirSync(profile)).toEqual(['Default'])
-    expect(JSON.parse(readFileSync(preparedFile(root), 'utf8'))).toEqual({ profile })
+    expect(JSON.parse(readFileSync(preparedFile(root), 'utf8'))).toEqual({ profile, ready: true })
     expect(first.observing[0]).toContain(` --profile '${profile}'`)
     expect(first.observing[0]).not.toContain('--profile-from')
     expect(first.observing[0]).not.toContain('already prepared: an earlier pass')
@@ -439,7 +439,7 @@ describe('a preparation kept for a later pass', () => {
     const others = [scratch('construct-daemon-other-'), scratch('daemon-profile-beta-'), path.join(scratch('construct-daemon-parent-'), 'daemon-profile-alpha-nested')]
     mkdirSync(others[2] as string)
 
-    for (const text of [...others.map(profile => JSON.stringify({ profile })), '{', 'null', '{"profile":1}']) {
+    for (const text of [...others.map(profile => JSON.stringify({ profile, ready: true })), '{', 'null', '{"profile":1}']) {
       write(path.dirname(preparedFile(root)), 'prepared.json', text)
       expect((await pass(root, { run: SECOND_RUN, preparationOf: RUN })).profiles, text).toEqual([])
       expect(evidenceIn(root, SECOND_RUN).preparation, text).toBe('fresh')
@@ -458,6 +458,55 @@ describe('a preparation kept for a later pass', () => {
     expect(result.unobserved).toEqual(['alpha'])
     expect(profiles).toHaveLength(1)
     expect(existsSync(profiles[0] as string)).toBe(false)
+  })
+
+  it('a profile whose agent never returned is not handed to a later pass as prepared', async () => {
+    const root = repository(['alpha'])
+    const prepared = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${RUN} alpha --keep`).stdout) as { profile: string, labCopy: string }
+    directories.push(prepared.profile, prepared.labCopy)
+
+    const later = await pass(root, { run: SECOND_RUN, preparationOf: RUN })
+
+    expect(later.profiles).toEqual([])
+    expect(later.observing[0]).not.toContain('already prepared: an earlier pass')
+    expect(evidenceIn(root, SECOND_RUN).preparation).toBe('fresh')
+  })
+
+  it('a prepare step that does not report leaves no kept profile behind', async () => {
+    const root = repository(['alpha'])
+    let profile = ''
+    async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
+      const ran = run(root, commandOf(prompt))
+      if (options.label !== 'prepare:alpha')
+        return ran
+      profile = (JSON.parse(ran.stdout) as { profile: string }).profile
+      expect(existsSync(profile)).toBe(true)
+      return null
+    }
+
+    const result = await runWorkflow({ adapter: ADAPTER, run: RUN, keepPreparation: true }, agent)
+
+    expect(result.objects[0]).toMatchObject({ verdict: 'unobserved', line: 'prepare did not report' })
+    expect(existsSync(profile)).toBe(false)
+  })
+
+  it('a reused profile carries no hands records of an earlier session', async () => {
+    const records = ['hands.console-before.json', 'hands.journal.jsonl']
+    const labSource = readFileSync(path.join(REPO_ROOT, 'scripts/construct/browser-lab.mjs'), 'utf8')
+    for (const record of records)
+      expect(labSource).toContain(`= '${record}'`)
+    const root = repository(['alpha'])
+    const base = baseProfile()
+    records.forEach(record => write(base, record, '[]\n'))
+    const [profile] = (await pass(root, { keepPreparation: true, baseProfile: base })).profiles as [string]
+    expect(readdirSync(profile)).toEqual(['Default'])
+    records.forEach(record => write(profile, record, '[]\n'))
+
+    const reused = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${SECOND_RUN} alpha --from ${RUN}`).stdout) as { profile: string, labCopy: string }
+    directories.push(reused.labCopy)
+
+    expect(reused.profile).toBe(profile)
+    expect(readdirSync(profile)).toEqual(['Default'])
   })
 
   it('a prepare that fails or is refused leaves no profile it made', () => {
