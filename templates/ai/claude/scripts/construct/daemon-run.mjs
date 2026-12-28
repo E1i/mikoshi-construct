@@ -14,8 +14,8 @@ const PREPARED_FILE = 'prepared.json'
 const CONSOLE_FILE = 'console.json'
 const NETWORK_FILE = 'network.json'
 const COST_FILE = 'cost.json'
-const COST_COMMAND = ['construct', 'cost', '--json']
-const COST_OUTPUT_LIMIT = 256 * 1024 * 1024
+const COST_COMMAND = ['construct', 'cost', '--json'].join(' ')
+const OUTPUT_LIMIT = 256 * 1024 * 1024
 const NOT_COUNTED = ['objects', 'report']
 const SUM_PRECISION = 1e6
 const LAB_OUTPUT = /^lab-.+\.json$/
@@ -42,7 +42,7 @@ const USAGE = [
   '  unobserved <adapter> <run> <object> --line <text> [--agent <id>] [--lab <path>]  write evidence.json as unobserved, remove the lab copy',
   '  verdict and unobserved also take --profile <path>, a kept profile to remove, and --fresh, which writes preparation: fresh into evidence.json',
   '  verdict marks the profile this run kept as ready for --from, and unobserved removes it when no verdict did',
-  '  report <run>                                   read construct cost --json, write the rows of the run to its cost.json; prints the seconds, tokens and dollars of each verdict',
+  '  report <run>                                   ask construct for the cost, write the rows of the run to its cost.json; prints the seconds, tokens and dollars of each verdict',
   '    a sum with an unknown part is null: uncounted names the objects with no step read, unpriced the models with no price; notCounted names the steps left out',
   '  exit: 0 done, 1 the adapter or a step refused, 2 a usage error',
 ].join('\n')
@@ -54,7 +54,7 @@ function quoted(argument) {
 }
 
 function shell(command, root, args = []) {
-  const result = spawnSync([command, ...args.map(quoted)].join(' '), { cwd: root, shell: true, encoding: 'utf8' })
+  const result = spawnSync([command, ...args.map(quoted)].join(' '), { cwd: root, shell: true, encoding: 'utf8', maxBuffer: OUTPUT_LIMIT })
   return { exitCode: result.status, signal: result.signal, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
 }
 
@@ -309,25 +309,21 @@ export function judgeObject(argument, run, object, agent, closing = {}) {
 }
 
 function readCostRows(root, run) {
-  const [program, ...args] = COST_COMMAND
-  const command = COST_COMMAND.join(' ')
-  const result = spawnSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: COST_OUTPUT_LIMIT })
-  if (result.error !== undefined)
-    throw new Refused(`${command} did not run: ${result.error.message}`)
-  if (result.status !== 0)
-    throw new Refused(`${command} ${ended({ exitCode: result.status, signal: result.signal })}: ${firstLine(result.stderr, result.stdout)}`)
+  const result = shell(COST_COMMAND, root)
+  if (result.exitCode !== 0)
+    throw new Refused(`${COST_COMMAND} ${ended(result)}: ${firstLine(result.stderr, result.stdout)}`)
   let report
   try {
     report = JSON.parse(result.stdout)
   }
   catch {
-    throw new Refused(`${command} printed no JSON: ${firstLine(result.stdout)}`)
+    throw new Refused(`${COST_COMMAND} printed no JSON: ${firstLine(result.stdout)}`)
   }
-  const rows = (Array.isArray(report?.daemon) ? report.daemon : []).filter(row => row.run === run)
+  const rows = (Array.isArray(report?.daemon) ? report.daemon : []).filter(({ run: rowRun }) => rowRun === run)
   if (rows.length === 0)
-    throw new Refused(`${command} names no object of the run ${run}, status ${report?.status}`)
+    throw new Refused(`${COST_COMMAND} names no object of the run ${run}, status ${report?.status}`)
   if (!rows.every(row => Array.isArray(row.steps)))
-    throw new Refused(`${command} gives no steps: construct ${report.version} is older than this script`)
+    throw new Refused(`${COST_COMMAND} gives no steps: construct ${report.version} is older than this script`)
   return rows
 }
 

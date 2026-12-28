@@ -136,7 +136,8 @@ async function recordUnobserved(listing, object, line, agentName, closing) {
 const triageLines = new Map()
 
 async function askTriage(listing, object, reason, evidence) {
-  const said = await agent(triagePrompt(object, reason, evidence), { label: stepLabel('triage', listing.run, object), phase: 'Triage', ...modelOption('triage', listing.models) })
+  const { run, models } = listing
+  const said = await agent(triagePrompt(object, reason, evidence), { label: stepLabel('triage', run, object), phase: 'Triage', ...modelOption('triage', models) })
   triageLines.set(object, said == null ? 'the triage agent did not return' : oneLine(said))
 }
 

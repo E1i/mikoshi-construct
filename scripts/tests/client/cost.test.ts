@@ -83,9 +83,9 @@ it('construct cost gives the same report through the registry', () => {
     [RUN, [[AGENT, 'implementer']], { calls: 1, input: 100, cacheWrite: 0, cacheRead: 400, output: 50, models: ['sonnet'] }],
   ])
   expect(report.daemon).toEqual([
-    { run: 'one', object: 'alpha', verdict: 'pass', agent: AGENT, tokens: 150 },
-    { run: 'one', object: 'beta', verdict: 'pass', agent: 'daemon:one:absent', tokens: null },
-    { run: 'one', object: 'gamma', verdict: 'pass', agent: null, tokens: null },
+    { run: 'one', object: 'alpha', verdict: 'pass', agent: AGENT, tokens: 150, steps: [{ step: 'observe', seconds: 0, tokens: 150, models: [{ model: 'sonnet', input: 100, cacheWrite: 0, cacheRead: 400, output: 50, dollars: null }], dollars: null, unpriced: ['sonnet'] }] },
+    { run: 'one', object: 'beta', verdict: 'pass', agent: 'daemon:one:absent', tokens: null, steps: [] },
+    { run: 'one', object: 'gamma', verdict: 'pass', agent: null, tokens: null, steps: [] },
   ])
   expect(readDaemonObjects(cwd, projects)).toEqual(report.daemon)
   expect(sessionTokens(projects, { id: 'absent', project: projectKey(cwd) })).toBeNull()

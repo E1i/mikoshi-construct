@@ -42,7 +42,37 @@ interface AgentMeta {
   workflowPhase?: string
 }
 
-export const INPUT_DOLLARS_PER_MILLION_TOKENS: Readonly<Record<string, number>> = {}
+interface ModelPrice {
+  input: number
+  cacheReadRatio?: number
+  longPrompt?: { above: number, input: number }
+}
+
+const DOLLARS_PER_MILLION_TOKENS: ReadonlyMap<string, ModelPrice> = new Map(Object.entries({
+  'claude-fable-5-2': { input: 8, cacheReadRatio: 0.025 },
+  'claude-mythos-5-2': { input: 8, cacheReadRatio: 0.025 },
+  'claude-fable-5-1': { input: 10, cacheReadRatio: 0.025 },
+  'claude-mythos-5-1': { input: 10, cacheReadRatio: 0.025 },
+  'claude-fable-5': { input: 10 },
+  'claude-mythos-5': { input: 10 },
+  'claude-opus-5-6': { input: 4, cacheReadRatio: 0.05 },
+  'claude-opus-5-5': { input: 4, cacheReadRatio: 0.05 },
+  'claude-opus-5': { input: 5 },
+  'claude-opus-4-8': { input: 5 },
+  'claude-opus-4-7': { input: 5 },
+  'claude-opus-4-6': { input: 5 },
+  'claude-opus-4-5': { input: 5 },
+  'claude-opus-4-1': { input: 15 },
+  'claude-opus-4': { input: 15 },
+  'claude-sonnet-5-6': { input: 2, cacheReadRatio: 0.05 },
+  'claude-sonnet-5-5': { input: 2, cacheReadRatio: 0.05 },
+  'claude-sonnet-5': { input: 2 },
+  'claude-sonnet-4-6': { input: 3 },
+  'claude-sonnet-4-5': { input: 3 },
+  'claude-sonnet-4': { input: 3 },
+  'claude-haiku-5-5': { input: 0.1, longPrompt: { above: 100_000, input: 0.5 } },
+  'claude-haiku-4-5': { input: 1 },
+}))
 
 const TOKENS_PER_PRICE = 1_000_000
 const MODEL_DATE = /-\d{8}$/
@@ -81,11 +111,14 @@ function sessionLines(file: string): SessionLine[] {
 }
 
 function dollarsOf(model: string, tokens: ModelTokens): number | null {
-  const price = INPUT_DOLLARS_PER_MILLION_TOKENS[model] ?? INPUT_DOLLARS_PER_MILLION_TOKENS[model.replace(MODEL_DATE, '')]
+  const price = DOLLARS_PER_MILLION_TOKENS.get(model.replace(MODEL_DATE, ''))
   if (price === undefined)
     return null
-  const inputTokens = tokens.input + tokens.cacheWrite * PRICE_RELATIVE_TO_INPUT.cacheWrite + tokens.cacheRead * PRICE_RELATIVE_TO_INPUT.cacheRead + tokens.output * PRICE_RELATIVE_TO_INPUT.output
-  return inputTokens * price / TOKENS_PER_PRICE
+  const { input, cacheReadRatio = PRICE_RELATIVE_TO_INPUT.cacheRead, longPrompt } = price
+  const prompt = tokens.input + tokens.cacheWrite + tokens.cacheRead
+  const inputPrice = longPrompt !== undefined && prompt > longPrompt.above ? longPrompt.input : input
+  const inputTokens = tokens.input + tokens.cacheWrite * PRICE_RELATIVE_TO_INPUT.cacheWrite + tokens.cacheRead * cacheReadRatio + tokens.output * PRICE_RELATIVE_TO_INPUT.output
+  return inputTokens * inputPrice / TOKENS_PER_PRICE
 }
 
 function sumOfKnown(values: (number | null)[]): number | null {
@@ -126,12 +159,12 @@ export function labelledAgentCost(index: Map<string, string[]>, label: string): 
   const transcripts = (index.get(label) ?? []).map(sessionLines)
   if (transcripts.length === 0)
     return null
-  const perModel = new Map<string, ModelTokens>()
+  const perModel = new Map<string, ModelCost>()
   for (const { model, tokens } of transcripts.flatMap(answerTokens)) {
-    const sum = perModel.get(model) ?? { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 }
-    perModel.set(model, { input: sum.input + tokens.input, cacheWrite: sum.cacheWrite + tokens.cacheWrite, cacheRead: sum.cacheRead + tokens.cacheRead, output: sum.output + tokens.output })
+    const sum = perModel.get(model) ?? { model, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, dollars: 0 }
+    perModel.set(model, { model, input: sum.input + tokens.input, cacheWrite: sum.cacheWrite + tokens.cacheWrite, cacheRead: sum.cacheRead + tokens.cacheRead, output: sum.output + tokens.output, dollars: sumOfKnown([sum.dollars, dollarsOf(model, tokens)]) })
   }
-  const models = [...perModel].map(([model, tokens]) => ({ model, ...tokens, dollars: dollarsOf(model, tokens) }))
+  const models = [...perModel.values()]
   return {
     seconds: sumOfKnown(transcripts.map(secondsOf)),
     tokens: models.reduce((sum, { input, cacheWrite, output }) => sum + input + cacheWrite + output, 0),

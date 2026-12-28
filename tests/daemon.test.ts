@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { runAttach } from '../src/commands/attach/index.js'
 import { readDaemonObjects } from '../src/commands/cost/daemon.js'
 import { costJson, costReport, projectKey } from '../src/commands/cost/index.js'
-import { INPUT_DOLLARS_PER_MILLION_TOKENS, labelledAgentTokens, labelledTranscripts } from '../src/commands/cost/source.js'
+import { labelledAgentTokens, labelledTranscripts } from '../src/commands/cost/source.js'
 import { askDetach } from '../src/commands/detach/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -875,9 +875,7 @@ describe('the time, tokens and dollars of a daemon run', () => {
   }
 
   it('the cost of an object names the seconds, tokens per model and dollars of each step', () => {
-    const [priced] = Object.entries(INPUT_DOLLARS_PER_MILLION_TOKENS)
-    expect(priced, 'no model has a price in src/commands/cost/claude-code.ts').toBeDefined()
-    const [model, price] = priced as [string, number]
+    const model = 'claude-opus-5'
     const answer: Answer = { id: 'm1', at: '00', model, usage: [1000, 400, 2000, 100] }
 
     const steps = stepsOfAlpha({
@@ -896,7 +894,17 @@ describe('the time, tokens and dollars of a daemon run', () => {
     ])
     expect(steps[0]?.models).toEqual([{ model, input: 1000, cacheWrite: 400, cacheRead: 2000, output: 100, dollars: steps[0]?.dollars }])
     for (const { dollars } of steps)
-      expect(dollars).toBeCloseTo((1000 + 500 + 200 + 500) * price / 1e6, 10)
+      expect(dollars).toBeCloseTo((1000 + 500 + 200 + 500) * 5 / 1e6, 10)
+  })
+
+  it('a cache read costs the ratio of its model and a long prompt its own price, answer by answer', () => {
+    const dollarsFor = (model: string, ...usages: Tokens[]): number | null | undefined => stepsOfAlpha({ [LABEL]: usages.map((usage, index) => ({ id: `m${index}`, at: '00', model, usage })) })[0]?.dollars
+
+    expect(dollarsFor('claude-opus-5-6', [0, 0, 1e6, 0])).toBeCloseTo(0.2, 10)
+    expect(dollarsFor('claude-fable-5-2', [0, 0, 1e6, 0])).toBeCloseTo(0.2, 10)
+    expect(dollarsFor('claude-haiku-4-5-20251001', [0, 0, 1e6, 0])).toBeCloseTo(0.1, 10)
+    expect(dollarsFor('claude-haiku-5-5', [60_000, 0, 40_000, 0], [60_000, 0, 40_000, 0])).toBeCloseTo(2 * 64_000 * 0.1 / 1e6, 10)
+    expect(dollarsFor('claude-haiku-5-5', [60_000, 0, 40_001, 0])).toBeCloseTo((60_000 + 4000.1) * 0.5 / 1e6, 10)
   })
 
   it('a model without a price gives no dollars and is named', () => {
@@ -993,7 +1001,7 @@ describe('the time, tokens and dollars of a daemon run', () => {
     expect(report().stderr).toBe('construct cost --json printed no JSON: not json\n')
     const missing = spawnSync(process.execPath, ['scripts/construct/daemon-run.mjs', 'report', RUN], { cwd: root, encoding: 'utf8', env: { PATH: '' } })
     expect(missing.status).toBe(1)
-    expect(missing.stderr).toContain('construct cost --json did not run')
+    expect(missing.stderr).toMatch(/^construct cost --json exited 127: .*construct: /)
     expect(existsSync(path.join(root, '.construct/daemon', RUN, 'cost.json'))).toBe(false)
   })
 })

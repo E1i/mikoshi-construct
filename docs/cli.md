@@ -1874,11 +1874,12 @@ when `agent` is `null` or no transcript under the projects directory carries tha
 element per agent of the object whose transcript was found: `step` (`prepare`, `observe`, `verdict`,
 `unobserved` or `triage`), `seconds` from the first to the last line of its transcript, `tokens` without
 cache reads, `models` (per model `model`, `input`, `cacheWrite`, `cacheRead`, `output` and `dollars`),
-`dollars`, which count the cache reads too, and `unpriced`, the models this build has no price for. One
-unpriced model makes the `dollars` of its step `null`, never zero. An answer is counted once, by its
-message id, or by its request id when it has none. In a run of an earlier `daemon.workflow` only `observe`
-is found, because the labels of the other steps did not carry the run id. The key is in `--json` only; the
-text report does not print it.
+`dollars`, the list price of the provider's API with the cache reads in it, and `unpriced`, the models this
+build has no price for. One unpriced model makes the `dollars` of its step `null`, never zero. Every cache
+write is priced as a five-minute one, and fast mode, batch and regional prices are not read, so the
+`dollars` are an estimate and not a bill. An answer is counted once, by its message id, or by its request
+id when it has none. In a run of an earlier `daemon.workflow` only `observe` is found, because the labels
+of the other steps did not carry the run id. The key is in `--json` only; the text report does not print it.
 
 `node scripts/construct/daemon-run.mjs report <run>`, the last step of the daemon workflow, writes the rows
 of its run to `.construct/daemon/<run>/cost.json` and prints the sums of each verdict. A sum with an unknown
