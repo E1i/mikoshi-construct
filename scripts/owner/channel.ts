@@ -76,6 +76,13 @@ export function sayToOwnerChannel(channel: string, text: string, now: Date): str
 }
 
 export const OWNER_WORD_TERM_MS = 24 * 60 * 60 * 1000
+export const OWNER_WORD_UNREAD_MS = 10 * 60 * 1000
+
+export interface UnreadWord {
+  name: string
+  said: string
+  text: string
+}
 
 interface Said {
   at: number
@@ -118,6 +125,13 @@ function consumed(file: string): ConsumedWord {
 export function consumeOwnerWord(channel: string, command: string, now: Date): ConsumedWord | null {
   const file = unusedWordsOf(channel).find(candidate => inTerm(saidIn(candidate), now)?.lines.some(line => line.trim() === command) === true && renamed(candidate, `${candidate}${USED_WORD}`))
   return file === undefined ? null : consumed(file)
+}
+
+export function unreadWordsOf(channel: string, now: Date): UnreadWord[] {
+  return unusedWordsOf(channel).flatMap((file) => {
+    const said = inTerm(saidIn(file), now)
+    return said === null || now.getTime() - said.at < OWNER_WORD_UNREAD_MS ? [] : [{ name: path.basename(file, UNUSED_WORD), said: new Date(said.at).toISOString(), text: said.lines.join('\n').trim() }]
+  })
 }
 
 const OWNER_MARK = /^\[owner\]\s*/

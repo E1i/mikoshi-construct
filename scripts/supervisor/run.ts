@@ -15,7 +15,7 @@ import { stalledRoundsOf } from '../core/repositories/round-repository.js'
 import { sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { requestToolRecordsOf } from '../core/repositories/window-request-repository.js'
 import { realProcesses } from '../nodes/restart/chain-process.js'
-import { ownerChannelOfBus } from '../owner/channel.js'
+import { ownerChannelOfBus, unreadWordsOf } from '../owner/channel.js'
 import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
@@ -111,5 +111,6 @@ export function composeBusTick(db: BusConnection, busPath: string, gitHub: GitHu
     stalledRounds: stalledRoundsOf(db, cardTransitions()),
     deadEnds: deadEndParts(db),
     spools,
+    unreadWords: now => unreadWordsOf(ownerChannelOfBus(home, busPath), now),
   }, busPath, clock)
 }
