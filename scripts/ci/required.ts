@@ -12,7 +12,6 @@ export const CLASSIFY_JOB = 'changes'
 export const REQUIRED_JOB = 'required'
 export const SKIPPED_ON_FAST_PATH: readonly string[] = ['acceptance']
 export const ABANDONED = 'abandoned'
-export const ABANDONED_TITLE = 'CI abandoned'
 
 const RERUN_RESULTS: readonly string[] = [ABANDONED, 'cancelled']
 

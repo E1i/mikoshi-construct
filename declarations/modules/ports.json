@@ -13,7 +13,7 @@
     "scripts/ci/required.ts",
     "scripts/contract/contours.ts",
     "src/client-record.ts",
-    "src/commands/ci/state.ts",
+    "src/ci-state.ts",
     "src/commands/intake/command-word.ts"
   ],
   "exclude": [],
@@ -68,7 +68,7 @@
     "scripts/core/read-only-bus.ts",
     "scripts/ci/required.ts",
     "src/client-record.ts",
-    "src/commands/ci/state.ts",
+    "src/ci-state.ts",
     "src/commands/intake/command-word.ts"
   ]
 }

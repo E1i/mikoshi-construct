@@ -14,7 +14,7 @@
       "decision": "D-1231"
     },
     "ci-reading": {
-      "owner": "src/commands/ci/state.ts",
+      "owner": "src/ci-state.ts",
       "decision": "D-1231"
     },
     "generated-files": {

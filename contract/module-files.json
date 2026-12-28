@@ -352,6 +352,7 @@
     "contract/factory/overlaps.jsonl",
     "contract/factory/ports.boundary~a.jsonl",
     "contract/factory/ports.boundary~ca.jsonl",
+    "contract/factory/ports.boundary~ci.jsonl",
     "contract/factory/ports.boundary~cl.jsonl",
     "contract/factory/ports.boundary~command-.jsonl",
     "contract/factory/ports.boundary~commands+2fa.jsonl",
@@ -1184,6 +1185,7 @@
     "scripts/tests/contract/lines-browser-lab.test.ts",
     "scripts/tests/contract/lines-lore.test.ts",
     "scripts/tests/contract/lines-supervisor.test.ts",
+    "scripts/tests/contract/low-folders/ci-state.test.ts",
     "scripts/tests/contract/low-folders/daemon-commands.test.ts",
     "scripts/tests/contract/low-folders/decisions-drop.test.ts",
     "scripts/tests/contract/low-folders/policy.test.ts",
@@ -2353,6 +2355,7 @@
     "declarations/generated/ui-version.json",
     "declarations/may-use/atlas.json",
     "declarations/may-use/card.json",
+    "declarations/may-use/ci-state.json",
     "declarations/may-use/cli.json",
     "declarations/may-use/client-record.json",
     "declarations/may-use/command-tree.json",
@@ -2674,8 +2677,8 @@
     "scripts/ports/tree-publish.ts",
     "scripts/ports/wide-vitest-guard.ts",
     "scripts/ports/worktree.ts",
+    "src/ci-state.ts",
     "src/client-record.ts",
-    "src/commands/ci/state.ts",
     "src/commands/intake/command-word.ts"
   ],
   "pr": [
