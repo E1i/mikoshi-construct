@@ -1,6 +1,6 @@
 import type { BuiltEntry } from '../core/built-entry.js'
 import type { OpenSupervisor } from '../core/repositories/supervisor-repository.js'
-import type { WindowShard } from '../policy/shards.js'
+import type { WindowScope, WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { StartedProgram } from '../ports/child-process.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
@@ -18,7 +18,7 @@ import { consumeOwnerWord, USED_WORD } from '../owner/channel.js'
 import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { projectionText } from '../policy/decisions/projection.js'
 import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
-import { DECISIONS_SCOPE, printedTerm, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
+import { DECISIONS_SCOPE, isWindowScope, printedTerm, WINDOW_SCOPES, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { instancesOf, printBg, provenOnBus } from './bg.js'
@@ -32,11 +32,12 @@ export const SANDBOX_SIGNAL = 'SANDBOX_RUNTIME'
 export const HOLD_CHECK_MS = RAISED_WITHIN_S * 1000
 export const BOOT_READ_SLACK_MS = 5_000
 export const HOURS_FLAG = '--hours'
+export const SCOPE_FLAG = '--scope'
 export const LIVE_SWITCH = '--live'
 export const SHADOW_SWITCH = '--shadow'
 export const MODE_SHARD_SCOPE = DECISIONS_SCOPE
 export const SHARD_DECIDES_LIVE: readonly BusWorker[] = ['merge', 'update']
-export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> | ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} — records in the keep-alive the gh account the factory writes to GitHub under, or clears it, so the active one is used`
+export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] [${SCOPE_FLAG} ${WINDOW_SCOPES.join('|')}] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json; ${FACTORY_MODES[1]} needs the owner word "${FACTORY_MODES[1]} <n>h", and with ${SCOPE_FLAG} ${WINDOW_SCOPES[0]} the word "${FACTORY_MODES[1]} <n>h ${WINDOW_SCOPES[0]}"; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> | ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} — records in the keep-alive the gh account the factory writes to GitHub under, or clears it, so the active one is used`
 
 const ALLOW_LIVE_IN_FORCE = 'allow-live already in force'
 const HOUR_MS = 3_600_000
@@ -270,9 +271,14 @@ export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgRe
   await startAndHold(start, hold, print, daemon)
 }
 
+interface ShardTerms {
+  hours: number
+  scope: WindowScope
+}
+
 export type StartCommand
   = | { kind: 'start', hold: boolean }
-    | { kind: 'mode', mode: FactoryMode, hours: number }
+    | { kind: 'mode', mode: FactoryMode } & ShardTerms
     | { kind: 'queue', worker: BusWorker, live: boolean }
 
 export interface ModeParts {
@@ -291,6 +297,38 @@ function positiveHours(value: string | undefined): number | null {
   return value !== undefined && Number.isInteger(hours) && hours > 0 ? hours : null
 }
 
+function shardTermsOf(args: readonly string[]): ShardTerms | null {
+  let hours: number | null = null
+  let scope: WindowScope | null = null
+  for (let at = 0; at < args.length; at += 2) {
+    const [flag, value] = args.slice(at, at + 2)
+    if (flag === HOURS_FLAG && hours === null) {
+      hours = positiveHours(value)
+      if (hours === null)
+        return null
+    }
+    else if (flag === SCOPE_FLAG && scope === null && isWindowScope(value)) {
+      scope = value
+    }
+    else {
+      return null
+    }
+  }
+  return { hours: hours ?? WINDOW_SHARD_HOURS, scope: scope ?? MODE_SHARD_SCOPE }
+}
+
+function shardWord({ hours, scope }: ShardTerms): string {
+  return scope === MODE_SHARD_SCOPE ? ghostProtocolWord(hours) : `${ghostProtocolWord(hours)} ${scope}`
+}
+
+function ghostProtocolCommand({ hours, scope }: ShardTerms): string {
+  return [
+    `${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[1]}`,
+    ...(hours === WINDOW_SHARD_HOURS ? [] : [`${HOURS_FLAG} ${hours}`]),
+    ...(scope === MODE_SHARD_SCOPE ? [] : [`${SCOPE_FLAG} ${scope}`]),
+  ].join(' ')
+}
+
 export function startCommandOf(argv: readonly string[]): StartCommand | null {
   if (argv.length === 1 && argv[0] === MIKO_FLAG)
     return { kind: 'start', hold: false }
@@ -301,10 +339,10 @@ export function startCommandOf(argv: readonly string[]): StartCommand | null {
     return { kind: 'queue', worker: value, live: flag === LIVE_SWITCH }
   if (flag !== MODE_FLAG || value === undefined || !isFactoryMode(value))
     return null
-  if (rest.length === 0)
-    return { kind: 'mode', mode: value, hours: WINDOW_SHARD_HOURS }
-  const hours = rest[0] === HOURS_FLAG && rest.length === 2 && value !== DEFAULT_MODE ? positiveHours(rest[1]) : null
-  return hours === null ? null : { kind: 'mode', mode: value, hours }
+  if (value === DEFAULT_MODE && rest.length > 0)
+    return null
+  const terms = shardTermsOf(rest)
+  return terms === null ? null : { kind: 'mode', mode: value, ...terms }
 }
 
 function switchedTo(mode: FactoryMode, on: readonly BusWorker[]): string {
@@ -353,16 +391,17 @@ function windowMode(parts: ModeParts): BgResult {
   return { stdout, stderr, exitCode: stderr.length === 0 ? 0 : 1 }
 }
 
-function ghostProtocol(parts: ModeParts, hours: number): BgResult {
-  const words = ghostProtocolWord(hours)
+function ghostProtocol(parts: ModeParts, terms: ShardTerms): BgResult {
+  const { hours, scope } = terms
+  const words = shardWord(terms)
   const word = consumeOwnerWord(parts.channel, words, parts.now())
   if (word === null)
-    return refusedWithoutWord(words, `${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[1]}${hours === WINDOW_SHARD_HOURS ? '' : ` ${HOURS_FLAG} ${hours}`}`, `${FACTORY_MODES[1]} merges under the owner's shard for ${hours} h`)
+    return refusedWithoutWord(words, ghostProtocolCommand(terms), `${FACTORY_MODES[1]} merges under the owner's shard for ${hours} h`)
   const id = parts.uuid()
   const now = parts.now()
   const until = new Date(now.getTime() + hours * HOUR_MS).toISOString()
   try {
-    parts.record({ ts: now.toISOString(), type: SHARD_ISSUED, actor: MODE_SHARD_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:${id}`, payload: { id, by: word.file, run: null, window: true, scope: MODE_SHARD_SCOPE, until }, legacy: false })
+    parts.record({ ts: now.toISOString(), type: SHARD_ISSUED, actor: MODE_SHARD_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:${id}`, payload: { id, by: word.file, run: null, window: true, scope, until }, legacy: false })
   }
   catch (error) {
     return failed([`the shard was not recorded in the bus (${messageOf(error)}); owner word ${word.file} ${fateOf(word.release, word.file)}`])
@@ -386,7 +425,7 @@ function ghostProtocol(parts: ModeParts, hours: number): BgResult {
   const decided = SHARD_DECIDES_LIVE.map(worker => liveDecisionUnderShard(parts, worker, until, now))
   const reused = decided.flatMap(result => result.inForce)
   const stderr = decided.flatMap(result => result.code === 0 ? [] : result.lines.map(line => `${START_PREFIX}${line}`))
-  return { stdout: [`${START_PREFIX}shard ${id} issued by the owner word ${word.file}, scope ${MODE_SHARD_SCOPE}, until ${printedTerm(until)}`, switchedTo(FACTORY_MODES[1], on), ...decided.flatMap(result => result.code === 0 ? result.lines : []), ...(reused.length === 0 ? [] : [`${START_PREFIX}${ALLOW_LIVE_IN_FORCE}: ${reused.map(number => `D-${number}`).join(', ')}`]), `${START_PREFIX}at ${printedTerm(until)} the supervisor returns the factory to ${DEFAULT_MODE} on its next tick; ${START_BIN} ${MODE_FLAG} ${DEFAULT_MODE} returns sooner and revokes the shard`], stderr, exitCode: stderr.length === 0 ? 0 : 1 }
+  return { stdout: [`${START_PREFIX}shard ${id} issued by the owner word ${word.file}, scope ${scope}, until ${printedTerm(until)}`, switchedTo(FACTORY_MODES[1], on), ...decided.flatMap(result => result.code === 0 ? result.lines : []), ...(reused.length === 0 ? [] : [`${START_PREFIX}${ALLOW_LIVE_IN_FORCE}: ${reused.map(number => `D-${number}`).join(', ')}`]), `${START_PREFIX}at ${printedTerm(until)} the supervisor returns the factory to ${DEFAULT_MODE} on its next tick; ${START_BIN} ${MODE_FLAG} ${DEFAULT_MODE} returns sooner and revokes the shard`], stderr, exitCode: stderr.length === 0 ? 0 : 1 }
 }
 
 function decisionTerm(until: string): string {
@@ -452,7 +491,7 @@ function queueSwitch(parts: ModeParts, worker: BusWorker, live: boolean): BgResu
 export function runMode(command: Exclude<StartCommand, { kind: 'start' }>, parts: ModeParts): BgResult {
   if (command.kind === 'queue')
     return queueSwitch(parts, command.worker, command.live)
-  return command.mode === DEFAULT_MODE ? windowMode(parts) : ghostProtocol(parts, command.hours)
+  return command.mode === DEFAULT_MODE ? windowMode(parts) : ghostProtocol(parts, command)
 }
 
 export function busDecisionsText(busDb: string): ModeParts['decisionsText'] {
