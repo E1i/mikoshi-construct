@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -10,6 +10,7 @@ const EXIT_DONE = 0
 const EXIT_REFUSED = 1
 const EXIT_USAGE = 2
 const EVIDENCE_FILE = 'evidence.json'
+const PREPARED_FILE = 'prepared.json'
 const CONSOLE_FILE = 'console.json'
 const NETWORK_FILE = 'network.json'
 const LAB_OUTPUT = /^lab-.+\.json$/
@@ -17,16 +18,23 @@ const SCREENSHOT = /\.png$/
 const SAFE_ID = /^[\w.-]+$/
 const RUN_ID = /^\d{8}T\d{9}Z-\d+$/
 const DAEMON_HOME = path.join('.construct', 'daemon')
+const OWNER_ONLY = 0o700
+const FRESH = { preparation: 'fresh' }
+const PROFILE_RUNTIME_FILES = new Set(['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort'])
 
-export const VERDICTS = { 0: 'holds', 1: 'false' }
+export const VERDICTS = { 0: 'holds', 1: 'false', 3: 'triage' }
 export const UNOBSERVED = 'unobserved'
 
 const USAGE = [
   'usage: daemon-run.mjs <command> <.construct/daemon/<name> | its adapter.json> …',
   '  objects <adapter> [--run <id>]                 build the extension, list the objects; prints {run, objects, mechanic, extension}, and models when the adapter has them',
   '  prepare <adapter> <run> <object>               copy the extension, run the adapter\'s prepare on the copy; prints {prepared, labCopy, evidence}',
+  '    --keep [--profile-from <dir>]                also make a profile that outlives the run, a copy of the base profile when one is given, and name it in prepared.json; prints {profile} too',
+  '    --from <run>                                 also print the {profile} that run kept for the object, or {preparation: "fresh"} when there is none',
   '  verdict <adapter> <run> <object> --agent <id> [--lab <path>]  run the adapter\'s success on the evidence directory, write evidence.json, remove the lab copy',
+  '    the adapter\'s success exits 0 holds, 1 false, 3 triage: seen, and a person decides; any other end is unobserved',
   '  unobserved <adapter> <run> <object> --line <text> [--agent <id>] [--lab <path>]  write evidence.json as unobserved, remove the lab copy',
+  '  verdict and unobserved also take --profile <path>, a kept profile to remove, and --fresh, which writes preparation: fresh into evidence.json',
   '  exit: 0 done, 1 the adapter or a step refused, 2 a usage error',
 ].join('\n')
 
@@ -127,37 +135,118 @@ export function unobservedEvidence(object, line, agent = null) {
   return { object, verdict: UNOBSERVED, line, lab: [], screenshot: null, console: null, agent }
 }
 
-export function removeLabCopy(object, labCopy) {
-  if (labCopy === undefined || !existsSync(labCopy))
-    return false
-  const resolved = realpathSync(labCopy)
+function ownTemporary(directory, prefix) {
+  if (directory === undefined || !existsSync(directory))
+    return undefined
+  const resolved = realpathSync(directory)
   const inTemporaryDirectory = path.dirname(resolved) === realpathSync(os.tmpdir())
-  if (!inTemporaryDirectory || !path.basename(resolved).startsWith(`daemon-${object}-`))
+  return inTemporaryDirectory && path.basename(resolved).startsWith(prefix) ? resolved : undefined
+}
+
+function removeOwnTemporary(directory, prefix) {
+  const own = ownTemporary(directory, prefix)
+  if (own === undefined)
     return false
-  rmSync(resolved, { recursive: true, force: true })
+  rmSync(own, { recursive: true, force: true })
   return true
 }
 
-export function prepareObject(argument, run, object, labRoot = os.tmpdir()) {
+export function removeLabCopy(object, labCopy) {
+  return removeOwnTemporary(labCopy, `daemon-${object}-`)
+}
+
+function profilePrefix(object) {
+  return `daemon-profile-${object}-`
+}
+
+export function removeProfile(object, profile) {
+  return removeOwnTemporary(profile, profilePrefix(object))
+}
+
+function keptProfile(directory, object) {
+  const file = path.join(directory, PREPARED_FILE)
+  if (!existsSync(file))
+    return undefined
+  try {
+    const { profile } = JSON.parse(readFileSync(file, 'utf8'))
+    return ownTemporary(profile, profilePrefix(object))
+  }
+  catch {
+    return undefined
+  }
+}
+
+function makeProfile(object, base) {
+  if (base !== undefined && !existsSync(base))
+    throw new Refused(`the base profile ${base} does not exist`)
+  const profile = realpathSync(mkdtempSync(path.join(os.tmpdir(), profilePrefix(object))))
+  if (base === undefined)
+    return profile
+  try {
+    cpSync(base, profile, { recursive: true, filter: source => !PROFILE_RUNTIME_FILES.has(path.basename(source)) })
+    chmodSync(profile, OWNER_ONLY)
+    return profile
+  }
+  catch (error) {
+    removeProfile(object, profile)
+    throw new Refused(`the base profile ${base} was not copied: ${error.message}`)
+  }
+}
+
+export function prepareObject(argument, run, object, preparation = {}) {
   const { location, adapter } = readAdapter(argument)
   const directory = objectDirectory(location.root, run, object)
   mkdirSync(directory, { recursive: true })
-  const labCopy = realpathSync(mkdtempSync(path.join(labRoot, `daemon-${object}-`)))
+  const labCopy = realpathSync(mkdtempSync(path.join(os.tmpdir(), `daemon-${object}-`)))
   cpSync(path.resolve(location.root, adapter.extension.directory), labCopy, { recursive: true })
   const prepared = shell(adapter.prepare, location.root, [labCopy, object])
   const evidence = relative(location.root, directory)
   if (prepared.exitCode === 0)
-    return { prepared: true, labCopy, evidence, line: firstLine(prepared.stdout, prepared.stderr) }
+    return { prepared: true, labCopy, evidence, line: firstLine(prepared.stdout, prepared.stderr), ...preparation }
   const line = `prepare ${ended(prepared)}: ${firstLine(prepared.stderr, prepared.stdout)}`
-  writeEvidence(directory, unobservedEvidence(object, line))
+  writeEvidence(directory, { ...unobservedEvidence(object, line), ...preparation })
   removeLabCopy(object, labCopy)
   return { prepared: false, labCopy: null, evidence, line }
 }
 
-export function recordUnobserved(argument, run, object, line, agent = null, lab = undefined) {
+export function prepareKeeping(argument, run, object, base) {
   const { root } = locateAdapter(argument)
-  const evidence = writeEvidence(objectDirectory(root, run, object), unobservedEvidence(object, line, agent))
+  const directory = objectDirectory(root, run, object)
+  const profile = makeProfile(object, base === undefined ? undefined : path.resolve(root, base))
+  let kept = false
+  try {
+    const prepared = prepareObject(argument, run, object)
+    if (!prepared.prepared)
+      return prepared
+    removeProfile(object, keptProfile(directory, object))
+    writeFileSync(path.join(directory, PREPARED_FILE), `${JSON.stringify({ profile }, null, 2)}\n`)
+    kept = true
+    return { ...prepared, profile }
+  }
+  finally {
+    if (!kept)
+      removeProfile(object, profile)
+  }
+}
+
+export function prepareFrom(argument, run, object, earlierRun) {
+  const { root } = locateAdapter(argument)
+  const profile = keptProfile(objectDirectory(root, earlierRun, object), object)
+  if (profile === undefined)
+    return prepareObject(argument, run, object, FRESH)
+  const prepared = prepareObject(argument, run, object)
+  return prepared.prepared ? { ...prepared, profile } : prepared
+}
+
+function removeTraces(object, { lab, profile }) {
   removeLabCopy(object, lab)
+  removeProfile(object, profile)
+}
+
+export function recordUnobserved(argument, run, object, line, agent = null, closing = {}) {
+  const { root } = locateAdapter(argument)
+  const evidence = writeEvidence(objectDirectory(root, run, object), { ...unobservedEvidence(object, line, agent), ...closing.preparation })
+  removeTraces(object, closing)
   return evidence
 }
 
@@ -172,14 +261,14 @@ export function labOutputs(root, directory) {
   }
 }
 
-export function judgeObject(argument, run, object, agent, lab = undefined) {
+export function judgeObject(argument, run, object, agent, closing = {}) {
   const { location, adapter } = readAdapter(argument)
   const directory = objectDirectory(location.root, run, object)
   const judged = shell(adapter.success, location.root, [relative(location.root, directory)])
   const verdict = VERDICTS[judged.exitCode] ?? UNOBSERVED
   const line = judged.exitCode === null ? `success ${ended(judged)}` : firstLine(judged.stdout, judged.stderr)
-  const evidence = writeEvidence(directory, { object, verdict, line, ...labOutputs(location.root, directory), agent })
-  removeLabCopy(object, lab)
+  const evidence = writeEvidence(directory, { object, verdict, line, ...labOutputs(location.root, directory), agent, ...closing.preparation })
+  removeTraces(object, closing)
   return evidence
 }
 
@@ -192,6 +281,33 @@ function optionValue(rest, flag) {
   return { value: rest[index + 1], positionals: [...rest.slice(0, index), ...rest.slice(index + 2)] }
 }
 
+function flagGiven(rest, flag) {
+  return { given: rest.includes(flag), positionals: rest.filter(argument => argument !== flag) }
+}
+
+function closingOptions(rest) {
+  const { value: lab, positionals: withoutLab } = optionValue(rest, '--lab')
+  const { value: profile, positionals: withoutProfile } = optionValue(withoutLab, '--profile')
+  const { given: fresh, positionals } = flagGiven(withoutProfile, '--fresh')
+  return { closing: { lab, profile, preparation: fresh ? FRESH : {} }, positionals }
+}
+
+function runPrepare(rest) {
+  const { value: earlierRun, positionals: withoutFrom } = optionValue(rest, '--from')
+  const { value: base, positionals: withoutBase } = optionValue(withoutFrom, '--profile-from')
+  const { given: keep, positionals } = flagGiven(withoutBase, '--keep')
+  if (positionals.length !== 3)
+    throw new UsageError('prepare takes an adapter, a run and an object')
+  if (keep && earlierRun !== undefined)
+    throw new UsageError('--keep and --from exclude each other')
+  if (!keep && base !== undefined)
+    throw new UsageError('--profile-from needs --keep')
+  const [adapter, run, object] = positionals
+  if (keep)
+    return prepareKeeping(adapter, run, object, base)
+  return earlierRun === undefined ? prepareObject(adapter, run, object) : prepareFrom(adapter, run, object, earlierRun)
+}
+
 export function runCommand(argv) {
   const [command, ...rest] = argv
   if (command === 'objects') {
@@ -200,25 +316,22 @@ export function runCommand(argv) {
       throw new UsageError('objects takes one adapter')
     return listObjects(positionals[0], run)
   }
-  if (command === 'prepare') {
-    if (rest.length !== 3)
-      throw new UsageError('prepare takes an adapter, a run and an object')
-    return prepareObject(rest[0], rest[1], rest[2])
-  }
+  if (command === 'prepare')
+    return runPrepare(rest)
   if (command === 'verdict') {
     const { value: agent, positionals: withoutAgent } = optionValue(rest, '--agent')
-    const { value: lab, positionals } = optionValue(withoutAgent, '--lab')
+    const { closing, positionals } = closingOptions(withoutAgent)
     if (positionals.length !== 3 || agent === undefined)
       throw new UsageError('verdict takes an adapter, a run, an object and --agent')
-    return judgeObject(positionals[0], positionals[1], positionals[2], agent, lab)
+    return judgeObject(positionals[0], positionals[1], positionals[2], agent, closing)
   }
   if (command === 'unobserved') {
     const { value: line, positionals: withoutLine } = optionValue(rest, '--line')
     const { value: agent, positionals: withoutAgent } = optionValue(withoutLine, '--agent')
-    const { value: lab, positionals } = optionValue(withoutAgent, '--lab')
+    const { closing, positionals } = closingOptions(withoutAgent)
     if (positionals.length !== 3 || line === undefined)
       throw new UsageError('unobserved takes an adapter, a run, an object and --line')
-    return recordUnobserved(positionals[0], positionals[1], positionals[2], line, agent ?? null, lab)
+    return recordUnobserved(positionals[0], positionals[1], positionals[2], line, agent ?? null, closing)
   }
   throw new UsageError(command === undefined ? 'no command' : `unknown command: ${command}`)
 }

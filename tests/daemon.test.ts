@@ -1,6 +1,6 @@
 import type { AgentOptions, DaemonResult, Evidence } from './daemon-workflow.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -278,6 +278,239 @@ describe('daemon.workflow and daemon-run.mjs', () => {
   it('keeps the carried twins identical to the sources', () => {
     for (const file of TWINS)
       expect(readFileSync(path.join(REPO_ROOT, 'templates/ai/claude', file), 'utf8')).toBe(readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+  })
+})
+
+interface Pass {
+  result: DaemonResult
+  calls: { label: string, prompt: string, model: string | undefined }[]
+  observing: string[]
+  profiles: string[]
+  labCopies: string[]
+}
+
+async function pass(root: string, args: Record<string, unknown>, mechanicReturns: unknown = 'observed', triageReturns: unknown = '\n the badge is grey, decide whether grey counts \nmore'): Promise<Pass> {
+  const seen: Omit<Pass, 'result'> = { calls: [], observing: [], profiles: [], labCopies: [] }
+  async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
+    const label = options.label ?? ''
+    seen.calls.push({ label, prompt, model: options.model })
+    if (options.schema != null) {
+      const ran = run(root, commandOf(prompt))
+      if (label.startsWith('prepare:') && ran.exitCode === 0) {
+        const { profile, labCopy } = JSON.parse(ran.stdout) as { profile?: string, labCopy: string | null }
+        seen.profiles.push(...profile == null ? [] : [profile])
+        seen.labCopies.push(...labCopy == null ? [] : [labCopy])
+        directories.push(...profile == null ? [] : [profile])
+      }
+      return ran
+    }
+    if (label.startsWith('triage:'))
+      return triageReturns
+    seen.observing.push(prompt)
+    if (mechanicReturns != null)
+      write(root, `${evidenceDirectoryOf(prompt)}/lab-1.json`, '{"observed":true}\n')
+    return mechanicReturns
+  }
+  const result = await runWorkflow({ adapter: ADAPTER, run: RUN, ...args }, agent)
+  return { result, ...seen }
+}
+
+function successExits(root: string, codes: Record<string, number>): void {
+  write(root, `${ADAPTER}/success.mjs`, [
+    `const code = ${JSON.stringify(codes)}[process.argv[2].split('/').at(-1)]`,
+    'console.log(\'exit \' + code)',
+    'process.exit(code)',
+    '',
+  ].join('\n'))
+}
+
+describe('an object the success command leaves to a person', () => {
+  it('a success command that exits 3 sends the object to triage and any other code stays unobserved', async () => {
+    const root = repository(['held', 'missed', 'two', 'seen', 'four'])
+    successExits(root, { held: 0, missed: 1, two: 2, seen: 3, four: 4 })
+
+    const { result, calls } = await pass(root, {})
+
+    expect(result.objects.map(({ object, verdict, line }) => [object, verdict, line])).toEqual([
+      ['held', 'holds', 'exit 0'],
+      ['missed', 'false', 'exit 1'],
+      ['two', 'unobserved', 'exit 2'],
+      ['seen', 'triage', 'exit 3'],
+      ['four', 'unobserved', 'exit 4'],
+    ])
+    expect(evidenceOf(root, 'seen')).toMatchObject({ verdict: 'triage', line: 'exit 3' })
+    expect(result.unobserved).toEqual(['two', 'four'])
+    expect(result.triage).toEqual([{ object: 'seen', line: 'the badge is grey, decide whether grey counts' }])
+    const triaged = calls.filter(call => call.label.startsWith('triage:'))
+    expect(triaged.map(call => call.label)).toEqual(['triage:seen'])
+    expect(triaged[0]?.prompt).toContain(`Read the evidence directory .construct/daemon/${RUN}/seen/`)
+    expect(triaged[0]?.prompt).toContain('Change nothing')
+  })
+
+  it('the triage agent runs on the model of its role and one that returns nothing leaves the verdict to triage', async () => {
+    const root = repository(['seen'])
+    successExits(root, { seen: 3 })
+    const triageModel = ({ calls }: Pass): string | undefined => calls.find(call => call.label === 'triage:seen')?.model
+
+    expect(triageModel(await pass(root, {}))).toBeUndefined()
+    expect(triageModel(await pass(root, { models: { triage: 'args-triage' } }))).toBe('args-triage')
+    nameModels(root, { triage: 'adapter-triage' })
+    const last = await pass(root, { models: { triage: 'args-triage' } }, 'observed', null)
+
+    expect(triageModel(last)).toBe('adapter-triage')
+    expect(last.result.triage).toEqual([{ object: 'seen', line: 'the triage agent did not return' }])
+    expect(last.result.objects[0]?.verdict).toBe('triage')
+  })
+})
+
+describe('a preparation kept for a later pass', () => {
+  const SECOND_RUN = '20261028T111111123Z-4343'
+  const LOCKS = ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort']
+
+  function baseProfile(): string {
+    const base = scratch('construct-daemon-base-')
+    write(base, 'Default/Preferences', '{"login":true}\n')
+    for (const lock of LOCKS)
+      write(base, lock, 'held\n')
+    chmodSync(base, 0o755)
+    return base
+  }
+
+  function evidenceIn(root: string, runId: string): Evidence {
+    return JSON.parse(readFileSync(path.join(root, '.construct/daemon', runId, 'alpha/evidence.json'), 'utf8')) as Evidence
+  }
+
+  function preparedFile(root: string): string {
+    return path.join(root, '.construct/daemon', RUN, 'alpha/prepared.json')
+  }
+
+  function profilesOf(object: string): string[] {
+    return readdirSync(tmpdir()).filter(name => name.startsWith(`daemon-profile-${object}-`))
+  }
+
+  it('a second pass starts from the profile the first pass kept and removes it after the verdict', async () => {
+    const root = repository(['alpha'])
+    const first = await pass(root, { keepPreparation: true, baseProfile: baseProfile() })
+    const [profile] = first.profiles as [string]
+
+    expect(path.dirname(profile)).toBe(realpathSync(tmpdir()))
+    expect(path.basename(profile)).toMatch(/^daemon-profile-alpha-/)
+    expect(statSync(profile).mode & 0o777).toBe(0o700)
+    expect(readdirSync(profile)).toEqual(['Default'])
+    expect(JSON.parse(readFileSync(preparedFile(root), 'utf8'))).toEqual({ profile })
+    expect(first.observing[0]).toContain(` --profile '${profile}'`)
+    expect(first.observing[0]).not.toContain('--profile-from')
+    expect(first.observing[0]).not.toContain('already prepared: an earlier pass')
+
+    const second = await pass(root, { run: SECOND_RUN, preparationOf: RUN, baseProfile: baseProfile() })
+
+    expect(second.profiles).toEqual([profile])
+    expect(second.observing[0]).toContain(` --profile '${profile}'`)
+    expect(second.observing[0]).not.toContain('--profile-from')
+    expect(second.observing[0]).toContain('The state of the browser is already prepared')
+    expect(evidenceIn(root, SECOND_RUN)).toMatchObject({ verdict: 'holds' })
+    expect(evidenceIn(root, SECOND_RUN)).not.toHaveProperty('preparation')
+    expect(existsSync(profile)).toBe(false)
+    expect(second.labCopies).toHaveLength(1)
+    expect(second.labCopies).not.toEqual(first.labCopies)
+    for (const labCopy of [...first.labCopies, ...second.labCopies])
+      expect(existsSync(labCopy)).toBe(false)
+    for (const runId of [RUN, SECOND_RUN])
+      expect(readdirSync(path.join(root, '.construct/daemon', runId, 'alpha'), { withFileTypes: true }).filter(entry => entry.isDirectory())).toEqual([])
+  })
+
+  it('an object with no kept profile is prepared as usual and its evidence says so', async () => {
+    const root = repository(['alpha', 'broken'])
+    const base = baseProfile()
+
+    const { observing, profiles, result } = await pass(root, { run: SECOND_RUN, preparationOf: RUN, baseProfile: base })
+
+    expect(profiles).toEqual([])
+    expect(observing).toHaveLength(1)
+    expect(observing[0]).toContain(` --profile-from '${base}'`)
+    expect(observing[0]).not.toContain('already prepared: an earlier pass')
+    expect(evidenceIn(root, SECOND_RUN)).toMatchObject({ verdict: 'holds', preparation: 'fresh' })
+    expect(result.unobserved).toEqual(['broken'])
+    expect(JSON.parse(readFileSync(path.join(root, '.construct/daemon', SECOND_RUN, 'broken/evidence.json'), 'utf8'))).toMatchObject({ verdict: 'unobserved', preparation: 'fresh' })
+  })
+
+  it('a prepared.json that names no profile of the object is not followed', async () => {
+    const root = repository(['alpha'])
+    const others = [scratch('construct-daemon-other-'), scratch('daemon-profile-beta-'), path.join(scratch('construct-daemon-parent-'), 'daemon-profile-alpha-nested')]
+    mkdirSync(others[2] as string)
+
+    for (const text of [...others.map(profile => JSON.stringify({ profile })), '{', 'null', '{"profile":1}']) {
+      write(path.dirname(preparedFile(root)), 'prepared.json', text)
+      expect((await pass(root, { run: SECOND_RUN, preparationOf: RUN })).profiles, text).toEqual([])
+      expect(evidenceIn(root, SECOND_RUN).preparation, text).toBe('fresh')
+    }
+    for (const profile of others) {
+      run(root, `node scripts/construct/daemon-run.mjs verdict ${ADAPTER} ${RUN} alpha --agent a --profile ${profile}`)
+      expect(existsSync(profile)).toBe(true)
+    }
+  })
+
+  it('a pass whose agent did not return keeps no half-prepared profile', async () => {
+    const root = repository(['alpha'])
+
+    const { profiles, result } = await pass(root, { keepPreparation: true }, null)
+
+    expect(result.unobserved).toEqual(['alpha'])
+    expect(profiles).toHaveLength(1)
+    expect(existsSync(profiles[0] as string)).toBe(false)
+  })
+
+  it('a prepare that fails or is refused leaves no profile it made', () => {
+    const root = repository(['broken-kept'])
+    const prepare = (options: string): ReturnType<typeof run> => run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${RUN} broken-kept ${options}`)
+
+    expect(JSON.parse(prepare('--keep').stdout)).toMatchObject({ prepared: false })
+    const absent = prepare('--keep --profile-from absent-base')
+    expect(absent.exitCode).toBe(1)
+    expect(absent.stderr).toMatch(/^the base profile .*absent-base does not exist/)
+    write(root, `${ADAPTER}/adapter.json`, '{}')
+    expect(prepare('--keep').exitCode).toBe(1)
+    expect(profilesOf('broken-kept')).toEqual([])
+  })
+
+  it('a run continued with a kept preparation replaces its earlier profile', async () => {
+    const root = repository(['alpha'])
+
+    const [first] = (await pass(root, { keepPreparation: true })).profiles as [string]
+    const [second] = (await pass(root, { keepPreparation: true })).profiles as [string]
+
+    expect(existsSync(first)).toBe(false)
+    expect(existsSync(second)).toBe(true)
+  })
+
+  it('keepPreparation and preparationOf together are refused before any agent starts', async () => {
+    const root = repository(['alpha'])
+
+    const { result, calls } = await pass(root, { keepPreparation: true, preparationOf: RUN })
+
+    expect(result).toMatchObject({ status: 'refused', objects: [] })
+    expect(result.line).toContain('exclude each other')
+    expect(calls).toEqual([])
+    for (const options of [`--keep --from ${RUN}`, '--profile-from base'])
+      expect(run(root, `node scripts/construct/daemon-run.mjs prepare ${ADAPTER} ${RUN} alpha ${options}`).exitCode).toBe(2)
+  })
+
+  it('a run without the new args asks for no profile and records no preparation', async () => {
+    const root = repository(['alpha'])
+
+    const { calls, profiles } = await pass(root, {})
+
+    expect(profiles).toEqual([])
+    expect(calls.filter(call => /--keep|--from|--profile |--fresh/.test(call.prompt)).map(call => call.label)).toEqual([])
+    expect(existsSync(preparedFile(root))).toBe(false)
+    expect(evidenceOf(root, 'alpha')).not.toHaveProperty('preparation')
+  })
+
+  it('the browser files left out of a kept profile are the ones the browser lab leaves out', () => {
+    const listOf = (file: string): string | undefined => readFileSync(path.join(REPO_ROOT, file), 'utf8').match(/^const PROFILE_RUNTIME_FILES = .*$/m)?.[0]
+
+    expect(listOf('scripts/construct/daemon-run.mjs')).toContain(LOCKS.map(name => `'${name}'`).join(', '))
+    expect(listOf('scripts/construct/daemon-run.mjs')).toBe(listOf('scripts/construct/browser-lab.mjs'))
   })
 })
 
