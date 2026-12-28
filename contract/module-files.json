@@ -1602,6 +1602,7 @@
     "scripts/tests/mutations/node-merge-3414.test.ts",
     "scripts/tests/mutations/node-merge-3415.test.ts",
     "scripts/tests/mutations/node-merge-3416.test.ts",
+    "scripts/tests/mutations/node-merge-3417.test.ts",
     "scripts/tests/mutations/node-witness-3280.test.ts",
     "scripts/tests/mutations/node-witness-3281.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
