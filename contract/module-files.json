@@ -1610,6 +1610,7 @@
     "scripts/tests/mutations/node-merge-3435.test.ts",
     "scripts/tests/mutations/node-merge-3442.test.ts",
     "scripts/tests/mutations/node-merge-3444.test.ts",
+    "scripts/tests/mutations/node-merge-3446.test.ts",
     "scripts/tests/mutations/node-witness-3280.test.ts",
     "scripts/tests/mutations/node-witness-3281.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
