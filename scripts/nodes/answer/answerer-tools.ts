@@ -7,11 +7,10 @@ import type { Lease } from './answer-source.js'
 import type { AnswererTools } from './answerer-contract.js'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
-import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
+import { cardToolsOf } from '../../../src/card/parking.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/quality/machine-sessions.js'
 import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { spendStopOf } from '../../core/session/eddies.js'
-import { treeReportPath } from '../../core/session/places.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { startOverheadOf } from '../../ports/client/claude/adapter.js'
 import { clientTranscript, hasClientTranscript } from '../../ports/client/claude/transcript.js'
@@ -20,9 +19,8 @@ import { spawnedIdentity } from '../../ports/process-table.js'
 import { pidAlive } from '../../quality/pid-alive.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, sessionGauges } from '../../window/eddies-measure.js'
-import { listWidenedOnPr, readOrNull, worktreeCoverage } from '../launch/tree-pr-widening.js'
-import { pathCardOf, pushedHead, refreshPathLine } from '../launch/tree-pr.js'
-import { publishTree, pushPolicyOfTree } from './answer-publication.js'
+import { listWidenedOnPr, worktreeCoverage } from '../launch/tree-pr-widening.js'
+import { publishTree, pushedWithThePathLine, pushPolicyOfTree } from './answer-publication.js'
 import { contextWarnOfEddies, spendWarnOfEddies } from './answer-thresholds.js'
 import { followedEvent } from './answer-tree-scope.js'
 import { diffAgainstBase, git, localHead, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
@@ -60,18 +58,6 @@ function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => bool
   }
 }
 
-function publishWithThePathLine(cardText: CardBodyReader): AnswererTools['publish'] {
-  return (card, commitMessage, lease) => {
-    const before = pushedHead(git, card.worktree, card.branch)
-    publishTree(card, commitMessage)
-    if (lease === undefined || lease.pr === null || pushedHead(git, card.worktree, card.branch) === before)
-      return
-    const parsed = parseParkingFile(`${lease.cardId}.md`, cardText(lease.cardId) ?? '')
-    if (parsed.kind !== 'refused')
-      refreshPathLine({ git, gh: stdoutOrThrow(execGh) }, card.worktree, pathCardOf(parsed.parked.task), String(lease.pr), readOrNull(treeReportPath(card.worktree)))
-  }
-}
-
 export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBus }, client: ClientAdapter, busPath: string, cardText: CardBodyReader, env: NodeJS.ProcessEnv, table: ProcessTable, clock: () => Date): AnswererTools {
   return {
     client,
@@ -88,7 +74,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     spawn: spawnClient,
     newSession: randomUUID,
     now: () => clock().getTime(),
-    publish: publishWithThePathLine(cardText),
+    publish: (card, commitMessage, lease) => pushedWithThePathLine(card, lease, cardText, () => publishTree(card, commitMessage)),
     unselected: (card, cardBody) => unselectedInTree(card.worktree, cardBody),
     pushPolicy: pushPolicyOfTree,
     pending: pendingPathsOf,

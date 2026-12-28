@@ -1,3 +1,7 @@
+import type { BusEventRow } from '../../core/ports/bus-contract.js'
+import type { AnswerRounds } from '../../core/repositories/answer-repository.js'
+import type { Lease } from '../../nodes/answer/answer-source.js'
+import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { TreePr } from '../../nodes/launch/tree-pr.js'
 import type { GhCaller, GhRunner } from '../../ports/gh.js'
 import { execFileSync } from 'node:child_process'
@@ -8,8 +12,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
+import { CARD_STARTED, TASK_FAILED } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
 import { realAnswererTools } from '../../nodes/answer/answerer-tools.js'
+import { CardTreeCarrier, gitTwins } from '../../nodes/answer/carried-tree.js'
+import { AnswerOutcomes } from '../../nodes/answer/duties/index.js'
 import { shiftTreeCard, treePr } from '../../nodes/launch/tree-pr.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -111,7 +118,50 @@ class World {
   answer(): void {
     const bus = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
     const tools = realAnswererTools(bus, claudeClient, path.join(tmpdir(), 'no-bus.db'), () => this.text, {}, new InMemoryProcessTable({}), () => new Date())
-    tools.publish({ session: 's', worktree: this.worktree, branch: BRANCH }, `answer for #${CARD}`, { taskKey: `answer:${CARD}`, queue: 'answer', cardId: CARD, pr: PR, head: null, leaseGen: 1, actor: 'worker:answer:1' })
+    tools.publish(this.session(), `answer for #${CARD}`, this.lease())
+  }
+
+  regenerateTheTwin(): void {
+    gitTwins(this.rounds(), this.trees()).commit(this.session(), this.lease(), [KEPT, KEPT_TEST])
+  }
+
+  ownTheReturnedTree(): AnswerOutcome | null {
+    const answers = this.rounds()
+    const outcomes = new AnswerOutcomes({ answers, clock: () => new Date(), ownerMerges: () => '', silentMs: 1000 }, { ownerBoundary: () => undefined, reserved: () => [] })
+    return new CardTreeCarrier({ answers, silentMs: 1000, trees: this.trees(), liveSession: () => null, pushPolicy: () => 'bus' }, outcomes).owned(this.lease())
+  }
+
+  mergeAMovedMain(): void {
+    const moved = git(this.worktree, ['commit-tree', 'origin/main^{tree}', '-p', 'origin/main', '-m', 'main moved']).trim()
+    git(this.worktree, ['push', '-q', 'origin', `${moved}:refs/heads/main`])
+    git(this.worktree, ['fetch', '-q', 'origin', 'main'])
+    git(this.worktree, ['merge', '-q', '--no-edit', 'origin/main'])
+  }
+
+  private session(): { session: string, worktree: string, branch: string } {
+    return { session: 's', worktree: this.worktree, branch: BRANCH }
+  }
+
+  private lease(): Lease {
+    return { taskKey: `answer:${CARD}`, queue: 'answer', cardId: CARD, pr: PR, head: git(this.worktree, ['rev-parse', `origin/${BRANCH}`]).trim(), leaseGen: 1, actor: 'worker:answer:1' }
+  }
+
+  private trees(): ConstructorParameters<typeof CardTreeCarrier>[0]['trees'] {
+    return { home: path.dirname(this.worktree), exists: () => true, branchOf: () => BRANCH, recreate: () => {}, bringTo: () => {} }
+  }
+
+  private rounds(): AnswerRounds {
+    const started = { id: 1, data: this.session() } as unknown as BusEventRow
+    const returned = { id: 2, type: TASK_FAILED, data: { queue: 'answer', tree: { path: this.worktree, head: '', localCommits: [], dirty: false } } } as unknown as BusEventRow
+    return {
+      treeCarrierQueue: 'answer',
+      events: ({ types }) => types?.includes(TASK_FAILED) === true ? [returned] : [],
+      latest: ({ types }) => types?.includes(CARD_STARTED) === true ? started : null,
+      sessionsOf: () => [],
+      pullRequestsOf: () => [],
+      bodyOf: () => this.text,
+      completeTask: () => {},
+    } satisfies Partial<AnswerRounds> as Partial<AnswerRounds> as AnswerRounds
   }
 
   pushedFiles(): string[] {
@@ -122,6 +172,7 @@ class World {
 const ROUTES: Record<string, (world: World) => void> = {
   'the launch node': world => void world.launch(),
   'the answer node': world => world.answer(),
+  'the answer node over a regenerated twin': world => world.regenerateTheTwin(),
 }
 
 function opened(): World {
@@ -178,6 +229,15 @@ describe('the Path line of an open pull request', () => {
     })
 
     expect(observed).toEqual(onEveryRoute({ edits: 1, ladder: true }))
+  })
+
+  it('a returned tree the answer node pushes takes the line of the latest admission with it', () => {
+    const world = opened()
+    world.mergeAMovedMain()
+    world.text = cardText([KEPT, KEPT_TEST, DROPPED], 'ladder')
+
+    expect(world.ownTheReturnedTree()).toMatchObject({ kind: 'answered', head: git(world.worktree, ['rev-parse', `origin/${BRANCH}`]).trim() })
+    expect({ edits: world.edits, ladder: world.body!.includes('\nPath: ladder · MORSE predicts cheap by rule no-ground') }).toEqual({ edits: 1, ladder: true })
   })
 
   it('an amend with no new head to push writes no body', () => {
