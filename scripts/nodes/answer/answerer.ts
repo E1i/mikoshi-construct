@@ -335,7 +335,7 @@ class AnswerRound {
     const { followed, widened } = scope.followedOrRefused()
     if (widened.length > 0 && lease.pr !== null)
       tools.listWidened?.(lease.pr, widened)
-    const gap = this.timer.pushing(() => freshBaseGapOf(() => tools.publish(card, answerCommitMessage(lease, [...scope.removedProbes]))))
+    const gap = this.timer.pushing(() => freshBaseGapOf(() => tools.publish(card, answerCommitMessage(lease, [...scope.removedProbes]), lease)))
     if (gap === null && followed.length > 0)
       tools.followed?.(lease, followed)
     if (gap === null)

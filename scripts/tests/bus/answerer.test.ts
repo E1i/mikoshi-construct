@@ -428,6 +428,7 @@ describe('the answer path publishes on a fresh base', () => {
       roots.push(root)
       const runs: AnswerRun[] = []
       const conflicts = [['a.md'], left]
+      const leases: unknown[] = []
       const answerer = claudeAnswerer(path.join(root, 'answers'), {
         client: claudeClient,
         cardText: () => CARD_BODY,
@@ -441,7 +442,8 @@ describe('the answer path publishes on a fresh base', () => {
         },
         newSession: () => NEW_SESSION,
         now: Date.now,
-        publish: () => {
+        publish: (_card, _commitMessage, lease) => {
+          leases.push(lease)
           const files = conflicts.shift() ?? []
           if (files.length > 0)
             throw new FreshBaseConflict({ files, failure: null })
@@ -449,14 +451,15 @@ describe('the answer path publishes on a fresh base', () => {
         context: () => 30_000,
         contextWarn: () => CONTEXT_WARN,
       })
-      const answered = await answerer(requestIn(root))
+      const request = requestIn(root)
+      const answered = await answerer(request)
       const settings = treeSettings(path.join(root, 'mc-1207'), ownerQuestionPath(path.join(root, 'answers'), answered.session, 1))
-      return { owner: textAsked(answered.owner), runs: runs.length, merge: runs[1]?.argv.at(-1)?.includes('resolve every conflict in a.md'), settings: runs.map(run => isDeepStrictEqual(settingsOf(run), settings)) }
+      return { owner: textAsked(answered.owner), runs: runs.length, leased: isDeepStrictEqual(leases, [request.lease, request.lease]), merge: runs[1]?.argv.at(-1)?.includes('resolve every conflict in a.md'), settings: runs.map(run => isDeepStrictEqual(settingsOf(run), settings)) }
     }))
 
     expect(outcomes).toEqual([
-      { owner: null, runs: 2, merge: true, settings: [true, true] },
-      { owner: 'merging a fresh origin/main into feat/card-1207 conflicts in a.md and the answer session did not resolve it', runs: 2, merge: true, settings: [true, true] },
+      { owner: null, runs: 2, leased: true, merge: true, settings: [true, true] },
+      { owner: 'merging a fresh origin/main into feat/card-1207 conflicts in a.md and the answer session did not resolve it', runs: 2, leased: true, merge: true, settings: [true, true] },
     ])
   })
 
