@@ -111,7 +111,7 @@ export function textUnder(root: string): (file: string) => string { return file 
 export const textAtTheRoot = textUnder(path.join(import.meta.dirname, '..', '..'))
 export function templateFiles(): string[] { return readdirSync(path.join(import.meta.dirname, '..', '..', 'templates')) }
 `
-const DELEGATE_TEXT = `import { rules, sourcesOf, templateFiles } from './sources.js'
+const DELEGATE_TEXT = `import { rules, sourcesOf, templateFiles } from '../sources.js'
 export function materialized(): string[] { return templateFiles() }
 export function commands(): object { return { init: { run: () => materialized() } } }
 export function report(root: string): number { return sourcesOf(root).length }
