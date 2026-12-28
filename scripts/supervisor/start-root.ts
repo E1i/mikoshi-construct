@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
 import { busDirOf } from '../core/bus-path.js'
 import { asksForHelp } from '../core/consumer-commands.js'
-import { machineProcesses } from '../core/machine-sessions.js'
 import { MODE_FLAG } from '../core/owner-commands.js'
 import { shadowReading } from '../core/report.js'
 import { decisionReadsOf } from '../core/repositories/decision-repository.js'
@@ -24,11 +23,10 @@ import { activeWindowShards } from '../policy/shards.js'
 import { processPrograms } from '../ports/child-process.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
-import { OsProcessTable, StoredProcessTable } from '../ports/process-table.js'
+import { OsProcessTable } from '../ports/process-table.js'
 import { installedPackage, printBg, psList } from './bg.js'
-import { busProjections, cardTransitions, decisionsOfTheBus, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
+import { busProjections, cardTransitions, decisionsOfTheBus, liveThenStoredMachineTable, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
-import { liveThenStored } from './recorded-worker.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { BoardServerKeeper, bootTime, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE } from './start-process.js'
 import { startBusOn, supervisorProcessBusOf } from './supervisor-process.js'
@@ -88,7 +86,7 @@ async function main(): Promise<void> {
     return
   }
   const busDir = busDirOf(busDb)
-  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive, async () => startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, liveThenStored(new OsProcessTable(), new StoredProcessTable(machineProcesses())), process.env))
+  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive, async () => startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, liveThenStoredMachineTable(), process.env))
   if (!command.hold) {
     printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
     return
