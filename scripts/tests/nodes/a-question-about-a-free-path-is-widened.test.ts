@@ -401,7 +401,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
 
   it('the questions the bus raises are records of a kind that is not widened, and the one the session wrote keeps its kind', async () => {
     const unresolved = await answererRound({ files: { [FREE]: 'import { gone } from \'./gone.js\'\nexport { gone }\n' } })
-    expect(unresolved.owner).toMatchObject({ record: { kind: 'agent-question', card: CARD, text: expect.stringContaining('scripts/core/gone.js') } })
+    expect(unresolved.owner).toMatchObject({ record: { kind: 'agent-question', card: CARD, text: expect.stringContaining('scripts/core/quality/gone.js') } })
 
     const unmerged = await answererRound({ conflict: true })
     expect(unmerged.owner).toMatchObject({ record: { kind: 'agent-question', card: CARD, text: expect.stringContaining(FREE), paths: [FREE] } })
