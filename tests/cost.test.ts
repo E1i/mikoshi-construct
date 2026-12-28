@@ -103,8 +103,8 @@ describe('construct cost', () => {
     const shiftRoot = path.join(projectsDir, 'no-shift')
     const busPath = path.join(projectsDir, 'no-bus', 'bus.db')
     const report = costReport(workspace(), { bus: UNREAD_BUS, projectsDir, shiftRoot, busPath, env: CURSOR_ENV })
-    expect(report).toEqual({ status: 'unsupported', runtime: 'cursor', version: VERSION, turns: { status: 'not recorded' }, cheap: { shiftRoot, bus: busPath, projectsDir, classes: [] } })
-    expect(costJson(report, false)).toEqual({ schemaVersion: COST_JSON_SCHEMA_VERSION, status: 'unsupported', runtime: 'cursor', version: VERSION, turns: { status: 'not recorded' } })
+    expect(report).toEqual({ status: 'unsupported', runtime: 'cursor', version: VERSION, turns: { status: 'not recorded' }, eddies: { status: 'not recorded' }, cheap: { shiftRoot, bus: busPath, projectsDir, classes: [] } })
+    expect(costJson(report, false)).toEqual({ schemaVersion: COST_JSON_SCHEMA_VERSION, status: 'unsupported', runtime: 'cursor', version: VERSION, turns: { status: 'not recorded' }, eddies: { status: 'not recorded' } })
     const { exit, text } = printed(report)
     expect(exit).toBe(COST_EXIT.unsupported)
     expect(exit).not.toBe(COST_EXIT.ok)
@@ -118,7 +118,7 @@ describe('construct cost', () => {
     const shiftRoot = path.join(projects, 'no-shift')
     const busPath = path.join(projects, 'no-bus', 'bus.db')
     const report = costReport(workspace(), { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath, env: CLAUDE_CODE_ENV })
-    expect(report).toEqual({ status: 'unsupported', runtime: 'claude-code', version: VERSION, turns: { status: 'not recorded' }, cheap: { shiftRoot, bus: busPath, projectsDir: projects, classes: [] } })
+    expect(report).toEqual({ status: 'unsupported', runtime: 'claude-code', version: VERSION, turns: { status: 'not recorded' }, eddies: { status: 'not recorded' }, cheap: { shiftRoot, bus: busPath, projectsDir: projects, classes: [] } })
   })
 
   it('names the key it looked up when the runs were recorded under the path the directory resolves to', () => {

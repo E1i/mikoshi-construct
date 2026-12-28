@@ -112,6 +112,14 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   costRunTotal: (tokens: string, calls: number, inputEquivalent: string) => string
   costRunsTotal: (runs: number, tokens: string, calls: number, inputEquivalent: string, cacheWrite: number, cacheRead: number, output: number) => string
   turnsMalformed: (count: number) => string
+  eddiesNotRecorded: (file: string, directory: string) => string
+  eddiesTranscripts: (transcripts: number, input: string, cacheWrite: string, cacheRead: string) => string
+  eddiesNoTranscripts: (directory: string) => string
+  eddiesSessions: (sessions: number) => string
+  eddiesNoSessions: (file: string) => string
+  eddiesSession: (session: string, spent: string, limit: string, at: string) => string
+  eddiesUnreadStates: (count: number, directory: string) => string
+  eddiesMalformed: (count: number) => string
   ledgerCounts: (runs: number, agents: number, failures: number, tokens: string) => string
   ledgerMalformed: (count: number) => string
   ledgerDrift: (entriesWithoutSession: number, sessionsWithoutEntry: number, unjoinable: number) => string

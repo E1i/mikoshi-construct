@@ -132,6 +132,10 @@ function withRecordedRun(world: World): World {
   const turn = { v: 1, kind: 'turn', session: 's-1', prompt: 'p-1', startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z', end: 'stop', from: 0, to: 1, usage: { calls: 1, input: 1, cacheWrite: 1, cacheRead: 1, output: 1, models: ['m'] }, toolCalls: {}, unreadable: 0 }
   mkdirSync(path.join(world.dir, '.construct'), { recursive: true })
   writeFileSync(path.join(world.dir, '.construct/turns.jsonl'), `${JSON.stringify(turn)}\n`)
+  const warned = { v: 1, event: 'budget-warn', level: 'session-spend', spent: 1, limit: 1, session_id: 's-1', at: '2026-01-01T00:00:01.000Z' }
+  writeFileSync(path.join(world.dir, '.construct/eddies.jsonl'), `${JSON.stringify(warned)}\nnot json\n`)
+  mkdirSync(path.join(world.dir, '.construct/eddies.d'), { recursive: true })
+  writeFileSync(path.join(world.dir, '.construct/eddies.d/state.json'), JSON.stringify({ requests: [['r1', 1, 1, 1]], anonymous: { input: 0, cacheWrite: 0, cacheRead: 0 } }))
   return world
 }
 

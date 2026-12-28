@@ -745,6 +745,8 @@
     "cost": {
       "empty": {
         "keys": [
+          "eddies",
+          "eddies.status",
           "key",
           "runtime",
           "schemaVersion",
@@ -758,6 +760,8 @@
       "mismatch": {
         "keys": [
           "candidates",
+          "eddies",
+          "eddies.status",
           "key",
           "runtime",
           "schemaVersion",
@@ -770,6 +774,23 @@
       },
       "ok": {
         "keys": [
+          "eddies",
+          "eddies.malformed",
+          "eddies.malformed[].line",
+          "eddies.malformed[].reason",
+          "eddies.measured",
+          "eddies.measured.tokens",
+          "eddies.measured.tokens.cacheRead",
+          "eddies.measured.tokens.cacheWrite",
+          "eddies.measured.tokens.input",
+          "eddies.measured.transcripts",
+          "eddies.sessions",
+          "eddies.sessions[].at",
+          "eddies.sessions[].limit",
+          "eddies.sessions[].session",
+          "eddies.sessions[].spent",
+          "eddies.status",
+          "eddies.unreadStates",
           "key",
           "reconciliation",
           "reconciliation.entriesWithoutSession",
@@ -828,6 +849,8 @@
       "unknown": {
         "keys": [
           "candidates",
+          "eddies",
+          "eddies.status",
           "key",
           "runtime",
           "schemaVersion",
@@ -840,6 +863,8 @@
       },
       "unsupported": {
         "keys": [
+          "eddies",
+          "eddies.status",
           "runtime",
           "schemaVersion",
           "status",
@@ -868,6 +893,23 @@
     "cost --last": {
       "ok": {
         "keys": [
+          "eddies",
+          "eddies.malformed",
+          "eddies.malformed[].line",
+          "eddies.malformed[].reason",
+          "eddies.measured",
+          "eddies.measured.tokens",
+          "eddies.measured.tokens.cacheRead",
+          "eddies.measured.tokens.cacheWrite",
+          "eddies.measured.tokens.input",
+          "eddies.measured.transcripts",
+          "eddies.sessions",
+          "eddies.sessions[].at",
+          "eddies.sessions[].limit",
+          "eddies.sessions[].session",
+          "eddies.sessions[].spent",
+          "eddies.status",
+          "eddies.unreadStates",
           "key",
           "reconciliation",
           "reconciliation.entriesWithoutSession",
