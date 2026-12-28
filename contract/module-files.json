@@ -3262,6 +3262,7 @@
     "tests/http-tests-without-a-port.test.ts",
     "tests/identifier-scope.test.ts",
     "tests/implement-report-form.test.ts",
+    "tests/implement-step-four-event.test.ts",
     "tests/import-readers.test.ts",
     "tests/init-convergence.test.ts",
     "tests/init-foreign-stack.test.ts",

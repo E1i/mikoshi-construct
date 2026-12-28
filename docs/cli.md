@@ -1875,8 +1875,10 @@ when `agent` is `null` or no transcript under the projects directory carries tha
 
 ### The run ledger
 
-`.construct/runs.jsonl` is the ladder's own journal: one JSON line per `/implement` run, appended by
-step 4 of the `implement` skill. That step is an instruction in a prompt — nothing makes it happen
+`.construct/runs.jsonl` is the ladder's own journal: one JSON line per `/implement` run. Step 4 of
+the `implement` skill gives the record to [`construct-intake run-record`](#construct-run-record), and
+that command writes the line where no bus is wired; where one is, it appends a ladder run event to the
+bus and no line here. That step is an instruction in a prompt — nothing makes it happen
 and nothing notices when it does not — so the ledger is **L0** on the scale `doctor` reports: a
 record nobody is obliged to keep. Read it as a claim to be checked, never as a complete history of
 what ran. Decision 0003 records why it stops there.
