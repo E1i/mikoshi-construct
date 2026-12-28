@@ -54,7 +54,7 @@ export interface LaneCardReads {
 }
 
 type LanedCard = BusCard & { lane: string }
-type LaneFacts = Pick<BusFacts, 'cards' | 'goal' | 'slots' | 'laneHeads' | 'laneAfter'>
+type LaneFacts = Pick<BusFacts, 'cards' | 'goal' | 'slots' | 'laneHeads' | 'laneAfter' | 'startHolds'>
 
 function priorityRank(priority: string | null): number {
   const rank = PRIORITIES.findIndex(each => each === priority)
@@ -90,6 +90,7 @@ class LaneReading {
   private readonly open: ReadonlyMap<number, BusCard>
   private readonly after: ReadonlyMap<number, readonly number[]>
   private readonly held: ReadonlyMap<number, string>
+  private readonly own: ReadonlyMap<number, string>
 
   constructor(facts: LaneFacts, private readonly reads: LaneCardReads) {
     const open = facts.cards.filter(isUnsettled)
@@ -97,6 +98,7 @@ class LaneReading {
     this.laned = open.filter((card): card is LanedCard => card.lane !== null)
     this.after = new Map((facts.laneAfter ?? []).map(turn => [turn.card, turn.after] as const))
     this.held = new Map((facts.laneHeads ?? []).map(head => [head.card, head.reason] as const))
+    this.own = new Map((facts.startHolds ?? []).map(hold => [hold.card, hold.reason] as const))
   }
 
   get size(): number {
@@ -162,7 +164,7 @@ class LaneReading {
   }
 
   private waitOf(card: BusCard, previous: BusCard | undefined): LaneWait {
-    const reason = this.held.get(card.id)
+    const reason = this.own.get(card.id) ?? this.held.get(card.id)
     const overlap = reason === undefined ? null : this.overlapIn(reason)
     if (overlap !== null)
       return overlap
