@@ -147,6 +147,14 @@ function changesOwnerMerges(facts: MergeFacts): MergeVerdict | null {
     : null
 }
 
+const SESSION_HOSTS_FILE = 'construct.hosts.json'
+
+function changesSessionHosts(facts: MergeFacts): MergeVerdict | null {
+  return facts.files.includes(SESSION_HOSTS_FILE)
+    ? denied('no_shard_merge', `changes ${SESSION_HOSTS_FILE}, which opens network hosts to every card session and stays the owner's under every shard and every decision whatever the table of kinds says`)
+    : null
+}
+
 const RUNS_NOTHING = /^(?:scripts\/tests|tests|e2e)\/|\.md$/
 const GENERATED_PATH_SET: ReadonlySet<string> = new Set(Object.values(GENERATED_FILES).map(row => row.path))
 const HUNK_START = /^(?=@@ )/m
@@ -436,7 +444,7 @@ function reserved(facts: MergeFacts): MergeVerdict | null {
   const releaseTitle = kinds.find(kind => kind.kind === RELEASE_KIND)?.title ?? null
   if (VERSION_BRANCH.test(facts.headRef) || (releaseTitle !== null && facts.title === releaseTitle))
     return denied('version_pr', `${facts.headRef} is a version pull request and stays the owner's`)
-  const ownersUnderEveryShard = reservedCardOf(facts) ?? changesOwnerMerges(facts) ?? noShardMerge(facts) ?? ratchetGrows(facts) ?? adapterSuiteGrows(facts) ?? knownViolationsGrow(facts) ?? unsandboxedCommand(facts)
+  const ownersUnderEveryShard = reservedCardOf(facts) ?? changesOwnerMerges(facts) ?? changesSessionHosts(facts) ?? noShardMerge(facts) ?? ratchetGrows(facts) ?? adapterSuiteGrows(facts) ?? knownViolationsGrow(facts) ?? unsandboxedCommand(facts)
   if (ownersUnderEveryShard !== null || delegatedByShard(facts) !== null)
     return ownersUnderEveryShard
   if (facts.windowShard !== null)

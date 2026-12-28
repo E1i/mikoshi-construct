@@ -8,6 +8,7 @@ import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaem
 import { isJsonObject } from '../../src/materialize/strategies.js'
 import { LISTING_COMMAND } from '../core/ports/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
+import { sessionHostsOnMain } from './session-hosts.js'
 import { WIDE_VITEST_HOOKS } from './wide-vitest-guard.js'
 
 const SANDBOX_UID = process.getuid?.() ?? -1
@@ -146,10 +147,17 @@ function treePackagesEdits(tree: string): string[] {
   return treePackagesOf(tree).map(entry => isPackageFile(entry) ? `Edit(/${entry})` : `Edit(/${entry}/**)`)
 }
 
+function allowedDomainsOf(tree: string, granted: readonly string[] | null): string[] | null {
+  const listed = sessionHostsOnMain(tree)
+  const hosts = listed.kind === 'read' ? listed.hosts : []
+  return granted === null && hosts.length === 0 ? null : unionOf(granted ?? [], hosts)
+}
+
 function grantedSandbox(card: number | null, home: string, tree: string): ShiftSettings['sandbox'] {
   const grant = grantOf(card)
   const allowWrite = [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree)]
-  const networked = grant === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [...grant.domains] } }
+  const allowedDomains = allowedDomainsOf(tree, grant?.domains ?? null)
+  const networked = allowedDomains === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains } }
   const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]) }
   const denyWrite = treePackagesOf(tree)
   return { ...sandbox, filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } }

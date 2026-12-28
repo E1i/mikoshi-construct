@@ -1343,6 +1343,25 @@ mutations workflow, for the answer `ci`. Alias: `jack-in`.
 npx mikoshi-construct attach --harness "npm test"
 ```
 
+### Extra hosts for card sessions
+
+A card session the factory starts reaches only the hosts its sandbox allows. When your repository needs
+another one, a private registry for example, list it in `construct.hosts.json` at the root of the
+repository, a tracked file you write yourself:
+
+```json
+{ "hosts": ["registry.example.com"] }
+```
+
+- Each entry is a plain host name. One entry with a scheme, a port, a path or a wildcard, an address, an
+  empty string or a value that is not a string leaves the whole file unread: no host is added, and the
+  live board shows the reason.
+- The factory reads the file from `origin/main` as last fetched, never from a card's tree, so a card
+  that edits it changes nothing for itself. The hosts apply to sessions started after the change is on main.
+- The live board shows the hosts in force in one line among its warnings; without the file there is no line.
+- The owner merges every pull request that changes the file, whatever shard or decision is in force.
+- No command of the construct writes the file: not `attach`, not `sync`, not `detach`.
+
 ### The entry protocol
 
 `npx mikoshi-construct attach --entry` prints the banner and then `templates/attach/entry.md`, the

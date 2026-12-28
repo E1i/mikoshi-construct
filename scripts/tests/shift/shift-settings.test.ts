@@ -16,6 +16,7 @@ import { resolveTheme } from '../../../src/ui/theme.js'
 import { browserLabInstalledScript } from '../../core/layout/factory-paths.js'
 import { treeReportPath } from '../../core/session/places.js'
 import { CARD_GRANTS, cardOfTree, GRANT_SCRATCH_DIRECTORY, GRANT_SCRATCH_SPELLINGS, grantOf } from '../../ports/card-grants.js'
+import { SESSION_HOSTS_FILE, SESSION_HOSTS_REF } from '../../ports/session-hosts.js'
 import { CARD_SESSION_SANDBOX, SESSION_BASH_CAP, settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
 
@@ -431,6 +432,55 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     }))
     expect(new Set(cards).size).toBe(cards.length)
     expect(rows.every(row => row.decision && row.rules && row.hosts && row.homeWrites && row.excluded)).toBe(true)
+  })
+})
+
+describe('the hosts a card session takes from construct.hosts.json on main', () => {
+  const GATE: ShiftGate = { prepush: ['pnpm run quality'], handoffWrite: null, codeMatrix: null }
+  const PLANTED = 9901
+  let tree = ''
+
+  function git(...args: string[]): void {
+    execFileSync('git', ['-C', tree, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' })
+  }
+
+  function listOnMain(hosts: unknown[]): void {
+    writeFileSync(path.join(tree, SESSION_HOSTS_FILE), JSON.stringify({ hosts }))
+    git('add', SESSION_HOSTS_FILE)
+    git('commit', '-q', '-m', 'hosts')
+    git('update-ref', SESSION_HOSTS_REF, 'HEAD')
+  }
+
+  function networkOf(card: number | null): ShiftSettings['sandbox']['network'] {
+    return JSON.parse(settingsFlag(shiftSettings(tree, GATE, [], path.join(tree, 'home'), card)).at(-1)!).sandbox.network
+  }
+
+  beforeEach(() => {
+    tree = realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-shift-hosts-')))
+    git('init', '-q')
+  })
+
+  afterEach(() => {
+    plantedGrants.rows = []
+    rmSync(tree, { recursive: true, force: true })
+  })
+
+  it('a host the consumer lists on main lands in the card session allowedDomains', () => {
+    listOnMain(['registry.example.com'])
+    expect(networkOf(null)).toEqual({ ...CARD_SESSION_SANDBOX.network, allowedDomains: ['registry.example.com'] })
+  })
+
+  it('the hosts of a card grant and of the file are joined, each once', () => {
+    listOnMain(['registry.example.com', 'api.example.com'])
+    plantedGrants.rows = [{ card: PLANTED, decision: 'D-0', allow: [], domains: ['api.example.com'], homeWrites: [], excludedCommands: [] }]
+    expect(networkOf(PLANTED).allowedDomains).toEqual(['api.example.com', 'registry.example.com'])
+  })
+
+  it('an empty or unread file adds no allowedDomains key', () => {
+    for (const hosts of [[], ['registry.example.com', '*.example.com']]) {
+      listOnMain(hosts)
+      expect(networkOf(null)).toEqual(CARD_SESSION_SANDBOX.network)
+    }
   })
 })
 

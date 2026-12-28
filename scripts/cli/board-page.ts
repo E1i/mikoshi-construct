@@ -43,6 +43,7 @@ import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
 import { ghApi } from '../ports/github.js'
+import { sessionHostsOnMain } from '../ports/session-hosts.js'
 import { cardSizeIn } from '../ports/session.js'
 import { cardSessionOf, expectedMinutes, roundSamples, shapeOf } from '../supervisor/expected-time.js'
 import { FRESH_MS } from '../window/board.js'
@@ -612,6 +613,7 @@ function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: s
         stalls: [...stallLines(board, facts.pulse, now), ...planned(() => plannedStallLines(board, overhead, now))],
         savingOff: savingOff(process.env, main),
         stalePasses: stalePassCountOf(board),
+        sessionHosts: sessionHostsOnMain(process.cwd()),
       }),
     ],
     details: cardDetails(board, facts, kept),

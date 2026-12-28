@@ -8,6 +8,7 @@ import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { Rejection } from '../../core/events/stored-event.js'
 import { GENERATED_PATHS } from '../../core/layout/generated-files.js'
 import { closePolicy, mergePolicy, MERGES_UNDER_A_SHARD, OWNER_MERGES_RULES } from '../../policy/policy.js'
+import { SESSION_HOSTS_FILE } from '../../ports/session-hosts.js'
 import { decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { recordDecision } from './decisions-on.js'
 import { cardBody } from './github-fake.js'
@@ -99,6 +100,25 @@ describe('the merge policy', () => {
       expect(mergePolicy(facts({ description: cardBody(942, 'owner'), files: [file], shardActive: true, shardUnder: 216, decisions: [d216] })))
         .toMatchObject({ kind: 'denied', rule: 'no_shard_merge', detail: expect.stringContaining(`${file} (security-invariants)`) as unknown })
     }
+  })
+
+  it('a pull request that changes construct.hosts.json stays with the owner under a shard', () => {
+    const hosts = { files: ['README.md', SESSION_HOSTS_FILE] }
+    const d216 = { decisionId: 216, text: 'Delegation of owner pull requests to the bus.', cards: [] }
+    const d77 = { decisionId: 77, text: 'Owner-PR мержится шиной.', cards: [] }
+    const delegations: Partial<MergeFacts>[] = [{}, { shardActive: true }, { shardActive: true, shardUnder: 216, decisions: [d216] }, { windowShard: 'shard-window' }, { decisions: [d77] }]
+    const everyKindMerges = OWNER_MERGES.replace(/\| no \|$/gm, '| yes |')
+    expect(everyKindMerges).not.toBe(OWNER_MERGES)
+    for (const ownerMergesText of [OWNER_MERGES, everyKindMerges]) {
+      for (const delegation of delegations) {
+        for (const decision of ['auto', 'owner'] as const)
+          expect(mergePolicy(facts({ ...hosts, ...delegation, ownerMergesText, description: cardBody(942, decision) }))).toMatchObject({ kind: 'denied', rule: 'no_shard_merge', detail: expect.stringContaining('changes construct.hosts.json') as unknown })
+      }
+    }
+  })
+
+  it('a file that only ends in the name of the hosts file is an ordinary one', () => {
+    expect(mergePolicy(facts({ files: ['scripts/tests/construct.hosts.json'] }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
   })
 
   it('a pull request with an ordinary owner file by risk under a shard is still owner_under_shard', () => {

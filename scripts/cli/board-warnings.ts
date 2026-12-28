@@ -2,6 +2,7 @@ import type { BusFacts } from '../../src/commands/board/bus.js'
 import type { HoldReads, StopRow } from '../core/card/card-hold.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
+import type { SessionHosts } from '../ports/session-hosts.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
 import type { WindowOverhead } from '../window/board.js'
 import type { BoardPageRepository } from './board-page/bus-port.js'
@@ -11,6 +12,7 @@ import { ownerWaitingLine } from '../nodes/launch/owner-waiting-pr.js'
 import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
 import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
+import { SESSION_HOSTS_FILE } from '../ports/session-hosts.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
 import { holdsReadBy } from '../window/watch-holds.js'
@@ -40,6 +42,7 @@ export interface WarningReadings {
   stalls: readonly string[]
   savingOff: boolean
   stalePasses?: number
+  sessionHosts?: SessionHosts
 }
 
 export const SAVING_OFF_WARNING = 'BUS_RERUN=by-layers, but main is strict: true (or a ruleset requires up-to-date) — the saving is off'
@@ -82,6 +85,12 @@ function stalePassWarning(count: number | undefined): BoardWarning[] {
   return count === undefined || count === 0 ? [] : [{ level: 'amber', text: stalePassText(count) }]
 }
 
+function sessionHostsWarning(listed: SessionHosts = { kind: 'absent' }): BoardWarning[] {
+  if (listed.kind === 'unread')
+    return [{ level: 'red', text: listed.reason }]
+  return listed.kind === 'absent' || listed.hosts.length === 0 ? [] : [{ level: 'amber', text: `card sessions may also reach ${listed.hosts.join(', ')} (${SESSION_HOSTS_FILE} on main)` }]
+}
+
 function underOlderRules(verdict: RecordedVerdict | null): boolean {
   return verdict === null || verdict.rulesVersion === null || verdict.rulesVersion < REVIEW_RULES_VERSION
 }
@@ -103,6 +112,7 @@ export function boardWarnings(readings: WarningReadings): BoardWarning[] {
     ...readings.stalls.map((stall): BoardWarning => ({ level: unexplainedStall(stall) ? 'red' : 'amber', text: stall })),
     ...(readings.savingOff ? [{ level: 'amber', text: SAVING_OFF_WARNING } as const] : []),
     ...stalePassWarning(readings.stalePasses),
+    ...sessionHostsWarning(readings.sessionHosts),
   ]
 }
 

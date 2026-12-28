@@ -96,6 +96,15 @@ describe('boardWarnings', () => {
     expect(boardWarnings({ ...NOTHING_TO_WARN, ownerWaits: 2 }).map(warning => warning.text)).toEqual(['2 open owner waits'])
     expect(boardWarnings({ ...NOTHING_TO_WARN, stalls: ['stall card 7'] }).map(warning => warning.text)).toEqual(['stall card 7'])
   })
+
+  it('the hosts card sessions take from main are one line, an unread file is its reason, and no file or an empty list is no line', () => {
+    const shown = (sessionHosts: WarningReadings['sessionHosts']): BoardPage['warnings'] => boardWarnings({ ...NOTHING_TO_WARN, sessionHosts })
+    expect(shown({ kind: 'read', hosts: ['registry.example.com', 'api.example.com'] })).toEqual([{ level: 'amber', text: 'card sessions may also reach registry.example.com, api.example.com (construct.hosts.json on main)' }])
+    expect(shown({ kind: 'unread', reason: 'it is not JSON' })).toEqual([{ level: 'red', text: 'it is not JSON' }])
+    expect(shown({ kind: 'absent' })).toEqual([])
+    expect(shown({ kind: 'read', hosts: [] })).toEqual([])
+    expect(shown(undefined)).toEqual([])
+  })
 })
 
 describe('the sources the warnings read', () => {
