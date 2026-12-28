@@ -12,13 +12,14 @@ import { TICK_MS } from '../../core/session/cadence.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { watchedOn } from './bound-netwatch.js'
 import { busOnFakeStore, netWatchBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), recordProcessBeat: recordProcessHeartbeatOn }
 
 const roots: string[] = []
 const MARKERLESS = 'A pull request opened by hand, with no card line.'

@@ -16,6 +16,7 @@ import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { PREFIX, TICK_STEPS, tickLinesOn } from '../../supervisor/run-process.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { busTickOver } from '../bus/bound-run.js'
@@ -25,7 +26,7 @@ import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { queuePassOnTheFake } from '../bus/merge-detection.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection), recordProcessBeat: recordProcessHeartbeatOn }
 const SUPERVISOR_BUS = supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }))
 const gateRunSpoolPlaces = gateRunSpoolPlacesOnFake(worktreeHome, GATE_RUN_SPOOL)
 const TICK_BUS = {
