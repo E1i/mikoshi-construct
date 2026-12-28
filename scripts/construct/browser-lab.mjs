@@ -28,30 +28,28 @@ const COMMANDS = ['info', 'sw-eval', 'storage', 'logs', 'network', 'popup', 'opt
 const POSITIONALS_OF = { 'info': [0, 0], 'sw-eval': [1, 1], 'storage': [0, 1], 'logs': [0, 0], 'network': [0, 0], 'popup': [0, 0], 'options': [0, 0], 'page': [1, 1], 'hands': [1, Number.POSITIVE_INFINITY] }
 const CONSOLE_LOG = /^console-.*\.log$/
 const CONSOLE_LOGS_BEFORE_OPEN = 'hands.console-before.json'
+const CONSOLE_LINE_TIME = /^\[\s*\d+ms\]\s*/
+const HANDS_CONFIG = 'hands.config.json'
+const JOURNAL = 'hands.journal.jsonl'
+const PAGE_SCRIPT = 'hands.page.cjs'
+const JOURNAL_BODY_LIMIT = 2000
+const SELECTOR_VALUE_LIMIT = 500
 const HANDS_COPY_PREFIX = 'browser-lab-hands-'
 const STALE_HANDS_COPY_MS = 6 * 60 * 60 * 1000
 const WITHOUT_EXTENSION = new Set(['page', 'hands'])
-const VALUES_OF = { '--extension': 1, '--headed': 0, '--eval': 1, '--for': 1, '--wait': 1, '--page': 1, '--profile': 1, '--route': 2, '--prefix': 1, '--shot': 1, '--profile-from': 1, '--evidence': 1, '--proxy': 1, '--viewport': 1, '--color-scheme': 1, '--press': 1 }
-const SET_OPTION = {
-  '--extension': (options, value) => { options.extension = value },
-  '--headed': (options) => { options.headed = true },
-  '--eval': (options, value) => { options.evaluate = value },
-  '--for': (options, value) => { options.listenMs = positive(value, '--for') },
-  '--wait': (options, value) => { options.wait = value },
-  '--page': (options, value) => { options.page = value },
-  '--profile': (options, value) => { options.profile = value },
-  '--profile-from': (options, value) => { options.profileFrom = value },
-  '--evidence': (options, value) => { options.evidence = value },
-  '--proxy': (options, value) => { options.proxy = value },
-  '--route': (options, value, second) => { options.route.push({ pattern: value, file: second }) },
-  '--prefix': (options, value) => { options.prefix = value },
-  '--shot': (options, value) => { options.shot = value },
-  '--viewport': (options, value) => { options.viewport = parseViewport(value) },
-  '--color-scheme': (options, value) => { options.colorScheme = parseColorScheme(value) },
-  '--press': (options, value) => { options.press = parsePress(value) },
+const VALUES_OF = { '--extension': 1, '--headed': 0, '--eval': 1, '--for': 1, '--wait': 1, '--page': 1, '--profile': 1, '--route': 2, '--prefix': 1, '--shot': 1, '--profile-from': 1, '--evidence': 1, '--proxy': 1, '--viewport': 1, '--color-scheme': 1, '--press': 1, '--digest': 1, '--test-data': 1 }
+const KEY_OF = { '--eval': 'evaluate', '--for': 'listenMs' }
+const REPEATED = new Set(['route', 'digest', 'testData'])
+const COLOR_SCHEMES = ['light', 'dark']
+const READ_VALUE = {
+  '--headed': () => true,
+  '--for': text => checked(Number(text), Number(text) > 0, `--for needs a positive number, got ${text}`),
+  '--route': (pattern, file) => ({ pattern, file }),
+  '--viewport': parseViewport,
+  '--color-scheme': text => checked(text, COLOR_SCHEMES.includes(text), `--color-scheme must be one of ${COLOR_SCHEMES.join(', ')}, got ${text}`),
+  '--press': text => checked(text.trim().split(/\s+/), text.trim() !== '', '--press needs at least one key'),
 }
 const PAGE_ONLY = ['prefix', 'shot', 'viewport', 'colorScheme', 'press']
-const COLOR_SCHEMES = ['light', 'dark']
 const VIEWPORT = /^(\d+)(?:x(\d+))?$/
 const DEFAULT_VIEWPORT_HEIGHT = 800
 const PROXY_ENVIRONMENT = 'CONSTRUCT_LAB_PROXY'
@@ -74,7 +72,9 @@ const USAGE = [
   '        [--press <keys>]    after load and --wait, press each space-separated key or chord in turn (Tab Enter Control+K); --for gives the page time to answer',
   '        [--for <ms>]        stay on the page that long after load before reading it, and print every console line heard meanwhile, each with its time in at; default 15000 with --route, otherwise none',
   '  hands <args…>             run @playwright/cli on the --profile <dir> given, with the lab copy of the extension when --extension is given; its own arguments go after --; end with: hands … -- close',
-  '        [--evidence <dir>]  hands runs with <dir> as its working directory; hands … -- close writes the console of the session since its open to <dir>/console.json, and nothing when close fails, which keeps the session for another close',
+  '        [--evidence <dir>]  hands runs with <dir> as its working directory; hands … -- close writes the console of the session since its open to <dir>/console.json and its network journal to <dir>/network.json, and nothing when close fails, which keeps the session for another close; the journal keeps every page opened and the requests to its host across navigations, with each value of a query or a body replaced by its length',
+  '        [--digest <css>]    with --evidence: save the raw output to a file in <dir> and print a digest: count and value of the selector, console lines with repeats, dialogs, requests (repeatable)',
+  '        [--test-data <text>]  with --evidence, on open: the journal shows the values that contain this text (repeatable)',
   '  --profile-from <dir>      run on a fresh copy of a base profile, deleted at the end, so runs can go in parallel; an extension whose manifest has no key gets another id in the copy',
   '                            a hands copy whose session never closed is swept by the next hands run once it has been idle for six hours',
   '  --route <url-glob> <file>   answer the requests matching the glob with the file, those of the pages and of the service worker alike (repeatable; every command but hands)',
@@ -98,83 +98,61 @@ function sandboxRefusal(failure, env) {
   return `Chromium cannot start inside the sandbox this command ran in (${SANDBOX_SIGNAL} is set). Run the bare command from the repository root, with no cd, env prefix or &&, because sandbox.excludedCommands matches only the bare command line, and with the installed script written out absolute, because a copy in the repository is not excluded: node ${INSTALLED_LAB} <command> … If the bare command lands here too, sandbox.excludedCommands has no entry for it in this session, and adding one is the person's decision.`
 }
 
-function positive(text, flag) {
-  const number = Number(text)
-  if (!(number > 0))
-    throw new UsageError(`${flag} needs a positive number, got ${text}`)
-  return number
+function attempt(work) {
+  try {
+    return work()
+  }
+  catch {
+    return undefined
+  }
+}
+
+function checked(value, holds, refusal) {
+  if (!holds)
+    throw new UsageError(refusal)
+  return value
 }
 
 function parseViewport(text) {
   const [, width, height = DEFAULT_VIEWPORT_HEIGHT] = VIEWPORT.exec(text) ?? []
-  if (!(Number(width) > 0 && Number(height) > 0))
-    throw new UsageError(`--viewport needs <width> or <width>x<height> in pixels, got ${text}`)
-  return { width: Number(width), height: Number(height) }
-}
-
-function parseColorScheme(text) {
-  if (!COLOR_SCHEMES.includes(text))
-    throw new UsageError(`--color-scheme must be one of ${COLOR_SCHEMES.join(', ')}, got ${text}`)
-  return text
-}
-
-function parsePress(text) {
-  const keys = text.split(/\s+/).filter(key => key !== '')
-  if (keys.length === 0)
-    throw new UsageError('--press needs at least one key')
-  return keys
-}
-
-function defaultListenMs({ command, route }) {
-  if (command !== 'page')
-    return DEFAULT_LISTEN_MS
-  return route.length > 0 ? ROUTED_PAGE_SETTLE_MS : 0
+  return checked({ width: Number(width), height: Number(height) }, Number(width) > 0 && Number(height) > 0, `--viewport needs <width> or <width>x<height> in pixels, got ${text}`)
 }
 
 export function parseArguments(argv, env = process.env) {
   const [command, ...rest] = argv
   if (!COMMANDS.includes(command))
     throw new UsageError(command === undefined ? 'a command is required' : `unknown command ${command}`)
-  const options = { command, positionals: [], extension: undefined, headed: false, evaluate: undefined, listenMs: undefined, wait: undefined, page: undefined, profile: undefined, route: [], prefix: undefined, shot: undefined, profileFrom: undefined, evidence: undefined, proxy: env[PROXY_ENVIRONMENT] || undefined, viewport: undefined, colorScheme: undefined, press: undefined }
-  let index = 0
-  while (index < rest.length) {
-    const argument = rest[index]
-    if (argument === '--') {
-      options.positionals.push(...rest.slice(index + 1))
-      break
-    }
-    if (!argument.startsWith('--')) {
-      options.positionals.push(argument)
-      index += 1
+  const options = { command, positionals: [], extension: undefined, headed: false, evaluate: undefined, listenMs: undefined, wait: undefined, page: undefined, profile: undefined, route: [], prefix: undefined, shot: undefined, profileFrom: undefined, evidence: undefined, proxy: env[PROXY_ENVIRONMENT] || undefined, viewport: undefined, colorScheme: undefined, press: undefined, digest: [], testData: [] }
+  while (rest.length > 0) {
+    const argument = rest.shift()
+    if (argument === '--' || !argument.startsWith('--')) {
+      options.positionals.push(...(argument === '--' ? rest.splice(0) : [argument]))
       continue
     }
-    if (!Object.hasOwn(VALUES_OF, argument))
-      throw new UsageError(`unknown argument ${argument}`)
-    const given = rest.slice(index + 1, index + 1 + VALUES_OF[argument])
-    if (given.length < VALUES_OF[argument] || given.some(text => text.startsWith('--')))
-      throw new UsageError(`${argument} needs ${VALUES_OF[argument] === 2 ? 'two values' : 'a value'}`)
-    const [value, second] = given
-    index += 1 + VALUES_OF[argument]
-    SET_OPTION[argument](options, value, second)
+    checked(argument, Object.hasOwn(VALUES_OF, argument), `unknown argument ${argument}`)
+    const given = rest.splice(0, VALUES_OF[argument])
+    checked(given, given.length === VALUES_OF[argument] && !given.some(text => text.startsWith('--')), `${argument} needs ${VALUES_OF[argument] === 2 ? 'two values' : 'a value'}`)
+    const key = KEY_OF[argument] ?? argument.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
+    const value = READ_VALUE[argument]?.(...given) ?? given[0]
+    options[key] = REPEATED.has(key) ? [...options[key], value] : value
   }
+  const { positionals, route, profile, profileFrom, evidence, digest, testData } = options
   const [least, most] = POSITIONALS_OF[command]
-  if (options.positionals.length < least || options.positionals.length > most)
-    throw new UsageError(`${command} takes ${least === most ? least : `${least} to ${most}`} argument${most === 1 ? '' : 's'}, got ${options.positionals.length}`)
-  if (options.extension === undefined && !WITHOUT_EXTENSION.has(command))
-    throw new UsageError(`${command} needs --extension <dir>`)
-  if (command === 'storage' && options.positionals.length === 1 && !STORAGE_AREAS.includes(options.positionals[0]))
-    throw new UsageError(`storage area must be one of ${STORAGE_AREAS.join(', ')}`)
-  if (command !== 'page' && PAGE_ONLY.some(name => options[name] !== undefined))
-    throw new UsageError('--prefix, --shot, --viewport, --color-scheme and --press belong to page')
-  if (command === 'hands' && options.route.length > 0)
-    throw new UsageError('--route does not reach hands, the browser of hands is opened by @playwright/cli')
-  if (options.profile !== undefined && options.profileFrom !== undefined)
-    throw new UsageError('--profile and --profile-from exclude each other')
-  if (command === 'hands' && options.profile === undefined && options.profileFrom === undefined)
-    throw new UsageError('hands needs --profile <dir> or --profile-from <dir>, the session it opens lives in it')
-  if (command !== 'hands' && options.evidence !== undefined)
-    throw new UsageError('--evidence belongs to hands')
-  options.listenMs ??= defaultListenMs(options)
+  const hands = command === 'hands'
+  const refusals = [
+    [positionals.length < least || positionals.length > most, `${command} takes ${least === most ? least : `${least} to ${most}`} argument${most === 1 ? '' : 's'}, got ${positionals.length}`],
+    [options.extension === undefined && !WITHOUT_EXTENSION.has(command), `${command} needs --extension <dir>`],
+    [command === 'storage' && positionals.length === 1 && !STORAGE_AREAS.includes(positionals[0]), `storage area must be one of ${STORAGE_AREAS.join(', ')}`],
+    [command !== 'page' && PAGE_ONLY.some(name => options[name] !== undefined), '--prefix, --shot, --viewport, --color-scheme and --press belong to page'],
+    [hands && route.length > 0, '--route does not reach hands, the browser of hands is opened by @playwright/cli'],
+    [profile !== undefined && profileFrom !== undefined, '--profile and --profile-from exclude each other'],
+    [hands && profile === undefined && profileFrom === undefined, 'hands needs --profile <dir> or --profile-from <dir>, the session it opens lives in it'],
+    [!hands && evidence !== undefined, '--evidence belongs to hands'],
+    [evidence === undefined && digest.length + testData.length > 0, '--digest and --test-data belong to hands with --evidence <dir>'],
+    [testData.length > 0 && handsCommandAndSession(positionals).command !== 'open', '--test-data belongs to hands … -- open, the journal hides the values as it is written'],
+  ]
+  refusals.forEach(([refused, message]) => checked(options, !refused, message))
+  options.listenMs ??= command !== 'page' ? DEFAULT_LISTEN_MS : route.length > 0 ? ROUTED_PAGE_SETTLE_MS : 0
   return options
 }
 
@@ -189,18 +167,15 @@ export function grantOptional(manifest) {
   return { manifest: lab, granted }
 }
 
-function letters(hex) {
-  return [...hex.slice(0, 32)].map(digit => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('')
-}
-
 export function extensionId(manifest, directory) {
   const source = manifest.key === undefined ? Buffer.from(directory) : Buffer.from(manifest.key, 'base64')
-  return letters(createHash('sha256').update(source).digest('hex'))
+  const hex = createHash('sha256').update(source).digest('hex').slice(0, 32)
+  return [...hex].map(digit => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('')
 }
 
 function readManifest(directory) {
   try {
-    return JSON.parse(readFileSync(path.join(directory, 'manifest.json'), 'utf8'))
+    return readJson(path.join(directory, 'manifest.json'))
   }
   catch (error) {
     throw new Unobserved(`${directory} has no readable manifest.json: ${firstLine(error)}`)
@@ -212,7 +187,7 @@ function prepareExtension(source, directory) {
   rmSync(directory, { recursive: true, force: true })
   cpSync(source, directory, { recursive: true })
   const lab = grantOptional(manifest)
-  writeFileSync(path.join(directory, 'manifest.json'), `${JSON.stringify(lab.manifest, null, 2)}\n`)
+  writeJson(path.join(directory, 'manifest.json'), lab.manifest)
   return { directory, manifest: lab.manifest, granted: lab.granted, id: extensionId(lab.manifest, directory) }
 }
 
@@ -224,33 +199,16 @@ function runTool(binary, args, options) {
   return spawnSync(process.execPath, [binary, ...args], { ...options, env: npxEnvironment() })
 }
 
-function holdsVersion(modules, name, version) {
-  try {
-    return JSON.parse(readFileSync(path.join(modules, name, 'package.json'), 'utf8')).version === version
-  }
-  catch {
-    return false
-  }
-}
-
 function binaryInsideCache(modules, name) {
-  try {
-    const binary = realpathSync(path.join(modules, '.bin', name))
-    return binary.startsWith(`${realpathSync(NPX_CACHE)}${path.sep}`) ? binary : undefined
-  }
-  catch {
-    return undefined
-  }
-}
-
-function cachedInstalls() {
-  const installs = path.join(NPX_CACHE, '_npx')
-  return existsSync(installs) ? readdirSync(installs).sort().map(install => path.join(installs, install, 'node_modules')) : []
+  const binary = attempt(() => realpathSync(path.join(modules, '.bin', name)))
+  return binary?.startsWith(`${realpathSync(NPX_CACHE)}${path.sep}`) ? binary : undefined
 }
 
 function cachedBinary(spec, name) {
   const at = spec.lastIndexOf('@')
-  const pinned = cachedInstalls().filter(modules => holdsVersion(modules, spec.slice(0, at), spec.slice(at + 1)))
+  const installs = path.join(NPX_CACHE, '_npx')
+  const cached = existsSync(installs) ? readdirSync(installs).sort().map(install => path.join(installs, install, 'node_modules')) : []
+  const pinned = cached.filter(modules => attempt(() => readJson(path.join(modules, spec.slice(0, at), 'package.json')).version) === spec.slice(at + 1))
   const binary = pinned.map(modules => binaryInsideCache(modules, name)).find(found => found !== undefined)
   if (binary === undefined)
     throw new Unobserved(`${spec} is not in the lab cache ${NPX_CACHE}, and the lab takes it from nowhere else, neither the repository nor PATH. Fill the cache from outside the repository: npm_config_cache=${NPX_CACHE} npx --yes --package ${spec} -c 'command -v ${name}'`)
@@ -263,10 +221,6 @@ async function loadChromium() {
   return library.chromium
 }
 
-function installChromium() {
-  runTool(cachedBinary(PLAYWRIGHT_CORE, 'playwright-core'), ['install', 'chromium'], { stdio: ['ignore', 2, 2] })
-}
-
 function extensionLoading(directory) {
   return directory === undefined ? [] : [`--disable-extensions-except=${directory}`, `--load-extension=${directory}`]
 }
@@ -275,19 +229,64 @@ function throughProxy(proxy) {
   return proxy === undefined ? {} : { proxy: { server: proxy } }
 }
 
-export function handsConfig(extensionDirectory, profile, headed, proxy) {
-  return {
-    browser: {
-      browserName: 'chromium',
-      userDataDir: profile,
-      launchOptions: {
-        channel: 'chromium',
-        headless: !headed,
-        args: extensionLoading(extensionDirectory),
-        ...throughProxy(proxy),
-      },
-    },
+export function handsConfig(extensionDirectory, profile, headed, proxy, pageScript) {
+  const launchOptions = { channel: 'chromium', headless: !headed, args: extensionLoading(extensionDirectory), ...throughProxy(proxy) }
+  return { browser: { browserName: 'chromium', userDataDir: profile, launchOptions, ...(pageScript === undefined ? {} : { initPage: [pageScript] }) } }
+}
+
+function journalPage({ append, attempt, testData, bodyLimit, born }) {
+  let last = 0
+  const ids = new WeakMap()
+  const masked = value => testData.some(text => text !== '' && String(value).includes(text)) ? String(value) : `<${String(value).length} chars>`
+  const maskedPairs = pairs => pairs.map(([name, value]) => `${name}=${masked(value)}`).join('&')
+  const maskedJson = value => value === null || typeof value !== 'object' ? masked(value) : Array.isArray(value) ? value.map(maskedJson) : Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, maskedJson(inner)]))
+  const hostOf = url => /^https?:/.test(url) ? new URL(url).host : undefined
+  const maskedPart = part => [...new URLSearchParams(`?${part}`)].map(([name, value]) => part.includes('=') ? `${name}=${masked(value)}` : masked(name)).join('')
+  const urlOf = ({ origin, pathname, search }) => `${origin}${pathname}${search === '' ? '' : `?${search.slice(1).split('&').map(maskedPart).join('&')}`}`
+  const readable = (request, text) => {
+    const json = attempt(() => JSON.parse(text))
+    if (json !== undefined)
+      return JSON.stringify(maskedJson(json))
+    const parts = text.startsWith('--') ? [...text.matchAll(/\bname="([^"]*)"[^\n]*\n(?:[^\n]+\n)*?\r?\n([\s\S]*?)\r?\n--/g)] : []
+    if (parts.length > 0)
+      return maskedPairs(parts.map(([, name, value]) => [name, value]))
+    const form = text.split('&').every(pair => pair.includes('=')) && attempt(() => request.postDataJSON()) !== undefined
+    return form ? maskedPairs([...new URLSearchParams(text)]) : `<${text.length} chars>`
   }
+  const bodyOf = request => request.postData() === null ? null : readable(request, request.postData()).slice(0, bodyLimit)
+  const opensPage = request => attempt(() => request.isNavigationRequest() && request.frame().parentFrame() === null) ?? true
+  return async ({ page }) => {
+    const note = (request, outcome) => {
+      if (!ids.has(request)) {
+        const host = hostOf(request.url())
+        const kept = host !== undefined && (opensPage(request) || host === hostOf(page.url()))
+        ids.set(request, kept ? `${born}-${last += 1}` : undefined)
+        if (kept)
+          append({ id: ids.get(request), at: new Date().toISOString(), method: request.method(), url: urlOf(new URL(request.url())), status: null, failed: null, body: bodyOf(request) })
+      }
+      if (ids.get(request) !== undefined && outcome !== undefined)
+        append({ id: ids.get(request), ...outcome })
+    }
+    page.on('request', request => note(request))
+    page.on('response', response => note(response.request(), { status: response.status() }))
+    page.on('requestfailed', request => note(request, { failed: request.failure()?.errorText ?? 'failed' }))
+    page.on('dialog', dialog => append({ at: new Date().toISOString(), dialog: dialog.type(), message: dialog.message() }))
+    for (const request of (await page.requests()).filter(earlier => !ids.has(earlier)))
+      note(request, attempt(() => ({ status: request.existingResponse()?.status() ?? null, failed: request.failure()?.errorText ?? null })))
+  }
+}
+
+export function pageScriptText(journal, testData) {
+  const options = `attempt: ${attempt}, testData: ${JSON.stringify(testData)}, bodyLimit: ${JOURNAL_BODY_LIMIT}, born: Date.now()`
+  return `const { appendFileSync } = require('node:fs')\nconst append = entry => appendFileSync(${JSON.stringify(journal)}, JSON.stringify(entry) + '\\n')\nmodule.exports = { default: (${journalPage})({ append, ${options} }) }\n`
+}
+
+export function readJournal(file) {
+  const entries = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(line => line !== '').map(line => JSON.parse(line)) : []
+  const requests = new Map()
+  for (const { id, ...seen } of entries.filter(entry => entry.id !== undefined))
+    requests.set(id, { ...requests.get(id), ...seen })
+  return { requests: [...requests.values()], dialogs: entries.filter(entry => entry.dialog !== undefined) }
 }
 
 function lastLines(text) {
@@ -303,58 +302,31 @@ export function handsRefusal(ran, env = process.env) {
 }
 
 function handsCommandAndSession(positionals) {
-  let command
-  let session = 'default'
-  for (let index = 0; index < positionals.length; index += 1) {
-    const argument = positionals[index]
-    if (argument === '-s') {
-      session = positionals[index + 1] ?? session
-      index += 1
-    }
-    else if (argument.startsWith('-s=')) {
-      session = argument.slice(3)
-    }
-    else if (command === undefined && !argument.startsWith('-')) {
-      command = argument
-    }
-  }
-  return { command, session }
+  const afterFlag = index => positionals[index - 1] === '-s'
+  const sessions = positionals.filter((argument, index) => afterFlag(index) || argument.startsWith('-s=')).map(argument => argument.replace(/^-s=/, ''))
+  return { command: positionals.find((argument, index) => !afterFlag(index) && !argument.startsWith('-')), session: sessions.at(-1) ?? 'default' }
 }
 
 export function handsArguments(config, positionals) {
   return handsCommandAndSession(positionals).command === 'open' ? ['--config', config, ...positionals] : positionals
 }
 
-function handsCopyRoot() {
-  return realpathSync(os.tmpdir())
-}
-
 function handsProfile(options) {
   const { session } = handsCommandAndSession(options.positionals)
   const key = createHash('sha256').update(`${path.resolve(options.evidence ?? '')}\n${session}`).digest('hex').slice(0, 16)
-  return path.join(handsCopyRoot(), `${HANDS_COPY_PREFIX}${key}`)
+  return path.join(realpathSync(os.tmpdir()), `${HANDS_COPY_PREFIX}${key}`)
 }
 
-function lastTouched(copy) {
-  const config = path.join(copy, 'hands.config.json')
-  return statSync(existsSync(config) ? config : copy, { throwIfNoEntry: false })?.mtimeMs
+function removeIfStale(copy) {
+  const config = path.join(copy, HANDS_CONFIG)
+  if (Date.now() - statSync(existsSync(config) ? config : copy).mtimeMs > STALE_HANDS_COPY_MS)
+    rmSync(copy, { recursive: true, force: true })
 }
 
-function removeIfStale(copy, now) {
-  try {
-    const touched = lastTouched(copy)
-    if (touched !== undefined && now - touched > STALE_HANDS_COPY_MS)
-      rmSync(copy, { recursive: true, force: true })
-  }
-  catch {}
-}
-
-function sweepStaleHandsCopies(root, current, now = Date.now()) {
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    const copy = path.join(root, entry.name)
-    if (entry.isDirectory() && entry.name.startsWith(HANDS_COPY_PREFIX) && copy !== current)
-      removeIfStale(copy, now)
-  }
+function sweepStaleHandsCopies(current) {
+  const root = path.dirname(current)
+  const copies = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && entry.name.startsWith(HANDS_COPY_PREFIX)).map(entry => path.join(root, entry.name))
+  copies.filter(copy => copy !== current).forEach(copy => attempt(() => removeIfStale(copy)))
 }
 
 function consoleLogs(evidence) {
@@ -362,57 +334,104 @@ function consoleLogs(evidence) {
   return existsSync(directory) ? readdirSync(directory).filter(name => CONSOLE_LOG.test(name)).sort() : []
 }
 
-function rememberConsoleLogsBeforeOpen(evidence, profile) {
+function beginRecords(evidence, profile, testData) {
   const marker = path.join(profile, CONSOLE_LOGS_BEFORE_OPEN)
-  if (!existsSync(marker))
-    writeFileSync(marker, `${JSON.stringify(consoleLogs(evidence))}\n`)
+  const journal = path.join(profile, JOURNAL)
+  writeFileSync(path.join(profile, PAGE_SCRIPT), pageScriptText(journal, testData))
+  if (existsSync(marker))
+    return
+  rmSync(journal, { force: true })
+  writeJson(marker, consoleLogs(evidence))
 }
 
-function consoleLogsBeforeOpen(profile) {
-  const marker = path.join(profile, CONSOLE_LOGS_BEFORE_OPEN)
-  return existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined
+function sessionRecords(evidence, profile, before) {
+  const lines = consoleLogs(evidence).filter(name => !before.includes(name)).flatMap(name => readFileSync(path.join(evidence, '.playwright-cli', name), 'utf8').split('\n').filter(line => line.trim() !== ''))
+  return { console: lines, ...readJournal(path.join(profile, JOURNAL)) }
 }
 
-function writeConsole(evidence, session, before) {
-  const directory = path.join(evidence, '.playwright-cli')
-  const logs = consoleLogs(evidence).filter(name => !before.includes(name))
-  const lines = logs.flatMap(name => readFileSync(path.join(directory, name), 'utf8').split('\n').filter(line => line.trim() !== ''))
-  writeFileSync(path.join(evidence, 'console.json'), `${JSON.stringify({ session, console: lines }, null, 2)}\n`)
+function readJson(file) {
+  return JSON.parse(readFileSync(file, 'utf8'))
+}
+
+function writeJson(file, value) {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
+}
+
+function readSelectors(selectors, limit) {
+  return selectors.map((selector) => {
+    try {
+      const [first, ...others] = document.querySelectorAll(selector)
+      if (first === undefined)
+        return { selector, count: 0, value: null }
+      const value = first.matches('[type=checkbox], [type=radio]') ? first.checked : first.matches('input, select, textarea') ? first.value : first.textContent.trim()
+      return { selector, count: 1 + others.length, value: first.type === 'password' ? `<${value.length} chars>` : typeof value === 'string' ? value.slice(0, limit) : value }
+    }
+    catch (error) {
+      return { selector, unread: error.message }
+    }
+  })
+}
+
+function selectorsOnPage(binary, evidence, session, selectors) {
+  const expression = `() => (${readSelectors})(${JSON.stringify(selectors)}, ${SELECTOR_VALUE_LIMIT})`
+  const ran = runTool(binary, [...(session === 'default' ? [] : ['-s', session]), '--raw', 'eval', expression], { cwd: evidence, encoding: 'utf8' })
+  return attempt(() => JSON.parse(ran.stdout)) ?? selectors.map(selector => ({ selector, unread: handsRefusal(ran) }))
+}
+
+function counted(lines) {
+  return [...Map.groupBy(lines, line => line)].map(([line, same]) => ({ line, count: same.length }))
+}
+
+function digestOf(records, selectors) {
+  const requests = records.requests.map(({ method, url, status, failed, body }) => `${method} ${url} ${failed ?? status ?? 'unanswered'}${body === null ? '' : ` ${body}`}`)
+  return { selectors, console: counted(records.console.map(line => line.replace(CONSOLE_LINE_TIME, ''))), dialogs: records.dialogs, requests: counted(requests) }
 }
 
 function runHands({ extension, options, profile }) {
   const binary = cachedBinary(PLAYWRIGHT_CLI, 'playwright-cli')
-  const config = path.join(profile, 'hands.config.json')
-  writeFileSync(config, `${JSON.stringify(handsConfig(extension?.directory, profile, options.headed, options.proxy), null, 2)}\n`)
-  runTool(binary, ['install-browser', 'chromium'], { stdio: ['ignore', 2, 2] })
+  const config = path.join(profile, HANDS_CONFIG)
   const evidence = options.evidence === undefined ? undefined : path.resolve(options.evidence)
+  writeJson(config, handsConfig(extension?.directory, profile, options.headed, options.proxy, evidence && path.join(profile, PAGE_SCRIPT)))
+  runTool(binary, ['install-browser', 'chromium'], { stdio: ['ignore', 2, 2] })
   const { command, session } = handsCommandAndSession(options.positionals)
-  if (evidence !== undefined) {
+  if (evidence !== undefined)
     mkdirSync(evidence, { recursive: true })
-    if (command === 'open')
-      rememberConsoleLogsBeforeOpen(evidence, profile)
-  }
+  if (evidence !== undefined && command === 'open')
+    beginRecords(evidence, profile, options.testData)
   const closing = evidence !== undefined && command === 'close'
+  const digesting = options.digest.length > 0
+  const before = attempt(() => readJson(path.join(profile, CONSOLE_LOGS_BEFORE_OPEN)))
+  if (digesting && !closing && before === undefined)
+    throw new Unobserved(`--digest needs a session opened with --evidence, and ${profile} holds no record of such an open; nothing was run`)
   if (closing)
-    rmSync(path.join(evidence, 'console.json'), { force: true })
+    ['console.json', 'network.json'].forEach(name => rmSync(path.join(evidence, name), { force: true }))
   const ran = runTool(binary, handsArguments(config, options.positionals), { cwd: evidence, encoding: 'utf8' })
   if (ran.error !== undefined || ran.status !== 0)
     throw new Unobserved(handsRefusal(ran))
+  if (closing && before === undefined)
+    throw new ClosedWithoutConsole(`hands closed session ${session}, but ${profile} holds no record of the console logs in ${evidence} at its open (an open without --evidence or from an older lab), so no console.json is written: this session's logs cannot be told from an earlier run's`)
+  const seen = { id: extension?.id, args: options.positionals }
+  const output = ran.stdout.trim()
+  if (!closing && !digesting)
+    return { ...seen, output }
+  const selectors = closing ? options.digest.map(selector => ({ selector, unread: 'the session is closed' })) : selectorsOnPage(binary, evidence, session, options.digest)
+  const records = sessionRecords(evidence, profile, before)
   if (closing) {
-    const before = consoleLogsBeforeOpen(profile)
-    if (before === undefined)
-      throw new ClosedWithoutConsole(`hands closed session ${session}, but ${profile} holds no record of the console logs in ${evidence} at its open (an open without --evidence or from an older lab), so no console.json is written: this session's logs cannot be told from an earlier run's`)
-    writeConsole(evidence, session, before)
+    writeJson(path.join(evidence, 'console.json'), { session, console: records.console })
+    writeJson(path.join(evidence, 'network.json'), { session, requests: records.requests })
     rmSync(path.join(profile, CONSOLE_LOGS_BEFORE_OPEN), { force: true })
+    rmSync(path.join(profile, JOURNAL), { force: true })
   }
-  return { id: extension?.id, args: options.positionals, output: ran.stdout.trim() }
+  if (!digesting)
+    return { ...seen, output }
+  const raw = path.join(evidence, `hands-${new Date().toISOString().replace(/[:.]/g, '-')}-${command}.txt`)
+  writeFileSync(raw, `${output}\n`)
+  return { ...seen, raw, ...digestOf(records, selectors) }
 }
 
-function sayOnStderr(line) {
-  process.stderr.write(`${line}\n`)
-}
+const installChromium = () => runTool(cachedBinary(PLAYWRIGHT_CORE, 'playwright-core'), ['install', 'chromium'], { stdio: ['ignore', 2, 2] })
 
-export function ensureChromium(chromium, { exists = existsSync, install = installChromium, say = sayOnStderr } = {}) {
+export function ensureChromium(chromium, { exists = existsSync, install = installChromium, say = line => process.stderr.write(`${line}\n`) } = {}) {
   if (exists(chromium.executablePath()))
     return
   say(`Chrome for Testing is missing for ${PLAYWRIGHT_CORE}; installing it with: npx ${PLAYWRIGHT_CORE} install chromium`)
@@ -723,7 +742,7 @@ export async function run(options) {
   const sessionCopy = options.command === 'hands' && options.profileFrom !== undefined
   const keptProfile = sessionCopy ? handsProfile(options) : options.profile
   if (sessionCopy)
-    sweepStaleHandsCopies(handsCopyRoot(), keptProfile)
+    sweepStaleHandsCopies(keptProfile)
   const kept = keptProfile !== undefined
   if (kept)
     mkdirSync(keptProfile, { recursive: true })
@@ -733,7 +752,7 @@ export async function run(options) {
   let closed = false
   let context
   try {
-    if (options.profileFrom !== undefined && !(sessionCopy && existsSync(path.join(profile, 'hands.config.json'))))
+    if (options.profileFrom !== undefined && !(sessionCopy && existsSync(path.join(profile, HANDS_CONFIG))))
       copyProfile(path.resolve(options.profileFrom), profile)
     const extension = options.extension === undefined ? undefined : prepareExtension(path.resolve(options.extension), path.join(kept ? profile : workspace, 'extension'))
     context = options.command === 'hands' ? undefined : await launch(options, profile, extension)

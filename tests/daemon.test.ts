@@ -505,8 +505,10 @@ interface HandsLab {
   root: string
   base: string
   calls: () => HandsCall[]
-  hands: (...argv: string[]) => { status: number | null, stderr: string }
+  hands: (...argv: string[]) => { status: number | null, stdout: string, stderr: string }
 }
+
+const SELECTORS_READ = [{ selector: '#total', count: 1, value: '17' }]
 
 function handsLab({ failClose = false } = {}): HandsLab {
   const root = realpathSync(scratch('construct-hands-root-'))
@@ -520,6 +522,10 @@ function handsLab({ failClose = false } = {}): HandsLab {
     'const fs = require(\'node:fs\')',
     'const args = process.argv.slice(2)',
     `fs.appendFileSync(${JSON.stringify(record)}, \`\${JSON.stringify({ cwd: process.cwd(), args })}\\n\`)`,
+    'if (args.includes(\'--raw\')) {',
+    `  console.log(${JSON.stringify(JSON.stringify(SELECTORS_READ))})`,
+    '  process.exit(0)',
+    '}',
     'if (args[0] !== \'install-browser\') {',
     '  fs.mkdirSync(\'.playwright-cli\', { recursive: true })',
     '  fs.appendFileSync(\'.playwright-cli/console-1.log\', \'[LOG] \' + args.filter(arg => arg !== \'--config\' && !arg.endsWith(\'hands.config.json\')).join(\' \') + \'\\n\')',
@@ -539,7 +545,7 @@ function handsLab({ failClose = false } = {}): HandsLab {
       : [],
     hands: (...argv) => {
       const ran = spawnSync(process.execPath, [LAB_SCRIPT, 'hands', '--extension', path.join(root, 'extension'), ...argv], { cwd: root, encoding: 'utf8', env })
-      return { status: ran.status, stderr: ran.stderr }
+      return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr }
     },
   }
 }
@@ -615,6 +621,71 @@ describe('the hands core of the browser lab', () => {
       session: 'a',
       console: ['[LOG] -s a open http://x', '[LOG] -s a click e1', '[LOG] -s a close'],
     })
+  })
+
+  it('hands with a digest prints the summary and leaves the raw output in the evidence directory', () => {
+    const lab = handsLab()
+    const hands = (...argv: string[]): ReturnType<HandsLab['hands']> => lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', ...argv)
+    hands('--', '-s', 'a', 'open', 'http://x')
+    const [profile] = lab.calls().map(userDataDirectory) as [string]
+    const config = JSON.parse(readFileSync(path.join(profile, 'hands.config.json'), 'utf8')) as { browser: { initPage: string[] } }
+    expect(config.browser.initPage.map(script => existsSync(script))).toEqual([true])
+    const sent = { at: '2026-12-28T00:00:00.000Z', method: 'POST', url: 'http://x/order', status: null, failed: null, body: 'item=<4 chars>' }
+    const dialog = { at: '2026-12-28T00:00:01.000Z', dialog: 'alert', message: 'Saved' }
+    write(profile, 'hands.journal.jsonl', [{ id: '1', ...sent }, { id: '1', status: 302 }, dialog].map(entry => `${JSON.stringify(entry)}\n`).join(''))
+    write(lab.root, 'evidence/a/.playwright-cli/console-2.log', '[     12ms] [LOG] tick\n[    900ms] [LOG] tick\n')
+
+    const digested = hands('--digest', '#total', '--', '-s', 'a', 'click', 'e1')
+
+    expect(digested.status, digested.stderr).toBe(0)
+    const { raw, ...digest } = JSON.parse(digested.stdout) as { raw: string, [key: string]: unknown }
+    expect(digest).toMatchObject({
+      selectors: SELECTORS_READ,
+      console: [{ line: '[LOG] -s a open http://x', count: 1 }, { line: '[LOG] -s a click e1', count: 1 }, { line: '[LOG] tick', count: 2 }],
+      dialogs: [dialog],
+      requests: [{ line: 'POST http://x/order 302 item=<4 chars>', count: 1 }],
+    })
+    expect(digest).not.toHaveProperty('output')
+    expect(path.dirname(raw)).toBe(path.join(lab.root, 'evidence/a'))
+    expect(readFileSync(raw, 'utf8')).toBe('ok\n')
+    const read = lab.calls().at(-1)?.args ?? []
+    expect(read.slice(0, 4)).toEqual(['-s', 'a', '--raw', 'eval'])
+    expect(read[4]).toContain('["#total"]')
+
+    const closed = hands('--', '-s', 'a', 'close')
+
+    expect(closed.status, closed.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(path.join(lab.root, 'evidence/a/network.json'), 'utf8'))).toEqual({ session: 'a', requests: [{ ...sent, status: 302 }] })
+  })
+
+  it('a digest with no record of an open runs nothing', () => {
+    const lab = handsLab()
+
+    const refused = lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', '--digest', '#total', '--', '-s', 'a', 'snapshot')
+
+    expect(refused.status).toBe(127)
+    expect(refused.stderr).toContain('nothing was run')
+    expect(lab.calls()).toEqual([])
+  })
+
+  it('a failed close writes no network.json and keeps none of an earlier session', () => {
+    const lab = handsLab({ failClose: true })
+    write(lab.root, 'evidence/a/network.json', '{"session":"a","requests":[{"url":"http://earlier/"}]}\n')
+    lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', '--', '-s', 'a', 'open', 'http://x')
+
+    expect(lab.hands('--profile-from', lab.base, '--evidence', 'evidence/a', '--', '-s', 'a', 'close').status).toBe(127)
+    expect(existsSync(path.join(lab.root, 'evidence/a/network.json'))).toBe(false)
+  })
+
+  it('hands without --evidence names no page script', () => {
+    const lab = handsLab()
+    const profile = path.join(lab.root, 'profile')
+
+    const opened = lab.hands('--profile', profile, '--', 'open', 'http://x')
+
+    expect(opened.status, opened.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(path.join(profile, 'hands.config.json'), 'utf8')).browser).not.toHaveProperty('initPage')
+    expect(existsSync(path.join(profile, 'hands.page.cjs'))).toBe(false)
   })
 
   it('a profile copy left by a session that never closed is swept', () => {
