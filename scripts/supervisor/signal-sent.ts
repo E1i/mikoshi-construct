@@ -41,7 +41,7 @@ export function childrenSignalledWith(workers: Pick<WorkerRepository, 'childrenN
   return workers.childrenNotEnded().filter(child => child.pgid === group || child.pid === group)
 }
 
-export function signalLog(workers: Pick<WorkerRepository, 'childrenNotEnded'>, beats: Pick<BeatRecorder, 'append'>, why: string, clock: () => Date = () => new Date()): SignalSent {
+export function signalLog(workers: Pick<WorkerRepository, 'childrenNotEnded'>, beats: Pick<BeatRecorder, 'append'>, why: string, clock: () => Date): SignalSent {
   return (pid, name) => {
     try {
       for (const child of childrenSignalledWith(workers, pid))

@@ -30,7 +30,7 @@ describe('the worker registry takes the review launch from its root', () => {
     expect(busLaunches(review)).toContain(review)
     expect(review.instanceFile).toBe(REVIEW_INSTANCE_FILE)
     expect(review.preflight?.()).toEqual(['a problem'])
-    expect(wantedLaunches(NOWHERE, review).map(launch => launch.script)).not.toContain(review.script)
+    expect(wantedLaunches(NOWHERE, review, [], new Date()).map(launch => launch.script)).not.toContain(review.script)
     const composition = readFileSync(path.join(ROOT, COMPOSITION), 'utf8')
     expect(composition).toContain(`export const REVIEW_INSTANCE_FILE = '${REVIEW_INSTANCE_FILE}'`)
     expect(composition).toMatch(ROOT_REVIEW_LAUNCH)

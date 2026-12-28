@@ -76,7 +76,7 @@ export class RestartWorker {
     const { clock, roles, tasks } = this.parts
     const ts = clock().toISOString()
     if (!this.startRecorded) {
-      tasks.recordStart(ts, workerIdentity(this.actor, this.parts.self ?? ownStart(), process.env, () => ownIdentity(new OsProcessTable())))
+      tasks.recordStart(ts, workerIdentity(this.actor, this.parts.self ?? ownStart(Date.now), process.env, () => ownIdentity(new OsProcessTable())))
       this.startRecorded = true
     }
     tasks.expireLeases(ts)
@@ -142,6 +142,6 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  stampLogOutput(process.env)
+  stampLogOutput(process.env, () => new Date())
   process.exitCode = await main()
 }

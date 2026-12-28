@@ -266,7 +266,7 @@ async function main(): Promise<number> {
   const argv = process.argv.slice(2)
   const busPath = REVIEW_BUS.defaultPath()
   const client = clientAdapterOfTheBus()
-  stampLogOutput(process.env)
+  stampLogOutput(process.env, () => new Date())
   const trees = new ReviewTrees(cwd, reviewsDir(BUS_DIR, reviewMode(argv)), sparingLiveLeases(busPath))
   return runReview(argv, {
     busPath,

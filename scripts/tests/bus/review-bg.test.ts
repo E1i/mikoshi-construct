@@ -44,13 +44,14 @@ const TICK_BUS = {
   deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
 }
 const REVIEW_BG_BUS = reviewBgBusOf(TICK_BUS.supervisor, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, REPORTED_PROJECTIONS, REVIEW_READS).problems)
+const CLOCKED = { now: Date.now }
 
 function busShadowProblems(busPath: string): string[] {
   return busShadowProblemsOn(REVIEW_BG_BUS.openSupervisor, busPath)
 }
 
 function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table: new OsProcessTable() })
+  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes, { table: new OsProcessTable(), ...CLOCKED })
 }
 
 function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string): void {
@@ -170,7 +171,7 @@ function stubPid(w: World, pid: string | undefined, timeoutMs?: number): Promise
 describe('pnpm bus:review:bg', () => {
   it('bus:review:bg returns at once with the pid and the log path', async () => {
     const w = world()
-    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes, CLOCKED)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(isAlive(Number(result.stdout[0]))).toBe(true)
@@ -186,12 +187,12 @@ describe('pnpm bus:review:bg', () => {
 
   it('a second start while the review worker is alive is refused and names its pid', async () => {
     const w = world()
-    const first = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    const first = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes, CLOCKED)
     expect(first.exitCode).toBe(0)
     const pid = first.stdout[0]!
     started.push(Number(pid))
     await stubPid(w, pid)
-    const second = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    const second = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes, CLOCKED)
     expect(w.processes().map(candidate => candidate.pid)).toEqual([Number(pid)])
     expect(second.exitCode).toBe(1)
     expect(second.stdout).toEqual([])
@@ -199,14 +200,14 @@ describe('pnpm bus:review:bg', () => {
     expect(readFileSync(path.join(w.busDir, REVIEW_INSTANCE_FILE), 'utf8').trim()).toBe(pid)
 
     const byHand: ProcessList = () => [{ pid: 4343, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-root.ts --on' }]
-    const third = startDetached(reviewLaunch(clean), w.busDir, w.env, byHand)
+    const third = startDetached(reviewLaunch(clean), w.busDir, w.env, byHand, CLOCKED)
     expect(third.exitCode).toBe(1)
     expect(third.stderr.join('\n')).toContain('pid 4343')
   })
 
   it('a forked child of the review worker is not read as a second worker', async () => {
     const w = world(WORKER_STUB, SLEEP_THAT_KEEPS_ITS_BIN_PATH)
-    const first = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    const first = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes, CLOCKED)
     expect(first.exitCode).toBe(0)
     const pid = first.stdout[0]!
     started.push(Number(pid))
@@ -283,7 +284,7 @@ describe('pnpm bus:review:bg', () => {
   it('an unclean shadow is refused before anything starts', async () => {
     const w = world()
     const problems = ['prs vs GitHub: #947 open on GitHub, missing here', 'replay byte-diff: differs']
-    const result = startDetached(reviewLaunch(() => problems), w.busDir, w.env, w.processes)
+    const result = startDetached(reviewLaunch(() => problems), w.busDir, w.env, w.processes, CLOCKED)
     expect(w.processes()).toEqual([])
     expect(result.exitCode).toBe(1)
     expect(result.stdout).toEqual([])
@@ -298,7 +299,7 @@ describe('pnpm bus:review:bg', () => {
     mkdirSync(w.busDir, { recursive: true })
     writeFileSync(path.join(w.busDir, REVIEW_START_LOCK), `${deadPid()}\n`)
     writeFileSync(path.join(w.busDir, REVIEW_INSTANCE_FILE), `${deadPid()}\n`)
-    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes, CLOCKED)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stdout[0]).toBe(await stubPid(w, result.stdout[0]))
@@ -308,7 +309,7 @@ describe('pnpm bus:review:bg', () => {
 
   it('a stub that never writes its pid fails naming the pid file, whether the stub started, and its stderr', async () => {
     const w = world(SILENT_STUB)
-    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes, CLOCKED)
     expect(result.exitCode).toBe(0)
     const pid = result.stdout[0]!
     started.push(Number(pid))
@@ -328,13 +329,13 @@ describe('pnpm bus:review:bg', () => {
       { pid: 4445, args: 'node pnpm.cjs --silent bus:review --dry-run 717' },
     ]
     expect(runningInstance(dryRuns, REVIEW_WORKER_MARKERS)).toBeUndefined()
-    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, () => dryRuns)
+    const result = startDetached(reviewLaunch(clean), w.busDir, w.env, () => dryRuns, CLOCKED)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stdout[0]).toBe(await stubPid(w, result.stdout[0]))
 
     const worker = { pid: 4343, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-root.ts --on' }
-    const refused = startDetached(reviewLaunch(clean), w.busDir, w.env, () => [...dryRuns, worker])
+    const refused = startDetached(reviewLaunch(clean), w.busDir, w.env, () => [...dryRuns, worker], CLOCKED)
     expect(refused.exitCode).toBe(1)
     expect(refused.stderr.join('\n')).toContain('pid 4343')
   })
@@ -344,7 +345,7 @@ describe('pnpm bus:review:bg', () => {
     const busPath = path.join(w.busDir, 'bus.db')
     const launch = reviewLaunch(() => busShadowProblems(busPath))
 
-    const missing = startDetached(launch, w.busDir, w.env, w.processes)
+    const missing = startDetached(launch, w.busDir, w.env, w.processes, CLOCKED)
     expect(missing.exitCode).toBe(1)
     expect(missing.stdout).toEqual([])
     expect(missing.stderr[0]!.startsWith(REVIEW_PREFIX)).toBe(true)
@@ -368,7 +369,7 @@ describe('pnpm bus:review:bg', () => {
     const calls = gitHub.calls.length
 
     expect(busShadowProblems(busPath)).toEqual([])
-    const result = startDetached(reviewLaunch(() => busShadowProblems(busPath)), w.busDir, w.env, w.processes)
+    const result = startDetached(reviewLaunch(() => busShadowProblems(busPath)), w.busDir, w.env, w.processes, CLOCKED)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stdout[0]).toBe(await stubPid(w, result.stdout[0]))

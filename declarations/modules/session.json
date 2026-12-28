@@ -75,7 +75,6 @@
     "scripts/supervisor/gate-run-spool.ts",
     "scripts/supervisor/generation-handover.ts",
     "scripts/supervisor/liveness-judge.ts",
-    "scripts/supervisor/machine-table.ts",
     "scripts/supervisor/merge-on-github.ts",
     "scripts/supervisor/package-generation.ts",
     "scripts/supervisor/process-groups.ts",

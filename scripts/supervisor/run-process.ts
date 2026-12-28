@@ -8,7 +8,6 @@ import type { BgResult, ProcessList } from './bg.js'
 import type { LockedBus, StartedReducerLoop } from './reducer-loop.js'
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { WINDOW_REQUEST } from '../core/events.js'
@@ -157,7 +156,7 @@ function removeStaleLock(lock: string, staleHolder: number | null, self: number)
   }
 }
 
-export function holdRunLockOn(bus: Pick<RunBus, 'dirOf' | 'openBeats' | 'answersSignal' | 'ownerWait'>, busPath: string, processes: ProcessList, self: number = process.pid, nowMs: number = Date.now()): BgResult {
+export function holdRunLockOn(bus: Pick<RunBus, 'dirOf' | 'openBeats' | 'answersSignal' | 'ownerWait'>, busPath: string, processes: ProcessList, self: number, nowMs: number): BgResult {
   const busDir = bus.dirOf(busPath)
   const lock = path.join(busDir, RUN_LOCK)
   mkdirSync(busDir, { recursive: true })
@@ -368,18 +367,18 @@ class KeptBoardThread {
   }
 }
 
-export function keepBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn, down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): StartedBoardTimer {
+export function keepBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, busPath: string, periodMs: number, spawn: BoardTimerSpawn | undefined, down: (down: BoardThreadDown) => void, now: () => number): StartedBoardTimer {
   const kept = new KeptBoardThread(bus.boardTimer, bus.boardThread, busPath, periodMs, spawn, down, now)
   const first = kept.start()
   return { file: first.file, dataFile: first.dataFile, stop: async () => kept.stop() }
 }
 
-export function boardThreadDownRecorderOn(records: Pick<BusRunRepository, 'recordBoardThreadDown'>): (down: BoardThreadDown) => void {
-  return down => records.recordBoardThreadDown(new Date().toISOString(), down)
+export function boardThreadDownRecorderOn(records: Pick<BusRunRepository, 'recordBoardThreadDown'>, now: () => number): (down: BoardThreadDown) => void {
+  return down => records.recordBoardThreadDown(new Date(now()).toISOString(), down)
 }
 
-export function startBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, records: Pick<BusRunRepository, 'recordBoardThreadDown'>, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn): StartedBoardTimer {
-  return keepBoardThreadOn(bus, busPath, periodMs, spawn, boardThreadDownRecorderOn(records))
+export function startBoardThreadOn(bus: Pick<RunBus, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, records: Pick<BusRunRepository, 'recordBoardThreadDown'>, busPath: string, periodMs: number, spawn: BoardTimerSpawn | undefined, now: () => number): StartedBoardTimer {
+  return keepBoardThreadOn(bus, busPath, periodMs, spawn, boardThreadDownRecorderOn(records, now), now)
 }
 
 export function tickWhileReducingOn(bus: Parameters<typeof tickOrLockedOn>[0], busTick: Parameters<typeof tickOrLockedOn>[1], reducer: Pick<StartedReducerLoop, 'failure'>): string[] {

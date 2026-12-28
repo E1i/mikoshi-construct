@@ -75,7 +75,7 @@ export class BusTick extends BusTickOn {
 }
 
 export const BOARD_THREAD = RUN_BUS.boardThread
-export const holdRunLock = (busPath: string, processes: ProcessList, self?: number, nowMs?: number): BgResult => holdRunLockOn(RUN_BUS, busPath, processes, self, nowMs)
+export const holdRunLock = (busPath: string, processes: ProcessList, self: number = process.pid, nowMs: number = Date.now()): BgResult => holdRunLockOn(RUN_BUS, busPath, processes, self, nowMs)
 export const tickLines = (tick: Tick): string[] => tickLinesOn(RUN_BUS, tick)
 export const tickOrLocked = (busTick: BusTickOn): string[] => tickOrLockedOn(RUN_BUS, busTick)
 export const openReducerBus = (busPath: string): BusConnection => SUPERVISOR_BUS.openBus(busPath)
@@ -83,9 +83,9 @@ export const reducerLoopOf = (pass: ReducerPass, periodMs: number): ReturnType<t
 export const startBus = (db: BusConnection, clock: () => Date): string[] => startBusOn(busRunRepository(db), clock)
 export const cardStandings = (db: BusConnection): CardStanding[] => cardStandingsOf(db, BUS_RUN_PORT)
 export const boardThreadDownUnrecordedLine = (error: unknown): string => boardThreadDownUnrecordedLineOf(RUN_BUS.boardThread, error)
-export const keepBoardThread = (busPath: string, periodMs?: number, spawn?: Parameters<typeof keepBoardThreadOn>[3], down?: (down: BoardThreadDown) => void, now?: () => number): ReturnType<typeof keepBoardThreadOn> => keepBoardThreadOn(RUN_BUS, busPath, periodMs, spawn, down, now)
-export const boardThreadDownRecorder = (db: BusConnection): ((down: BoardThreadDown) => void) => boardThreadDownRecorderOn(busRunRepository(db))
-export const startBoardThread = (db: BusConnection, busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof startBoardThreadOn>[4]): ReturnType<typeof startBoardThreadOn> => startBoardThreadOn(RUN_BUS, busRunRepository(db), busPath, periodMs, spawn)
+export const keepBoardThread = (busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof keepBoardThreadOn>[3], down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): ReturnType<typeof keepBoardThreadOn> => keepBoardThreadOn(RUN_BUS, busPath, periodMs, spawn, down, now)
+export const boardThreadDownRecorder = (db: BusConnection): ((down: BoardThreadDown) => void) => boardThreadDownRecorderOn(busRunRepository(db), Date.now)
+export const startBoardThread = (db: BusConnection, busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof startBoardThreadOn>[4]): ReturnType<typeof startBoardThreadOn> => startBoardThreadOn(RUN_BUS, busRunRepository(db), busPath, periodMs, spawn, Date.now)
 export const tickWhileReducing = (busTick: Parameters<typeof tickWhileReducingOn>[1], reducer: Parameters<typeof tickWhileReducingOn>[2]): string[] => tickWhileReducingOn(RUN_BUS, busTick, reducer)
 
 export function composeReducerPass(db: BusConnection, busPath: string, clock: () => Date, home: string, repo: string, env: NodeJS.ProcessEnv, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass {

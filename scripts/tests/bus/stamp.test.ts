@@ -61,9 +61,9 @@ describe('the bus log stamper', () => {
     const write = process.stdout.write
     const writeErr = process.stderr.write
     try {
-      stampLogOutput(notAsked)
+      stampLogOutput(notAsked, () => new Date(AT))
       expect(process.stdout.write).toBe(write)
-      stampLogOutput(asked)
+      stampLogOutput(asked, () => new Date(AT))
       expect(asked[STAMP_ENV]).toBeUndefined()
       expect(process.stdout.write).not.toBe(write)
     }
@@ -80,6 +80,6 @@ describe('the bus log stamper', () => {
   it.each(DETACHED_SCRIPTS)('the entry behind %s imports stampLogOutput and calls it', (script) => {
     const source = entryOf(script)
     expect(source).toMatch(/^import \{ stampLogOutput \} from '(?:\.\/|\.\.\/\.\.\/supervisor\/)stamp\.js'$/m)
-    expect(source).toMatch(/^\s+stampLogOutput\((?:process\.env)?\)$/m)
+    expect(source).toMatch(/^\s+stampLogOutput\(process\.env, \(\) => new Date\(\)\)$/m)
   })
 })

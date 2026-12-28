@@ -83,7 +83,7 @@ function launchGate(made: MergeBench): HostGate {
   return new HostGate(LAUNCH_BUS.launches(made.db), new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
 }
 
-const beat = (made: MergeBench, busy: number, thermal: ThermalLevel = 'nominal'): boolean => recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(busy, thermal)))
+const beat = (made: MergeBench, busy: number, thermal: ThermalLevel = 'nominal'): boolean => recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(busy, thermal), Date.now))
 
 describe('the host vitals of the supervisor heartbeat', () => {
   it('every supervisor heartbeat records the host vitals', () => {
@@ -133,29 +133,29 @@ describe('the host vitals of the supervisor heartbeat', () => {
 
   it('the host degraded alarm names the vital that crossed its line', () => {
     const made = bench()
-    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(8)))
+    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(8), Date.now))
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
 
-    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(32)))
-    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(40)))
+    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(32), Date.now))
+    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(40), Date.now))
 
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([{ reason: HOST_DEGRADED, cause: 'load-per-core', detail: expect.stringContaining('load per core 2.00 (line 1.5)') as unknown }])
   })
 
   it('every supervisor heartbeat records the thermal pressure level', () => {
     const made = bench()
-    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(8, 'moderate')))
+    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(8, 'moderate'), Date.now))
     expect(beatOf(made.db, SUPERVISOR_BEAT)).toMatchObject({ vitals: { thermal: 'moderate' } })
 
     made.clock.advance(60_000)
-    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(8, 'heavy')))
+    recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(8, 'heavy'), Date.now))
     expect(beatOf(made.db, SUPERVISOR_BEAT)).toMatchObject({ vitals: { thermal: 'heavy' } })
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([{ reason: HOST_DEGRADED, cause: 'thermal', detail: expect.stringContaining('thermal pressure heavy') as unknown }])
   })
 
   it('the liveness judge beats with the vitals its root hands it, and a judge handed none samples no host', async () => {
     const sampled = bench()
-    await new LivenessJudge(LEASE_HOLDER_BUS, sampled.db, () => sampled.clock.now().getTime(), () => () => false, async () => [], undefined, () => sampleVitals(probe(8, 'heavy'))).step()
+    await new LivenessJudge(LEASE_HOLDER_BUS, sampled.db, () => sampled.clock.now().getTime(), () => () => false, async () => [], undefined, () => sampleVitals(probe(8, 'heavy'), Date.now)).step()
     expect(beatOf(sampled.db, SUPERVISOR_PROCESS)).toMatchObject({ vitals: { thermal: 'heavy' } })
 
     const unsampled = bench()

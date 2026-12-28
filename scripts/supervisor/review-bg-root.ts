@@ -12,5 +12,5 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const busPath = pinBus(process.env, os.homedir(), process.cwd())
   const preflight = (): string[] => busShadowProblems(busPath)
   const table = new OsProcessTable()
-  printBg(startReviewWorker(reviewLaunch(preflight), busDirOf(busPath), process.env, psList(table), table))
+  printBg(startReviewWorker(reviewLaunch(preflight), busDirOf(busPath), process.env, psList(table), table, Date.now))
 }
