@@ -908,5 +908,15 @@
     "target": "scripts/construct/daemon.workflow",
     "sha256": "dd6d5624a8213ec344e95147b429b869eefda11685518f4c01e6efa390f3bacf",
     "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon-run.mjs",
+    "sha256": "18f84e97f42aa48736163da184009f92ab374d3bd3f7cee1577c572c7b006749",
+    "date": "2026-12-28"
+  },
+  {
+    "target": "scripts/construct/daemon.workflow",
+    "sha256": "0158023025a4a041a1be84e3b02143f1f975c701067f090b9c9f4f7864079112",
+    "date": "2026-12-28"
   }
 ]

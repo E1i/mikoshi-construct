@@ -1,0 +1,24 @@
+{
+  "answer-duties": {},
+  "bus-read": {},
+  "card": {},
+  "ci-reading": {},
+  "generated-files": {},
+  "ghost": {},
+  "git": {},
+  "handoff-status": {},
+  "lane": {},
+  "layers": {},
+  "live-session": {},
+  "owner-commands": {
+    "scripts/construct/daemon-run.mjs": 1
+  },
+  "owner-decisions": {},
+  "pid-liveness": {},
+  "process-table": {},
+  "shard": {},
+  "stop": {},
+  "task": {},
+  "wait": {},
+  "window-requests": {}
+}

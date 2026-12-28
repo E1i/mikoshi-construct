@@ -6,12 +6,13 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { claudeProjectsDirUnder, projectKey } from '../../client-record.js'
 import { stepsOf } from './steps.js'
-import { add, emptyUsage, tokensWithoutCacheReads } from './usage.js'
+import { add, emptyUsage, PRICE_RELATIVE_TO_INPUT, tokensWithoutCacheReads } from './usage.js'
 
 interface SessionLine {
   requestId?: string
   timestamp?: string
   message?: {
+    id?: string
     role?: string
     model?: string
     usage?: {
@@ -41,20 +42,110 @@ interface AgentMeta {
   workflowPhase?: string
 }
 
+export const INPUT_DOLLARS_PER_MILLION_TOKENS: Readonly<Record<string, number>> = {}
+
+const TOKENS_PER_PRICE = 1_000_000
+const MODEL_DATE = /-\d{8}$/
+const UNNAMED_MODEL = 'unnamed'
+const MILLISECONDS_PER_SECOND = 1000
+
+interface ModelTokens {
+  input: number
+  cacheWrite: number
+  cacheRead: number
+  output: number
+}
+
+export interface ModelCost extends ModelTokens {
+  model: string
+  dollars: number | null
+}
+
+export interface AgentCost {
+  seconds: number | null
+  tokens: number
+  models: ModelCost[]
+  dollars: number | null
+  unpriced: string[]
+}
+
+function sessionLines(file: string): SessionLine[] {
+  return readFileSync(file, 'utf8').split('\n').filter(line => line.startsWith('{')).flatMap((line) => {
+    try {
+      return [JSON.parse(line) as SessionLine]
+    }
+    catch {
+      return []
+    }
+  })
+}
+
+function dollarsOf(model: string, tokens: ModelTokens): number | null {
+  const price = INPUT_DOLLARS_PER_MILLION_TOKENS[model] ?? INPUT_DOLLARS_PER_MILLION_TOKENS[model.replace(MODEL_DATE, '')]
+  if (price === undefined)
+    return null
+  const inputTokens = tokens.input + tokens.cacheWrite * PRICE_RELATIVE_TO_INPUT.cacheWrite + tokens.cacheRead * PRICE_RELATIVE_TO_INPUT.cacheRead + tokens.output * PRICE_RELATIVE_TO_INPUT.output
+  return inputTokens * price / TOKENS_PER_PRICE
+}
+
+function sumOfKnown(values: (number | null)[]): number | null {
+  return values.reduce<number | null>((sum, value) => sum === null || value === null ? null : sum + value, 0)
+}
+
+function secondsOf(lines: SessionLine[]): number | null {
+  const stamps = lines.flatMap(line => typeof line.timestamp === 'string' ? [Date.parse(line.timestamp)] : []).filter(Number.isFinite).sort((a, b) => a - b)
+  const first = stamps.at(0)
+  const last = stamps.at(-1)
+  return first === undefined || last === undefined ? null : (last - first) / MILLISECONDS_PER_SECOND
+}
+
+function answerKey({ requestId, message }: SessionLine): string | null {
+  if (message?.id != null)
+    return `message:${message.id}`
+  return requestId == null ? null : `request:${requestId}`
+}
+
+function answerTokens(lines: SessionLine[]): { model: string, tokens: ModelTokens }[] {
+  const counted = new Set<string>()
+  return lines.flatMap((line) => {
+    const { message } = line
+    if (message?.role !== 'assistant' || message.usage == null)
+      return []
+    const key = answerKey(line)
+    if (key != null && counted.has(key))
+      return []
+    if (key != null)
+      counted.add(key)
+    const { usage } = message
+    const tokens = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 }
+    return Object.values(tokens).some(count => count > 0) ? [{ model: message.model ?? UNNAMED_MODEL, tokens }] : []
+  })
+}
+
+export function labelledAgentCost(index: Map<string, string[]>, label: string): AgentCost | null {
+  const transcripts = (index.get(label) ?? []).map(sessionLines)
+  if (transcripts.length === 0)
+    return null
+  const perModel = new Map<string, ModelTokens>()
+  for (const { model, tokens } of transcripts.flatMap(answerTokens)) {
+    const sum = perModel.get(model) ?? { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 }
+    perModel.set(model, { input: sum.input + tokens.input, cacheWrite: sum.cacheWrite + tokens.cacheWrite, cacheRead: sum.cacheRead + tokens.cacheRead, output: sum.output + tokens.output })
+  }
+  const models = [...perModel].map(([model, tokens]) => ({ model, ...tokens, dollars: dollarsOf(model, tokens) }))
+  return {
+    seconds: sumOfKnown(transcripts.map(secondsOf)),
+    tokens: models.reduce((sum, { input, cacheWrite, output }) => sum + input + cacheWrite + output, 0),
+    models,
+    dollars: sumOfKnown(models.map(({ dollars }) => dollars)),
+    unpriced: models.filter(({ dollars }) => dollars === null).map(({ model }) => model),
+  }
+}
+
 export function readAgentRecord(file: string): AgentRecord {
   const totals = emptyUsage()
   const counted = new Set<string>()
   const stamps: string[] = []
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (!line.startsWith('{'))
-      continue
-    let entry: SessionLine
-    try {
-      entry = JSON.parse(line) as SessionLine
-    }
-    catch {
-      continue
-    }
+  for (const entry of sessionLines(file)) {
     if (typeof entry.timestamp === 'string')
       stamps.push(entry.timestamp)
     const message = entry.message
