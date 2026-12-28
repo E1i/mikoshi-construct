@@ -1347,11 +1347,7 @@ npx mikoshi-construct attach --harness "npm test"
 
 A card session the factory starts reaches only the hosts its sandbox allows. When your repository needs
 another one, a private registry for example, list it in `construct.hosts.json` at the root of the
-repository, a tracked file you write yourself:
-
-```json
-{ "hosts": ["registry.example.com"] }
-```
+repository, a tracked file you write yourself, in the form `{ "hosts": ["example.com"] }`:
 
 - Each entry is a plain host name. One entry with a scheme, a port, a path or a wildcard, an address, an
   empty string or a value that is not a string leaves the whole file unread: no host is added, and the

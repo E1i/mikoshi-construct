@@ -43,7 +43,6 @@ import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
 import { ghApi } from '../ports/github.js'
-import { sessionHostsOnMain } from '../ports/session-hosts.js'
 import { cardSizeIn } from '../ports/session.js'
 import { cardSessionOf, expectedMinutes, roundSamples, shapeOf } from '../supervisor/expected-time.js'
 import { FRESH_MS } from '../window/board.js'
@@ -65,7 +64,7 @@ import { queueChip, queueTreeHtml } from './board-page/queue-tree.js'
 import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, openDependents, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, GAPS_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, MINUTE_MS, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, positive, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
-import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, outsideTouchesStopsReadBy, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
+import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, outsideTouchesStopsReadBy, overheadBusFacts, plannedStallLines, savingOff, sessionHostsWarnings, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
 
 export const HANDOFF_FILE = mikoHandoff(defaultHandoffDir())
@@ -604,6 +603,7 @@ function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: s
     limits,
     warnings: [
       ...contextWarnings(sessionContexts(facts.services, sources, liveness), limits, facts),
+      ...sessionHostsWarnings(process.cwd()),
       ...boardWarnings({
         ...limits,
         contexts: [],
@@ -613,7 +613,6 @@ function boardPageOf(board: BoardPageRepository, memory: BoardMemory, busPath: s
         stalls: [...stallLines(board, facts.pulse, now), ...planned(() => plannedStallLines(board, overhead, now))],
         savingOff: savingOff(process.env, main),
         stalePasses: stalePassCountOf(board),
-        sessionHosts: sessionHostsOnMain(process.cwd()),
       }),
     ],
     details: cardDetails(board, facts, kept),

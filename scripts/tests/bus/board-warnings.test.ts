@@ -2,6 +2,7 @@ import type { BusFacts } from '../../../src/commands/board/bus.js'
 import type { BoardPage } from '../../cli/board-page.js'
 import type { WarningReadings } from '../../cli/board-warnings.js'
 import type { GhResponse, GitHub } from '../../ports/github.js'
+import type { SessionHosts } from '../../ports/session-hosts.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,7 +11,7 @@ import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
-import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
+import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, sessionHostsWarnings, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { STALL_MS } from '../../window/watch.js'
@@ -98,12 +99,11 @@ describe('boardWarnings', () => {
   })
 
   it('the hosts card sessions take from main are one line, an unread file is its reason, and no file or an empty list is no line', () => {
-    const shown = (sessionHosts: WarningReadings['sessionHosts']): BoardPage['warnings'] => boardWarnings({ ...NOTHING_TO_WARN, sessionHosts })
+    const shown = (listed: SessionHosts): BoardPage['warnings'] => sessionHostsWarnings('the-repository', root => root === 'the-repository' ? listed : { kind: 'absent' })
     expect(shown({ kind: 'read', hosts: ['registry.example.com', 'api.example.com'] })).toEqual([{ level: 'amber', text: 'card sessions may also reach registry.example.com, api.example.com (construct.hosts.json on main)' }])
     expect(shown({ kind: 'unread', reason: 'it is not JSON' })).toEqual([{ level: 'red', text: 'it is not JSON' }])
     expect(shown({ kind: 'absent' })).toEqual([])
     expect(shown({ kind: 'read', hosts: [] })).toEqual([])
-    expect(shown(undefined)).toEqual([])
   })
 })
 
