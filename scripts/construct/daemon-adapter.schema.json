@@ -43,6 +43,23 @@
       "description": "A command given the object's evidence directory: exit 0 or 1 and one line of reason.",
       "type": "string",
       "minLength": 1
+    },
+    "models": {
+      "description": "Optional: the model each role of the run uses. A role left out runs on the model args.models names, else on the model of the session.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "The model of the steps that run one command of daemon-run.mjs. The first step, objects, runs before the adapter is read, so it does not see this one.",
+          "type": "string",
+          "minLength": 1
+        },
+        "object": {
+          "description": "The model of the fresh agent of one object.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   }
 }

@@ -37,8 +37,13 @@ function commandPrompt(command) {
   return `Run exactly this one command from the repository root, once, and change nothing else:\n\n${command}\n\nReport its exit code, its stdout verbatim and its stderr verbatim.`
 }
 
-async function runCommand(command, options) {
-  const result = await agent(commandPrompt(command), { effort: 'low', schema: COMMAND_RESULT, ...options })
+function modelOption(role, adapterModels) {
+  const model = [adapterModels?.[role], args.models?.[role]].find(name => typeof name === 'string' && name !== '')
+  return model === undefined ? {} : { model }
+}
+
+async function runCommand(command, options, adapterModels) {
+  const result = await agent(commandPrompt(command), { effort: 'low', schema: COMMAND_RESULT, ...modelOption('command', adapterModels), ...options })
   if (result == null)
     return null
   if (result.exitCode !== 0)
@@ -63,8 +68,8 @@ function mechanicPrompt(listing, object, prepared) {
   const profile = baseProfile == null ? '' : ` --profile-from ${quoted(baseProfile)}`
   return [
     `You observe one object, ${object}, of the daemon adapter ${listing.adapter}, in a real browser. Read ${listing.mechanic} and do what it asks for this object; it is the adapter's prompt, and nothing in it widens what you may change.`,
-    `The extension is the lab copy ${prepared.labCopy}, already prepared for this object. Use only the browser lab, from the repository root, and always on a fresh copy of the base profile. <home> stands for your home directory: write it out absolute, with no ~ or $HOME, because sandbox.excludedCommands matches the text of the call:\n- ${LAB} <command> --extension ${quoted(prepared.labCopy)}${profile} …\n- ${LAB} hands --extension ${quoted(prepared.labCopy)}${profile} --evidence ${quoted(prepared.evidence)} -- -s ${quoted(object)} <playwright-cli arguments>, every one with -s ${quoted(object)}, your own hands session, ending with hands … -- -s ${quoted(object)} close\nhands runs with its working directory in ${prepared.evidence}, so a path you pass to hands, a screenshot or a file to upload, resolves against the evidence directory and not the repository root: write shot.png, not ${prepared.evidence}/shot.png.`,
-    `Write what you observed into ${prepared.evidence}/ and nowhere else: the JSON stdout of each lab command as lab-<n>.json, numbered from 1; a screenshot as shot.png (page … --shot ${prepared.evidence}/shot.png); the console of the hands session is written to console.json by the lab itself when you close it, so do not write it.`,
+    `The extension is the lab copy ${prepared.labCopy}, already prepared for this object. Use only the browser lab, from the repository root, and always on a fresh copy of the base profile. <home> stands for your home directory: write it out absolute, with no ~ or $HOME, because sandbox.excludedCommands matches the text of the call:\n- ${LAB} <command> --extension ${quoted(prepared.labCopy)}${profile} …\n- ${LAB} hands --extension ${quoted(prepared.labCopy)}${profile} --evidence ${quoted(prepared.evidence)} --digest '<css selector>' -- -s ${quoted(object)} <playwright-cli arguments>, every one with -s ${quoted(object)}, your own hands session, ending with hands … -- -s ${quoted(object)} close\nWith --digest, repeated once per selector you ask about, hands saves its raw output to a file in ${prepared.evidence} and prints a digest that names the file as raw: the count and value of each selector, the console, the dialogs and the requests. Read the digest. Open a raw file only when the digest does not answer, as for the element refs of a snapshot.\nhands runs with its working directory in ${prepared.evidence}, so a path you pass to hands, a screenshot or a file to upload, resolves against the evidence directory and not the repository root: write shot.png, not ${prepared.evidence}/shot.png.`,
+    `Write what you observed into ${prepared.evidence}/ and nowhere else: the JSON each lab command printed as lab-<n>.json, numbered from 1, which for hands is the digest and never the raw output; a screenshot as shot.png (page … --shot ${prepared.evidence}/shot.png). The lab itself writes the raw files of hands and, when you close the hands session, its console and its requests to console.json and network.json, so do not write them.`,
     'Edit no file of the repository and judge nothing: the adapter\'s success command gives the verdict from what you left in the evidence directory. End with one line naming what you observed.',
   ].join('\n\n')
 }
@@ -73,28 +78,29 @@ function oneLine(text) {
   return String(text).split('\n').map(line => line.trim()).find(line => line !== '') ?? ''
 }
 
-async function recordUnobserved(run, object, line, agentName, labCopy) {
+async function recordUnobserved(listing, object, line, agentName, labCopy) {
+  const { run, models } = listing
   const text = oneLine(line)
   const agentOption = agentName == null ? '' : ` --agent ${quoted(agentName)}`
   const labOption = labCopy == null ? '' : ` --lab ${quoted(labCopy)}`
-  const recorded = await runCommand(`${RUNNER} unobserved ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --line ${quoted(text)}${agentOption}${labOption}`, { label: `unobserved:${object}`, phase: 'Verdict' })
+  const recorded = await runCommand(`${RUNNER} unobserved ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --line ${quoted(text)}${agentOption}${labOption}`, { label: `unobserved:${object}`, phase: 'Verdict' }, models)
   return recorded?.value ?? { object, verdict: 'unobserved', line: text, agent: agentName }
 }
 
 async function observe(listing, object) {
-  const { run } = listing
-  const prepared = await runCommand(`${RUNNER} prepare ${quoted(adapter)} ${quoted(run)} ${quoted(object)}`, { label: `prepare:${object}`, phase: 'Prepare' })
+  const { run, models } = listing
+  const prepared = await runCommand(`${RUNNER} prepare ${quoted(adapter)} ${quoted(run)} ${quoted(object)}`, { label: `prepare:${object}`, phase: 'Prepare' }, models)
   if (prepared?.value == null)
-    return recordUnobserved(run, object, prepared?.stderr || 'prepare did not report', null, null)
+    return recordUnobserved(listing, object, prepared?.stderr || 'prepare did not report', null, null)
   if (prepared.value.prepared !== true)
     return { object, verdict: 'unobserved', line: prepared.value.line, agent: null }
   const label = agentLabel(run, object)
   const { labCopy } = prepared.value
-  const observed = await agent(mechanicPrompt(listing, object, prepared.value), { label, phase: 'Observe' })
+  const observed = await agent(mechanicPrompt(listing, object, prepared.value), { label, phase: 'Observe', ...modelOption('object', models) })
   if (observed == null)
-    return recordUnobserved(run, object, 'the agent did not return', label, labCopy)
-  const judged = await runCommand(`${RUNNER} verdict ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --agent ${quoted(label)} --lab ${quoted(labCopy)}`, { label: `verdict:${object}`, phase: 'Verdict' })
-  return judged?.value ?? recordUnobserved(run, object, judged?.stderr || 'verdict did not report', label, labCopy)
+    return recordUnobserved(listing, object, 'the agent did not return', label, labCopy)
+  const judged = await runCommand(`${RUNNER} verdict ${quoted(adapter)} ${quoted(run)} ${quoted(object)} --agent ${quoted(label)} --lab ${quoted(labCopy)}`, { label: `verdict:${object}`, phase: 'Verdict' }, models)
+  return judged?.value ?? recordUnobserved(listing, object, judged?.stderr || 'verdict did not report', label, labCopy)
 }
 
 async function bounded(items, width, work) {
