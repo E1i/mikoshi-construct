@@ -138,7 +138,7 @@ export function switchDetection(busDir: string, worker: BusWorker, live: boolean
   return next
 }
 
-export function wantedLaunches(busDir: string, review: DetachedLaunch, decisions: readonly ScopedDecision[] = [], now: Date = new Date()): DetachedLaunch[] {
+export function wantedLaunches(busDir: string, review: DetachedLaunch, decisions: readonly ScopedDecision[], now: Date): DetachedLaunch[] {
   returnToWindowAtTermEnd(busDir, now)
   const launches = workerLaunches(review)
   const live = [...liveWorkers(busDir), ...(liveDecisionOf(decisions, 'launch') === null ? [] : ['launch' as const])]

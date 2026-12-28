@@ -12,14 +12,14 @@ import { factoryGraph } from '../../../tsup.config.js'
 import { builtEntry } from '../../core/built-entry.js'
 import { agentLabel, BUS_DB_VARIABLE, defaultBusPath, LAUNCH_AGENTS } from '../../core/bus-path.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
-import { MACHINE_DIR_VARIABLE, machineProcessesWriter } from '../../core/machine-sessions.js'
+import { MACHINE_DIR_VARIABLE, machineProcesses, machineProcessesWriter } from '../../core/machine-sessions.js'
 import { START_BIN } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
 import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../ports/bus-process-flags.js'
-import { storedRowsOf } from '../../ports/process-table.js'
+import { OsProcessTable, StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
 import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
 import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install-process.js'
-import { liveThenStoredMachineTable } from '../../supervisor/machine-table.js'
+import { liveThenStored } from '../../supervisor/recorded-worker.js'
 import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, boardServerProgram, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
@@ -91,8 +91,8 @@ describe('the factory starts only through Miko', () => {
 
     const busDir = path.join(mkdtempSync(path.join(tmpdir(), 'miko-start-')), 'bus')
     roots.push(path.dirname(busDir))
-    expect(restartRefusal(busDir)?.exitCode).toBe(0)
-    expect(restartRefusal(busDir)?.stdout.join('\n')).toContain('miko start')
+    expect(restartRefusal(busDir, () => bootTime(Date.now))?.exitCode).toBe(0)
+    expect(restartRefusal(busDir, () => bootTime(Date.now))?.stdout.join('\n')).toContain('miko start')
 
     const started: boolean[] = []
     const result = await startThroughMiko(busDir, new Date('2026-11-20T00:00:00.000Z'), async () => {
@@ -185,7 +185,7 @@ describe('the start mark is bound to the boot of the machine', () => {
   })
 
   it('the boot time is read before now, or is unknown where the system refuses it', () => {
-    const booted = bootTime()
+    const booted = bootTime(Date.now)
     if (booted !== null)
       expect(booted.getTime()).toBeLessThanOrEqual(Date.now())
     expect(markOfThisBoot(`${new Date(BOOTED.getTime() - BOOT_READ_SLACK_MS / 2).toISOString()}\n`, BOOTED)).toBe(true)
@@ -262,7 +262,7 @@ function factory(): { busDir: string, busDb: string, machine: string } {
 }
 
 function fakeStart(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  return startDetached(launch, busDir, env, processes, { argv: [FAKE_WORKER, launch.script] })
+  return startDetached(launch, busDir, env, processes, { now: Date.now, argv: [FAKE_WORKER, launch.script] })
 }
 
 function busRows(busDb: string): ProcessRow[] {
@@ -270,7 +270,7 @@ function busRows(busDb: string): ProcessRow[] {
 }
 
 async function startFromSnapshot(busDir: string): Promise<BgResult> {
-  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, liveThenStoredMachineTable(), process.env)
+  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, liveThenStored(new OsProcessTable(), new StoredProcessTable(machineProcesses())), process.env)
 }
 
 describe('miko start reads the process table through the snapshot, not through ps', () => {

@@ -38,17 +38,18 @@ export interface QueueCapacity {
   completed_pass?: string
 }
 
-export function ownStart(): { pid: number, started: string } {
-  return { pid: process.pid, started: new Date(Date.now() - process.uptime() * 1000).toISOString() }
+export function ownStart(now: () => number): { pid: number, started: string } {
+  return { pid: process.pid, started: new Date(now() - process.uptime() * 1000).toISOString() }
 }
 
 export const SUPERVISOR_BEAT = 'supervisor'
 
 export type VitalsReading = () => HostVitals
 
-const MACHINE_VITALS = new VitalsSampler(MACHINE_PROBE, Date.now, machineVitalsWriter())
-
-export const HOST_VITALS: VitalsReading = () => MACHINE_VITALS.sample()
+export function machineVitals(now: () => number): VitalsReading {
+  const sampler = new VitalsSampler(MACHINE_PROBE, now, machineVitalsWriter())
+  return () => sampler.sample()
+}
 
 const VITALS_ALARM = 'vitals'
 

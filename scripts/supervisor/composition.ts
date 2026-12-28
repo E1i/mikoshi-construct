@@ -212,7 +212,7 @@ export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.Proc
   try {
     const { instance } = instanceOf(env)
     const worker = `worker:${kind}:${instance === UNHANDED ? randomUUID() : instance}`
-    return recordWorkerIdentity(db, new Date().toISOString(), workerIdentity(worker, ownStart(), env, own))
+    return recordWorkerIdentity(db, new Date().toISOString(), workerIdentity(worker, ownStart(Date.now), env, own))
   }
   catch {
     return false
@@ -347,7 +347,7 @@ export function nodeSupply(): ComposedNodeSupply {
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
     recordProcessHeartbeat: (db: BusConnection, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
-    ownStart,
+    ownStart: () => ownStart(Date.now),
     ...storedMachineIdentities(),
     refuses: refusesForeignCard,
     pullRequests,

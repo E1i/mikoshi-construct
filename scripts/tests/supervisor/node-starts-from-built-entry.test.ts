@@ -102,7 +102,7 @@ describe('a bus node starts from the built entry of its checkout', () => {
     const root = scratchCheckout()
     const busDir = path.join(root, 'bus')
     const { run, runs } = countedBuild()
-    const inCheckout: Starter = (launch, dir, env, processes) => startDetached(launch, dir, env, processes, { checkout: root })
+    const inCheckout: Starter = (launch, dir, env, processes) => startDetached(launch, dir, env, processes, { now: Date.now, checkout: root })
     const start = builtStart(inCheckout, checkoutBuildOf(root, null, run))
     const probe = path.join(root, 'probe.json')
 
@@ -237,6 +237,6 @@ describe('a bus node starts from the built entry of its checkout', () => {
     const pid = process.pid + 100_000
     writeFileSync(file, `${pid}\n`)
     const listed = { pid, args: `node ${path.join(root, CHECKOUT_BUILD_DIR, FACTORY_WORKERS.review.replace(/\.ts$/, '.js'))} --on` }
-    expect(recordedWorker(LEASE_HOLDER_BUS, { file, node: nodeProcess('review'), markers: REVIEW_WORKER_MARKERS, bus: busPath }, () => [listed], () => true, nowMs)).toEqual(listed)
+    expect(recordedWorker(LEASE_HOLDER_BUS, { file, node: nodeProcess('review'), markers: REVIEW_WORKER_MARKERS, bus: busPath }, () => [listed], nowMs, () => true)).toEqual(listed)
   })
 })

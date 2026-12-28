@@ -222,10 +222,10 @@ function startedAtOf(file: string): number | null {
   }
 }
 
-export async function restartSilentSupervisorOnBus(open: OpenSessionBeats, busPath: string, busDir: string, processes: ProcessList): Promise<string[]> {
+export async function restartSilentSupervisorOnBus(open: OpenSessionBeats, busPath: string, busDir: string, processes: ProcessList, now: () => number): Promise<string[]> {
   const beats = open(busPath)
   try {
-    return await restartSilentSupervisor(beats, { now: () => Date.now(), startedAt: () => startedAtOf(path.join(busDir, SUPERVISOR_INSTANCE_FILE)), processes, stop: running => stopInstance(running, processes) })
+    return await restartSilentSupervisor(beats, { now, startedAt: () => startedAtOf(path.join(busDir, SUPERVISOR_INSTANCE_FILE)), processes, stop: running => stopInstance(running, processes) })
   }
   catch (error) {
     return [`${PREFIX}judging the supervisor heartbeat failed: ${error instanceof Error ? error.message : String(error)}; judged again on the next start`]

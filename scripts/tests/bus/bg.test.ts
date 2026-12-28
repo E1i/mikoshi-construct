@@ -14,7 +14,7 @@ import { busDirOf, machineBusPath } from '../../core/bus-path.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
 import { InMemoryProcessTable, OsProcessTable } from '../../ports/process-table.js'
-import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
+import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, detachedStart, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
 import { NODES_RECORD } from '../../supervisor/bus-heal.js'
 import { REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { factoryBusOf } from '../../supervisor/launchd/install-process.js'
@@ -46,7 +46,9 @@ afterEach(() => {
 const SYSTEM_BIN_DIRS = ['/bin', '/usr/bin']
 const NO_PREFLIGHT = (): string[] => []
 const NO_REVIEW_PREFLIGHT = reviewLaunch(NO_PREFLIGHT)
-const startsReviewWorker: Starter = (launch, busDir, env, processes) => startReviewWorker(launch, busDir, env, processes, new OsProcessTable())
+const startsReviewWorker: Starter = (launch, busDir, env, processes) => startReviewWorker(launch, busDir, env, processes, new OsProcessTable(), Date.now)
+const CLOCKED = { now: Date.now }
+const startsDetached = detachedStart(CLOCKED)
 const UNREAD_INSTANCE_FILE = 'bus-run.pid'
 const SUPERVISOR_ENTRY = path.resolve(import.meta.dirname, '..', '..', '..', entryOf(SUPERVISOR_LAUNCH)!)
 
@@ -176,6 +178,7 @@ function handOver(w: World, running: RunningProcess[]): Hand {
           freed.push(stopped.map(launchName))
           return []
         },
+        start: startsDetached,
       })
       started.push(...pidsOf(result))
       return result
@@ -311,7 +314,7 @@ describe('pnpm bus:bg', () => {
 
   it('bus:bg returns at once with the pid and the log path', async () => {
     const w = world()
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(alive(Number(result.stdout[0]))).toBe(true)
@@ -332,7 +335,7 @@ describe('pnpm bus:bg', () => {
     const log = path.join(w.busDir, SHADOW_LOG)
     mkdirSync(w.busDir, { recursive: true })
     writeFileSync(log, 'written before\n')
-    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, w.env, () => [])
+    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, w.env, () => [], CLOCKED)
     started.push(...pidsOf(result))
     expect(result.exitCode).toBe(0)
     await waitFor(() => readFileSync(log, 'utf8').endsWith('no newline'), () => `the last line in ${log} (read: ${JSON.stringify(readFileSync(log, 'utf8'))})`, ARRIVAL_GUARD_MS)
@@ -344,13 +347,13 @@ describe('pnpm bus:bg', () => {
 
   it('a second start while bus:run is alive leaves it alone and names its pid', async () => {
     const w = world()
-    const first = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes)
+    const first = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     expect(first.exitCode).toBe(0)
     const pid = first.stdout[0]!
     started.push(Number(pid))
     await settled(path.join(w.out, 'pid'))
     rmSync(path.join(w.out, 'pid'))
-    const second = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes)
+    const second = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     expect(second.exitCode).toBe(0)
     expect(second.stderr).toEqual([])
     expect(second.stdout).toEqual([`${PREFIX}bus:run is already running as pid ${pid}; left alone`])
@@ -360,7 +363,7 @@ describe('pnpm bus:bg', () => {
   it('a bus:run started by hand, with no instance file, is left alone and named', async () => {
     const w = world()
     const byHand: ProcessList = () => [{ pid: 4242, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/supervisor/run.ts' }]
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, byHand)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, byHand, startsDetached)
     expect(result.exitCode).toBe(0)
     expect(result.stdout.join('\n')).toContain('pid 4242')
     expect(existsSync(path.join(w.busDir, START_LOCK))).toBe(false)
@@ -373,7 +376,7 @@ describe('pnpm bus:bg', () => {
     mkdirSync(w.busDir, { recursive: true })
     const lock = path.join(w.busDir, START_LOCK)
     writeFileSync(lock, `${other}\n`)
-    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, w.env, w.processes)
+    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, w.env, w.processes, CLOCKED)
     expect(result.exitCode).toBe(1)
     expect(result.startingAs).toBe(other)
     expect(result.stdout).toEqual([])
@@ -388,7 +391,7 @@ describe('pnpm bus:bg', () => {
     mkdirSync(w.busDir, { recursive: true })
     writeFileSync(path.join(w.busDir, START_LOCK), `${other}\n`)
     const recycled: ProcessList = () => [{ pid: process.pid, args: 'node review-bg.ts' }, { pid: other, args: 'sleep 30' }]
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, recycled)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, recycled, startsDetached)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stderr).toEqual([])
@@ -399,7 +402,7 @@ describe('pnpm bus:bg', () => {
     const w = world()
     mkdirSync(w.busDir, { recursive: true })
     symlinkSync(path.join(w.busDir, 'gone'), path.join(w.busDir, START_LOCK))
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stderr).toEqual([])
@@ -412,7 +415,7 @@ describe('pnpm bus:bg', () => {
     const lock = path.join(w.busDir, START_LOCK)
     writeFileSync(lock, `${other}\n`)
     const sameStart: ProcessList = () => [{ pid: process.pid, args: 'node review-bg.ts' }, { pid: other, args: 'node review-bg.ts' }]
-    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, w.env, sameStart)
+    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, w.env, sameStart, CLOCKED)
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toEqual([`${PREFIX}another start (pid ${other}) is starting bus:run (${lock}); nothing started`])
     expect(existsSync(lock)).toBe(true)
@@ -427,7 +430,7 @@ describe('pnpm bus:bg', () => {
     writeFileSync(lock, `${other}\n`)
     const old = new Date(Date.now() - START_LOCK_LIMIT_MS - 1000)
     utimesSync(lock, old, old)
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stderr).toEqual([])
@@ -439,7 +442,7 @@ describe('pnpm bus:bg', () => {
     const dead = String(deadPid())
     writeFileSync(path.join(w.busDir, START_LOCK), `${dead}\n`)
     writeFileSync(path.join(w.busDir, UNREAD_INSTANCE_FILE), `${dead}\n`)
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     expect(result.exitCode).toBe(0)
     started.push(Number(result.stdout[0]))
     expect(result.stdout[0]).toBe(await settled(path.join(w.out, 'pid')))
@@ -459,7 +462,7 @@ describe('pnpm bus:bg', () => {
     switchWorker(w.busDir, 'merge', true)
     const mergeByHand: RunningProcess = { pid: 4242, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/merge/merge-root.ts --on' }
     const processes: ProcessList = () => [...w.processes(), mergeByHand]
-    const first = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT), w.env, processes)
+    const first = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT, [], new Date()), w.env, processes, startsDetached)
     started.push(...pidsOf(first))
     expect(first.exitCode).toBe(0)
     expect(pidsOf(first)).toHaveLength(2)
@@ -467,7 +470,7 @@ describe('pnpm bus:bg', () => {
     expect(existsSync(path.join(w.busDir, 'bus-merge.pid'))).toBe(false)
     expect(readFileSync(path.join(w.busDir, 'bus-review.pid'), 'utf8').trim()).toBe(String(pidsOf(first)[1]))
     expect((await argvLines(w, 2)).sort()).toEqual(['--silent bus:review --on', '--silent bus:run'])
-    const second = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT), w.env, processes)
+    const second = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT, [], new Date()), w.env, processes, startsDetached)
     expect(second.exitCode).toBe(0)
     expect(pidsOf(second)).toEqual([])
     expect(second.stdout).toHaveLength(3)
@@ -484,7 +487,7 @@ describe('pnpm bus:bg', () => {
     recordProcessHeartbeatOn(SESSION_BUS, db, new Date().toISOString(), 'bus:review')
     db.close()
     const table = new InMemoryProcessTable({ rows: [{ pid: process.ppid, ppid: 1, pgid: process.ppid, started: 'Sun Nov  8 10:00:00 2026', command: `node --import tsx ${REVIEW_WORKER_MARKERS[0]} ${BUS_FLAG} ${bus}` }] })
-    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(table), startsReviewWorker)
+    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT, [], new Date()).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(table), startsReviewWorker)
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toEqual([`${PREFIX}bus:review --on is already running as pid ${process.ppid}; left alone`])
     expect(w.processes()).toEqual([])
@@ -498,7 +501,7 @@ describe('pnpm bus:bg', () => {
     const db = openBus(bus)
     recordProcessHeartbeatOn(SESSION_BUS, db, new Date().toISOString(), 'bus:review')
     db.close()
-    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(new InMemoryProcessTable({ rows: [] })), startsReviewWorker)
+    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT, [], new Date()).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(new InMemoryProcessTable({ rows: [] })), startsReviewWorker)
     expect(result.exitCode).toBe(0)
     expect(pidsOf(result)).toHaveLength(1)
     expect(JSON.parse(readFileSync(path.join(w.busDir, NODES_RECORD), 'utf8'))).toEqual([{ script: 'bus:review', pid: Number(pidsOf(result)[0]), bus: path.resolve(bus) }])
@@ -513,7 +516,7 @@ describe('pnpm bus:bg', () => {
     expect(switchWorker(w.busDir, 'merge', false)).toEqual(['update'])
     switchWorker(w.busDir, 'update', false)
     expect(switchedOn(w.busDir)).toEqual([])
-    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT), w.env, w.processes)
+    const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT, [], new Date()), w.env, w.processes, startsDetached)
     started.push(...pidsOf(result))
     expect(result.exitCode).toBe(0)
     expect(pidsOf(result)).toHaveLength(1)
@@ -583,7 +586,7 @@ describe('pnpm bus:bg', () => {
   it('a supervisor of another bus does not hold this bus lock', async () => {
     const w = world()
     const probe = supervisorServing(path.join(tempRoot('bus-bg-probe-'), 'bus.db'))
-    const result = startDetached(SUPERVISOR_LAUNCH, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, () => [probe])
+    const result = startDetached(SUPERVISOR_LAUNCH, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, () => [probe], CLOCKED)
     started.push(...pidsOf(result))
     expect(result.stderr).toEqual([])
     expect(result.exitCode).toBe(0)
@@ -595,7 +598,7 @@ describe('pnpm bus:bg', () => {
   it('a second supervisor of the same bus is refused', () => {
     const w = world()
     for (const same of [supervisorServing(ownBus(w)), supervisorServing(path.join(w.busDir, '..', 'bus.db')), supervisorServing(undefined)]) {
-      const result = startDetached(SUPERVISOR_LAUNCH, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, () => [same])
+      const result = startDetached(SUPERVISOR_LAUNCH, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, () => [same], CLOCKED)
       expect(result.exitCode).toBe(1)
       expect(result.alreadyRunning).toEqual(same)
     }
@@ -608,7 +611,7 @@ describe('pnpm bus:bg', () => {
     expect(own).not.toBe(machine)
     const busDir = busDirOf(own)
     switchWorker(busDir, 'review', true)
-    const launches = wantedLaunches(busDir, NO_REVIEW_PREFLIGHT)
+    const launches = wantedLaunches(busDir, NO_REVIEW_PREFLIGHT, [], new Date())
     const factoryOfA = launches.map((launch, index) => ({ pid: 4242 + index, args: `node /x/node_modules/tsx/dist/cli.mjs ${launch.markers[0]}`, bus: machine }))
     const result = runBusBg(busDir, launches, w.env, () => [...w.processes(), ...factoryOfA], startsReviewWorker)
     started.push(...pidsOf(result))
@@ -625,7 +628,7 @@ describe('pnpm bus:bg', () => {
     const lockOfA = path.join(busDirOf(machine), START_LOCK)
     mkdirSync(path.dirname(lockOfA), { recursive: true })
     writeFileSync(lockOfA, `${detachedSleep()}\n`)
-    const result = runBusBg(busDirOf(own), [BUS_RUN_LAUNCH], w.env, w.processes)
+    const result = runBusBg(busDirOf(own), [BUS_RUN_LAUNCH], w.env, w.processes, startsDetached)
     started.push(...pidsOf(result))
     expect(result.stderr).toEqual([])
     expect(result.exitCode).toBe(0)
@@ -636,7 +639,7 @@ describe('pnpm bus:bg', () => {
   it('a running process whose bus could not be read is left alone but not counted, so a start that found only such exits 1', () => {
     const w = world()
     const unread: ProcessList = () => [{ pid: 4242, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/supervisor/run.ts' }]
-    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, unread)
+    const result = runBusBg(w.busDir, [BUS_RUN_LAUNCH], { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, unread, startsDetached)
     expect(result.exitCode).toBe(1)
     expect(result.stdout).toEqual([`${PREFIX}bus:run is running as pid 4242, whose bus could not be read as ${ownBus(w)}; left alone and not counted as running for it`])
     expect(result.stderr).toEqual([`${PREFIX}started nothing for ${ownBus(w)} and found nothing of it running; its factory is not up`])
@@ -746,7 +749,7 @@ function supervised(r: Repo, busDir: string, running: RunningProcess[], code: Bu
   let alive = [...running]
   const supervisor = new BusSupervisor({
     known: busLaunches(reviewLaunch(reviewPreflight)),
-    wanted: () => wantedLaunches(busDir, reviewLaunch(reviewPreflight)),
+    wanted: () => wantedLaunches(busDir, reviewLaunch(reviewPreflight), [], new Date()),
     start: (launch: DetachedLaunch) => {
       const answered = startedAs(launch)
       if (answered !== null)
@@ -791,7 +794,7 @@ describe('bus:bg --supervise', () => {
   it('a bus:run started before --bus, with no bus on its command line, holds a start over its own bus: no second bus:run is started', () => {
     const w = world()
     const beforeBusFlag: RunningProcess = { pid: 101, args: 'node pnpm.cjs --silent bus:run' }
-    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, () => [beforeBusFlag])
+    const result = startDetached(BUS_RUN_LAUNCH, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: ownBus(w) }, () => [beforeBusFlag], CLOCKED)
     expect(result.exitCode).toBe(1)
     expect(result.alreadyRunning).toEqual(beforeBusFlag)
     expect(pidsOf(result)).toEqual([])
@@ -806,7 +809,7 @@ describe('bus:bg --supervise', () => {
     const results: BgResult[] = []
     let stopped: number[] = []
     const s = supervised(r, w.busDir, [beforeBusFlag], gitCode(r.dir), NO_PREFLIGHT, (launch) => {
-      const result = startDetached(launch, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: bus }, () => stopped.includes(beforeBusFlag.pid) ? [] : [beforeBusFlag])
+      const result = startDetached(launch, w.busDir, { ...w.env, CONSTRUCT_BUS_DB: bus }, () => stopped.includes(beforeBusFlag.pid) ? [] : [beforeBusFlag], CLOCKED)
       results.push(result)
       started.push(...pidsOf(result))
       return result

@@ -59,7 +59,7 @@ function unhandedBus(): { busDir: string, db: DatabaseSync } {
 }
 
 function recordedStart(launch: DetachedLaunch, _busDir: string, env: NodeJS.ProcessEnv): BgResult {
-  const recorded = recordSpawned(SPAWN_RECORDS, env, launch.script, handedIdentity(env), STARTED_PID, startedTable)
+  const recorded = recordSpawned(SPAWN_RECORDS, env, launch.script, handedIdentity(env), STARTED_PID, startedTable, Date.now)
   return recorded ? { stdout: [String(STARTED_PID)], stderr: [], exitCode: 0 } : { stdout: [], stderr: [`${launch.script} not recorded`], exitCode: 1 }
 }
 

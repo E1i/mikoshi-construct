@@ -30,7 +30,7 @@ export function busShadowProblemsOn(open: OpenSupervisor, busPath: string): stri
 
 export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: RecordedStartOptions): BgResult {
   const held = launch.instanceFile === bus.instanceFile
-    ? recordedWorker(bus.openBeats, { file: path.join(busDir, bus.instanceFile), node: bus.reviewProcess, markers: bus.markers, bus: thisBus(env) }, processes)
+    ? recordedWorker(bus.openBeats, { file: path.join(busDir, bus.instanceFile), node: bus.reviewProcess, markers: bus.markers, bus: thisBus(env) }, processes, options.now())
     : undefined
   if (held !== undefined)
     return { stdout: [], stderr: [`${launch.prefix}${launch.script} is already running as pid ${held.pid} (${held.args}); nothing started`], exitCode: 1, alreadyRunning: held }

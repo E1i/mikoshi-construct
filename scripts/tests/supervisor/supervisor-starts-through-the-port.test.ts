@@ -90,7 +90,7 @@ describe('scripts/supervisor starts its programs through the port', () => {
     const busDir = scratch()
     const programs = new InMemoryPrograms()
     const env = { [BUS_DB_VARIABLE]: path.join(busDir, 'bus.db'), KEPT: 'yes' }
-    const result = startDetached(BUS_RUN_LAUNCH, busDir, env, () => [], { argv: ['nohup', 'node', 'run.js'], programs })
+    const result = startDetached(BUS_RUN_LAUNCH, busDir, env, () => [], { now: Date.now, argv: ['nohup', 'node', 'run.js'], programs })
     expect(programs.calls).toEqual([{
       form: 'start',
       program: 'nohup',
@@ -107,7 +107,7 @@ describe('scripts/supervisor starts its programs through the port', () => {
   it('a background process the port could not start is reported and not recorded', () => {
     const busDir = scratch()
     const record = vi.fn(() => true)
-    const result = startDetached(BUS_RUN_LAUNCH, busDir, {}, () => [], { argv: ['nohup', 'node'], programs: new InMemoryPrograms(() => MISSING), record })
+    const result = startDetached(BUS_RUN_LAUNCH, busDir, {}, () => [], { now: Date.now, argv: ['nohup', 'node'], programs: new InMemoryPrograms(() => MISSING), record })
     expect(result).toEqual({ stdout: [], stderr: [expect.stringContaining('nohup did not start')], exitCode: 1 })
     expect(record).not.toHaveBeenCalled()
   })

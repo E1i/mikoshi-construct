@@ -72,14 +72,14 @@ export function runOwnerSession(rounds: Pick<RoundReads, 'measuredFrom' | 'sessi
   return 0
 }
 
-export function ownerSessionMain({ file, open }: SessionViewBus, ask: OwnerSessionAsk, out: (line: string) => void): number {
+export function ownerSessionMain({ file, open }: SessionViewBus, ask: OwnerSessionAsk, out: (line: string) => void, clock: () => Date): number {
   if (!existsSync(file)) {
     out(`${PREFIX}no bus at ${file}`)
     return 1
   }
   const rounds = open(file)
   try {
-    return runOwnerSession(rounds, ask, clientTranscriptReader, new Date(), out)
+    return runOwnerSession(rounds, ask, clientTranscriptReader, clock(), out)
   }
   finally {
     rounds.close()
