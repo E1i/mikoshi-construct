@@ -1,7 +1,11 @@
-import type { CostReport } from './source.js'
+import type { AgentCost, CostReport } from './source.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { labelledAgentTokens, labelledTranscripts } from './source.js'
+import { labelledAgentCost, labelledAgentTokens, labelledTranscripts } from './source.js'
+
+export interface DaemonStepCost extends AgentCost {
+  step: string
+}
 
 export interface DaemonObjectCost {
   run: string
@@ -9,6 +13,7 @@ export interface DaemonObjectCost {
   verdict: string
   agent: string | null
   tokens: number | null
+  steps: DaemonStepCost[]
 }
 
 export type DaemonCostReport = CostReport & { daemon?: DaemonObjectCost[] }
@@ -32,6 +37,24 @@ function evidenceIn(file: string): { verdict: string, agent: string | null } | n
   }
 }
 
+function stepLabels(run: string, object: string, agent: string | null): { step: string, label: string }[] {
+  const labelled = (step: string): { step: string, label: string } => ({ step, label: `${step}:${run}:${object}` })
+  return [
+    labelled('prepare'),
+    ...(agent == null ? [] : [{ step: 'observe', label: agent }]),
+    labelled('verdict'),
+    labelled('unobserved'),
+    labelled('triage'),
+  ]
+}
+
+function stepsOfObject(index: Map<string, string[]>, run: string, object: string, agent: string | null): DaemonStepCost[] {
+  return stepLabels(run, object, agent).flatMap(({ step, label }) => {
+    const cost = labelledAgentCost(index, label)
+    return cost == null ? [] : [{ step, ...cost }]
+  })
+}
+
 export function readDaemonObjects(cwd: string, projectsDir: string): DaemonObjectCost[] {
   const home = path.join(cwd, DAEMON_HOME)
   const index = labelledTranscripts(cwd, projectsDir)
@@ -39,6 +62,6 @@ export function readDaemonObjects(cwd: string, projectsDir: string): DaemonObjec
     const evidence = evidenceIn(path.join(home, run, object, DAEMON_EVIDENCE_FILE))
     if (evidence == null)
       return []
-    return [{ run, object, verdict: evidence.verdict, agent: evidence.agent, tokens: evidence.agent == null ? null : labelledAgentTokens(index, evidence.agent) }]
+    return [{ run, object, verdict: evidence.verdict, agent: evidence.agent, tokens: evidence.agent == null ? null : labelledAgentTokens(index, evidence.agent), steps: stepsOfObject(index, run, object, evidence.agent) }]
   }))
 }

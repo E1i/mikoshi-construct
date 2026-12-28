@@ -1871,8 +1871,21 @@ spend the eddies hook measured, both described below.
 `daemon` holds one element per object whose `evidence.json` parses with a string `verdict`: `run`,
 `object`, `verdict`, `agent` (the label of the object's agent, `null` for an object recorded unobserved
 before an agent started) and `tokens`, the token sum of that agent's transcript without cache reads, `null`
-when `agent` is `null` or no transcript under the projects directory carries that label. The key is in
-`--json` only; the text report does not print it.
+when `agent` is `null` or no transcript under the projects directory carries that label. `steps` holds one
+element per agent of the object whose transcript was found: `step` (`prepare`, `observe`, `verdict`,
+`unobserved` or `triage`), `seconds` from the first to the last line of its transcript, `tokens` without
+cache reads, `models` (per model `model`, `input`, `cacheWrite`, `cacheRead`, `output` and `dollars`),
+`dollars`, the list price of the provider's API with the cache reads in it, and `unpriced`, the models this
+build has no price for. One unpriced model makes the `dollars` of its step `null`, never zero. Every cache
+write is priced as a five-minute one, and fast mode, batch and regional prices are not read, so the
+`dollars` are an estimate and not a bill. An answer is counted once, by its message id, or by its request
+id when it has none. In a run of an earlier `daemon.workflow` only `observe` is found, because the labels
+of the other steps did not carry the run id. The key is in `--json` only; the text report does not print it.
+
+`node scripts/construct/daemon-run.mjs report <run>`, the last step of the daemon workflow, writes the rows
+of its run to `.construct/daemon/<run>/cost.json` and prints the sums of each verdict. A sum with an unknown
+part is `null`: `uncounted` names the objects with a step that ran and was not found, `unpriced` the models with no price, and
+`notCounted` the steps that belong to no object, `objects` and `report`.
 
 ### The run ledger
 
