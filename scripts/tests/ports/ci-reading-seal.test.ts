@@ -6,7 +6,7 @@ import { CONCEPTS, isOwnedBy } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const OWNER = 'src/commands/ci/state.ts'
+const OWNER = 'src/ci-state.ts'
 const PORT = 'scripts/ports/ci-reading.ts'
 const BOARD = 'src/commands/board/prs.ts'
 const SCAN_TIMEOUT = 180_000

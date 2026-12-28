@@ -1,11 +1,11 @@
-import type { ArtifactRequest, CheckRun, CommitCi, FailedJobLog, PrDetails, PullRequestView, RollupCheck, RunIdentity } from '../../src/commands/ci/state.js'
+import type { ArtifactRequest, CheckRun, CommitCi, FailedJobLog, PrDetails, PullRequestView, RollupCheck, RunIdentity } from '../../src/ci-state.js'
 import type { GhFailureCause, GhPort, GhRead, PullRequest } from './gh.js'
 import type { Meter } from './meter.js'
-import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitCiOfRuns, detailsOfPullRequestView, failedJobLog, hasApprovedRun, jobsOfRunArgs, pullRequestViewArgs, REQUIRED_CHECK, runCancelArgs, runsOnHeadEndpoint, shortHead, successfulRunsOnMainArgs, unreadPullRequest } from '../../src/commands/ci/state.js'
+import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitCiOfRuns, detailsOfPullRequestView, failedJobLog, hasApprovedRun, jobsOfRunArgs, pullRequestViewArgs, REQUIRED_CHECK, runCancelArgs, runsOnHeadEndpoint, shortHead, successfulRunsOnMainArgs, unreadPullRequest } from '../../src/ci-state.js'
 import { GH_QUERY_FAILED, PROCESS_GH_PORT, readGhJson } from './gh.js'
 
-export { cancelRunEndpoint, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciOf, ciWord, failedJobLinkIn, jobsOfRunEndpoint, rerunFailedJobsEndpoint, rerunRunEndpoint, runsOnHeadEndpoint } from '../../src/commands/ci/state.js'
-export type { CiObservation, CiReading, FailedJobLog, RollupCheck, RollupState, RunIdentity } from '../../src/commands/ci/state.js'
+export { cancelRunEndpoint, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciOf, ciWord, failedJobLinkIn, jobsOfRunEndpoint, rerunFailedJobsEndpoint, rerunRunEndpoint, runsOnHeadEndpoint } from '../../src/ci-state.js'
+export type { CiObservation, CiReading, FailedJobLog, RollupCheck, RollupState, RunIdentity } from '../../src/ci-state.js'
 
 export interface AnnotatedCheck {
   conclusion?: string | null

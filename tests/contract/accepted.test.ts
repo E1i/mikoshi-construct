@@ -36,7 +36,7 @@ describe('the accepted model', () => {
         'answer-duties': { owner: 'scripts/nodes/answer/duties/', decision: 'D-1231' },
         'bus-read': { owner: 'scripts/core/bus-read/', decision: 'D-1231' },
         'card': { owner: 'src/card/grammar.ts', decision: 'D-1231' },
-        'ci-reading': { owner: 'src/commands/ci/state.ts', decision: 'D-1231' },
+        'ci-reading': { owner: 'src/ci-state.ts', decision: 'D-1231' },
         'generated-files': { owner: 'scripts/core/generated-files.ts', decision: 'D-335' },
         'ghost': { owner: 'scripts/ladder/supervise.ts', decision: 'D-1231' },
         'git': { owner: 'scripts/ports/git.ts', decision: 'D-1231' },
