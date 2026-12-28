@@ -6,9 +6,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { Rejection } from '../../core/events/stored-event.js'
+import { SESSION_HOSTS_FILE } from '../../core/layout/factory-paths.js'
 import { GENERATED_PATHS } from '../../core/layout/generated-files.js'
 import { closePolicy, mergePolicy, MERGES_UNDER_A_SHARD, OWNER_MERGES_RULES } from '../../policy/policy.js'
-import { SESSION_HOSTS_FILE } from '../../ports/session-hosts.js'
 import { decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { recordDecision } from './decisions-on.js'
 import { cardBody } from './github-fake.js'
@@ -115,6 +115,14 @@ describe('the merge policy', () => {
           expect(mergePolicy(facts({ ...hosts, ...delegation, ownerMergesText, description: cardBody(942, decision) }))).toMatchObject({ kind: 'denied', rule: 'no_shard_merge', detail: expect.stringContaining('changes construct.hosts.json') as unknown })
       }
     }
+  })
+
+  it('a pull request that renames construct.hosts.json away stays with the owner under a shard and a decision', () => {
+    const renamed = { files: ['docs/hosts.json'], patched: [{ filename: 'docs/hosts.json', previous_filename: SESSION_HOSTS_FILE, status: 'renamed', additions: 0 }] }
+    const d77 = { decisionId: 77, text: 'Owner-PR мержится шиной.', cards: [] }
+    const delegations: Partial<MergeFacts>[] = [{}, { shardActive: true }, { windowShard: 'shard-window' }, { decisions: [d77] }]
+    for (const delegation of delegations)
+      expect(mergePolicy(facts({ ...renamed, ...delegation }))).toMatchObject({ kind: 'denied', rule: 'no_shard_merge', detail: expect.stringContaining('changes construct.hosts.json') as unknown })
   })
 
   it('a file that only ends in the name of the hosts file is an ordinary one', () => {

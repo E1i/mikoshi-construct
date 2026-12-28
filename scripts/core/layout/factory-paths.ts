@@ -101,6 +101,7 @@ export const FACTORY_LISTS = {
 } as const satisfies Record<string, readonly string[]>
 
 export const WEIGHTS_PATH = 'scripts/ci/test-weights.json'
+export const SESSION_HOSTS_FILE = 'construct.hosts.json'
 
 export function reportPath(dir: string, number: string): string {
   return path.join(dir, `report-${number}.md`)

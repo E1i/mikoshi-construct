@@ -4,7 +4,7 @@ import { readBodyCard } from '../../src/card/grammar.js'
 import { ownerPathsOf } from '../../src/card/owner-paths.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card/card-automaton.js'
-import { WEIGHTS_PATH } from '../core/layout/factory-paths.js'
+import { SESSION_HOSTS_FILE, WEIGHTS_PATH } from '../core/layout/factory-paths.js'
 import { GENERATED_FILES, judgedBySource } from '../core/layout/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
@@ -47,6 +47,7 @@ export type MergeVerdict
 
 export interface PatchedFile {
   filename: string
+  previous_filename?: string
   patch?: string
   additions?: number
   status?: string
@@ -147,10 +148,8 @@ function changesOwnerMerges(facts: MergeFacts): MergeVerdict | null {
     : null
 }
 
-const SESSION_HOSTS_FILE = 'construct.hosts.json'
-
 function changesSessionHosts(facts: MergeFacts): MergeVerdict | null {
-  return facts.files.includes(SESSION_HOSTS_FILE)
+  return facts.files.includes(SESSION_HOSTS_FILE) || facts.patched.some(file => file.previous_filename === SESSION_HOSTS_FILE)
     ? denied('no_shard_merge', `changes ${SESSION_HOSTS_FILE}, which opens network hosts to every card session and stays the owner's under every shard and every decision whatever the table of kinds says`)
     : null
 }

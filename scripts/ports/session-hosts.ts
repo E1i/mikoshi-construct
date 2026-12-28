@@ -1,6 +1,5 @@
+import { SESSION_HOSTS_FILE } from '../core/layout/factory-paths.js'
 import { gitIn } from './worktree.js'
-
-export const SESSION_HOSTS_FILE = 'construct.hosts.json'
 
 export const SESSION_HOSTS_REF = 'refs/remotes/origin/main'
 

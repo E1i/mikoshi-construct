@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { SESSION_HOSTS_FILE, SESSION_HOSTS_REF, sessionHostsIn, sessionHostsOnMain } from '../../ports/session-hosts.js'
+import { SESSION_HOSTS_FILE } from '../../core/layout/factory-paths.js'
+import { SESSION_HOSTS_REF, sessionHostsIn, sessionHostsOnMain } from '../../ports/session-hosts.js'
 
 const LISTED = JSON.stringify({ hosts: ['registry.example.com'] })
 const WIDER = JSON.stringify({ hosts: ['registry.example.com', 'wider.example.com'] })
