@@ -132,16 +132,19 @@ describe('the watch of GitHub and the start of a task are given a repository', (
     expect(beats).toEqual([NETWATCH_SCRIPT, NETWATCH_SCRIPT])
   })
 
-  it('the bus fake records the beat of a process as the real bus does', () => {
-    const beatOf = (record: typeof recordProcessHeartbeatOn | ReturnType<typeof netWatchBusOnFakeStore>['recordProcessBeat']): RecordedBeat[] => {
+  it('the bus fake, which may import no product code, records in a poll the beat the real bus records', () => {
+    const recordedBy = (recordProcessBeat: ReturnType<typeof netWatchBusOnFakeStore>['recordProcessBeat'], name: string): { beats: RecordedBeat[], appended: BusEventDraft[] } => {
       const beats: RecordedBeat[] = []
-      record({ append: () => true, recordBeat: beat => beats.push(beat) > 0 }, NOW.toISOString(), NETWATCH_SCRIPT)
-      return beats
+      const appended: BusEventDraft[] = []
+      const bus = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection), recordProcessBeat }
+      new NetWatch(bus, watchInMemory(), { append: event => appended.push(event) > 0, recordBeat: beat => beats.push(beat) > 0 }, new FakeGitHub().client, () => NOW, name, () => 'required').poll()
+      return { beats, appended }
     }
-    const real = beatOf(recordProcessHeartbeatOn)
-
-    expect(real).toHaveLength(1)
-    expect(beatOf(netWatchBusOnFakeStore(DatabaseSync, Rejection).recordProcessBeat)).toEqual(real)
+    for (const name of [NETWATCH_SCRIPT, 'bus:run']) {
+      const real = recordedBy(recordProcessHeartbeatOn, name)
+      expect(real.beats, name).toHaveLength(1)
+      expect(recordedBy(netWatchBusOnFakeStore(DatabaseSync, Rejection).recordProcessBeat, name), name).toEqual(real)
+    }
   })
 
   it('a poll GitHub fails is recorded as skipped and appends no snapshot', () => {
