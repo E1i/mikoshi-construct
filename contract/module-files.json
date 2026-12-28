@@ -1628,6 +1628,7 @@
     "scripts/tests/mutations/node-merge-3470.test.ts",
     "scripts/tests/mutations/node-merge-3471.test.ts",
     "scripts/tests/mutations/node-merge-3473.test.ts",
+    "scripts/tests/mutations/node-merge-3474.test.ts",
     "scripts/tests/mutations/node-witness-3280.test.ts",
     "scripts/tests/mutations/node-witness-3281.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
