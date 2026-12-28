@@ -147,6 +147,7 @@ interface SentRequest {
   body?: string
   form?: boolean
   opens?: boolean
+  fails?: boolean
 }
 
 function never(what: string): () => never {
@@ -155,7 +156,7 @@ function never(what: string): () => never {
   }
 }
 
-function sentRequest({ method = 'GET', url, body, form = false, opens = false }: SentRequest) {
+function sentRequest({ method = 'GET', url, body, form = false, opens = false, fails = false }: SentRequest) {
   return {
     url: () => url,
     method: () => method,
@@ -163,8 +164,8 @@ function sentRequest({ method = 'GET', url, body, form = false, opens = false }:
     postDataJSON: () => form ? Object.fromEntries(new URLSearchParams(body)) : JSON.parse(body ?? 'null') as unknown,
     isNavigationRequest: () => opens,
     frame: () => ({ parentFrame: () => null }),
-    existingResponse: () => ({ status: () => 200 }),
-    failure: () => ({ errorText: 'net::ERR_ABORTED' }),
+    existingResponse: () => fails ? null : { status: () => 200 },
+    failure: () => fails ? { errorText: 'net::ERR_ABORTED' } : null,
     headers: never('headers'),
     allHeaders: never('headers'),
     headersArray: never('headers'),
@@ -240,11 +241,11 @@ describe('the network journal of a hands session', () => {
     const { journal, text } = await journalled(['shown'], [], ({ at, emit }) => {
       at('http://shop.test/login')
       for (const [sent] of bodies)
-        emit('request', sentRequest({ method: 'POST', url: `http://someone:${secret}@shop.test/login?token=${secret}#${secret}`, ...sent }))
+        emit('request', sentRequest({ method: 'POST', url: `http://someone:${secret}@shop.test/login?token=${secret}&${secret}&shown#${secret}`, ...sent }))
     })
 
     expect(journal.requests.map(request => request.body)).toEqual(bodies.map(([, kept]) => kept))
-    expect(new Set(journal.requests.map(request => request.url))).toEqual(new Set(['http://shop.test/login?token=<14 chars>']))
+    expect(new Set(journal.requests.map(request => request.url))).toEqual(new Set(['http://shop.test/login?token=<14 chars>&<14 chars>&shown']))
     expect(text).not.toContain(secret)
   })
 
@@ -262,9 +263,10 @@ describe('the network journal of a hands session', () => {
 
   it('keeps a request sent before the page script ran, and names the failure of one that failed', async () => {
     const first = sentRequest({ url: 'http://shop.test/', opens: true })
-    const failing = sentRequest({ url: 'http://shop.test/slow' })
+    const failedBefore = sentRequest({ url: 'http://shop.test/gone', opens: true, fails: true })
+    const failing = sentRequest({ url: 'http://shop.test/slow', fails: true })
 
-    const { journal } = await journalled([], [first], ({ at, emit }) => {
+    const { journal } = await journalled([], [first, failedBefore], ({ at, emit }) => {
       at('http://shop.test/')
       emit('request', failing)
       emit('requestfailed', failing)
@@ -272,6 +274,7 @@ describe('the network journal of a hands session', () => {
 
     expect(journal.requests).toMatchObject([
       { url: 'http://shop.test/', status: 200, failed: null },
+      { url: 'http://shop.test/gone', status: null, failed: 'net::ERR_ABORTED' },
       { url: 'http://shop.test/slow', status: null, failed: 'net::ERR_ABORTED' },
     ])
   })

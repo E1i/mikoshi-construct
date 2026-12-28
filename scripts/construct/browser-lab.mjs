@@ -241,10 +241,8 @@ function journalPage({ append, attempt, testData, bodyLimit, born }) {
   const maskedPairs = pairs => pairs.map(([name, value]) => `${name}=${masked(value)}`).join('&')
   const maskedJson = value => value === null || typeof value !== 'object' ? masked(value) : Array.isArray(value) ? value.map(maskedJson) : Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, maskedJson(inner)]))
   const hostOf = url => /^https?:/.test(url) ? new URL(url).host : undefined
-  const urlOf = (request) => {
-    const { origin, pathname, searchParams } = new URL(request.url())
-    return `${origin}${pathname}${searchParams.size === 0 ? '' : `?${maskedPairs([...searchParams])}`}`
-  }
+  const maskedPart = part => [...new URLSearchParams(`?${part}`)].map(([name, value]) => part.includes('=') ? `${name}=${masked(value)}` : masked(name)).join('')
+  const urlOf = ({ origin, pathname, search }) => `${origin}${pathname}${search === '' ? '' : `?${search.slice(1).split('&').map(maskedPart).join('&')}`}`
   const readable = (request, text) => {
     const json = attempt(() => JSON.parse(text))
     if (json !== undefined)
@@ -264,7 +262,7 @@ function journalPage({ append, attempt, testData, bodyLimit, born }) {
         const kept = host !== undefined && (opensPage(request) || host === hostOf(page.url()))
         ids.set(request, kept ? `${born}-${last += 1}` : undefined)
         if (kept)
-          append({ id: ids.get(request), at: new Date().toISOString(), method: request.method(), url: urlOf(request), status: null, failed: null, body: bodyOf(request) })
+          append({ id: ids.get(request), at: new Date().toISOString(), method: request.method(), url: urlOf(new URL(request.url())), status: null, failed: null, body: bodyOf(request) })
       }
       if (ids.get(request) !== undefined && outcome !== undefined)
         append({ id: ids.get(request), ...outcome })
@@ -274,7 +272,7 @@ function journalPage({ append, attempt, testData, bodyLimit, born }) {
     page.on('requestfailed', request => note(request, { failed: request.failure()?.errorText ?? 'failed' }))
     page.on('dialog', dialog => append({ at: new Date().toISOString(), dialog: dialog.type(), message: dialog.message() }))
     for (const request of (await page.requests()).filter(earlier => !ids.has(earlier)))
-      note(request, attempt(() => ({ status: request.existingResponse().status() })))
+      note(request, attempt(() => ({ status: request.existingResponse()?.status() ?? null, failed: request.failure()?.errorText ?? null })))
   }
 }
 
