@@ -32,6 +32,7 @@ flowchart LR
   end
   subgraph b_remove["Remove"]
     restore["guard entry out: the copy's bytes when the file is as attach left it, else cut"]
+    mcp["server construct out of .mcp.json while it equals the record; the file goes when attach made it and it is empty"]
     remove["files by sha, empty directories, runtime files, run directories, .construct/browser, exclude block, record"]
     strategies["removeBlock"]
     directories["removeEmptyDirectories"]
@@ -49,7 +50,9 @@ flowchart LR
   runtime -->|"nothing changed"| preview
   preview --> confirm
   confirm -->|"apply; entry out first"| restore
-  restore --> remove
+  restore -->|"when the record holds an entry"| mcp
+  mcp --> remove
+  indexreader -.->|"tracked set"| mcp
   indexreader -.->|"tracked set"| settings
   indexreader -.->|"tracked set"| runtime
   runtime -.-> runtimelist

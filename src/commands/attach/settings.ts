@@ -385,7 +385,7 @@ interface JsonSlot {
   valueEnd: number
 }
 
-interface JsonContainer {
+export interface JsonContainer {
   open: number
   close: number
   slots: JsonSlot[]
@@ -395,7 +395,7 @@ function isJsonWhitespace(character: string | undefined): boolean {
   return character === ' ' || character === '\t' || character === '\n' || character === '\r'
 }
 
-function skipWhitespace(text: string, from: number): number {
+export function skipWhitespace(text: string, from: number): number {
   let at = from
   while (isJsonWhitespace(text[at]))
     at += 1
@@ -424,7 +424,7 @@ function endOfValue(text: string, start: number): number {
   return endOfLiteral(text, start)
 }
 
-function readContainer(text: string, open: number): JsonContainer {
+export function readContainer(text: string, open: number): JsonContainer {
   const slots: JsonSlot[] = []
   let at = skipWhitespace(text, open + 1)
   while (text[at] !== '}' && text[at] !== ']') {
@@ -444,7 +444,7 @@ function readContainer(text: string, open: number): JsonContainer {
   return { open, close: at, slots }
 }
 
-function renderedAt(value: unknown, indent: string | null): string {
+export function renderedAt(value: unknown, indent: string | null): string {
   return indent == null ? JSON.stringify(value) : JSON.stringify(value, null, 2).replaceAll('\n', `\n${indent}`)
 }
 
@@ -453,7 +453,7 @@ function indentOfLineAt(text: string, at: number): string {
   return /^[ \t]*/.exec(text.slice(lineStart, at))?.[0] ?? ''
 }
 
-function appendInContainer(text: string, container: JsonContainer, render: (indent: string | null) => string): string {
+export function appendInContainer(text: string, container: JsonContainer, render: (indent: string | null) => string): string {
   const last = container.slots.at(-1)
   if (last == null) {
     const outer = indentOfLineAt(text, container.open)
@@ -468,7 +468,7 @@ function appendInContainer(text: string, container: JsonContainer, render: (inde
   return `${text.slice(0, last.valueEnd)},${lead}${render(indent)}${text.slice(last.valueEnd)}`
 }
 
-function slotNamed(container: JsonContainer, key: string): JsonSlot | undefined {
+export function slotNamed(container: JsonContainer, key: string): JsonSlot | undefined {
   return container.slots.filter(slot => slot.key === key).at(-1)
 }
 
@@ -493,17 +493,19 @@ function excludedListIn(text: string): JsonContainer | null {
   return excludedSlot == null || text[excludedSlot.valueStart] !== '[' ? null : readContainer(text, excludedSlot.valueStart)
 }
 
+export function withoutSlot(text: string, container: JsonContainer, at: number): string {
+  const slot = container.slots[at]!
+  if (container.slots.length === 1)
+    return `${text.slice(0, container.open + 1)}${text.slice(container.close)}`
+  if (at === 0)
+    return `${text.slice(0, slot.start)}${text.slice(container.slots[1]!.start)}`
+  return `${text.slice(0, container.slots[at - 1]!.valueEnd)}${text.slice(slot.valueEnd)}`
+}
+
 function withoutExcludedCommand(text: string, entry: string): string {
   const list = excludedListIn(text)
   const at = list == null ? -1 : list.slots.findIndex(slot => text.slice(slot.valueStart, slot.valueEnd) === JSON.stringify(entry))
-  if (list == null || at === -1)
-    return text
-  const slot = list.slots[at]!
-  if (list.slots.length === 1)
-    return `${text.slice(0, list.open + 1)}${text.slice(list.close)}`
-  if (at === 0)
-    return `${text.slice(0, slot.start)}${text.slice(list.slots[1]!.start)}`
-  return `${text.slice(0, list.slots[at - 1]!.valueEnd)}${text.slice(slot.valueEnd)}`
+  return list == null || at === -1 ? text : withoutSlot(text, list, at)
 }
 
 export interface LocalExclusion extends SandboxExclusion {
