@@ -259,7 +259,7 @@ export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, start:
 function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (params: SpawnSessionParams) => Promise<number>, pulse: SessionPulse, beatMs: number, prBodyOf: PrBodyOf, start: ReviewStart): Reviewer {
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
-    const { tree, verdictPath, ...params } = reviewSession(trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
+    const { tree, verdictPath, ...params } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
     const stamp = roleStampOf('review', factoryText)
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)

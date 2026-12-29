@@ -12,6 +12,7 @@ import { DescendantWatch, raiseCeilingAlarm, REVIEW_AT_CEILING, reviewSession } 
 import { HEAD_MOVED, mutatedPaths, ReviewTrees, statusLines } from '../../../nodes/review/review-trees.js'
 import * as reviewer from '../../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../../ports/process-table.js'
+import { claudeClient } from '../../client/claude-client.js'
 
 const REVIEW_DIR = path.resolve(import.meta.dirname, '../../../nodes/review')
 const PARTS = ['reviewer.ts', 'review-prompt.ts', 'review-trees.ts', 'review-session.ts']
@@ -55,10 +56,10 @@ describe('the reviewer is split by duty', () => {
   })
 
   it('the prompt of a review is written without a tree or a session', () => {
-    expect(runtimeImportsOf('review-prompt.ts')).toEqual(['./review-record.js'])
+    expect(runtimeImportsOf('review-prompt.ts')).toEqual(['../../ports/client/contract.js', './review-record.js'])
 
     const first: ReviewPlan = { depth: 'diff', round: 'first', why: 'by rule docs-only', since: SINCE, touchFindings: [], touchNotes: [] }
-    const prompt = reviewPrompt(lease, withBusFindings(first, ['the head is behind']), '/no/tree', '/no/verdict.json', 'the card text', '- widened `a.ts` — its importer', [{ id: 'W1', run: 'run it', test: 'a test' }], [{ decisionId: 7, text: 'keep it' }]).split('\n')
+    const prompt = reviewPrompt(claudeClient, lease, withBusFindings(first, ['the head is behind']), '/no/tree', '/no/verdict.json', 'the card text', '- widened `a.ts` — its importer', [{ id: 'W1', run: 'run it', test: 'a test' }], [{ decisionId: 7, text: 'keep it' }]).split('\n')
 
     expect(prompt[0]).toBe(`[review:${lease.taskKey}]`)
     expect(prompt[1]).toContain('checked out at /no/tree')
@@ -69,9 +70,9 @@ describe('the reviewer is split by duty', () => {
 
   it('the session of a review carries the prompt written for its own tree and verdict file', () => {
     const plan = fullReview('a fixed plan')
-    const session = reviewSession('/repo', '/reviews', 's-1', lease, plan, {})
+    const session = reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, plan, {})
 
-    expect(session.prompt).toBe(reviewPrompt(lease, plan, '/reviews/s-1', '/reviews/s-1.verdict.json'))
+    expect(session.prompt).toBe(reviewPrompt(claudeClient, lease, plan, '/reviews/s-1', '/reviews/s-1.verdict.json'))
   })
 
   it('the trees are cut, held and released through the tools they are given', () => {

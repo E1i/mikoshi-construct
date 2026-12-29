@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientGuarantees, Invocation, ModelPick, ReadBudget, Refusal, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
+import type { ClientAdapter, ClientGuarantees, Invocation, ModelPick, ReadBudget, Refusal, RoleTextName, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -14,6 +14,12 @@ const ONLY_READ_ONLY_REVIEW = 'this client runs only a read-only review session 
 const NO_RESUME_OF_REVIEW = 'this client starts a read-only review session and never resumes one: resume takes neither the tree nor the sandbox flag (Q167)'
 const NO_BUDGET_READING: ReadBudget = { startContext: null, readBeforeEdit: null }
 const NO_WRITE_PATHS = 'a read-only review writes nowhere, and the policy names paths to write'
+const ROLE_TEXTS_BY_PATH: Readonly<Record<RoleTextName, string>> = {
+  'probe-skill': '.claude/skills/probe/SKILL.md',
+  'brief-agent': '.claude/agents/brief.md',
+  'scan-agent': '.claude/agents/scan.md',
+  'review-agent': '.claude/agents/review.md',
+}
 const NO_ADD_DIRS = 'a read-only review reads only its tree: a further directory under it was never witnessed, so addDirs is refused and not dropped'
 
 const GUARANTEES: ClientGuarantees = { allowlist: false, writeConfinement: true, mcpOff: false, toolNarrowing: false, guardFailsClosed: false }
@@ -226,4 +232,5 @@ export const codexAdapter: ClientAdapter = {
     isolationCommand: () => [CODEX_COMMAND, ...READ_ONLY_HEADLESS, TREE_FLAG],
   },
   ownSession: () => null,
+  roleText: name => ROLE_TEXTS_BY_PATH[name],
 }

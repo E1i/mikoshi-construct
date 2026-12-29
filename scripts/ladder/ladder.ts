@@ -1,8 +1,10 @@
 import type { Card } from '../../src/card/grammar.js'
 import type { RiskLevel } from '../../src/card/risk.js'
+import type { RoleTexts } from '../ports/client/contract.js'
 import type { ReviewDepth } from './verdict.js'
 import path from 'node:path'
 import { pnpmCommand } from '../core/command-registry/owner-commands.js'
+import { roleTextPath } from '../ports/client/contract.js'
 import { approvalOf, approvalSha256, canonicalImplementText, revocationOf } from './approval.js'
 
 export type LadderStep
@@ -79,10 +81,10 @@ export function tasksFileText(card: Card, parts: { repo: string, handoffDir: str
   return `${JSON.stringify({ repo: parts.repo, status: path.join(parts.handoffDir, 'status.md'), out: parts.handoffDir, tasks }, null, 2)}\n`
 }
 
-export function briefBody(card: Card, brief: string): string {
+export function briefBody(client: RoleTexts, card: Card, brief: string): string {
   return [
     `Ladder route, step 1 of 3 for card #${card.id} ${card.name}: the design and the brief. Do not implement the card.`,
-    `Work as \`.claude/agents/brief.md\` does: design the change, build the working sketch on \`sketch/${card.name}\`, write the brief to \`${brief}\`, and run \`${pnpmCommand('ghosts:hash', brief)}\` (no \`--by\`) until it prints an approval line.`,
+    `Work as \`${roleTextPath(client, 'brief-agent')}\` does: design the change, build the working sketch on \`sketch/${card.name}\`, write the brief to \`${brief}\`, and run \`${pnpmCommand('ghosts:hash', brief)}\` (no \`--by\`) until it prints an approval line.`,
     'Never write an `.approved-sha256` file and never pass `--by` to `ghosts:hash`: the shift asks for the approval itself after you exit.',
     'The report says `no PR`.',
   ].join('\n')
@@ -90,16 +92,16 @@ export function briefBody(card: Card, brief: string): string {
 
 const ACCEPT_THE_VERDICT = pnpmCommand('ghosts:verdict')
 
-const REVIEW_STEP: Record<ReviewDepth, string> = {
-  full: `Run the blind Design scan (\`.claude/agents/scan.md\`), then the full review (\`.claude/agents/review.md\`: witnesses, mutations, the Design walk), then \`${ACCEPT_THE_VERDICT}\` on its verdict file, and open the pull request.`,
-  diff: `Run the review (\`.claude/agents/review.md\`) at depth diff: it reads the diff only, with no Design scan, no mutations and no Design walk; then \`${ACCEPT_THE_VERDICT}\` on its verdict file, and open the pull request.`,
-  none: `Launch no review agent and no Design scan: the witnesses and CI decide. Run the brief's witnesses and \`${pnpmCommand('run', 'quality')}\`, and open the pull request.`,
+const REVIEW_STEP: Record<ReviewDepth, (client: RoleTexts) => string> = {
+  full: client => `Run the blind Design scan (\`${roleTextPath(client, 'scan-agent')}\`), then the full review (\`${roleTextPath(client, 'review-agent')}\`: witnesses, mutations, the Design walk), then \`${ACCEPT_THE_VERDICT}\` on its verdict file, and open the pull request.`,
+  diff: client => `Run the review (\`${roleTextPath(client, 'review-agent')}\`) at depth diff: it reads the diff only, with no Design scan, no mutations and no Design walk; then \`${ACCEPT_THE_VERDICT}\` on its verdict file, and open the pull request.`,
+  none: () => `Launch no review agent and no Design scan: the witnesses and CI decide. Run the brief's witnesses and \`${pnpmCommand('run', 'quality')}\`, and open the pull request.`,
 }
 
-export function reviewBody(card: Card, brief: string, review: { risk: RiskLevel, depth: ReviewDepth }): string {
+export function reviewBody(client: RoleTexts, card: Card, brief: string, review: { risk: RiskLevel, depth: ReviewDepth }): string {
   return [
     `Ladder route, step 3 of 3 for card #${card.id} ${card.name}: the Ghost ended with ladder done in your tree, on the brief \`${brief}\`.`,
-    `Review depth ${review.depth}, from risk ${review.risk}. ${REVIEW_STEP[review.depth]}`,
+    `Review depth ${review.depth}, from risk ${review.risk}. ${REVIEW_STEP[review.depth](client)}`,
     'The report carries the pull request on a line of its own, `PR #N`, and a `verification:` line.',
   ].join('\n')
 }

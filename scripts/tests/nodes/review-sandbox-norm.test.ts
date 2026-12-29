@@ -21,6 +21,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, liveBench } from '../bus/merge-bench.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
@@ -128,7 +129,7 @@ describe('the review takes the witness node\'s record for a declared process-tab
   it('a [needs ps] witness recorded green by the witness node on the head is not re-run in review and is named an isolation gap', async () => {
     expect(await reviewed([PROCESS_WITNESS, PLAIN_WITNESS], [[HEAD, 'green']])).toEqual([PROCESS_WITNESS])
 
-    const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText([PROCESS_WITNESS, PLAIN_WITNESS]), null, [PROCESS_WITNESS])
+    const prompt = reviewPrompt(claudeClient, lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText([PROCESS_WITNESS, PLAIN_WITNESS]), null, [PROCESS_WITNESS])
     const line = provenWitnessLine(PROCESS_WITNESS, HEAD)
     expect(prompt).toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain(line)
@@ -166,8 +167,8 @@ describe('the review takes the witness node\'s record for a declared process-tab
 
     const plan = fullReview('a fixed plan')
     const card = cardText([PROCESS_WITNESS])
-    const prompt = reviewPrompt(lease, plan, '/tmp/t', '/tmp/v.json', card, null, [])
-    expect(prompt).toBe(reviewPrompt(lease, plan, '/tmp/t', '/tmp/v.json', card))
+    const prompt = reviewPrompt(claudeClient, lease, plan, '/tmp/t', '/tmp/v.json', card, null, [])
+    expect(prompt).toBe(reviewPrompt(claudeClient, lease, plan, '/tmp/t', '/tmp/v.json', card))
     expect(prompt).toContain(WITNESS_RUNS_LINE)
     expect(prompt).not.toContain(ISOLATION_GAP)
   })

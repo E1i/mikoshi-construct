@@ -595,8 +595,8 @@ describe('review worker', () => {
 
   it('a review of a card the bus holds no body for falls back to the pull request description', () => {
     const lease: Lease = { taskKey: review(966), queue: 'review', cardId: 1066, pr: 966, head: sha('a'), leaseGen: 1, actor: 'worker:review:w' }
-    expect(reviewPrompt(lease, fixedPlan(lease, null), '/t', '/v.json')).toContain('the first line of the pull request description')
-    expect(reviewPrompt(lease, fixedPlan(lease, null), '/t', '/v.json')).not.toContain('<card>')
+    expect(reviewPrompt(claudeClient, lease, fixedPlan(lease, null), '/t', '/v.json')).toContain('the first line of the pull request description')
+    expect(reviewPrompt(claudeClient, lease, fixedPlan(lease, null), '/t', '/v.json')).not.toContain('<card>')
   })
 
   it('a review with no runtime isolation is refused', async () => {
@@ -1433,7 +1433,7 @@ describe('review depth by MORSE', () => {
 
     expect(diff.world.predictions).toEqual([{ task: review(961), verdict: 'cheap', rule: 'docs-only' }])
     expect(diff.seen.map(each => each.plan)).toEqual([{ depth: 'diff', round: 'first', why: 'MORSE predicts cheap by rule docs-only, and only the instructions rule takes the full review', since: MERGE_BASE, touchFindings: [], touchNotes: [] }])
-    expect(reviewPrompt(diff.seen[0]!.lease, diff.seen[0]!.plan, '/t', '/v.json')).toContain(`Read only the diff ${MERGE_BASE}..${sha('a')} against the card, its witnesses, its touches, its creates and its runs (the tests the card's Runs: line names); do not walk the modules it touches.`)
+    expect(reviewPrompt(claudeClient, diff.seen[0]!.lease, diff.seen[0]!.plan, '/t', '/v.json')).toContain(`Read only the diff ${MERGE_BASE}..${sha('a')} against the card, its witnesses, its touches, its creates and its runs (the tests the card's Runs: line names); do not walk the modules it touches.`)
     expect(today.seen.map(each => each.plan.depth)).toEqual(['full'])
     const [diffMs] = recordedMs(diff.bench.db)
     const [fullMs] = recordedMs(today.bench.db)
@@ -1449,7 +1449,7 @@ describe('review depth by MORSE', () => {
 
     expect(world.predictions).toEqual([{ task: review(962), verdict: 'ladder', rule: 'doubt' }])
     expect(seen.map(each => each.plan)).toEqual([{ depth: 'diff', round: 'first', why: 'MORSE predicts ladder by rule doubt, and only the instructions rule takes the full review', since: MERGE_BASE, touchFindings: [], touchNotes: [] }])
-    expect(reviewPrompt(seen[0]!.lease, seen[0]!.plan, '/t', '/v.json')).not.toContain('Review the whole pull request')
+    expect(reviewPrompt(claudeClient, seen[0]!.lease, seen[0]!.plan, '/t', '/v.json')).not.toContain('Review the whole pull request')
     expect(events(bench.db, 'review.recorded')).toMatchObject([{ depth: 'diff', review_ms: READING_MS.diff }])
     bench.db.close()
   })
@@ -1459,7 +1459,7 @@ describe('review depth by MORSE', () => {
 
     expect(world.predictions).toEqual([{ task: review(970), verdict: 'ladder', rule: 'instructions' }])
     expect(seen.map(each => each.plan)).toMatchObject([{ depth: 'full', why: 'MORSE predicts ladder by rule instructions', prediction: { verdict: 'ladder', rule: 'instructions' } }])
-    const prompt = reviewPrompt(seen[0]!.lease, seen[0]!.plan, '/t', '/v.json')
+    const prompt = reviewPrompt(claudeClient, seen[0]!.lease, seen[0]!.plan, '/t', '/v.json')
     expect(prompt).toContain('Review the whole pull request and walk every module it touches.')
     expect(prompt).toContain('cheap is the default path (D-224)')
     expect(events(bench.db, 'review.recorded')).toMatchObject([{ depth: 'full', review_ms: READING_MS.full }])
@@ -1471,7 +1471,7 @@ describe('review depth by MORSE', () => {
 
     expect(world.predictions).toEqual([{ task: review(963), verdict: 'cheap', rule: 'docs-only' }])
     expect(seen.map(each => each.plan)).toMatchObject([{ depth: 'diff', round: 'first', touchFindings: [], touchNotes: ['architecture/window.md is outside the touches of card #1063 (docs/**)'] }])
-    expect(reviewPrompt(seen[0]!.lease, seen[0]!.plan, '/t', '/v.json')).toContain('Note in the report, not as a finding and no reason for changes; the pull request names it: architecture/window.md is outside the touches of card #1063 (docs/**)')
+    expect(reviewPrompt(claudeClient, seen[0]!.lease, seen[0]!.plan, '/t', '/v.json')).toContain('Note in the report, not as a finding and no reason for changes; the pull request names it: architecture/window.md is outside the touches of card #1063 (docs/**)')
     expect(events(bench.db, 'review.recorded')).toMatchObject([{ depth: 'diff' }])
     bench.db.close()
   })
@@ -1506,7 +1506,7 @@ describe('review depth by MORSE', () => {
     expect(seen[1]!.plan).toEqual({ depth: 'diff', round: 'again', why: `${sha('a')}..${sha('b')} changes only files the earlier changes verdict's findings name`, since: MERGE_BASE, reviewed: sha('a'), findings: [finding] })
     expect(world.asked).toEqual([`${MERGE_BASE}..${sha('a')}`, `${MERGE_BASE}..${sha('b')}`, `${sha('a')}..${sha('b')}`])
     expect(world.predictions).toHaveLength(1)
-    const prompt = reviewPrompt(seen[1]!.lease, seen[1]!.plan, '/t', '/v.json')
+    const prompt = reviewPrompt(claudeClient, seen[1]!.lease, seen[1]!.plan, '/t', '/v.json')
     expect(prompt).toContain(`check that each finding of the earlier verdict is closed, one still open stays a finding, and explore the diff ${MERGE_BASE}..${sha('b')}`)
     expect(prompt).toContain('a regression outside the diff that the change causes')
     expect(prompt).toContain('a new finding on code the change neither touches nor affects, which the first pass already read, is not allowed')
@@ -1521,7 +1521,7 @@ describe('review depth by MORSE', () => {
     const { bench, seen } = await changesThenNewHead(966, finding, [edited('docs/guide.md'), edited('docs/cli.md')])
 
     expect(seen[1]!.plan).toEqual({ depth: 'diff', round: 'again', why: `${sha('a')}..${sha('b')} also changes docs/cli.md, which no finding of the earlier changes verdict names`, since: MERGE_BASE, reviewed: sha('a'), findings: [finding] })
-    const prompt = reviewPrompt(seen[1]!.lease, seen[1]!.plan, '/t', '/v.json')
+    const prompt = reviewPrompt(claudeClient, seen[1]!.lease, seen[1]!.plan, '/t', '/v.json')
     expect(prompt).toContain(`explore the diff ${MERGE_BASE}..${sha('b')}`)
     expect(prompt).toContain(`Earlier finding: ${finding}`)
     expect(prompt).not.toContain('Review the whole pull request')
@@ -1631,7 +1631,7 @@ describe('the review executor and the reach of new code', () => {
     bench.tick()
     const prompts: string[] = []
     const capturing: Reviewer = async (lease, plan, card, proven, decisions) => {
-      prompts.push(reviewPrompt(lease, plan, '/tmp/t', '/tmp/v.json', card ?? null, null, proven, decisions))
+      prompts.push(reviewPrompt(claudeClient, lease, plan, '/tmp/t', '/tmp/v.json', card ?? null, null, proven, decisions))
       return { verdict: 'pass', findings: [], session: 'reviewer-1' }
     }
 
