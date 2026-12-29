@@ -2610,7 +2610,6 @@
     "scripts/ports/client/index.ts",
     "scripts/ports/client/role-policy.ts",
     "scripts/ports/command-on-path.ts",
-    "scripts/ports/compare-3545.ts",
     "scripts/ports/decisions-disk.ts",
     "scripts/ports/diff.ts",
     "scripts/ports/disk.ts",

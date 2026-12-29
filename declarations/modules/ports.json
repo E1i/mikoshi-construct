@@ -42,7 +42,6 @@
     "scripts/ports/client/claude/transcript.ts",
     "scripts/ports/client/index.ts",
     "scripts/ports/diff.ts",
-    "scripts/ports/fence/fence-run.ts",
     "scripts/ports/fence/policy.ts",
     "scripts/ports/gh.ts",
     "scripts/ports/github-status.ts",
