@@ -20,6 +20,8 @@ Then run the workflow with `scriptPath: scripts/construct/daemon.workflow` and t
   parallel without sharing state. Log in once into it with
   `node <home>/.construct/browser-lab/bin/browser-lab.mjs … --headed --profile <dir>`.
 - `run`: only to continue a run id `daemon-run.mjs objects` printed; otherwise the run gets a new id.
+- `models`: always pass `{ "command": "haiku", "object": "sonnet" }`. `models` in the adapter wins over it, role by
+  role. Without both, a step runs on the model of the session.
 
 The workflow only orders. Each step is a command of `scripts/construct/daemon-run.mjs`:
 
@@ -41,7 +43,7 @@ through the installed `node <home>/.construct/browser-lab/bin/browser-lab.mjs`, 
 Every object leaves `.construct/daemon/<run>/<object>/evidence.json`:
 
 ```text
-{ "object": "…", "verdict": "holds | false | unobserved", "line": "the success command's line", "lab": ["…/lab-1.json"], "screenshot": "…/shot.png", "console": "…/console.json", "agent": "daemon:<run>:<object>" }
+{ "object": "…", "verdict": "holds | false | unobserved", "line": "the success command's line", "lab": ["…/lab-1.json"], "screenshot": "…/shot.png", "console": "…/console.json", "network": "…/network.json", "agent": "daemon:<run>:<object>" }
 ```
 
 `agent` is the label of the object's agent; its transcript carries the tokens the object cost. Report the
