@@ -225,10 +225,22 @@ export function sampleGroups(preset: Preset): string[] {
   return sampleMounts(preset).map(group => (typeof group === 'string' ? group : group.group))
 }
 
-export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider, hasWebPackage = false, mutations: MutationsRun = 'off'): TemplateGroup[] {
+export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider, hasWebPackage = false, mutations: MutationsRun = 'off', mcp = false): TemplateGroup[] {
   const detectedStacks = hasWebPackage && !preset.groups.includes(WEB_FRONTEND) ? [WEB_FRONTEND] : []
-  return [...preset.groups, ...detectedStacks, ...aiGroups(ai), ...reviewGroups(review), ...mutationsGroups(mutations)]
+  return [...preset.groups, ...detectedStacks, ...aiGroups(ai), ...reviewGroups(review), ...mutationsGroups(mutations), ...(mcp ? mcpGroups(ai) : [])]
 }
+
+const MCP_GROUPS: Record<AiTarget, string[]> = {
+  claude: ['ai/mcp-claude'],
+  cursor: ['ai/mcp-cursor'],
+  both: ['ai/mcp-claude', 'ai/mcp-cursor'],
+}
+
+export function mcpGroups(target: AiTarget): string[] {
+  return MCP_GROUPS[target]
+}
+
+export const ATTACH_MCP = { group: 'ai/mcp-claude', target: '.mcp.json', server: 'construct' } as const
 
 export function aiGroups(target: AiTarget): string[] {
   return target === 'both' ? ['ai/shared', 'ai/claude', 'ai/cursor'] : ['ai/shared', `ai/${target}`]

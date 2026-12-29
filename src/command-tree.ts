@@ -98,6 +98,7 @@ const init = withKnownFlags(defineCommand({
     lanes: { type: 'string', description: 'How many parallel lanes the bus runs, recorded in construct.json' },
     mutations: { type: 'enum', options: MUTATIONS_RUNS, description: 'Mutation testing in the CI: ci | off (default: ci in a new project)' },
     mutationMinutes: { type: 'string', description: 'How many minutes the mutations of a pull request may take (default: 15)' },
+    mcp: { type: 'boolean', description: 'Register the construct MCP server with the selected agents (default: off)' },
     yes: { type: 'boolean', alias: 'y', description: 'Non-interactive: take defaults and skip the confirmation', default: false },
     dryRun: { type: 'boolean', description: 'Print the plan, write nothing', default: false },
   },
@@ -106,7 +107,7 @@ const init = withKnownFlags(defineCommand({
     console.banner(VERSION, args.johnny)
     try {
       const prompter = isTTY(process.stdout) && process.stdin.isTTY === true ? createClackPrompter(console.lore) : undefined
-      const result = await runInit(console, { dir: args.dir, preset: args.preset, ai: args.ai, name: args.name, review: args.review, reviewModel: args.reviewModel, harness: args.harness, lanes: args.lanes, mutations: args.mutations, mutationMinutes: args.mutationMinutes, yes: args.yes, dryRun: args.dryRun }, prompter)
+      const result = await runInit(console, { dir: args.dir, preset: args.preset, ai: args.ai, name: args.name, review: args.review, reviewModel: args.reviewModel, harness: args.harness, lanes: args.lanes, mutations: args.mutations, mutationMinutes: args.mutationMinutes, mcp: args.mcp, yes: args.yes, dryRun: args.dryRun }, prompter)
       process.exitCode = INIT_EXIT[result.status]
     }
     catch (error) {
@@ -128,6 +129,7 @@ const attach = withKnownFlags(defineCommand({
     serveUrl: { type: 'string', description: 'The URL that answers once the server is up; needs --serve' },
     mutations: { type: 'enum', options: MUTATIONS_RUNS, description: 'Mutation testing in the CI: ci | off; ci writes one workflow a person commits (default: off)' },
     mutationMinutes: { type: 'string', description: 'How many minutes the mutations of a pull request may take (default: 15)' },
+    mcp: { type: 'boolean', description: 'Register the MCP server construct-intake mcp in an untracked .mcp.json; your own servers stay; detach cuts the entry out', default: false },
     yes: { type: 'boolean', alias: 'y', description: 'Non-interactive: skip the confirmation; needs --harness', default: false },
     entry: { type: 'boolean', description: 'Print the entry protocol the agent follows to propose one harness; reads and writes nothing', default: false },
     upgrade: { type: 'boolean', description: 'Rewrite the carriers to this version and add the browser lab exclusion to the local settings; data, handoff and bus stay', default: false },
@@ -141,7 +143,7 @@ const attach = withKnownFlags(defineCommand({
         return
       }
       const prompter = isTTY(process.stdout) && process.stdin.isTTY === true ? createClackPrompter(console.lore) : undefined
-      const options = { dir: args.dir, harness: args.harness, requiredCheck: args.requiredCheck, ai: args.ai, lanes: args.lanes, serve: args.serve, serveUrl: args.serveUrl, mutations: args.mutations, mutationMinutes: args.mutationMinutes, yes: args.yes }
+      const options = { dir: args.dir, harness: args.harness, requiredCheck: args.requiredCheck, ai: args.ai, lanes: args.lanes, serve: args.serve, serveUrl: args.serveUrl, mutations: args.mutations, mutationMinutes: args.mutationMinutes, mcp: args.mcp, yes: args.yes }
       const result = args.upgrade ? await runAttachUpgrade(console, options, prompter) : await runAttach(console, options, prompter)
       process.exitCode = attachExitOf(result)
     }

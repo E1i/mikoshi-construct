@@ -110,6 +110,7 @@ export interface Manifest {
   serve?: ServeRecord
   visual?: VisualRecord
   client?: ClientRecord
+  mcp?: boolean
 }
 
 export function sha256(content: string): string {
@@ -143,6 +144,7 @@ export function buildManifest(input: {
   lanes?: number
   mutations?: MutationsRecord
   serve?: ServeRecord
+  mcp?: boolean
 }): Manifest {
   const written: Record<string, string> = {}
   for (const op of input.written)
@@ -175,7 +177,12 @@ export function buildManifest(input: {
     serve: input.previous?.serve ?? input.serve,
     visual: input.previous?.visual,
     client: input.previous?.client,
+    mcp: recordedOnlyWhenOn(input.mcp ?? input.previous?.mcp),
   }
+}
+
+function recordedOnlyWhenOn(value: unknown): true | undefined {
+  return value === true ? true : undefined
 }
 
 function variantsOf(written: FileOp[]): Record<string, TemplateVariant> {
@@ -401,6 +408,7 @@ export function upgradeManifest(raw: unknown): Manifest {
     serve: upgradeServe(manifest.serve),
     visual: upgradeVisual(manifest.visual),
     client: upgradeClient(manifest.client),
+    mcp: recordedOnlyWhenOn(manifest.mcp),
   }
 }
 

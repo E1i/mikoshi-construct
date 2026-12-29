@@ -62,6 +62,7 @@ it changed other files, and nothing at all where it changed none.
 | `--lanes <count>` | `3` | How many parallel lanes the bus runs, a whole number from 1 up, recorded as `lanes` in `construct.json`. |
 | `--mutations <ci\|off>` | `ci` in a new project | `ci` adds the workflow that runs the mutations, `off` leaves it out. Never asked. See [Mutations in the CI](#mutations-in-the-ci). |
 | `--mutation-minutes <n>` | `15` | How many minutes the mutations of one pull request may take, a whole number from 1 up. |
+| `--mcp` | off | Register the MCP server `construct-intake mcp` with the agents of `--ai`. Never asked. See [Registering the MCP server](#registering-the-mcp-server). |
 | `--yes`, `-y` | `false` | Ask nothing. Take the defaults and skip the confirmation. |
 | `--dry-run` | `false` | Print the plan and write nothing. |
 
@@ -215,6 +216,39 @@ A `.github/workflows/mutations.yml` that already exists is left alone and report
 change the minutes, run `construct sync --apply`: it brings the file the construct wrote up to the record
 and to the installed version. After you switch to `off`, delete the file yourself.
 
+### Registering the MCP server
+
+```bash
+npx mikoshi-construct init --yes --preset node-backend --ai both --mcp
+```
+
+With `--mcp`, `init` registers [`construct-intake mcp`](#construct-mcp) with the agent; without it,
+nothing is written. `--ai claude` writes `.mcp.json`, `--ai cursor` writes `.cursor/mcp.json`, and `both`
+writes both. Each file gets one entry:
+
+```json
+{
+  "mcpServers": {
+    "construct": {
+      "type": "stdio",
+      "command": "construct-intake",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The agent starts `construct-intake` from the `PATH`, so install the package globally
+(`npm i -g mikoshi-construct`). Both files are tracked, so every clone gets the entry.
+
+In a file that is already there your own servers and other keys stay. A server you already named
+`construct` is never replaced: the file is left alone and the key is named for you to review. A file that
+is not strict JSON, such as one with a comment, is left alone with the reason.
+
+The choice is recorded as `mcp` in `construct.json`, so a later `init` keeps it and `sync` knows the files.
+`--no-mcp` turns the record off and leaves the files. An `init` repository has no `detach`: to remove the
+server, run `init --no-mcp` and delete the entry `construct` from `mcpServers` by hand.
+
 ### What init records in construct.json
 
 `construct.json` is the record of the run that wrote it. `manifestVersion` is an integer naming the
@@ -236,6 +270,7 @@ it is read and never written back.
 | `discovery` | Where each marker lives, and who wrote it. |
 | `lanes` | How many parallel lanes the bus runs. A record without it reads as `3`. |
 | `mutations` | Whether the CI runs the mutations and for how long: `{ "run": "ci", "minutes": 15 }`. `run` is `ci` or `off`; `minutes` is the time of one pull request, a whole number from 1 up. A record without it, or with another value in either field, reads as `off`. `sync` offers the workflow only where `run` is `ci`. |
+| `mcp` | `true` when `--mcp` registered [the MCP server](#registering-the-mcp-server). Absent otherwise, and any other value reads as absent. |
 | `serve` | How the repository brings its server up: `command`, `url` and `readyTimeoutMs`. `init` writes the preset's default: `pnpm dev` on `http://localhost:3000/` for `node-backend` and `monorepo`, on `http://localhost:5173/` for `node-frontend`, each with a timeout of `30000`. `node-library` has no server and writes none. A later `init` keeps a declared `serve`; one with an empty command, a URL that does not parse or a timeout that is not a positive whole number is dropped on read. |
 | `visual` | The visual adapter: which changes of this repository change only how it looks. `name` is its name, `styles` the globs of its style files, `markup` the globs of its template markup, and `logic` the regular expressions that mark an expression, a condition or a handler in a changed line of that markup. The repository declares it by hand; `init` writes none, and a later `init` keeps it. One with no name, no path, markup without a `logic` pattern or a pattern that does not compile is dropped on read. With no adapter no change is visual-only. See [A visual-only card](#a-visual-only-card). |
 
@@ -1161,7 +1196,8 @@ pre-push gate, which records its outcome on the bus; a harness command records n
 `construct mcp` holds no port to a bus: it refuses, names `construct-intake mcp` and exits `2`.
 
 In the settings of the MCP client, the command is `construct-intake`, its one argument is `mcp`, and the
-working directory is the repository.
+working directory is the repository. [`init --mcp`](#registering-the-mcp-server) and
+[`attach --mcp`](#the-mcp-server-of-an-attached-repository) write that entry for you.
 
 The messages are JSON-RPC 2.0, one JSON per line: `initialize`, `notifications/initialized`, `ping`,
 `tools/list` and `tools/call`. The server speaks the protocol versions `2025-11-25` and `2025-06-18`.
@@ -1372,9 +1408,10 @@ mutations workflow, for the answer `ci`. Alias: `jack-in`.
 | `--serve-url <url>` | none | The `http` or `https` URL that answers once the server is up, recorded as `serve.url`. The witness node waits for it up to the default `readyTimeoutMs` of `30000`; attach takes no timeout flag. |
 | `--mutations <ci\|off>` | asked, `off` | Whether the CI of the repository runs the mutations. `ci` writes `.github/workflows/mutations.yml`, which git sees and a person commits. Recorded as `run` under `mutations` in `.construct/attach.json`; under `--yes` without it, `off`. See [The mutations workflow](#the-mutations-workflow). |
 | `--mutation-minutes <n>` | `15` | How many minutes the mutations of a pull request may take, a whole number from 1 up, recorded as `minutes` beside it. It does not answer the question by itself. |
+| `--mcp` | `false` | Register the MCP server `construct-intake mcp` in an untracked `.mcp.json`. Never asked. See [The MCP server of an attached repository](#the-mcp-server-of-an-attached-repository). |
 | `--yes`, `-y` | `false` | Skip the confirmation. Without `--harness`, nothing is proposed and the harness is recorded as `none`. |
 | `--entry` | `false` | Print the entry protocol and exit `0`; nothing else runs, whatever other flags are given. |
-| `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve`, `--serve-url`, `--mutations` and `--mutation-minutes` are refused with it: the record holds them. |
+| `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve`, `--serve-url`, `--mutations`, `--mutation-minutes` and `--mcp` are refused with it: the record holds them. |
 
 ```bash
 npx mikoshi-construct attach --harness "npm test"
@@ -1492,6 +1529,25 @@ machine bus `~/.construct/bus.db`. attach prints it as `Factory:` and records it
 Nothing is deployed when that directory already exists, or when `CONSTRUCT_BUS_DB` names the bus the
 factory runs on: the factory's place is then not attach's.
 
+### The MCP server of an attached repository
+
+With `--mcp`, attach adds the server `construct` to `.mcp.json`, the entry
+[`init --mcp`](#registering-the-mcp-server) writes, and hides the file through `.git/info/exclude`. It
+writes no `.cursor/mcp.json`, because attach refuses Cursor. When the file is already there, only the entry
+is inserted and every other byte stays. A server you already named `construct` is yours: attach says so,
+goes on without writing the file, and `detach` leaves it.
+
+Three more refusals run last, only with `--mcp`, and create nothing:
+
+| Refusal | Plain output |
+|---|---|
+| `.git/index` cannot be read | `Refused: .git/index cannot be read here, so whether git tracks .mcp.json cannot be told.`, then why and next |
+| `.mcp.json` is tracked by git | `Refused: .mcp.json is tracked by git.`, then why and next |
+| `.mcp.json` is not strict JSON (a comment is enough), its `mcpServers` is not an object, or it is not a regular file | `Refused: .mcp.json is not a file attach can edit.`, then why and next |
+
+A `.mcp.json` that cannot be written, or that changed since those checks, rolls the run back:
+`Refused: .mcp.json could not be written.`
+
 ### The mutations workflow
 
 For the answer `ci` attach writes `.github/workflows/mutations.yml`, the workflow `init` writes, after the
@@ -1556,7 +1612,8 @@ yourself, then run it again. A collision found during the write keeps the output
 ### The write order
 
 1. The exclude block: `.git/info/exclude` gains a `# construct:begin` … `# construct:end` block
-   listing `.construct/`, every path attach writes and `.claude/settings.local.json`, one per line.
+   listing `.construct/`, every path attach writes, `.claude/settings.local.json` and, when `--mcp` writes
+   it, `.mcp.json`, one per line.
    When the file does not exist, it is created with only that block and the record says so.
 2. The twenty carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
    `.claude/skills/intake/SKILL.md`,
@@ -1564,7 +1621,8 @@ yourself, then run it again. A collision found during the write keeps the output
    `scripts/construct/implement.workflow`, `scripts/construct/check-acceptance.mjs`,
    `scripts/construct/browser-witness.mjs`, `scripts/construct/geometry-witness.mjs`, `scripts/construct/check-baseline.mjs`,
    `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
-3. For the answer `ci`, [the mutations workflow](#the-mutations-workflow).
+3. For the answer `ci`, [the mutations workflow](#the-mutations-workflow), then with `--mcp`
+   [the MCP server](#the-mcp-server-of-an-attached-repository).
 4. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
    is read again at this moment: if it no longer parses, or already carries a guard or window hook
    entry, the files of this run are rolled back and attach refuses.
@@ -1675,6 +1733,7 @@ lists.
 | `harness` | `{ "command": "<command>", "job": "<check name>" }`, the command passed or chosen, never a default, and `job`, the name of the CI job the chosen candidate was taken from or the one `--required-check` named (absent when neither is known); or the string `"none"` when the owner chose none or nothing was proposed. |
 | `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written, and `.github/workflows/mutations.yml` when attach wrote it. The record itself is not in it. |
 | `mutations` | The answer about the mutations, in the shape `construct.json` gives it: `run`, `ci` or `off`, and `minutes`. `off` when attach wrote no workflow. A record without the field reads as `off`. |
+| `mcp` | Present only when `--mcp` wrote the entry: `file` (`.mcp.json`), `entry`, the server as written, and `created` (`file` and `servers`: whether this run created the file and its `mcpServers`). |
 | `push` | `none` by default, or `bus` only by an explicit policy of the repository. Under `none` no bus process commits, pushes or opens a pull request in the repository: `tree-pr` leaves the tree and the report as they are. A record without the field reads as `none`. |
 | `serve` | Present only when attach was given `--serve` and `--serve-url`: `command`, `url` and `readyTimeoutMs`, always `30000`. A browser witness on a URL reads it when `construct.json` at the head declares no `serve`, and a repository with neither is refused. |
 | `visual` | Present only when the repository's owner wrote it here by hand: the visual adapter, in the shape `construct.json` gives it. It is read when `construct.json` declares none, and `--upgrade` keeps it. See [A visual-only card](#a-visual-only-card). |
@@ -1745,6 +1804,17 @@ script:
 Whatever else the file holds, grants or other hooks, is never read for the decision and never removed.
 A version 2 record whose `settingsHook` is missing, or names another path, is refused as `hook-record`,
 removing nothing.
+
+The server `construct` that `attach --mcp` added to `.mcp.json` is classed on its own, and never stops the run:
+
+| Class | Test | What happens |
+|---|---|---|
+| adopted | `.mcp.json` is in the git index | named, left byte for byte |
+| already absent | the file or the server is gone | named |
+| edited | the server differs from the recorded one, or the file no longer parses | named, left byte for byte |
+| to remove | the server equals the recorded one | taken out, every other byte staying; the file is deleted, and counts as removed, only when attach created it and nothing else is left in it |
+
+A record whose `mcp` names another file or has no entry is refused as `mcp-record`, removing nothing.
 
 If nothing is changed, detach removes the files to remove, then the recorded directories that are now
 empty (deepest first), then the block it added to `.git/info/exclude` (the file itself only when

@@ -17,6 +17,7 @@ import { applyPlan } from '../materialize/apply.js'
 import { shippedDaemonCommands } from '../materialize/daemon-commands.js'
 import { planMaterialize } from '../materialize/plan.js'
 import { repositoryCarriesTheSample } from '../materialize/sample.js'
+import { isMcpFile, mcpSettingsIn } from '../materialize/strategies.js'
 import { withoutStillbornClaims } from '../model/birth.js'
 import { MODEL_FILE } from '../model/schema.js'
 import { buildModel, mergeModel, modelRecordText, readModel } from '../model/write.js'
@@ -46,6 +47,7 @@ export interface InitOptions {
   lanes?: string
   mutations?: string
   mutationMinutes?: string
+  mcp?: boolean
   env?: NodeJS.ProcessEnv
   home?: string
 }
@@ -72,6 +74,7 @@ interface InitChoices {
   reviewModel: string
   lanes: number
   mutations: MutationsRecord | undefined
+  mcp: boolean
   answeredByTheRecord: string[]
 }
 
@@ -308,7 +311,9 @@ async function askChoices(ui: Ui, options: InitOptions, report: DetectReport, ro
 
   const mutations = mutationsAskedFor(options, ui.lore, previous) ?? fromTheRecord('mutations', previous?.mutations)
 
-  return { presetId, ai, projectName, review, reviewModel, lanes, mutations, answeredByTheRecord }
+  const mcp = options.mcp ?? fromTheRecord('MCP server', previous?.mcp) ?? false
+
+  return { presetId, ai, projectName, review, reviewModel, lanes, mutations, mcp, answeredByTheRecord }
 }
 
 export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter): Promise<InitResult> {
@@ -341,7 +346,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const choices = await askChoices(ui, options, report, root, interactive, previous)
   if (choices === CANCELLED)
     return aborted()
-  const { presetId, ai, projectName, review, reviewModel, lanes, mutations, answeredByTheRecord } = choices
+  const { presetId, ai, projectName, review, reviewModel, lanes, mutations, mcp, answeredByTheRecord } = choices
   const mutationsInForce = mutationsOf({ mutations })
   const preset = getPreset(presetId)
   if (!preset.available)
@@ -391,7 +396,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   }
   const vars: TemplateVars = { ...recordedVars, webPackages: webPackages ?? '', ...mutationsWorkflowVars(mutationsInForce) }
 
-  const groups = groupsFor(preset, ai, review, webPackages != null, mutationsInForce.run)
+  const groups = groupsFor(preset, ai, review, webPackages != null, mutationsInForce.run, mcp)
   const plan = planMaterialize(root, groups, vars, {
     emptyTarget: report.layout === 'empty',
     ai,
@@ -433,6 +438,8 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     ui.line(ui.theme.dim(`  Existing composition models found at ${report.existing.compositionDir}/ — kept there, not moved.`))
   if (plan.conflicts.length > 0)
     ui.glitch('Existing values kept; review these keys by hand:', plan.conflicts)
+  for (const op of skips.filter(({ target }) => isMcpFile(target) && mcpSettingsIn(readFileSync(path.join(root, target), 'utf8')) === null))
+    ui.glitch(ui.lore.initMcpUnreadable(op.target))
   if (skips.length > 0 && !report.existing.constructJson)
     ui.glitch(ui.lore.wireHarness, ui.lore.wireHarnessSteps)
 
@@ -456,7 +463,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     else
       ui.glitch(ui.lore.initSettingsSkippedNoExclusion(command))
   }
-  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, mutations, serve: preset.serve })
+  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, mutations, serve: preset.serve, mcp })
   writeManifest(root, manifest)
   const sample = sampleIsHere({ preset, vars, ai, review, omittedGroups: plan.omittedGroups, previous })
   const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, repositoryFilesAt(root))

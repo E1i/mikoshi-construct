@@ -86,6 +86,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/commands/attach/forge.ts',
     'src/commands/attach/harness.ts',
     'src/commands/attach/index.ts',
+    'src/commands/attach/mcp.ts',
     'src/commands/attach/refusals.ts',
     'src/commands/attach/rollback.ts',
     'src/commands/attach/shell-word.ts',

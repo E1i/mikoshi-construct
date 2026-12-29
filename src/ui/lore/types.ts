@@ -252,6 +252,16 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   attachRefusedSettingsGuarded: Notice
   attachRefusedSettingsOriginal: Notice
   attachRefusedOriginalPending: Notice
+  attachRefusedMcpIndex: Notice
+  attachRefusedMcpTracked: Notice
+  attachRefusedMcpUnreadable: Notice
+  attachRefusedMcpUnwritable: Notice
+  attachMcpPlan: (created: boolean) => string
+  attachMcpHeld: string
+  initMcpUnreadable: (file: string) => string
+  detachRefusedMcpRecord: string
+  detachMcpEntry: string
+  detachMcpRemoved: (file: string) => string
   attachSettingsPlan: (created: boolean) => string
   attachRolledBack: (count: number) => string
   attachBlockKept: string
