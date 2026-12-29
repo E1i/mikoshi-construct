@@ -1,0 +1,107 @@
+[
+  {
+    "id": "07b778898a83b4d2c0a300cd7aa256ef2f16a2618c5f4b5a4b51ce2d4bd0af80",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:===",
+    "source": "  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text === 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])",
+    "replacement": "  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text !== 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])"
+  },
+  {
+    "id": "cfcaa4be61a2f2d35ac97ead1738c6d69400d282368063c7fe3ca989965eae16",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-true",
+    "source": "  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text === 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])",
+    "replacement": "  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => true ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])"
+  },
+  {
+    "id": "f8cc84612d26bfebbe795dc621f420afb29aad36702857ef54b227d5334c7893",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-false",
+    "source": "  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text === 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])",
+    "replacement": "  return reads.ofCard(cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => false ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])"
+  },
+  {
+    "id": "09457ffe7c11697538e4ca038db9c65259a062fed8e89b593309fcbf176e6694",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-true",
+    "source": "  const admitted = review.card_id === null ? [] : admittedTextsOf(reads, review.card_id)",
+    "replacement": "  const admitted = true ? [] : admittedTextsOf(reads, review.card_id)"
+  },
+  {
+    "id": "3f9d4142e4652a88e26dbf66d8921cf016ed1d142b3470cadef544e43ac43d87",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:===",
+    "source": "  const admitted = review.card_id === null ? [] : admittedTextsOf(reads, review.card_id)",
+    "replacement": "  const admitted = review.card_id !== null ? [] : admittedTextsOf(reads, review.card_id)"
+  },
+  {
+    "id": "c027a42dec6bdfe1d3cfc7c7ad0f065d9940d348520bf39184ab4739c5741ce3",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-false",
+    "source": "  const admitted = review.card_id === null ? [] : admittedTextsOf(reads, review.card_id)",
+    "replacement": "  const admitted = false ? [] : admittedTextsOf(reads, review.card_id)"
+  },
+  {
+    "id": "abc5f5ffdb1c715b82efbf40c6e462f3c21642af731899c4c6967e7c09de3122",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "review:prose",
+    "source": "  return carrying.length === 0 || lastNewWords === undefined ? null : { carrying, sinceTheLastNewWords: admitted.filter(admission => admission.id >= lastNewWords.id) }",
+    "replacement": "  return lastNewWords === undefined ? null : { carrying, sinceTheLastNewWords: admitted.filter(admission => admission.id >= lastNewWords.id) }"
+  },
+  {
+    "id": "1f1404981b75cd06280be6ddbdedf2803fc270be48314cd03ca21b8681bc4b37",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "review:prose",
+    "source": "  return review.data?.verdict === 'pass' && sameDiff.includes(review.head) && read !== undefined && !addsOwnerWords(amends.at(-1)!.text, read.text)",
+    "replacement": "  return  sameDiff.includes(review.head) && read !== undefined && !addsOwnerWords(amends.at(-1)!.text, read.text)"
+  },
+  {
+    "id": "abf512344481bcfdbc8be5e240498e4fffe7531a28d97d155df825e2f28a7fad",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:&&",
+    "source": "    return sameDiff.includes(changes.head) && !answeredUnder(reads, pr, amends.sinceTheLastNewWords)",
+    "replacement": "    return sameDiff.includes(changes.head) || !answeredUnder(reads, pr, amends.sinceTheLastNewWords)"
+  },
+  {
+    "id": "b98d3a294af665da2b368feaad6ebc3bf887a50447c7a098e8112219ab8b2ae6",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:drop-not",
+    "source": "    return sameDiff.includes(changes.head) && !answeredUnder(reads, pr, amends.sinceTheLastNewWords)",
+    "replacement": "    return sameDiff.includes(changes.head) && answeredUnder(reads, pr, amends.sinceTheLastNewWords)"
+  },
+  {
+    "id": "b5898478a14a1b4a747d91df91658dd5813bf5cea665bdad505f58cd5c183677",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:drop-not",
+    "source": "    return !sameDiff.includes(changes.head) && pushedAfterTheHead(observedHeadsOnTheBus(reads, pr), changes.head, head)",
+    "replacement": "    return sameDiff.includes(changes.head) && pushedAfterTheHead(observedHeadsOnTheBus(reads, pr), changes.head, head)"
+  },
+  {
+    "id": "ff8cc186987ade60099e74ed10fe11dee5e4fd95817dd9420d12c319b830e948",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:&&",
+    "source": "    return !sameDiff.includes(changes.head) && pushedAfterTheHead(observedHeadsOnTheBus(reads, pr), changes.head, head)",
+    "replacement": "    return !sameDiff.includes(changes.head) || pushedAfterTheHead(observedHeadsOnTheBus(reads, pr), changes.head, head)"
+  },
+  {
+    "id": "d33289dafe3a7c840e9f3cbe15f640fdd4edd97c14595b4b73de000f8b36a341",
+    "file": "scripts/policy/session-question.ts",
+    "operator": "code:condition-false",
+    "source": "  const recorded = text === null ? null : jsonOf(text)?.value",
+    "replacement": "  const recorded = false ? null : jsonOf(text)?.value"
+  },
+  {
+    "id": "1e9957d43d7f4287c3a10d24cb63eaa3d603f242ba6b4c883a5d84039d1a2e4e",
+    "file": "scripts/policy/shards.ts",
+    "operator": "code:condition-false",
+    "source": "  if (Number.isNaN(at.getTime()))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "e9790170bd737106af655645fdf4709788af0f6e976b5d5bcdf96833718a013d",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:drop-call",
+    "source": "  return createdPaths((CREATES_LINE.exec(body)?.[1] ?? '').split(',').map(entry => entry.trim()).filter(entry => entry !== ''))",
+    "replacement": "  return createdPaths((CREATES_LINE.exec(body)?.[1] ?? '').split(',').map(entry => entry.trim()))"
+  }
+]
