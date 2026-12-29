@@ -39,6 +39,10 @@ describe('tests declare the capabilities they need, and the sandbox reads its ow
         called.push('miko-session')
         throw new Error('EPERM')
       },
+      'sandbox-exec': async () => {
+        called.push('sandbox-exec')
+        return false
+      },
     }
 
     expect([...await probeCapabilities(probes)]).toEqual(['ps'])

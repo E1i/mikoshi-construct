@@ -415,6 +415,8 @@ function greenRefusal(label: string, witness: Witness, result: ShellResult, wher
 function headRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
   if (!wasKilled(result) && NO_TEST_MATCHED.test(result.output))
     return `${label} "${witness.criterion}" matched no test on ${where} (${lastLine(result.output)}): a witness that runs no test proves nothing`
+  if (!wasKilled(result) && ranOnlySkippedTests(result.output))
+    return `${label} "${witness.criterion}" skipped every test on ${where}: a witness whose tests were all skipped proves nothing`
   if (result.status === 0 && isNegated(witness) && testTargetOf(witness.command) !== null && !reportsFailedTest(result.output))
     return `${label} "${witness.criterion}" exits 0 on ${where} only because its negated test run failed with no failing test (${lastLine(result.output)}): a crash or an environment error is not the failure it names`
   return greenRefusal(label, witness, result, where)
@@ -625,9 +627,13 @@ function ranNoTests(command: string, output: string): boolean {
   return testRunnerOf(command)?.ranNoTests(output) === true
 }
 
-export function selectedNoTest(command: string, output: string): boolean {
+function ranOnlySkippedTests(output: string): boolean {
   const summary = output.replace(ANSI, '').split('\n').filter(line => TESTS_LINE.test(line))
-  return ranNoTests(command, output) || (summary.length > 0 && summary.every(line => ONLY_SKIPPED_TESTS.test(line)))
+  return summary.length > 0 && summary.every(line => ONLY_SKIPPED_TESTS.test(line))
+}
+
+export function selectedNoTest(command: string, output: string): boolean {
+  return ranNoTests(command, output) || ranOnlySkippedTests(output)
 }
 
 export interface BaseRun { command: string, output: string }
