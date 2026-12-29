@@ -3,14 +3,14 @@ import type { BusLease } from '../../core/ports/bus-contract.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { Programs } from '../../ports/child-process.js'
-import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { ClientAdapter, Refusal } from '../../ports/client/contract.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { LauncherWaits } from '../../ports/tree-publish.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
 import type { SlotFiller } from './filler.js'
 import type { LaunchDutyParts, LaunchStep } from './launch-duty-contract.js'
-import type { CardStarter, QueuedLaunch, StartedCard } from './launch-executor.js'
+import type { CardStarter, LaunchClientRefusal, QueuedLaunch, StartedCard } from './launch-executor.js'
 import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
 import type { SessionStart } from './session-continuation.js'
 import type { TreeFile } from './session-journal.js'
@@ -41,6 +41,7 @@ import { cardDecisionLines } from '../../policy/shards.js'
 import { outputOf, processPrograms } from '../../ports/child-process.js'
 import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { carryTranscript, clientLastSteps, clientTranscript } from '../../ports/client/claude/transcript.js'
+import { clientReadAtEachUse, clientRefusalOf, openedClient } from '../../ports/client/index.js'
 import { loadedCodeSha, processGit } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
 import { HOST_THERMAL } from '../../ports/host-thermal.js'
@@ -159,6 +160,7 @@ export interface LaunchRun {
   session: string
   pause: (ms: number) => Promise<unknown>
   isolation: IsolationReader
+  clientRefusal?: LaunchClientRefusal
   launchDir: string
   treePr?: string
   treeOrigin?: (worktree: string) => TreeOrigin | null
@@ -311,7 +313,7 @@ export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeP
   const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
   const build = (db: BusConnection, mode: DetectionMode, repository: NodeRepository): LaunchNode => {
     const waits = launcherWaitsOn(db, `worker:launch:${run.session}`)
-    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, filler: run.filler?.(db), clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, checkCatalogsOf(LAUNCH_BUS), run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over }, repository)
+    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, filler: run.filler?.(db), clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, clientRefusal: run.clientRefusal, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, checkCatalogsOf(LAUNCH_BUS), run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over }, repository)
     return node
   }
   return { build, built: () => node }
@@ -475,17 +477,36 @@ export function launchIsolationCommand(claude: string): string[] {
   return cardIsolationCommand(claude)
 }
 
-async function main(): Promise<number> {
-  const busPath = defaultBusPath()
-  const env = repoHandoffEnv(process.env, process.cwd())
-  const places = launchPlaces(os.homedir(), process.cwd(), busPath)
+const launchClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('launch')
+const ladderClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('ladder')
+
+function clientThatStarts(): ClientAdapter {
+  return clientRefusalOf(launchClient) === null ? openedClient(launchClient) : openedClient(ladderClient)
+}
+
+export function launchClientRefusal(contour: StartedCard['contour']): string | null {
+  if (contour === 'cheap')
+    return clientRefusalOf(launchClient)
+  const client = ladderClient()
+  if ('kind' in client)
+    return client.reason
+  return client.capabilities.ladder ? null : `the client ${client.id} does not run the ladder (capabilities.ladder)`
+}
+
+export function launchRunOfTheBus(busPath: string, repo: string): LaunchRun {
+  const env = repoHandoffEnv(process.env, repo)
+  const places = launchPlaces(os.homedir(), repo, busPath)
   const header = readFileSync(HEADER_FILE, 'utf8')
   const origins = new CutTreeOrigins()
-  const client = clientAdapterOfTheBus()
-  const ports = busStarterPorts(client, busPath, process.cwd(), env, header, randomUUID, origins)
-  const starter = new ShiftCardStarter(places, ports, env)
-  const ladder = new LadderCardStarter({ ...places, repo: process.cwd() }, ports, repoLadderSteps(process.cwd(), env, busPath))
-  return runLaunchWorker(process.argv.slice(2), shiftLaunchRun(starter, { busPath, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, filler: mutationFiller(ghApi(process.cwd()), process.cwd()), isolation: realIsolationReader(env, process.cwd(), launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }) }))
+  const portsOf = (client: ClientAdapter): StarterPorts => busStarterPorts(client, busPath, repo, env, header, randomUUID, origins)
+  const starter = new ShiftCardStarter(places, portsOf(clientReadAtEachUse(launchClient)), env)
+  const ladder = new LadderCardStarter({ ...places, repo }, portsOf(clientReadAtEachUse(ladderClient)), repoLadderSteps(repo, env, busPath))
+  const isolation: IsolationReader = () => realIsolationReader(env, repo, launchIsolationCommand(clientCommand(clientThatStarts())), { sandbox: CARD_SESSION_SANDBOX })()
+  return shiftLaunchRun(starter, { busPath, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, filler: mutationFiller(ghApi(repo), repo), isolation, clientRefusal: launchClientRefusal })
+}
+
+async function main(): Promise<number> {
+  return runLaunchWorker(process.argv.slice(2), launchRunOfTheBus(defaultBusPath(), process.cwd()))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

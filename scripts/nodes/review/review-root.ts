@@ -1,10 +1,11 @@
 import type { BusCardTransitions } from '../../core/ports/bus-contract.js'
 import type { ReviewReadPort, ReviewRepository } from '../../core/repositories/review-repository.js'
+import type { ClientAdapter, Refusal } from '../../ports/client/contract.js'
 import type { CardSessionMeasure, DetectionMode } from '../../supervisor/composition.js'
 import type { Lease, ReviewTask } from './depth-sources.js'
 import type { ExecutorParts, Step } from './review-executor.js'
 import type { CardBodyOf, DryRun, DryRunTarget, ReviewNodeParts, ReviewRun, ReviewScope, WorkerParts } from './review-worker.js'
-import type { Review, SessionPulse, TreeTools } from './reviewer.js'
+import type { Review, Reviewer, SessionPulse, TreeTools } from './reviewer.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -22,6 +23,7 @@ import { shadowReading } from '../../core/session/report.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { CLIENT_REFUSED, clientReadAtEachUse, clientRefusalOf, openedClient } from '../../ports/client/index.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
@@ -206,7 +208,9 @@ export const dryRun: DryRun = async (gitHub, reviewer, planner, pr, cardBodyOf =
   return [...dryRunLines(lease, plan, review), ...(review.tree === undefined ? [] : releasedLines(review.tree))]
 }
 
-export async function runReview(argv: string[], run: ReviewRun<BusConnection>): Promise<number> {
+export interface ReviewRunOnTheBus extends ReviewRun<BusConnection>, Pick<ExecutorParts, 'clientRefusal'> {}
+
+export async function runReview(argv: string[], run: ReviewRunOnTheBus): Promise<number> {
   const mode = reviewMode(argv)
   if (mode.kind === 'refused') {
     console.error(`${PREFIX}${mode.reason}`)
@@ -217,6 +221,11 @@ export async function runReview(argv: string[], run: ReviewRun<BusConnection>): 
     return 0
   }
   if (mode.kind === 'dry-run') {
+    const clientRefusal = run.clientRefusal?.() ?? null
+    if (clientRefusal !== null) {
+      console.error(`${PREFIX}${DRY_RUN_FLAG} ${mode.pr}: ${CLIENT_REFUSED}: ${clientRefusal}; nothing reviewed`)
+      return 1
+    }
     const isolation = run.isolation()
     if (isolation.level === 'none') {
       console.error(`${PREFIX}${DRY_RUN_FLAG} ${mode.pr}: no runtime isolation: ${isolation.why}; nothing reviewed`)
@@ -239,6 +248,7 @@ export async function runReview(argv: string[], run: ReviewRun<BusConnection>): 
     clearLeftovers: run.clearLeftovers,
     notePr: run.notePr,
     isolation: run.isolation,
+    clientRefusal: run.clientRefusal,
     recut: run.recut?.(db),
     tail: run.tail?.(db),
     prompts: promptsDirOf(run.busPath),
@@ -261,18 +271,19 @@ export function busReviewPulse(busPath: string, clock: () => Date, say: (line: s
   return (lease, session, stamp) => say(reviewBeatLine(lease, session, pulse(lease, session, stamp)))
 }
 
-async function main(): Promise<number> {
-  const cwd = process.cwd()
-  const argv = process.argv.slice(2)
-  const busPath = REVIEW_BUS.defaultPath()
-  const client = clientAdapterOfTheBus()
-  stampLogOutput(process.env, () => new Date())
+const reviewClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('review')
+
+export function reviewRunOfTheBus(busPath: string, cwd: string, argv: string[]): ReviewRunOnTheBus {
   const trees = new ReviewTrees(cwd, reviewsDir(BUS_DIR, reviewMode(argv)), sparingLiveLeases(busPath))
-  return runReview(argv, {
+  const gaugesOf = clientReadAtEachUse(reviewClient)
+  const start = realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, new StoredProcessTable(machineProcesses()), () => new Date(), gaugesOf)
+  const pulse = busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(gaugesOf, process.env))
+  const reviewerOn = (client: ClientAdapter): Reviewer => claudeReviewer(client, trees, start, sessionSpawner(client), pulse, REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd)))
+  return {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, new StoredProcessTable(machineProcesses()), () => new Date(), client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client, process.env)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
+    reviewer: async (...asked) => reviewerOn(openedClient(reviewClient))(...asked),
     plan: busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath, process.env) }, cardBodiesAt(busPath), cwd),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),
@@ -280,11 +291,18 @@ async function main(): Promise<number> {
     pause: sleep,
     clearLeftovers: () => trees.clearLeftovers(),
     notePr: ghNotePr(cwd, PROCESS_GH_PORT, () => pushPolicyOf(readThroughPort, cwd)),
-    isolation: realIsolationReader(process.env, cwd, reviewIsolationCommand(client)),
+    isolation: () => realIsolationReader(process.env, cwd, reviewIsolationCommand(openedClient(reviewClient)))(),
+    clientRefusal: () => clientRefusalOf(reviewClient),
     keepDryRun: keepDryRun(trees.dir),
     recut: db => new RoundLimitRecutter({ repository: pullRequestRepositoryOf(db, REVIEW_BUS), gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), pushPolicy: () => pushPolicyOf(readThroughPort, cwd) }),
     tail: db => new BusTailIntake({ reviews: reviewsOf(db), gitHub: ghApi(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db) }),
-  })
+  }
+}
+
+async function main(): Promise<number> {
+  const argv = process.argv.slice(2)
+  stampLogOutput(process.env, () => new Date())
+  return runReview(argv, reviewRunOfTheBus(REVIEW_BUS.defaultPath(), process.cwd(), argv))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === WORKER_SCRIPT) {

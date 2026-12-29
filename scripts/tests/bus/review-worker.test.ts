@@ -618,6 +618,21 @@ describe('review worker', () => {
     db.close()
   })
 
+  it('a review whose client is refused starts no reviewer, and its task is released with no failure counted', async () => {
+    const { db, gitHub, tick, clock } = setUp()
+    gitHub.open({ number: 960 })
+    tick()
+    const reviewer = vi.fn<Reviewer>(async () => ({ verdict: 'pass', findings: [], session: 'reviewer-1' }))
+    const worker = new ReviewWorker({ silentMs: SILENT_MS, db, gitHub: gitHub.client, publish: () => {}, reviewer, plan: fixedPlan, clock: clock.now, session: 'worker-1', isolation: sandboxed, clientRefusal: () => 'no client adapter for id "x"' })
+
+    const step = await worker.step()
+    expect(step).toMatchObject({ kind: 'denied', taskKey: review(960), denial: { kind: 'technical', reason: 'client_refused', detail: expect.stringContaining('no client adapter for id "x"') as unknown }, next: 'queued' })
+    expect(reviewer).not.toHaveBeenCalled()
+    expect(events(db, 'policy.denied')).toMatchObject([{ command: 'record_verdict', kind: 'technical', reason: 'client_refused' }])
+    expect(task(db, review(960))).toMatchObject({ state: 'queued', failures: 0 })
+    db.close()
+  })
+
   it('a review under a partial sandbox records the level and its gap', async () => {
     const { db, gitHub, tick, clock } = setUp()
     gitHub.open({ number: 962 })

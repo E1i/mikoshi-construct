@@ -22,6 +22,7 @@ import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, REVIEW_TREE_ORPHANED, ROUND_EXTENDED } from '../../core/events/events.js'
 import { allFindingsRepeat } from '../../policy/repeat-finding.js'
 import { cutOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
+import { CLIENT_REFUSED } from '../../ports/client/index.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
@@ -134,6 +135,7 @@ export interface ExecutorParts {
   clearLeftovers?: () => LeftoverTree[]
   notePr?: (pr: number, line: string) => void
   isolation: IsolationReader | typeof SPAWNS_NO_SESSION
+  clientRefusal?: () => string | null
   requiredCheck: () => string
   recut?: RoundLimitRecut
   dripSources?: DripSources
@@ -158,7 +160,7 @@ function isolationFields(isolation: Held | null): EventPayload<typeof REVIEW_REC
   return isolation === null ? {} : { isolation: isolation.level, isolationGaps: isolation.gaps }
 }
 
-const RELEASE_REASONS: ReadonlySet<string> = new Set([NO_ISOLATION])
+const RELEASE_REASONS: ReadonlySet<string> = new Set([NO_ISOLATION, CLIENT_REFUSED])
 
 interface Attempt {
   outcome: Reviewed | ReviewDenial
@@ -388,6 +390,9 @@ export class ReviewExecutor {
       return this.waiting(lease, stale.detail)
     if (stale !== null)
       return this.denied(lease, stale)
+    const clientRefusal = this.parts.clientRefusal?.() ?? null
+    if (clientRefusal !== null)
+      return this.denied(lease, { kind: 'technical', reason: CLIENT_REFUSED, detail: `PR #${lease.pr} is not reviewed: ${clientRefusal}` })
     const isolation = this.parts.isolation === SPAWNS_NO_SESSION ? null : this.parts.isolation()
     if (isolation?.level === 'none')
       return this.denied(lease, { kind: 'technical', reason: NO_ISOLATION, detail: `PR #${lease.pr} is not reviewed: ${isolation.why}` })

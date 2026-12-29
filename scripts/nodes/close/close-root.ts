@@ -24,7 +24,7 @@ import { closeWitnessDenial } from '../../policy/witness-denial.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { clientCwdsOf } from '../../ports/process-table.js'
-import { clientAdapterOfTheBus, CLOSE_BUS, closeCandidatesOfTheBus, nodeLiveness, nodeSupply, rulesOf } from '../../supervisor/composition.js'
+import { clientProcessesOfTheBus, CLOSE_BUS, closeCandidatesOfTheBus, nodeLiveness, nodeSupply, rulesOf } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { CLOSE_NODE } from '../node-rows.js'
@@ -159,12 +159,14 @@ export async function runCloseWorker(argv: string[], run: CloseRun): Promise<num
   return runNode(argv, 'close', run.busPath, (db, mode, repository) => closeNodeOf(run, db, mode, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
+export const cwdsOfTheRecordedClients = (): ReturnType<typeof clientCwdsOf> => clientCwdsOf(clientProcessesOfTheBus())
+
 async function main(): Promise<number> {
   const construct = path.join(os.homedir(), '.construct')
   const repo = process.cwd()
   const busPath = defaultBusPath()
   const places = { home: construct, busDir: busDirOf(busPath) }
-  const cwds = clientCwdsOf(clientAdapterOfTheBus().processes)
+  const cwds = cwdsOfTheRecordedClients()
   const endedTrees = (repositories: CloseRepositories) => {
     const trees = cardTreeSweep(repositories, process.env, busPath, repo, gitWorktrees(repo), () => new Date(), cwds)
     return () => trees.free()

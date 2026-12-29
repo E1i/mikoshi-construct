@@ -1,5 +1,4 @@
-import type { ClientAdapter } from '../ports/client/contract.js'
-import type { ProcessTable } from '../ports/process-table.js'
+import type { ClientProcessNames, ProcessTable } from '../ports/process-table.js'
 import type { TickParts } from './run-process.js'
 import { machineProcesses } from '../core/quality/machine-sessions.js'
 import { OsProcessTable, StoredProcessTable } from '../ports/process-table.js'
@@ -11,6 +10,6 @@ export const storedMachineTable = (): ProcessTable => new StoredProcessTable(mac
 
 export const liveThenStoredMachineTable = (): ProcessTable => liveThenStored(liveMachineTable(), storedMachineTable())
 
-export const tickTables = (client: Pick<ClientAdapter, 'processes'>): Pick<TickParts, 'table' | 'sampledTable'> => ({ table: new OsProcessTable(client.processes), sampledTable: storedMachineTable() })
+export const tickTables = (client: { processes: ClientProcessNames }): Pick<TickParts, 'table' | 'sampledTable'> => ({ table: new OsProcessTable(client.processes), sampledTable: storedMachineTable() })
 
 export const storedMachineIdentities = (): ReturnType<typeof snapshotIdentities> => snapshotIdentities(storedMachineTable())

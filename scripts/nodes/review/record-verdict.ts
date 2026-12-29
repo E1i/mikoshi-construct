@@ -1,5 +1,6 @@
 import type { BusLease } from '../../core/ports/bus-contract.js'
 import type { VerdictRecords } from '../../core/pr/pull-request-records.js'
+import type { CLIENT_REFUSED } from '../../ports/client/index.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { NO_ISOLATION } from '../../ports/isolation.js'
@@ -8,7 +9,7 @@ import { Meter } from '../../ports/meter.js'
 import { ciOf } from '../../ports/snapshot.js'
 
 export type VerdictWord = 'pass' | 'changes'
-export type TechnicalReason = 'stale_head' | 'github_error' | 'ci_not_ready' | 'ci_red' | 'review_failed' | typeof NO_ISOLATION
+export type TechnicalReason = 'stale_head' | 'github_error' | 'ci_not_ready' | 'ci_red' | 'review_failed' | typeof NO_ISOLATION | typeof CLIENT_REFUSED
 
 export type Denial
   = | { kind: 'technical', reason: TechnicalReason, detail: string }

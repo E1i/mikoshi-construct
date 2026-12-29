@@ -13,7 +13,7 @@ export const IDLE_SLOT_ALARM = 'idle_slot'
 export const DEPENDENCY_DROPPED_ALARM = 'dependency_dropped'
 export const READY_UNMERGED_ALARM = 'ready_unmerged'
 export const OUTSIDE_TOUCHES_CAUSE = 'outside_touches'
-export const LAUNCH_REFUSAL_ALARMS: readonly string[] = ['held_tree_changed', 'sandbox_unmet']
+export const LAUNCH_REFUSAL_ALARMS: readonly string[] = ['held_tree_changed', 'sandbox_unmet', 'client_refused']
 
 const ENDED_STATES: readonly string[] = ['merged', 'closed', 'dropped']
 const CARD_ENDINGS: readonly string[] = [MERGE_DONE, PR_CLOSED, CARD_CLOSED, CARD_DROPPED]

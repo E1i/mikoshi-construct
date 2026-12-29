@@ -31,10 +31,11 @@ import type { DriftWatch } from '../nodes/merge/weights-drift.js'
 import type { UpdateSourceParts } from '../nodes/update/update-candidates.js'
 import type { DerivedHolds, ThresholdSet } from '../nodes/update/update-executor.js'
 import type { WitnessParts } from '../nodes/witness/witness-candidates.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ClientAdapter, Refusal, Role } from '../ports/client/contract.js'
 import type { GhCaller } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
 import type { NetWatchBus } from '../ports/netwatch.js'
+import type { ClientProcessNames } from '../ports/process-table.js'
 import type { BoardReads } from '../window/board.js'
 import type { PlanParts } from '../window/plan-folds.js'
 import type { RequestBusReads, RequestBusWrites, WindowRequestBus } from '../window/window-requests.js'
@@ -46,6 +47,7 @@ import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
 import type { MergeReadingParts, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
+import process from 'node:process'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
@@ -110,6 +112,7 @@ import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
 import { cardTreeReading, realCardTrees, recordedTreeOf } from '../nodes/answer/card-tree.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../nodes/launch/card-lives.js'
+import { mainCheckoutOf } from '../nodes/launch/lane-assign.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
 import { BusDecisions, DECISION_FOLDS } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
@@ -122,6 +125,7 @@ import { isFullSha } from '../ports/identifier-shapes.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { requiredCheckOf } from '../ports/snapshot.js'
 import { busWorktreeHome, cardTree, cardTreeRoots } from '../ports/worktree-home.js'
+import { clientPortOf } from '../window/loop.js'
 import { foldPlanEvent } from '../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../window/takeover-push-release.js'
 import { fastLaneOnTheBus } from '../window/window-prs.js'
@@ -359,8 +363,20 @@ export function withSlots(kind: NodeKind, env: NodeJS.ProcessEnv, slots: number)
   return { ...env, [slotsVariable(kind)]: String(slots) }
 }
 
-export function clientAdapterOfTheBus(): ClientAdapter {
-  return claudeAdapterWith({ shiftSettings, settingsFlag })
+const clientsOfTheBus = (): ReturnType<typeof clientPortOf> => clientPortOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
+
+export function clientAdapterOfTheBus(role: Role): ClientAdapter | Refusal {
+  const choice = clientsOfTheBus().clientForRoleIn(mainCheckoutOf(process.cwd()), role)
+  return 'kind' in choice ? choice : choice.adapter
+}
+
+export function clientProcessesOfTheBus(): ClientProcessNames {
+  const checkout = mainCheckoutOf(process.cwd())
+  return {
+    get processNames() {
+      return clientsOfTheBus().processNamesIn(checkout)
+    },
+  }
 }
 
 export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {

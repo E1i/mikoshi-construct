@@ -11,8 +11,8 @@ window build `claude` argv at several points, and the same flags are written in 
 
 ## Decision
 
-1. The contract is `scripts/ports/client/contract.ts`; `clientAdapter()` in `scripts/ports/client/index.ts` is
-   the factory, and it returns Claude until 0.47 switches it by configuration. A shared SDK, a transport, a plugin
+1. The contract is `scripts/ports/client/contract.ts`; `ClientPort` in `scripts/ports/client/index.ts` picks the
+   adapter the `client` record names, and Claude where there is no record. A shared SDK, a transport, a plugin
    registry, a factory model catalogue and a second auto-selection are out of scope.
 2. The adapter describes invocations and does not spawn. The lifecycle stays in the core: the detached chain with
    `tree-pr`, the exit-code file, the time ceiling, the pulse.
@@ -47,6 +47,23 @@ is out.
   `modelFor` where the adapter can tell and at the session's start where only the client can, and a card with an
   unavailable model does not start.
 
+### The record now switches the client
+
+Launch, answer, review, the return of a card to its session (`tree-pr`), the heartbeat, close and the bus tick get
+their client only from `scripts/supervisor/composition.ts`, which reads the record through `ClientPort`.
+
+- The record is the one of the repository checkout, never the one of a card tree, which the card can edit. A node
+  reads it at each lease, so a change needs no restart, and a round keeps the client it started with.
+- An unknown id, a record that cannot be read and a `client` branch that is present but malformed are a refusal,
+  `client_refused`, and never a silent Claude. Launch stops the card and raises one alarm; answer and review
+  release the task; the heartbeat prints one line and exits 0. `doctor` and `sync` still read a malformed branch
+  as absent.
+- Close and the tick have no role. They look for the processes of the default client and of every client the
+  record names, and of every known client when the record is refused.
+- The ladder stays on Claude: a client whose `capabilities.ladder` is false is refused for it.
+- The `model` key switches nothing yet. The builders of intake, task start, task close and the ladder's own
+  entries still build Claude.
+
 ## The existing `ai` field
 
 `ai` (`AiTarget` in `src/presets/index.ts`, recorded in `construct.json`) answers a different question: which
@@ -80,5 +97,6 @@ run on, and it names one per role. So `ai` is kept and is not overloaded:
 ## Enforced at
 
 L3: `scripts/tests/client/contract.test.ts` compares each role's invocation, as a start and as a resume, with the
-argv of the existing code. L1 review for the selection design, which runs nothing until 0.47. The rule that a
+argv of the existing code, and `scripts/tests/client/nodes-ask-the-recorded-client.test.ts` loads the seven roots
+on a record and checks which client each one asks. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.
