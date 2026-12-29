@@ -1,0 +1,107 @@
+[
+  {
+    "id": "44bd2428715c02c964de5621c87f2206f8c29d79478539342154bea6634d8587",
+    "file": "scripts/cli/board-page/page-model.ts",
+    "operator": "code:condition-true",
+    "source": "    return typeof url === 'string' ? url.replace(/^git\\+/, '').replace(/\\.git$/, '') : null",
+    "replacement": "    return true ? url.replace(/^git\\+/, '').replace(/\\.git$/, '') : null"
+  },
+  {
+    "id": "b9034c246ddddeb19ba1a76e8c3f1d15f27d981a0bc452392bd8926d968a5e4a",
+    "file": "scripts/cli/board-page/page-model.ts",
+    "operator": "code:condition-true",
+    "source": "  const text = session?.worktree == null || sessionId === null ? null : transcripts(session.worktree, sessionId)",
+    "replacement": "  const text = true ? null : transcripts(session.worktree, sessionId)"
+  },
+  {
+    "id": "1a2e78e84360cf3c070180ad6ce9d536e64816bf3ca34e03eb0cb0f968124813",
+    "file": "scripts/cli/board-page/page-model.ts",
+    "operator": "code:drop-call",
+    "source": "  return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(board, rounds, service, lineOf(service.task), measured, transcripts)]))",
+    "replacement": "  return new Map(facts.services.map(service => [`${service.role} ${service.task}`, sessionViewOf(board, rounds, service, lineOf(service.task), measured, transcripts)]))"
+  },
+  {
+    "id": "da95ba3986d4193f356977f87747929b7c8d2e0e5c119c3170852a59f36ab6e1",
+    "file": "scripts/cli/board-page/page-panels.ts",
+    "operator": "code:drop-call",
+    "source": "  return CARD_STAGES.filter(stage => present.has(stage))",
+    "replacement": "  return CARD_STAGES"
+  },
+  {
+    "id": "f6808b2516e66f5f310972dcf812527612689b120a9f4c0109301ecf384cda6c",
+    "file": "scripts/cli/board-page/patch.js",
+    "operator": "review:prose",
+    "source": "      if (match.nodeType !== 1 || !match.hasAttribute('data-terminal-live'))",
+    "replacement": "      if (true)"
+  },
+  {
+    "id": "9ac716fd9353c08dbfae849c85778d8d81b46c5987fd1699ee80683f06d62d66",
+    "file": "scripts/cli/board-page/popover-placement.ts",
+    "operator": "review:prose",
+    "source": "    if (!pane || typeof pane.togglePopover !== 'function' || !pane.togglePopover(slot.hasAttribute('data-pop')))",
+    "replacement": "    if (!pane || !pane.togglePopover(slot.hasAttribute('data-pop')))"
+  },
+  {
+    "id": "5c7a2e4cd470a7e2483ffdf7c3523c9fd53985cd2e90bd6b12119462e4084acd",
+    "file": "scripts/cli/board-page/question-options.ts",
+    "operator": "code:condition-false",
+    "source": "  const name = target === null ? wait.id : `${wait.id} ${target}`",
+    "replacement": "  const name = false ? wait.id : `${wait.id} ${target}`"
+  },
+  {
+    "id": "99b15f78d9742cf2590d29e52df8c80ae97ee2e2b7b99d2d4450a88c97f90c8f",
+    "file": "scripts/cli/board-page/queue-tree.ts",
+    "operator": "code:+",
+    "source": "    chains.length + tails.length === 0 ? `<p class=\"d\">${WORDS.empty}</p>` : '',",
+    "replacement": "    chains.length - tails.length === 0 ? `<p class=\"d\">${WORDS.empty}</p>` : '',"
+  },
+  {
+    "id": "1050b6e0886be661ce7ad0aa7bd8520f8c63fa8093f9083ffc68899c2538b4a6",
+    "file": "scripts/cli/board-page/queue-tree.ts",
+    "operator": "code:condition-false",
+    "source": "    chains.length === 0 ? '' : `<ul>${chains.map(chain => laneBranch(chain, naming)).join('')}</ul>`,",
+    "replacement": "    false ? '' : `<ul>${chains.map(chain => laneBranch(chain, naming)).join('')}</ul>`,"
+  },
+  {
+    "id": "4204c5580ad51f23cc92d1d1dcfe642f25c255abb966976f4ee7bf800b4b6fb1",
+    "file": "scripts/cli/board-page/round-clock.js",
+    "operator": "review:prose",
+    "source": "  const round = window.BOARD_NAMES.round",
+    "replacement": "  const round = {}"
+  },
+  {
+    "id": "76fff42363833923b2b40cc1adbc32864cf3dccdc35d4ad53545e9cb09ae032c",
+    "file": "scripts/cli/board-page/round-clock.js",
+    "operator": "review:prose",
+    "source": "  if (typeof requestAnimationFrame === 'function')",
+    "replacement": "  if (typeof requestAnimationFrame === 'never')"
+  },
+  {
+    "id": "edd4c37bc5cc4aeeab4f59c455cead409a7bf4ad237de9461639f16a8cb8f966",
+    "file": "scripts/cli/board-page/runs-html.ts",
+    "operator": "code:condition-true",
+    "source": "      if (needed !== card.id)",
+    "replacement": "      if (true)"
+  },
+  {
+    "id": "aa335c41d0775530736e9403a7bada4ed6af13010ab4b951a04b0256ffec5844",
+    "file": "scripts/cli/board-page/script.js",
+    "operator": "review:prose",
+    "source": "      if (wanted !== name)",
+    "replacement": "      if (false)"
+  },
+  {
+    "id": "9ddff93ab72c0b56bd0960b5eff6476f791f38341722b921f01d003cab847989",
+    "file": "scripts/cli/board-page/script.js",
+    "operator": "review:prose",
+    "source": "  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [role=\"button\"], [data-daemon-slot], .dtree li, details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block",
+    "replacement": "  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [role=\"button\"], [data-daemon-slot], details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block"
+  },
+  {
+    "id": "d78cc3ac38bdf8888742a3ebb9c949a0e77b52d89f987128805386429792d0b8",
+    "file": "scripts/cli/board-page/script.js",
+    "operator": "review:prose",
+    "source": "  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [role=\"button\"], [data-daemon-slot], .dtree li, details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block",
+    "replacement": "  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [data-daemon-slot], .dtree li, details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block"
+  }
+]
