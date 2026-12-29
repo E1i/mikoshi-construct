@@ -135,6 +135,8 @@
     "scripts/cli/board-page/ledger.ts",
     "scripts/cli/board-page/live-cards.ts",
     "scripts/cli/board-page/miko-panel.ts",
+    "scripts/cli/board-page/page-model.ts",
+    "scripts/cli/board-page/page-panels.ts",
     "scripts/cli/board-page/page-scripts.ts",
     "scripts/cli/board-page/patch.js",
     "scripts/cli/board-page/popover-placement.ts",

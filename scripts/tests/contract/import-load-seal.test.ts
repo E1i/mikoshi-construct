@@ -19,7 +19,7 @@ type ImportCounts = Readonly<Record<string, number>>
 
 const FILES_AT_THE_LINE: ImportCounts = {
   'scripts/ci/prepush.ts': 31,
-  'scripts/cli/board-page.ts': 63,
+  'scripts/cli/board-page.ts': 46,
   'scripts/cli/intake-root.ts': 34,
   'scripts/contract/surface.ts': 35,
   'scripts/ladder/supervise.ts': 30,
