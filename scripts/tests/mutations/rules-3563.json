@@ -1,0 +1,107 @@
+[
+  {
+    "id": "1ef9ae45324f99f742524cec63e2232d4b884feb47397c00c13d85475cb85e08",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:drop-call",
+    "source": "  return expression.includes('`') ? expression.trim() : expression.split('\\n').map(line => line.trim()).join('\\n').trim()",
+    "replacement": "  return expression.includes('`') ? expression.trim() : expression.split('\\n').map(line => line.trim()).join('\\n')"
+  },
+  {
+    "id": "bdcd68f9d778e6ce07f72dfa78a91c8a2092d857c1c8f750a7c79c3cc35473da",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:drop-call",
+    "source": "  return expression.includes('`') ? expression.trim() : expression.split('\\n').map(line => line.trim()).join('\\n').trim()",
+    "replacement": "  return expression.includes('`') ? expression.trim() : expression.split('\\n').map(line => line).join('\\n').trim()"
+  },
+  {
+    "id": "da3ac4237c59650c703b157baa44d4d973c6e4dc9ce25d50ecf386d1137aca61",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-true",
+    "source": "  return expression.includes('`') ? expression.trim() : expression.split('\\n').map(line => line.trim()).join('\\n').trim()",
+    "replacement": "  return true ? expression.trim() : expression.split('\\n').map(line => line.trim()).join('\\n').trim()"
+  },
+  {
+    "id": "89daa45e8605ebee7ee4b03e5b5f1cdcea085532e839baf871a0a11752ca9cce",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:drop-call",
+    "source": "  const certainTo = (end: number): boolean => bracketsAreCertain(text.slice(open, end), code.slice(open, end))",
+    "replacement": "  const certainTo = (end: number): boolean => bracketsAreCertain(text, code.slice(open, end))"
+  },
+  {
+    "id": "e810b4ab2cf3acd9034956bc42b07a8ac49b9285c355813e9bcb74392743e281",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:drop-call",
+    "source": "  const certainTo = (end: number): boolean => bracketsAreCertain(text.slice(open, end), code.slice(open, end))",
+    "replacement": "  const certainTo = (end: number): boolean => bracketsAreCertain(text.slice(open, end), code)"
+  },
+  {
+    "id": "22295023574869c257db5df26abe7d9704ff83412d7c2cc5329d3392b0210391",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:number",
+    "source": "  const end = ends[1] ?? close",
+    "replacement": "  const end = ends[2] ?? close"
+  },
+  {
+    "id": "ab78692d2120d6866376707bc51f7031e7f264824e4446e38317e154ecd012d1",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:??",
+    "source": "  const end = ends[1] ?? close",
+    "replacement": "  const end = ends[1] && close"
+  },
+  {
+    "id": "5424f8953fd528bb3461e4481757bdfb08ad65800429d44b75aaf47fe0f6fdae",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:||",
+    "source": "  if (programEnd === undefined || end === null || !certainTo(end))",
+    "replacement": "  if (programEnd === undefined && end === null || !certainTo(end))"
+  },
+  {
+    "id": "7b10e37f0dfe1031e21b9c8a64030890d3af86e27580e39aa7aed15d6efcde42",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-false",
+    "source": "  if (programEnd === undefined || end === null || !certainTo(end))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "99b0f4a4785d1130bb6a249f7e2b986b6186e6d8a3161ce794e97cdc0acc5660",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:||",
+    "source": "  if (programEnd === undefined || end === null || !certainTo(end))",
+    "replacement": "  if (programEnd === undefined || end === null && !certainTo(end))"
+  },
+  {
+    "id": "1475e46d87d0025e04f360f3daf5604ab91c019075107508b76b92eea6e586ed",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:drop-call",
+    "source": "  const read = code.slice(open, end)",
+    "replacement": "  const read = code"
+  },
+  {
+    "id": "06f01cb3064a2a7c084b93db9d53d4cdf956deead4b3865e50a5cb594f03668d",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:||",
+    "source": "  if (read.includes('<') || read.trimStart().startsWith('...'))",
+    "replacement": "  if (read.includes('<') && read.trimStart().startsWith('...'))"
+  },
+  {
+    "id": "2493b974d7d428acf7e0b96cfec1e6e5903c771747137568e06ca4009786011d",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-false",
+    "source": "  if (read.includes('<') || read.trimStart().startsWith('...'))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "3b12443d0f265c94497e9cd86f5c6f6541b92e7933e23478389354659eb1a810",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:!==",
+    "source": "    return { end: close !== null && certainTo(close) ? close : text.length, expressions: null }",
+    "replacement": "    return { end: close === null && certainTo(close) ? close : text.length, expressions: null }"
+  },
+  {
+    "id": "921b2d357d7edc383649905a5069586386ec289bfaf2f96220768194c5e252e8",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-true",
+    "source": "    return { end: close !== null && certainTo(close) ? close : text.length, expressions: null }",
+    "replacement": "    return { end: true ? close : text.length, expressions: null }"
+  }
+]
