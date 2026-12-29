@@ -1581,6 +1581,8 @@
     "scripts/tests/mutations/board-3578.test.ts",
     "scripts/tests/mutations/board-3579.json",
     "scripts/tests/mutations/board-3579.test.ts",
+    "scripts/tests/mutations/board-3580.json",
+    "scripts/tests/mutations/board-3580.test.ts",
     "scripts/tests/mutations/card-3407.test.ts",
     "scripts/tests/mutations/card-3408.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",
