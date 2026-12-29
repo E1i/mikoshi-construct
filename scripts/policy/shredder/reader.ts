@@ -1,12 +1,5 @@
 import { CREATES_KINDS, parseCreatesEntry } from '../touch-scope.js'
 
-export interface OpenPr {
-  number: number
-  title: string
-  runsAwaitingApproval: boolean
-  files: string[]
-}
-
 export interface OwnerMergeKind {
   kind: string
   globs: string[]

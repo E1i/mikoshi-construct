@@ -3709,7 +3709,6 @@
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/glob.ts",
     "scripts/policy/shredder/reader.ts",
-    "scripts/policy/shredder/vocabulary.ts",
     "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts",
     "scripts/policy/witness-denial.ts"
