@@ -2,9 +2,11 @@ import type { ModelPick, SessionSpec } from '../../ports/client/contract.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
 import { clientHome } from '../../ports/client/claude/transcript.js'
+import { NO_TRANSCRIPT } from '../../ports/client/contract.js'
 import { OsProcessTable } from '../../ports/process-table.js'
 import { claudeClient } from './claude-client.js'
 
@@ -99,17 +101,19 @@ describe('the pick of the client', () => {
   })
 })
 
-describe('readBudget of a session place', () => {
+describe('the measure of a session place', () => {
+  const UNFOUND = { startContext: { unmeasured: NO_TRANSCRIPT }, readBeforeEdit: { unmeasured: NO_TRANSCRIPT } }
+
   it('reads the session by its place from the client home, whichever project holds it', () => {
     stubHomeHolding([assistantWith(100, 'Read'), assistantWith(140, 'Edit')])
-    expect(claudeAdapter.readBudget({ session: SESSION, cwd: '/tree', stdoutPath: null })).toMatchObject({ startContext: 100, readBeforeEdit: 40 })
+    expect(claudeAdapter.measure({ session: SESSION, cwd: '/tree', env: process.env })).toMatchObject({ startContext: 100, readBeforeEdit: 40 })
   })
 
-  it('reports null for a session the client home does not hold', () => {
+  it('names a session the client home does not hold as unmeasured', () => {
     stubHomeHolding([assistantWith(100, 'Read')])
-    expect(claudeAdapter.readBudget({ session: 'another-session', cwd: '/tree', stdoutPath: null })).toEqual({ startContext: null, readBeforeEdit: null })
+    expect(claudeAdapter.measure({ session: 'another-session', cwd: '/tree', env: process.env })).toMatchObject(UNFOUND)
     vi.stubEnv('HOME', path.join(aRoot(), 'no-such-home'))
-    expect(claudeAdapter.readBudget({ session: SESSION, cwd: '/tree', stdoutPath: null })).toEqual({ startContext: null, readBeforeEdit: null })
+    expect(claudeAdapter.measure({ session: SESSION, cwd: '/tree', env: process.env })).toMatchObject(UNFOUND)
   })
 })
 

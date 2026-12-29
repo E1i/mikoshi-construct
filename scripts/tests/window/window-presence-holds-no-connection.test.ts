@@ -10,6 +10,7 @@ import { roleStopObserver } from '../../window/role-bus.js'
 import { windowEndObserver } from '../../window/role-end.js'
 import { windowBeat } from '../../window/window-heartbeat.js'
 import { runWindowSubagent } from '../../window/window-subagents.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const GIVEN_A_REPOSITORY = ['loop', 'role-bus', 'role-end', 'window-heartbeat', 'window-agents', 'window-subagents'].map(name => `scripts/window/${name}.ts`)
@@ -94,7 +95,7 @@ describe('the presence of a window is given a repository', () => {
     ])
     const said: string[] = []
     let now = NOW.getTime()
-    const beat = windowBeat(() => presence, BUS, { session: 'own', mode: 'loop', root: ROOT }, {}, () => now, () => ({}), line => said.push(line), () => ({ crawlers: [], skills: [] }), () => null)
+    const beat = windowBeat(claudeClient, () => presence, BUS, { session: 'own', mode: 'loop', root: ROOT }, {}, () => now, () => ({}), line => said.push(line), () => ({ crawlers: [], skills: [] }), () => null)
     beat()
     now += SILENT_MS / 2
     beat()

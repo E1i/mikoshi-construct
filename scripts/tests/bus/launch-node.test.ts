@@ -54,7 +54,9 @@ import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardIsolationCommand as launchIsolationCommand } from '../../ports/client/claude/adapter.js'
-import { carryTranscript, clientLastSteps, transcriptFile } from '../../ports/client/claude/transcript.js'
+import { carryTranscript, transcriptFile } from '../../ports/client/claude/transcript.js'
+import { usageLimitOf } from '../../ports/client/claude/usage-limit.js'
+import { measuredOr } from '../../ports/client/contract.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { processGit } from '../../ports/git.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
@@ -128,7 +130,7 @@ const handoffBuilder = handoffBuilderOnFakeStore({
   write: writtenWithItsDirectory,
   ...TREE_READS,
   diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
-  lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
+  lastSteps: (worktree, session) => measuredOr(claudeClient.measure({ session, cwd: worktree, env: process.env }).lastSteps, null),
 })
 const launchNodeBuilder = launchNodeBuilderOnFakeStore({
   wiring: LAUNCH_ON_THE_FAKE,
@@ -1986,10 +1988,10 @@ describe('a session that ends on the account usage limit', () => {
   it('reads the reset only from a transcript whose last turn is the usage-limit record', async () => {
     const { usageLimitResetOf } = await import('../../nodes/launch/report-collect.js')
     const resetsAt = 1794063600
-    expect(usageLimitResetOf(transcriptEndingOnTheLimit(resetsAt))).toBe('2026-11-07T15:00:00.000Z')
-    expect(usageLimitResetOf(`${transcriptEndingOnTheLimit(resetsAt)}\n${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go on' } })}`)).toBeNull()
-    expect(usageLimitResetOf(null)).toBeNull()
-    expect(usageLimitResetOf('not json\n')).toBeNull()
+    expect(usageLimitResetOf(usageLimitOf(transcriptEndingOnTheLimit(resetsAt))!)).toBe('2026-11-07T15:00:00.000Z')
+    expect(usageLimitResetOf(usageLimitOf(`${transcriptEndingOnTheLimit(resetsAt)}\n${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go on' } })}`)!)).toBeNull()
+    expect(usageLimitResetOf({ unmeasured: 'no-transcript' })).toEqual({ unmeasured: 'no-transcript' })
+    expect(usageLimitOf('not json\n')).toBeNull()
   })
 })
 

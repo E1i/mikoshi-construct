@@ -49,7 +49,8 @@ import { renderPrompt } from '../../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../../nodes/launch/report-collect.js'
 import { LAUNCH_NODE } from '../../../nodes/node-rows.js'
 import { InMemoryPrograms } from '../../../ports/child-process.js'
-import { carryTranscript, clientLastSteps, transcriptFile } from '../../../ports/client/claude/transcript.js'
+import { carryTranscript, transcriptFile } from '../../../ports/client/claude/transcript.js'
+import { measuredOr } from '../../../ports/client/contract.js'
 import { processGit } from '../../../ports/git.js'
 import { fixedThermal } from '../../../ports/host-thermal.js'
 import { readyForSession } from '../../../ports/prepare-tree.js'
@@ -383,7 +384,7 @@ export function launchCases(): void {
         changedPaths: gitChangedPaths,
         commitsAhead: (worktree, from) => processGit.read(worktree, ['rev-list', '--count', `${from}..HEAD`]),
         diff: (worktree, from) => processGit.read(worktree, ['diff', from]),
-        lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
+        lastSteps: (worktree, session) => measuredOr(claudeClient.measure({ session, cwd: worktree, env: process.env }).lastSteps, null),
       })
       const cleanTree = path.join(root, 'clean')
       git('worktree', 'add', '-q', '--detach', cleanTree)
@@ -393,14 +394,14 @@ export function launchCases(): void {
         [startedIn(tree, base), null, null, 'a.txt'],
         [startedIn(path.join(root, 'no-tree')), null, 'Make it.', 'the tree diff cannot be read'],
       ]
-      const builtBy = (builder: typeof handoffBuilder): (string | undefined)[] => cases.map(([card, saved, cardBody]) => {
+      const builtBy = (builder: (dir: string) => ReturnType<typeof handoffBuilder>): (string | undefined)[] => cases.map(([card, saved, cardBody]) => {
         const dir = path.join(scratch(), 'launch')
         if (saved !== null)
           written(savedIn(dir), saved)
         builder(dir)(card, START, cardBody)
         return readTreeFile(savedIn(dir))?.content
       })
-      const real = builtBy(handoffBuilder)
+      const real = builtBy(dir => handoffBuilder(dir, claudeClient))
       expect(builtBy(fakeBuilder)).toEqual(real)
       expect(real).toEqual(cases.map(([, , , held]) => expect.stringContaining(held)))
     })
@@ -603,7 +604,7 @@ export function launchCases(): void {
     it('the launch run wraps the starter for taking and its builder hands the node the parts the real one does', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => {})
       const taken = { start: () => null, continueFrom: () => null } as unknown as ShiftCardStarter
-      const run = { busPath: path.join(scratch(), 'bus.db'), session: 'w1', pause: async () => {}, isolation: (() => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })) as LaunchNodeParts['isolation'], launchDir: '/launch' }
+      const run = { busPath: path.join(scratch(), 'bus.db'), client: claudeClient, session: 'w1', pause: async () => {}, isolation: (() => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })) as LaunchNodeParts['isolation'], launchDir: '/launch' }
       expect(fakeModule.shiftLaunchRunOnFake(taken, run)).toEqual(shiftLaunchRun(taken, run as Parameters<typeof shiftLaunchRun>[1]))
       const fakeTaking = fakeModule.takingPartsOnFake(SessionTaking)
       const wrappedBy = (parts: typeof fakeTaking, asked: fakeModule.FakeTakingRun): unknown => {

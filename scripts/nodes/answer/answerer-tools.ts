@@ -1,24 +1,22 @@
 import type { SessionBeatBus } from '../../core/repositories/session-beat-repository.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
-import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { ClientAdapter, SessionMeasures } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { AnswererBus } from './answer-bus.js'
 import type { Lease } from './answer-source.js'
 import type { AnswererTools } from './answerer-contract.js'
 import { randomUUID } from 'node:crypto'
-import os from 'node:os'
 import { cardToolsOf } from '../../../src/card/parking.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/quality/machine-sessions.js'
 import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { spendStopOf } from '../../core/session/eddies.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
-import { startOverheadOf } from '../../ports/client/claude/adapter.js'
-import { clientTranscript, hasClientTranscript } from '../../ports/client/claude/transcript.js'
+import { measuredOr } from '../../ports/client/contract.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { pidAlive } from '../../quality/pid-alive.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
-import { projectRoot, sessionGauges } from '../../window/eddies-measure.js'
+import { projectRoot } from '../../window/eddies-measure.js'
 import { listWidenedOnPr, worktreeCoverage } from '../launch/tree-pr-widening.js'
 import { publishTree, pushedWithThePathLine, pushPolicyOfTree } from './answer-publication.js'
 import { contextWarnOfEddies, spendWarnOfEddies } from './answer-thresholds.js'
@@ -59,6 +57,7 @@ function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => bool
 }
 
 export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBus }, client: ClientAdapter, busPath: string, cardText: CardBodyReader, env: NodeJS.ProcessEnv, table: ProcessTable, clock: () => Date): AnswererTools {
+  const measuresOf = (session: string): SessionMeasures => client.measure({ session, cwd: projectRoot(env), env })
   return {
     client,
     env,
@@ -68,7 +67,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, clock, measureCardSession(client, env)),
     cardText,
     cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
-    available: card => hasClientTranscript(env, card.worktree, card.session),
+    available: card => client.transcripts.exists({ env, cwd: card.worktree, session: card.session }),
     remoteHead,
     localHead,
     spawn: spawnClient,
@@ -81,12 +80,12 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     coverage: card => worktreeCoverage(git, card.worktree),
     followed: busTouchesFollowed(bus, busPath, clock),
     listWidened: (pr, widened) => listWidenedOnPr(stdoutOrThrow(execGh), String(pr), widened),
-    context: session => sessionGauges(os.homedir(), projectRoot(env), session).context ?? null,
+    context: session => measuredOr(measuresOf(session).context, null),
     contextWarn: size => contextWarnOfEddies(env, size),
-    spent: session => sessionGauges(os.homedir(), projectRoot(env), session).spent ?? null,
+    spent: session => measuredOr(measuresOf(session).spend, null),
     spendWarn: () => spendWarnOfEddies(env),
     overspent: card => spendStopOf(card.worktree, card.session) !== null,
-    startOverhead: card => startOverheadOf(clientTranscript(env, card.worktree, card.session)),
+    startOverhead: card => client.transcripts.startOverhead(client.transcripts.text({ env, cwd: card.worktree, session: card.session })),
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
     probeTree: card => gitProbeTree(card.worktree),

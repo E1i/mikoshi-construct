@@ -278,7 +278,7 @@ export async function endLadderSession(client: ClientAdapter, ctx: Pick<TaskCont
     actual: ladder.actual,
   })
 
-  recordLadderStop(task, ladder.status, effects.recordFall)
+  recordLadderStop(client, task, ladder.status, effects.recordFall)
 
   const line = `${ladder.status === NO_LADDER_RUN ? NO_LADDER_RUN : `ladder ${ladder.status}`}${carryFailure}`
   const ok = code === 0 && ladder.status === 'done'

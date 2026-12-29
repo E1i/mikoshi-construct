@@ -27,9 +27,9 @@ import { measuredSpent } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { HEAD_VARIABLE, heartbeatEnv, heartbeatOf, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, ROLE_STAMP_VARIABLE, STEP_VARIABLE } from '../../supervisor/heartbeat.js'
+import { HEAD_VARIABLE, heartbeatEnv, heartbeatOf, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, measureSession, PR_VARIABLE, ROLE_STAMP_VARIABLE, STEP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
+import { GAUGES_UNREAD, NO_TRANSCRIPT, PROJECT_VARIABLE } from '../../window/eddies-measure.js'
 import { cardGauges } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
@@ -347,7 +347,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     const lockHeldAtRead: boolean[] = []
     recordHeartbeat(db, at(60_000), { card: lease.cardId, pr: lease.pr, head: lease.head, step: lease.queue, session: 'session-1', lease: heldBy(lease) }, (session) => {
       lockHeldAtRead.push(db.isTransaction)
-      return sessionGauges(home, root, session)
+      return measureSession(claudeClient, session, { HOME: home, [PROJECT_VARIABLE]: root })
     })
 
     expect(lockHeldAtRead).toEqual([false])
@@ -435,16 +435,16 @@ describe('the PostToolUse hook starts the heartbeat CLI only in a session of a c
     expect(heartbeatPayloads(file)).toEqual([expect.objectContaining({ step: 'implement', session: 'session-1' })])
   }, 60_000)
 
-  it('a session.heartbeat with step review or answer carries context and spent equal to sessionGauges on the same transcript', () => {
+  it('a session.heartbeat with step review or answer carries context and spent equal to the gauges measured on the same transcript', () => {
     const { db, file } = bus()
     const review = reviewLease(db)
     const answer = leaseWhileFree(db, at(0), { queue: 'answer', cardId: 1111 }, 'worker:answer:node-1', 1)!
     db.close()
     const { home, root } = sessionTree('session-1', [usageLine('r1', { input: 2_000, cacheWrite: 30_000 }), usageLine('r2', { input: 300, cacheRead: 32_000 })])
-    const measure = (session: string): SessionGauges => sessionGauges(home, root, session)
+    const measure = (session: string): SessionGauges => measureSession(claudeClient, session, { HOME: home, [PROJECT_VARIABLE]: root })
     busReviewPulse(file, () => new Date(at(RENEW_MS)), () => {}, measure)(review, 'session-1', REVIEW_STAMP)
     busSessionPulse(file, () => new Date(at(RENEW_MS)), measure)(answer, 'session-1', { ...REVIEW_STAMP, role: 'answer' })
-    const gauges = sessionGauges(home, root, 'session-1')
+    const gauges = measureSession(claudeClient, 'session-1', { HOME: home, [PROJECT_VARIABLE]: root })
     expect(gauges).toEqual({ context: 32_300, spent: expect.any(Number) as unknown })
     expect(heartbeatPayloads(file).map(({ step, context, spent }) => ({ step, context, spent }))).toEqual([{ step: 'review', ...gauges }, { step: 'answer', ...gauges }])
   })
@@ -456,8 +456,8 @@ describe('the PostToolUse hook starts the heartbeat CLI only in a session of a c
     const empty = mkdtempSync(path.join(tmpdir(), 'heartbeat-home-'))
     roots.push(empty)
     const lines: string[] = []
-    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), session => sessionGauges(empty, empty, session))(review, 'reviewer-1', REVIEW_STAMP)
-    busSessionPulse(file, () => new Date(at(RENEW_MS + 1)), session => sessionGauges(empty, empty, session))(review, 'reviewer-1', REVIEW_STAMP)
+    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), session => measureSession(claudeClient, session, { HOME: empty, [PROJECT_VARIABLE]: empty }))(review, 'reviewer-1', REVIEW_STAMP)
+    busSessionPulse(file, () => new Date(at(RENEW_MS + 1)), session => measureSession(claudeClient, session, { HOME: empty, [PROJECT_VARIABLE]: empty }))(review, 'reviewer-1', REVIEW_STAMP)
     expect(lines).toEqual([reviewBeatLine(review, 'reviewer-1', at(RENEW_MS))])
     expect(heartbeatPayloads(file).map(({ step, session, context, spent, reason }) => ({ step, session, context, spent, reason }))).toEqual([
       { step: 'review', session: 'reviewer-1', context: undefined, spent: GAUGES_UNREAD, reason: NO_TRANSCRIPT },
@@ -602,7 +602,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { db } = bus()
     const lease = reviewLease(db)
     const { root, transcript } = sessionTree('reviewer-1', [replyLine('r1', 2_000, 30_000)])
-    const gauges = reviewSessionGauges(claudeClient, root, 'reviewer-1')
+    const gauges = reviewSessionGauges(claudeClient, root, 'reviewer-1', process.env)
     expect(gauges).toEqual({ model: REPLY_MODEL, spent: measuredSpent(root, transcript) })
     expect(recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(1), lease, 'reviewer-1', gauges, REVIEW_STAMP)).toBe(true)
     expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, ...REVIEW_STAMP, model: REPLY_MODEL, spent: gauges.spent })
@@ -634,8 +634,8 @@ describe('every session heartbeat carries the model and the spend the client rep
     const lease = reviewLease(db)
     const { root } = emptyClientHome()
     for (const client of [null, codexAdapter, claudeClient])
-      expect(reviewSessionGauges(client, root, 'reviewer-none')).toEqual({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
-    recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'), REVIEW_STAMP)
+      expect(reviewSessionGauges(client, root, 'reviewer-none', process.env)).toEqual({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
+    recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none', process.env), REVIEW_STAMP)
     expect(reviewBeganPayload(db)).toMatchObject({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
     db.close()
   })

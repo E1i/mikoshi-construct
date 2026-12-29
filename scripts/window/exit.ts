@@ -1,21 +1,21 @@
 import type { RoleStop, WindowEnd } from '../core/session/roles.js'
-import type { ClientProcesses } from '../ports/client/contract.js'
+import type { ClientProcesses, Measured } from '../ports/client/contract.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ExitLine, ExitReadings, Reading, StopReason } from './eddies-measure.js'
-import { readFileSync, statSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_WATCH_COMMAND } from '../core/command-registry/owner-commands.js'
 import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { RAISED_STATUS } from '../core/session/roles.js'
-import { ownerMessagesOf } from '../ports/client/claude/transcript.js'
+import { isUnmeasured, unmeasuredNote } from '../ports/client/contract.js'
 import { rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
 import { EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, PREFIX } from './loop.js'
 import { cardTreeHomes } from './tab.js'
 
-export { ownerMessagesOf, stopReasonOf }
+export { stopReasonOf }
 
 export const FRESH_MS = 2 * 60 * 1000
 export const LOOP_SCRIPT = path.normalize(FACTORY_RUNTIME.mikoLoopEntry)
@@ -53,18 +53,8 @@ export interface MikoExitDeps {
   tab?: boolean
   liveAgents?: () => string[]
   dirtyTrees?: () => string[]
-  ownerMessages?: () => number | null
-}
-
-export function ownerMessagesIn(transcript: string | null): number | null {
-  if (transcript === null)
-    return null
-  try {
-    return ownerMessagesOf(readFileSync(transcript, 'utf8'))
-  }
-  catch {
-    return null
-  }
+  ownerMessages?: () => Measured<number>
+  spendBasis?: () => Reading<string>
 }
 
 export function doneWaitsForTheOwner(): string {
@@ -75,9 +65,8 @@ function atTheStop(reason: StopReason, readings: ExitReadings): string {
   return reason === 'core' ? `at a core change: main carries window-core v${readings.coreOnMain}, this session loaded v${readings.coreLoaded}` : `at the ${reason} limit`
 }
 
-function ownerHasNotSpoken(deps: MikoExitDeps): boolean {
-  const messages = deps.ownerMessages?.() ?? null
-  return messages !== null && messages <= MESSAGES_BEFORE_THE_OWNER_SPOKE
+function ownerHasNotSpoken(messages: Measured<number> | undefined): boolean {
+  return messages !== undefined && !isUnmeasured(messages) && messages <= MESSAGES_BEFORE_THE_OWNER_SPOKE
 }
 
 export function chainRowsOf(table: ProcessTable): ProcessRow[] {
@@ -228,7 +217,8 @@ export function runMikoExit(deps: MikoExitDeps): number {
     deps.err(`${PREFIX}${decision.refuse}`)
     return 1
   }
-  if (decision.reason === 'done' && ownerHasNotSpoken(deps)) {
+  const ownerMessages = decision.reason === 'done' ? deps.ownerMessages?.() : undefined
+  if (ownerHasNotSpoken(ownerMessages)) {
     deps.err(`${PREFIX}${doneWaitsForTheOwner()}`)
     return 1
   }
@@ -245,12 +235,12 @@ export function runMikoExit(deps: MikoExitDeps): number {
     deps.endWindow?.('miko:exit')
   }
   try {
-    deps.recordExit(exitLineOf(readings, decision.reason, new Date(deps.now()).toISOString()))
+    deps.recordExit(exitLineOf(readings, decision.reason, new Date(deps.now()).toISOString(), deps.spendBasis?.()))
   }
   catch (error) {
     deps.err(`${PREFIX}the ${SESSION_EXIT_EVENT} line was not written (${error instanceof Error ? error.message : String(error)})`)
   }
-  deps.err(`${PREFIX}${decision.line}`)
+  deps.err(`${PREFIX}${decision.line}${unmeasuredNote('whether the owner wrote in this session', ownerMessages)}`)
   try {
     if (decision.kill === null)
       deps.requestEnd?.(deps.loopRequest!)

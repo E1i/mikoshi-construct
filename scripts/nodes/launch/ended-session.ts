@@ -8,13 +8,13 @@ import type { SessionContinuation, SessionStart } from './session-continuation.j
 import type { SessionPublication } from './session-publication.js'
 import type { SessionStops } from './session-stops.js'
 import { CARD_SESSION_ENDED, CARD_STOPPED, CARD_WAITING, LADDER_APPROVAL } from '../../core/events/events.js'
-import { clientTranscript } from '../../ports/client/claude/transcript.js'
+import { isUnmeasured, unmeasuredNote } from '../../ports/client/contract.js'
 import { gitRefusalIn } from '../../ports/git.js'
 import { lacksItsPackages } from '../../ports/prepare-tree.js'
 import { readmission } from '../../supervisor/readmission.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { stopsWithCode } from './launch-candidates.js'
-import { REPORT_MISSING, usageLimitResetOf } from './report-collect.js'
+import { REPORT_MISSING } from './report-collect.js'
 import { asksNothing } from './session-questions.js'
 
 export const GIT_DENIED = 'git-denied'
@@ -41,7 +41,6 @@ export class EndedSession {
   private readonly continuation: EndedSessionParts['continuation']
   private readonly questions: EndedSessionParts['questions']
   private readonly publication: EndedSessionParts['publication']
-  private readonly usageLimitedUntil: (card: StartedCard) => string | null
 
   constructor(private readonly parts: EndedSessionParts) {
     this.launches = parts.launches
@@ -49,7 +48,6 @@ export class EndedSession {
     this.continuation = parts.continuation
     this.questions = parts.questions
     this.publication = parts.publication
-    this.usageLimitedUntil = parts.usageLimitedUntil ?? (card => usageLimitResetOf(clientTranscript(parts.env, card.worktree, card.session)))
   }
 
   private ts(): string {
@@ -67,10 +65,10 @@ export class EndedSession {
     const missing = card.contour === 'cheap' ? this.parts.collected?.(card, session) ?? null : null
     const atLine = card.contour === 'cheap' && (this.parts.atContextLine?.(card) ?? false)
     if (missing !== null && !atLine) {
-      const reset = this.usageLimitedUntil(card)
-      if (reset !== null)
+      const reset = this.parts.usageLimitedUntil?.(card) ?? null
+      if (reset !== null && !isUnmeasured(reset))
         return this.continuation.waitForTheReset(start, card, reset)
-      return this.stops.faultStop(this.ts(), start, { dedupeKey: `${CARD_STOPPED}:${REPORT_MISSING}:${start.dedupe_key}`, detail: missing, code: REPORT_MISSING })
+      return this.stops.faultStop(this.ts(), start, { dedupeKey: `${CARD_STOPPED}:${REPORT_MISSING}:${start.dedupe_key}`, detail: `${missing}${unmeasuredNote('the usage limit', reset)}`, code: REPORT_MISSING })
     }
     const handedOff = this.parts.handedOff?.(card, session) ?? false
     if ((atLine || handedOff) && !asksNothing(this.questions.askedIn(start, card, session)))

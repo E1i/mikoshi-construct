@@ -60,7 +60,10 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     invocation: spec => opened().invocation(spec),
     window: () => opened().window(),
     reading: place => opened().reading(place),
-    readBudget: place => opened().readBudget(place),
+    get transcripts() {
+      return opened().transcripts
+    },
+    measure: place => opened().measure(place),
     models: () => opened().models(),
     modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
     ownSession: env => opened().ownSession(env),

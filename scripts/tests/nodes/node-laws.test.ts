@@ -991,7 +991,7 @@ async function launchBodyFromLatestAdmission(node: LawNode): Promise<void> {
     const starter = new RelaunchingStarter()
     const launchDir = scratchDir('z3-launch-dir-')
     const handoff = path.join(launchDir, `report-${AMENDED_CARD}.md`)
-    const build = handoffBuilder(launchDir)
+    const build = handoffBuilder(launchDir, claudeClient)
     const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: () => existsSync(handoff), buildHandoff: build, machine: new MachineSessions(scratchDir('z3-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
     await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })

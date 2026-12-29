@@ -43,6 +43,19 @@ window build `claude` argv at several points, and the same flags are written in 
     and not a member of the adapter: the quality lock is one queue for all clients.
 13. What is ours and not the client's lies outside the adapter: the Eddies configuration in
     `scripts/ports/eddies-config.ts`, the size estimate of a prompt in `scripts/ports/prompt-size.ts`.
+14. What a running or ended session used is one method, `measure(place)`: the context, the spend, the subagents,
+    the stopped tasks, the last steps, the usage limit with its reset, the messages of the owner and what the
+    window shows of itself. Each value is a reading or `{ unmeasured: reason }`; no zero and no empty list stands
+    for a value nobody measured. A consumer that compares with a limit takes an unmeasured value as a limit not
+    reached, and names it where it prints a line. Two older rules stay as they were: `miko:exit` takes an unread
+    context as at the warn, and an answer round does not resume a session whose context or spend is unread.
+    `reading` stays the reading of a result stream, and `null` in it keeps the meaning of point 5.
+15. A transcript is looked up one way, by its session id under the client home the environment names: the one of the
+    tree asked for first, else the newest. Whether it exists there for a resume, its text, its carry to another
+    tree, its start overhead and its journal are the operations of `transcripts`. The spend arithmetic stays in the
+    Eddies hook, and only the Claude adapter loads it. `contextSource` is a label the adapter gives, not a path.
+16. Codex measures its context from the rollout. Its spend has no basis in the Eddies arithmetic, and its usage limit
+    waits for the Codex card, so both are unmeasured with that reason.
 
 ## Selection of the client and the model
 
@@ -115,5 +128,8 @@ L3: `scripts/tests/client/contract.test.ts` compares each role's invocation, as 
 argv of the existing code, and `scripts/tests/client/nodes-ask-the-recorded-client.test.ts` loads the seven roots
 on a record and checks which client each one asks. `scripts/tests/client/prompts-name-the-role-text.test.ts` builds
 each prompt on a client that keeps its role texts elsewhere. `scripts/tests/client/session-env-of-the-client.test.ts`
-starts each owner door inside a session of either client and compares the environments of both. L1 review for the rest of the selection design. The rule that a
+starts each owner door inside a session of either client and compares the environments of both.
+`scripts/tests/client/one-measure-on-the-port.test.ts` holds each value of both adapters to a reading or a named
+unmeasured, and `scripts/tests/contract/no-second-transcript-reader.test.ts` holds the closed list of files outside
+the Claude adapter that read a transcript. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

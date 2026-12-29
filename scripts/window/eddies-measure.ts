@@ -1,17 +1,15 @@
 import type { Reading } from '../core/session/eddies.js'
-import type { TranscriptCounters as Counters, MeasuredSubagent } from '../ports/client/claude/transcript.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ClientAdapter, TokenCounters as Counters, Measured, MeasuredSubagent, SessionMeasures } from '../ports/client/contract.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from '../core/layout/built-entry.js'
 import { contextLimitsOf, positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE } from '../core/session/eddies.js'
-import { findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/transcript.js'
-import { GAUGE_UNREAD } from '../ports/client/contract.js'
+import { GAUGE_UNREAD, isUnmeasured, measuredOr, NO_TRANSCRIPT } from '../ports/client/contract.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn } from '../ports/eddies-config.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
 
 export type { Reading } from '../core/session/eddies.js'
-export { stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE }
+export { NO_TRANSCRIPT, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE }
 
 export const THRESHOLDS = ['context', 'spend'] as const
 export type StopReason = typeof THRESHOLDS[number] | 'done' | 'core'
@@ -30,7 +28,6 @@ const PLAIN_ID = /^[\w-]{1,128}$/
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
 export const GAUGES_UNREAD = GAUGE_UNREAD
-export const NO_TRANSCRIPT = 'no-transcript'
 
 export interface SessionGauges {
   context?: number
@@ -65,7 +62,7 @@ export interface ExitLine {
   start: Reading<Counters>
   end: Reading<Counters>
   spent: Reading<number>
-  measurement_basis: string
+  measurement_basis: Reading<string>
   reason: StopReason
   cards: Reading<number>
   bus_events: Reading<number>
@@ -74,7 +71,7 @@ export interface ExitLine {
 
 export const UNREAD: ExitReadings = { sessionId: UNKNOWN, start: UNKNOWN, end: UNKNOWN, context: UNKNOWN, contextSource: UNKNOWN, contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, budgetWarned: UNKNOWN, spent: UNKNOWN, spendWarn: UNKNOWN, cards: UNKNOWN, busEvents: UNKNOWN, coreLoaded: UNKNOWN, coreOnMain: UNKNOWN }
 
-export function exitLineOf(readings: ExitReadings, reason: StopReason, at: string): ExitLine {
+export function exitLineOf(readings: ExitReadings, reason: StopReason, at: string, measurementBasis: Reading<string> = UNKNOWN): ExitLine {
   return {
     v: JOURNAL_VERSION,
     event: SESSION_EXIT_EVENT,
@@ -82,7 +79,7 @@ export function exitLineOf(readings: ExitReadings, reason: StopReason, at: strin
     start: readings.start,
     end: readings.end,
     spent: readings.spent,
-    measurement_basis: spendBasis(),
+    measurement_basis: measurementBasis,
     reason,
     cards: readings.cards,
     bus_events: readings.busEvents,
@@ -117,22 +114,24 @@ function journalLinesOf(text: string): JournalLine[] {
   })
 }
 
-function foundTranscriptOf(home: string, session: string): string | null {
-  return PLAIN_ID.test(session) && existsSync(path.join(home, '.claude', 'projects')) ? findTranscript(home, session) : null
+export type SessionMeter = Pick<ClientAdapter, 'measure'>
+
+export function envAt(home: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, HOME: home }
 }
 
-export function sessionGauges(home: string, root: string, session: string): SessionGauges {
-  try {
-    const transcript = foundTranscriptOf(home, session)
-    if (transcript === null)
-      return { reason: NO_TRANSCRIPT }
-    const measured = measuredSession(root, transcript)
-    const model = transcriptModel(readFileSync(transcript, 'utf8'))
-    const subagents = measuredSubagents(root, transcript)
-    return { ...measured, ...(model === null ? {} : { model }), ...(subagents.length === 0 ? {} : { subagents }) }
-  }
-  catch (error) {
-    return { reason: GAUGES_UNREAD, error: error instanceof Error ? error.message.split('\n')[0]! : String(error) }
+function unreadBecause(why: string): Pick<SessionGauges, 'reason' | 'error'> {
+  return why === NO_TRANSCRIPT ? { reason: NO_TRANSCRIPT } : { reason: GAUGES_UNREAD, error: why }
+}
+
+export function gaugesOf({ context, spend, model, subagents }: Pick<SessionMeasures, 'context' | 'spend' | 'model' | 'subagents'>): SessionGauges {
+  const unread = [context, spend, subagents].find(isUnmeasured)
+  return {
+    ...(isUnmeasured(context) ? {} : { context }),
+    ...(isUnmeasured(spend) ? {} : { spent: spend }),
+    ...(isUnmeasured(model) ? {} : { model }),
+    ...(isUnmeasured(subagents) || subagents.length === 0 ? {} : { subagents }),
+    ...(unread === undefined ? {} : unreadBecause(unread.unmeasured)),
   }
 }
 
@@ -171,37 +170,34 @@ export interface NoOwnSession {
   ownSession: () => null
 }
 
+function readingOf<T>(value: Measured<T>): Reading<T> {
+  return measuredOr(value, UNKNOWN)
+}
+
 function budgetWarnedOf(root: string, session: string): Reading<boolean> {
   const journal = path.join(root, EDDIES_JOURNAL_FILE)
   return attempt(() => existsSync(journal) && journalLinesOf(readFileSync(journal, 'utf8')).some(line => line.event === BUDGET_WARN_EVENT && line.level === SESSION_CONTEXT_LEVEL && line.session_id === session))
 }
 
 export function realExitReadings(client: NoOwnSession, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string): ExitReadings
-export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader): ExitReadings
-export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader = () => null): ExitReadings {
+export function realExitReadings(client: Pick<ClientAdapter, 'ownSession' | 'measure'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader): ExitReadings
+export function realExitReadings(client: NoOwnSession | Pick<ClientAdapter, 'ownSession' | 'measure'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader = () => null): ExitReadings {
   const limits = { ...limitsOf(root, env), ...coreReadings(env, root) }
   const session = client.ownSession(env)
-  if (session === null || !PLAIN_ID.test(session))
+  if (session === null || !PLAIN_ID.test(session) || !('measure' in client))
     return { ...UNREAD, ...limits }
-  const budgetWarned = budgetWarnedOf(root, session)
-  const transcript = attempt(() => findTranscript(home, session))
-  if (transcript === UNKNOWN)
-    return { ...UNREAD, ...limits, sessionId: session, budgetWarned }
-  const text = attempt(() => readFileSync(transcript, 'utf8'))
-  const counters = text === UNKNOWN ? { start: null, end: null, startedAt: null } : transcriptCounters(text)
-  const startedAt = counters.startedAt
-  const bus = startedAt === null ? UNKNOWN : attempt(() => busActivitySince(busPath, startedAt))
-  const context = text === UNKNOWN ? UNKNOWN : transcriptContext(text) ?? UNKNOWN
+  const { startedAt, firstReply, lastReply, context, contextSource, spend } = client.measure({ session, cwd: root, env: envAt(home, env) })
+  const bus = isUnmeasured(startedAt) ? UNKNOWN : attempt(() => busActivitySince(busPath, startedAt))
   return {
     sessionId: session,
-    start: counters.start ?? UNKNOWN,
-    end: counters.end ?? UNKNOWN,
-    context,
-    contextSource: context === UNKNOWN ? UNKNOWN : transcript,
-    budgetWarned,
-    spent: attempt(() => measuredSpent(root, transcript)),
+    start: readingOf(firstReply),
+    end: readingOf(lastReply),
+    context: readingOf(context),
+    contextSource: readingOf(contextSource),
+    budgetWarned: budgetWarnedOf(root, session),
+    spent: readingOf(spend),
     ...limits,
-    ...limitsOf(root, env, contextOfCounters(counters.start)),
+    ...limitsOf(root, env, contextOfCounters(measuredOr(firstReply, null))),
     cards: bus === UNKNOWN ? UNKNOWN : bus.cards,
     busEvents: bus === UNKNOWN ? UNKNOWN : bus.busEvents,
   }

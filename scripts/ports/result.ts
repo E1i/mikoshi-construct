@@ -1,5 +1,4 @@
 import type { ClientAdapter } from './client/contract.js'
-import { rawUsageIn } from './client/claude/session-journal.js'
 import { streamReading } from './session.js'
 
 export interface ResultFields {
@@ -17,6 +16,6 @@ export function readResultFields(adapter: ClientAdapter, reportPath: string): Re
     total_cost_usd: reading.costUsd,
     num_turns: reading.turns,
     duration_ms: reading.durationMs,
-    usage: rawUsageIn(reportPath),
+    usage: reading.reportedUsage,
   }
 }

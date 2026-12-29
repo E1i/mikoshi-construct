@@ -4,6 +4,7 @@ import { windowPresenceAt, windowPresenceReadAt, windowPresenceRepositoryOf } fr
 import * as loop from '../../window/loop.js'
 import * as heartbeat from '../../window/window-heartbeat.js'
 import * as subagents from '../../window/window-subagents.js'
+import { claudeClient } from '../client/claude-client.js'
 
 export { windowOf } from '../../window/window-heartbeat.js'
 
@@ -22,8 +23,10 @@ export const claimLoop = withPresence(loop.claimLoop)
 export const recordLoopEnded = withPresence(loop.recordLoopEnded)
 export const recordWindowHeartbeat = withPresence(heartbeat.recordWindowHeartbeat)
 
-export function windowBeat(bus: PresencePart, ...rest: Rest<typeof heartbeat.windowBeat>): ReturnType<typeof heartbeat.windowBeat> {
-  return heartbeat.windowBeat(presenceAt(bus), ...rest)
+type BeatRest = Parameters<typeof heartbeat.windowBeat> extends [unknown, unknown, ...infer Args] ? Args : never
+
+export function windowBeat(bus: PresencePart, ...rest: BeatRest): ReturnType<typeof heartbeat.windowBeat> {
+  return heartbeat.windowBeat(claudeClient, presenceAt(bus), ...rest)
 }
 
 export function busActivitySince(bus: Partial<WindowPresenceFile>, ...rest: Rest<typeof heartbeat.busActivitySince>): ReturnType<typeof heartbeat.busActivitySince> {

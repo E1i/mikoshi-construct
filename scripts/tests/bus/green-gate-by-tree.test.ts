@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GATE_RUN_SPOOL, gateRunEvent, greenGateOn, leftAtContextLine, verdictOfCode, workingTreeHash } from '../../ci/gate-runs.js'
 import { startOverheadOf } from '../../ports/client/claude/adapter.js'
+import { measuredOr } from '../../ports/client/contract.js'
 import { cardLineIn, EDDIES_CONFIG_FILE } from '../../ports/eddies-config.js'
 import { startContextOver } from '../../ports/prompt-size.js'
 
@@ -68,7 +69,7 @@ describe('the start context is measured before the spawn', () => {
     expect(line).toEqual({ line: 1_000, key: 'cardContextLineBySize.M' })
     expect(startContextOver('x'.repeat(3_000), line!.line)).toBe(1_000)
     expect(startContextOver('x'.repeat(2_997), line!.line)).toBeNull()
-    const overhead = startOverheadOf(tokensOfTurn(700))
+    const overhead = measuredOr(startOverheadOf(tokensOfTurn(700)), 0)
     expect(overhead).toBe(600)
     expect(startContextOver('x'.repeat(1_200), line!.line, overhead)).toBe(1_000)
     expect(startContextOver('x'.repeat(1_200), cardLineIn(root, 'L')!.line, overhead)).toBeNull()

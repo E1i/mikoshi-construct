@@ -85,6 +85,8 @@ const GOLDEN_PIN_TESTS = [
 const CARRIERS: readonly Carrier[] = [
   { path: '.claude/**', reason: 'the configuration of the client itself, which only this client reads' },
   ...GOLDEN_PIN_TESTS.map(test => ({ path: `scripts/tests/${test}.test.ts`, reason: 'golden pin: the test states the argv and the variables the adapter must produce' })),
+  { path: 'scripts/tests/client/one-measure-on-the-port.test.ts', reason: 'writes the session files the adapter must find under the directory of the client' },
+  { path: 'scripts/tests/contract/no-second-transcript-reader.test.ts', reason: 'names the signs of a file that reads the session files of the client itself' },
   { path: 'scripts/tests/ghosts/fixtures/world.sh', reason: 'the fake client a ghost fixture runs in place of the binary' },
   { path: 'scripts/tests/ghosts/watch-fixtures/world.sh', reason: 'the fake client a watch fixture runs in place of the binary' },
   { path: 'scripts/ports/shift-settings.ts', reason: 'the settings a card session runs under, with their flags; called by the adapter' },
