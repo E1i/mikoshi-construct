@@ -1,6 +1,6 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { Programs } from '../../ports/child-process.js'
-import type { ClientAdapter, Measured, RoleStamp, SessionJournal, SessionSpec } from '../../ports/client/contract.js'
+import type { ClientAdapter, Measured, SessionJournal, SessionSpec, SessionStamp } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree, UnfinishedMerge } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
@@ -15,7 +15,7 @@ import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
-import { policyOf, roleStampOf } from '../../policy/role-contract.js'
+import { pickedStartOf, policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { isUnmeasured, measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
 import { cardLineIn } from '../../ports/eddies-config.js'
@@ -54,7 +54,7 @@ export interface StarterPorts {
   identityOf: (pid: number) => ProcessIdentity | null
   kill: (target: number, signal?: NodeJS.Signals) => void
   uuid: () => string
-  envOf: (cardId: number, stamp?: RoleStamp) => NodeJS.ProcessEnv
+  envOf: (cardId: number, stamp?: SessionStamp) => NodeJS.ProcessEnv
   prompt: (task: ShiftTask, places: PromptPlaces) => string
   changedPaths: (worktree: string) => string[]
   readReport: (file: string) => string | null
@@ -336,8 +336,8 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.ports.fence)
-      const stamp = roleStampOf('launch', factoryText)
+      const { pick, stamp } = pickedStartOf(this.ports.client, roleStampOf('launch', factoryText))
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.ports.fence)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),

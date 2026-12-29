@@ -3,8 +3,9 @@ import type { ClientConfig } from '../../ports/client/index.js'
 import { describe, expect, it } from 'vitest'
 import { CLIENT_ROLES, clientIdFor, clientModelOf, DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
 import { CLIENT_IDS } from '../../../src/manifest.js'
+import { modelPickOf } from '../../policy/model-policy.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
-import { ClientPort } from '../../ports/client/index.js'
+import { ClientPort, recordedClient } from '../../ports/client/index.js'
 import { claudeClient } from './claude-client.js'
 
 const claudeAdapter = claudeClient
@@ -43,9 +44,20 @@ describe('client choice is configuration (D-323)', () => {
 
   it('a role resolves to its adapter, over the record id, and carries the model', () => {
     const record: ClientRecord = { id: claudeAdapter.id, model: 'some-model', roles: { review: codexAdapter.id } }
-    expect(clientForRole(record, 'review')).toEqual({ adapter: codexAdapter, model: 'some-model' })
-    expect(clientForRole(record, 'launch')).toEqual({ adapter: claudeAdapter, model: 'some-model' })
+    expect(clientForRole(record, 'review')).toEqual({ adapter: { ...codexAdapter, recordedModel: 'some-model' }, model: 'some-model' })
+    expect(clientForRole(record, 'launch')).toEqual({ adapter: { ...claudeAdapter, recordedModel: 'some-model' }, model: 'some-model' })
     expect(clientForRole({ id: codexAdapter.id }, 'window')).toEqual({ adapter: codexAdapter, model: 'auto' })
+  })
+
+  it('a node that reads its client at each use reads the recorded model with it', () => {
+    let record: ClientRecord = {}
+    const { atEachUse } = recordedClient(() => {
+      const choice = clientForRole(record, 'launch')
+      return 'kind' in choice ? choice : choice.adapter
+    })
+    expect(modelPickOf(atEachUse, 'launch')).toEqual({ model: null, effort: null })
+    record = { model: 'opus' }
+    expect(modelPickOf(atEachUse, 'launch')).toEqual({ model: 'opus', effort: null })
   })
 
   it('the adapters carry exactly the ids the record and doctor know', () => {
@@ -69,7 +81,7 @@ describe('client choice is configuration (D-323)', () => {
   it('a client with no window is refused for the window with its own reason and the cure', () => {
     const refusal = { kind: 'refused', reason: expect.stringMatching(/^this client opens no window: .*; to open the window, record roles\.window: claude in the client branch of construct\.json$/) }
     expect(port.windowAdapterIn('/a-repository')).toEqual(refusal)
-    expect(port.windowCommandIn('/a-repository')).toEqual(refusal)
+    expect(port.windowCommandIn('/a-repository', client => modelPickOf(client, 'window'))).toEqual(refusal)
   })
 
   it('a reader that throws becomes a Refusal naming the root', () => {

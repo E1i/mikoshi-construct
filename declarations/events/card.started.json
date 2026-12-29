@@ -4,6 +4,8 @@
   "payload": [
     "admission",
     "adopts",
+    "asked_effort",
+    "asked_model",
     "base",
     "branch",
     "card",

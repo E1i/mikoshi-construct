@@ -1,8 +1,8 @@
-import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Invocation, Measured, MeasurePlace, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
+import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
+import { CLIENT_DEFAULT, isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
 
 const CODEX_COMMAND = 'codex'
 const THREAD_VARIABLE = 'CODEX_THREAD_ID'
@@ -46,6 +46,10 @@ function missingGuarantees(policy: SessionPolicy): string[] {
   return WHAT_A_POLICY_ASKS.filter(({ guarantee, asks }) => asks(policy) && !GUARANTEES[guarantee]).map(({ guarantee }) => guarantee)
 }
 
+function effortRefused(effort: Effort): Refusal {
+  return refused(`the effort ${effort} is not carried by this client: its exec command documents no effort option`)
+}
+
 function reviewInvocation(spec: SessionSpec): Invocation | Refusal {
   const missing = missingGuarantees(spec.policy)
   if (missing.length > 0)
@@ -54,6 +58,8 @@ function reviewInvocation(spec: SessionSpec): Invocation | Refusal {
     return refused(NO_WRITE_PATHS)
   if (spec.addDirs.length > 0)
     return refused(NO_ADD_DIRS)
+  if (spec.pick.effort != null)
+    return effortRefused(spec.pick.effort)
   const model = spec.pick.model === null ? [] : [MODEL_FLAG, spec.pick.model]
   return { command: CODEX_COMMAND, args: [...READ_ONLY_HEADLESS, TREE_FLAG, spec.cwd, ...model, spec.prompt], env: {}, stdin: null }
 }
@@ -259,8 +265,12 @@ function isCodexArgv(argv: string): boolean {
   return argv.split(/\s+/).slice(0, ARGV_HEAD_NAMING_THE_PROGRAM).some(word => path.basename(word) === CODEX_COMMAND)
 }
 
-function modelOf(wanted: string): ModelPick {
-  return { model: wanted === 'auto' ? null : wanted, effort: null }
+function modelFor({ strength, effort, configured }: ModelAsk): ModelPick | Refusal {
+  if (effort !== null)
+    return effortRefused(effort)
+  if (configured === null && strength !== CLIENT_DEFAULT)
+    return refused(`the strength ${strength} is not carried by this client: its adapter knows no model of that strength`)
+  return { model: configured?.name ?? null, effort: null }
 }
 
 export const codexAdapter: ClientAdapter = {
@@ -279,7 +289,7 @@ export const codexAdapter: ClientAdapter = {
   measure: measureOf,
   transcripts: NO_TRANSCRIPTS,
   models: () => null,
-  modelFor: (_role, _effort, wanted) => modelOf(wanted),
+  modelFor,
   processes: {
     isClient: isCodexArgv,
     sessionMarker: () => null,

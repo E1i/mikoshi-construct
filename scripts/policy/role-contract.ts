@@ -1,9 +1,11 @@
 import type { QuestionKind } from '../core/ports/question.js'
-import type { Role, RoleStamp, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
+import type { AskedModel, ModelPick, Role, RoleStamp, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
+import type { AskedClient, Subagent } from './model-policy.js'
 import { createHash } from 'node:crypto'
 import { messageOf } from '../core/layout/errors.js'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { QUESTION_KINDS } from '../core/ports/question.js'
+import { askedModelOf, modelPickOf } from './model-policy.js'
 
 const ROLE_CONTRACT = 1
 
@@ -13,7 +15,7 @@ export interface RoleRights extends SessionRights {
   writes: readonly RoleWrite[]
 }
 
-export type Subagent = 'architect' | 'brief' | 'harness' | 'implementer' | 'review' | 'scan'
+export type { Subagent } from './model-policy.js'
 
 export type SubagentWrite = 'tree' | 'scratch'
 
@@ -263,6 +265,11 @@ export function instructionShaOf(role: Role, read: InstructionReader): string {
 
 export function roleStampOf(role: Role, read: InstructionReader): RoleStamp {
   return { role, role_version: ROLE_CONTRACTS[role].version, ...instructionStampOf(() => instructionShaOf(role, read)) }
+}
+
+export function pickedStartOf(client: AskedClient, stamp: RoleStamp): { pick: ModelPick, stamp: RoleStamp & AskedModel } {
+  const pick = modelPickOf(client, stamp.role)
+  return { pick, stamp: { ...stamp, ...askedModelOf(pick) } }
 }
 
 export function subagentInstructionShaOf(subagent: Subagent, read: InstructionReader): string {

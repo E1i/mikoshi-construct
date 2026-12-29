@@ -17,6 +17,7 @@ import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events/events.js'
 import { growthQuestion } from '../../core/ports/bus-questions.js'
 import { treeReportPath } from '../../core/session/places.js'
+import { modelPickOf } from '../../policy/model-policy.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { processPrograms } from '../../ports/child-process.js'
@@ -162,7 +163,7 @@ export function claudeResume(bus: TreePullRequests, client: ClientAdapter, busPa
     const { session, cardText } = bus.read<ReturnedSession>(busPath, NO_SESSION, repository => ({ session: cardSessionOf(repository.sessionReads(), cardId)?.session, cardText: cardTextOf(repository, cardId) }))
     if (session === undefined)
       return false
-    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs }), binary })
+    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: modelPickOf(client, 'launch'), policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs }), binary })
     const endSignal = client.confinement(policyOf('launch')) === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
     const { exitCode, startError, runError } = programs.runInTerminal(invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal })
     return startError === null && runError === null && exitCode === 0

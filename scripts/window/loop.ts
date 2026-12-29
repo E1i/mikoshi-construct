@@ -17,6 +17,7 @@ import { MANIFEST_FILE, readManifest } from '../../src/manifest.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMMAND } from '../core/command-registry/owner-commands.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events/events.js'
 import { isOwnerCheckout } from '../core/layout/bus-path.js'
+import { modelAskOf } from '../policy/model-policy.js'
 import { roleStampOf } from '../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../ports/child-process.js'
 import { ClientPort } from '../ports/client/index.js'
@@ -77,7 +78,7 @@ export function clientPortOf(client: ClientAdapter): ClientPort {
 }
 
 export function windowCommandIn(client: ClientAdapter, root: string): WindowCommand | Refusal {
-  return clientPortOf(client).windowCommandIn(root)
+  return clientPortOf(client).windowCommandIn(root, window => window.modelFor(modelAskOf('window', window.recordedModel)))
 }
 
 export function defaultWindowOf(client: ClientAdapter): WindowCommand {

@@ -1,6 +1,6 @@
 import type { ShiftGate } from '../../../src/manifest.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
-import type { ClientAdapter, Invocation, RoleStamp, Usage } from '../../ports/client/contract.js'
+import type { ClientAdapter, Invocation, ModelPick, RoleStamp, SessionStamp, Usage } from '../../ports/client/contract.js'
 import type { FreshBaseGap } from '../launch/tree-pr.js'
 import type { QuestionOrigin } from './answer-questions.js'
 import type { CardSession, Lease } from './answer-source.js'
@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { readShiftGate } from '../../../src/manifest.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
-import { policyOf, roleStampOf } from '../../policy/role-contract.js'
+import { pickedStartOf, policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
@@ -171,6 +171,8 @@ function overTheLine(tools: AnswererTools, { request, size, session, resumed, ga
 
 class AnswerRound {
   private readonly stamp: RoleStamp
+  private readonly pick: ModelPick
+  private readonly sessionStamp: SessionStamp
   private readonly timer: RoundTimer
   private readonly scope: AnswerTreeScope
   private readonly before: string | null
@@ -183,6 +185,9 @@ class AnswerRound {
     const { request, ownerQuestion, proofs, gate, cardBody } = plan
     this.timer = new RoundTimer(tools.now, gate.prepush)
     this.stamp = roleStampOf('answer', factoryText)
+    const { pick, stamp: sessionStamp } = pickedStartOf(tools.client, this.stamp)
+    this.pick = pick
+    this.sessionStamp = sessionStamp
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })
     rmSync(proofs, { force: true })
@@ -228,7 +233,7 @@ class AnswerRound {
 
   private invocationOf(kind: 'start' | 'resume', prompt: string): Invocation {
     const { request, session, gate, ownerQuestion, prove, proofs, cardBody } = this.plan
-    return clientInvocation(this.tools.client, { kind, role: 'answer', session, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence() })
+    return clientInvocation(this.tools.client, { kind, role: 'answer', session, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: this.pick, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence() })
   }
 
   private beat(): void {
@@ -238,7 +243,7 @@ class AnswerRound {
         this.withdrawn.abort()
         return
       }
-      this.tools.pulse?.(request.lease, session, this.stamp)
+      this.tools.pulse?.(request.lease, session, this.sessionStamp)
     }
     catch (error) {
       console.error(missedAnswerBeatLine(session, error))
@@ -258,7 +263,7 @@ class AnswerRound {
         argv: invocation.args,
         stdoutPath: this.stdoutOf(step),
         stderrPath: this.stepFile(step, '.err.log'),
-        env: { ...withAccountToken(sessionEnv(tools.client, env, lease.cardId, cardSessionOverlay(tools.client, projectRoot(env), env, this.plan.size)), env), ...roleStampEnv(this.stamp), ...invocation.env },
+        env: { ...withAccountToken(sessionEnv(tools.client, env, lease.cardId, cardSessionOverlay(tools.client, projectRoot(env), env, this.plan.size)), env), ...roleStampEnv(this.sessionStamp), ...invocation.env },
         signal: withdrawn.signal,
         onLine: (line) => {
           timer.line(line)
