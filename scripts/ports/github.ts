@@ -15,6 +15,10 @@ export const RATE_LIMIT_STATUSES = new Set([403, 429])
 export const BUDGET_SPENT_STATUS = 429
 export const NO_ANSWER_STATUS = 599
 
+const FIRST_FAILING_STATUS = 400
+const JOB_LOG = /\/actions\/jobs\/\d+\/logs$/
+const PRINT_ESCAPE_SEQUENCES = '--allow-escape-sequences'
+
 const STATUS_LINE = /^HTTP\/\S+\s+(\d{3})/
 
 export function parseIncluded(output: string): GhResponse {
@@ -63,7 +67,8 @@ function included(port: GhPort, cwd: string, args: string[], endpoint: string): 
   if (result.stdout.trim() === '')
     return technical(endpoint, result)
   try {
-    return namingItsAccount(parseIncluded(result.stdout), result)
+    const response = parseIncluded(result.stdout)
+    return result.kind === 'failed' && response.status < FIRST_FAILING_STATUS ? technical(endpoint, result) : namingItsAccount(response, result)
   }
   catch (error) {
     return { status: NO_ANSWER_STATUS, headers: {}, body: { message: `gh api ${endpoint}: ${error instanceof Error ? error.message : String(error)}` } }
@@ -71,7 +76,7 @@ function included(port: GhPort, cwd: string, args: string[], endpoint: string): 
 }
 
 export function ghApi(cwd: string, port: GhPort = PROCESS_GH_PORT): GitHub {
-  return endpoint => included(port, cwd, ['--method', 'GET', endpoint], endpoint)
+  return endpoint => included(port, cwd, ['--method', 'GET', ...(JOB_LOG.test(endpoint) ? [PRINT_ESCAPE_SEQUENCES] : []), endpoint], endpoint)
 }
 
 function withFields(method: 'PUT' | 'POST' | 'PATCH', cwd: string, port: GhPort): GitHubPut {

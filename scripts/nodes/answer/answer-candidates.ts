@@ -66,11 +66,15 @@ function answerCandidatesWhere(condition: string, parts: AnswerParts, { answered
     AND NOT ${anOpenQuestionStandsLast(parts)}`)
 }
 
+function redCiCandidates(answers: AnswerRepository, parts: AnswerParts, merged: readonly number[]): AnswerCandidate[] {
+  const query = answerCandidatesWhere(`ci = 'red' AND NOT ${parts.bus.aRerunDue}`, parts, { answeredPastAnUnmergedDependency: true })
+  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))
+}
+
 function answerQueries(parts: AnswerParts): readonly string[] {
   const { bus } = parts
   return [
     answerCandidatesWhere(`verdict_on_head = 'changes'`, parts),
-    answerCandidatesWhere(`ci = 'red' AND NOT ${bus.aRerunDue}`, parts, { answeredPastAnUnmergedDependency: true }),
     answerCandidatesWhere(`base = '${MAIN_BRANCH}' AND mergeable = 'dirty' AND draft = 0 AND ${anEvent(bus, 'refused', `refused.type = '${POLICY_DENIED}' AND refused.legacy = 0 AND refused.pr = prs.pr AND refused.head = prs.head
       AND json_extract(refused.payload, '$.reason') = '${bus.mergeRefused}'`)}`, parts),
     answerCandidatesWhere(anEvent(bus, 'red', `red.id = ${bus.latestEventIdWhere('latest', `latest.type = '${WITNESS_RECORDED}' AND latest.legacy = 0 AND latest.pr = prs.pr AND latest.head = prs.head`)}
@@ -91,7 +95,7 @@ export function answerCandidates(answers: AnswerRepository, ts: string, parts: A
   const answering = new Set(leased.map(row => row.card_id))
   const leasedKeys = new Set(leased.map(row => row.task_key))
   const merged = answers.mergedCards()
-  const acted = [questionCandidates(answers, parts, merged), ...answerQueries(parts).map(query => answers.candidatesOf(query, merged))]
+  const acted = [questionCandidates(answers, parts, merged), ...answerQueries(parts).map(query => answers.candidatesOf(query, merged)), redCiCandidates(answers, parts, merged)]
   const rows = [...acted.map(found => found.map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(answers, windowWho)]
   const planned = rows.flatMap(found => answers.openAnswers(ts, found)).filter(task => !answering.has(task.cardId) || leasedKeys.has(bus.keyOf(task)))
   const ended = endedCardOf(answers)

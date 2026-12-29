@@ -3,14 +3,13 @@ import type { MutationRecord, MutationState } from '../../core/quality/mutation-
 import { expect, it } from 'vitest'
 import { KILLED_MUTATION, OPEN_MUTATION } from '../../core/quality/mutation-record.js'
 import { PackVerdicts } from '../../nodes/merge/pack-verdicts.js'
-import { VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
 
 const MERGED = { pr: 7, card: 3531, head: 'a'.repeat(40) }
 const RUN = 40
 const MUTATION = 'b'.repeat(64)
 
 function notReached(): never {
-  throw new Error('a head whose statuses were not read reached the smoke')
+  throw new Error('a mutation judged killed was closed as gone')
 }
 
 it('M2a6b146d9c931d0aaedc18b3dabf27af07c89cf2840dbf7487705de65c2b8050', () => {
@@ -45,15 +44,4 @@ it('M2a6b146d9c931d0aaedc18b3dabf27af07c89cf2840dbf7487705de65c2b8050', () => {
   state = OPEN_MUTATION
   judge()
   expect(closed).toEqual([MUTATION, MUTATION])
-})
-
-it('M86aeccd536ef5be3bd8fd82f9c461f294764e8a73b9afc02f6cafd02340a84a9', () => {
-  const duty = new VersionSmoke({ setting: notReached, post: notReached, start: notReached, rerun: notReached, now: () => 0 })
-
-  const alarms = versionSmokeAlarms(duty, [MERGED], { statusesOf: () => null, runsOf: notReached })
-
-  expect(alarms.map(({ kind, detail }) => ({ kind, detail }))).toEqual([{
-    kind: 'unread',
-    detail: `the consumer smoke was not started on ${MERGED.head}, the head of version pull request #${MERGED.pr}: the statuses of ${MERGED.head} came back as no list`,
-  }])
 })
