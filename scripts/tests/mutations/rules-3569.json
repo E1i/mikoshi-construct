@@ -1,0 +1,107 @@
+[
+  {
+    "id": "26da3b6d2059074485ce2cfc79cd4878aa513a65e7bcaf4c9d4ed8493703a8dd",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:drop-call",
+    "source": "  return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim()).filter(command => command !== '')",
+    "replacement": "  return [...item.matchAll(BACKTICKED)].map(match => match[1]!).filter(command => command !== '')"
+  },
+  {
+    "id": "4a277e6d17ae078af2eb5e0dbcbe8ebf705d0747bc02e3d90f6b91f3a7242266",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:drop-call",
+    "source": "  return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim()).filter(command => command !== '')",
+    "replacement": "  return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim())"
+  },
+  {
+    "id": "538d842cbe7a8a482761f533b910597f99196a93cd7e14784aef446a2bd6b733",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:drop-call",
+    "source": "  return EXITS_ONE_ON_HEAD_ZERO_ON_BASE.test(item.replace(BACKTICKED, ''))",
+    "replacement": "  return EXITS_ONE_ON_HEAD_ZERO_ON_BASE.test(item)"
+  },
+  {
+    "id": "733f7ad413e2f3aa00012e3c0ebe3ce290b0bd61d2ca719a494617b2246fcaba",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-false",
+    "source": "  if (commands.length === 1 && NEGATION.test(only!))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "fe037a310bf4f10922ca46f143e937beeb0dc4c5659a2d0bce876378a8292685",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:drop-call",
+    "source": "    return only!.replace(NEGATION, '')",
+    "replacement": "    return only!"
+  },
+  {
+    "id": "bfb374b8df9ff6524ae2ca832d8566be6ecb6f882c8683a9c64d508b873b7d82",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-true",
+    "source": "  return commands.length === 1 ? `! ${only!}` : `! { ${commands.join(' && ')}; }`",
+    "replacement": "  return true ? `! ${only!}` : `! { ${commands.join(' && ')}; }`"
+  },
+  {
+    "id": "979ea14941e1c7e37832c86c15e7852278b3baa018c57c63e0264b4facb2b24b",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:drop-call",
+    "source": "  const items = witnessesOf(body).filter(item => commandsOf(item).length > 0)",
+    "replacement": "  const items = witnessesOf(body)"
+  },
+  {
+    "id": "d6ad1debbe72537e5c40921c8b2ae2f98b4d56e048a73a682e003429d2b3af3b",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:>",
+    "source": "  const items = witnessesOf(body).filter(item => commandsOf(item).length > 0)",
+    "replacement": "  const items = witnessesOf(body).filter(item => commandsOf(item).length >= 0)"
+  },
+  {
+    "id": "46a0c94c22182439db8a5047639cdb3c0860a821ba2efc7411e6215bf7674d13",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-true",
+    "source": "    if (typeof data?.bodySha === 'string' && typeof data.text === 'string')",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "a2adfd9bc92270ccc6ac44fed4811a798250f6a4cafb99a9f043b4def7a33eca",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:&&",
+    "source": "    if (typeof data?.bodySha === 'string' && typeof data.text === 'string')",
+    "replacement": "    if (typeof data?.bodySha === 'string' || typeof data.text === 'string')"
+  },
+  {
+    "id": "04ef36fbd31fb350997288811ae1a2fad2dc3413835dc3288c841224311e52d0",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-false",
+    "source": "  const where = base === null ? '' : ` on the base ${base}`",
+    "replacement": "  const where = false ? '' : ` on the base ${base}`"
+  },
+  {
+    "id": "c87c3beffac9c2d816fb5a7340cb54a9a51edc3bf792052279bc9319e13dac59",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-false",
+    "source": "  if (head === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "acbc3e53d4a0f361d2423d25c75a24335d95bf7b566694fd0d0d7bf199885afb",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-false",
+    "source": "  const merge = pr === null ? null : reads.mergeRecordOf(pr)",
+    "replacement": "  const merge = false ? null : reads.mergeRecordOf(pr)"
+  },
+  {
+    "id": "cfad5b66b168fae166cad7b25227c105bbea954c0dcde6026616918316b30caa",
+    "file": "scripts/policy/decisions-drop.ts",
+    "operator": "code:condition-false",
+    "source": "  if (ask === null) {",
+    "replacement": "  if (false) {"
+  },
+  {
+    "id": "5341b1469e4c1626d3c7a6cac7d2df9e2b5687f46e3da4ed7e9a6aa479845734",
+    "file": "scripts/policy/decisions-drop.ts",
+    "operator": "code:drop-statement",
+    "source": "    err(`${PREFIX}${usage}`)",
+    "replacement": "    ;"
+  }
+]
