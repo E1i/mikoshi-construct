@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ClosedPr } from '../ports/snapshot.js'
 import type { BusEvent } from './db.js'
+import type { EventPayload } from './events/events.js'
 import type { StoredEvent } from './stored.js'
 import { CI_RERUN_REQUESTED, declaredPart, PR_CLOSED, PR_OBSERVED } from './events/events.js'
 import { payloadOf } from './stored.js'
@@ -109,15 +110,25 @@ export interface ObservedPaths {
   pathsTruncated: boolean
 }
 
-export function pathsOfTheLastObservation(previous: PreviousObservation | null, head: string): ObservedPaths | null {
+function lastObservedOn(previous: PreviousObservation | null, head: string): EventPayload<typeof PR_OBSERVED> | null {
   const event = previous?.event
-  if (event === undefined || event.type !== PR_OBSERVED || event.head !== head)
-    return null
-  const payload = declaredPart(PR_OBSERVED, payloadOf(event))
-  const paths = payload.paths
-  if (!Array.isArray(paths) || !paths.every(path => typeof path === 'string'))
-    return null
-  return { paths, pathsTruncated: payload.pathsTruncated === true }
+  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))
+}
+
+function textsOf(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every(each => typeof each === 'string') ? value : null
+}
+
+export function pathsOfTheLastObservation(previous: PreviousObservation | null, head: string): ObservedPaths | null {
+  const observed = lastObservedOn(previous, head)
+  const paths = textsOf(observed?.paths)
+  return paths === null ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }
+}
+
+export function failuresOfTheLastObservation(previous: PreviousObservation | null, head: string, failedChecks: readonly string[]): string[] | null {
+  const observed = lastObservedOn(previous, head)
+  const ofTheSameChecks = JSON.stringify(observed?.failed_checks ?? []) === JSON.stringify(failedChecks)
+  return ofTheSameChecks ? textsOf(observed?.failures) : null
 }
 
 export type PreviousObservationOf = (pr: number) => PreviousObservation | null

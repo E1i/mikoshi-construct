@@ -53,6 +53,7 @@
 {"key":"leases.draining","value":{"complete":true,"keys":["from","node","sha","until"]}}
 {"key":"machine.limit","value":{"complete":true,"keys":["became","key","was","who"]}}
 {"key":"main.advanced","value":{"complete":true,"keys":["ci","paths","pathsTruncated","sha","touches_mechanics"]}}
+{"key":"main.settled","value":{"complete":true,"keys":["ci","failures","sha"]}}
 {"key":"merge.done","value":{"complete":true,"keys":["commit","lease_gen","rule","task_key","witnessBase"]}}
 {"key":"mutation.gone","value":{"complete":true,"keys":["id","run"]}}
 {"key":"mutation.killed","value":{"complete":true,"keys":["id","run"]}}
@@ -75,7 +76,7 @@
 {"key":"policy.denied","value":{"complete":true,"keys":["base","by","command","detail","kind","parkedUntil","paths","reason","refusal","refused","rule"]}}
 {"key":"pr.closed","value":{"complete":true,"keys":["branch","by","commit","merged","merged_at","merged_by","reason"]}}
 {"key":"pr.groups","value":{"complete":true,"keys":["groups","needUpdate","needsUpdate","needsVerification"]}}
-{"key":"pr.observed","value":{"complete":true,"keys":["auto_merge","base","body_sha","branch","cancelled_checks","card_id","ci","draft","failed_checks","head","mergeable","paths","pathsTruncated","verdict_on_head"]}}
+{"key":"pr.observed","value":{"complete":true,"keys":["auto_merge","base","body_sha","branch","cancelled_checks","card_id","ci","draft","failed_checks","failures","head","mergeable","paths","pathsTruncated","verdict_on_head"]}}
 {"key":"pr.opened","value":{"complete":true,"keys":["pr","recut_of"]}}
 {"key":"pr.ordered","value":{"complete":true,"keys":["before","by"]}}
 {"key":"pr.status.refused","value":{"complete":true,"keys":["event_id","state","status","step"]}}

@@ -54,6 +54,7 @@ export const LANE_OVERLAP = 'lane.overlap'
 export const LEASES_DRAINING = 'leases.draining'
 export const MACHINE_LIMIT_CHANGED = 'machine.limit'
 export const MAIN_ADVANCED = 'main.advanced'
+export const MAIN_SETTLED = 'main.settled'
 export const MERGE_DONE = 'merge.done'
 export const MUTATION_GONE = 'mutation.gone'
 export const MUTATION_KILLED = 'mutation.killed'
@@ -232,6 +233,7 @@ export const EVENT_PAYLOADS = {
   [LEASES_DRAINING]: ['from', 'node', 'sha', 'until'],
   [MACHINE_LIMIT_CHANGED]: ['became', 'key', 'was', 'who'],
   [MAIN_ADVANCED]: ['ci', 'paths', 'pathsTruncated', 'sha', 'touches_mechanics'],
+  [MAIN_SETTLED]: ['ci', 'failures', 'sha'],
   [MERGE_DONE]: ['commit', 'lease_gen', 'rule', 'task_key', 'witnessBase'],
   [MUTATION_GONE]: ['id', 'run'],
   [MUTATION_KILLED]: ['id', 'run'],
@@ -254,7 +256,7 @@ export const EVENT_PAYLOADS = {
   [POLICY_DENIED]: ['base', 'by', 'command', 'detail', 'kind', 'parkedUntil', 'paths', 'reason', 'refusal', 'refused', 'rule'],
   [PR_CLOSED]: ['branch', 'by', 'commit', 'merged', 'merged_at', 'merged_by', 'reason'],
   [PR_GROUPS]: ['groups', 'needUpdate', 'needsUpdate', 'needsVerification'],
-  [PR_OBSERVED]: ['auto_merge', 'base', 'body_sha', 'branch', 'cancelled_checks', 'card_id', 'ci', 'draft', 'failed_checks', 'head', 'mergeable', 'paths', 'pathsTruncated', 'verdict_on_head'],
+  [PR_OBSERVED]: ['auto_merge', 'base', 'body_sha', 'branch', 'cancelled_checks', 'card_id', 'ci', 'draft', 'failed_checks', 'failures', 'head', 'mergeable', 'paths', 'pathsTruncated', 'verdict_on_head'],
   [PR_OPENED]: ['pr', 'recut_of'],
   [PR_ORDERED]: ['before', 'by'],
   [PR_STATUS_REFUSED]: ['event_id', 'state', 'status', 'step'],

@@ -7,8 +7,8 @@ import process from 'node:process'
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, TRACED_TREE_SPAWNERS, TRACED_TREE_WALKERS } from '../../../src/card/covering-tests.js'
-import { BUS_CORE as CORE_PATTERN, selectRun, BUS_SERVICE as SERVICE_PATTERN, windowGate } from '../../ci/layers.js'
-import { BASE_FLAG, changedPathsOf, CI_BASE, outputLines, pathsOf, reportedRun, runSummary, windowLines } from '../../ci/select.js'
+import { BUS_CORE as CORE_PATTERN, registryTier, selectRun, BUS_SERVICE as SERVICE_PATTERN, windowGate } from '../../ci/layers.js'
+import { BASE_FLAG, changedPathsOf, CI_BASE, ciRun, outputLines, pathsOf, reportedRun, runSummary, windowLines } from '../../ci/select.js'
 import { layerOf } from '../../core/quality/layer-map.js'
 
 const GRAPH: Graph = new Map([
@@ -92,6 +92,36 @@ describe('the checks a change reaches follow the layers of the dependency graph'
   it('a test that spawns a changed script is selected though it imports nothing', () => {
     const run = layersRun(['scripts/notes/print.ts'], test => test === 'scripts/tests/notes/spawn.test.ts' ? 'tsx scripts/notes/print.ts' : '')
     expect(run.tests).toEqual(['scripts/tests/notes/spawn.test.ts'])
+  })
+
+  it('a file a module reads as text selects the tests of that module', () => {
+    const page = 'scripts/cli/board-page/script.js'
+    const reader = 'scripts/cli/board-page/page-scripts.ts'
+    const graph: Graph = new Map([
+      ...GRAPH,
+      [page, []],
+      [reader, []],
+      ['scripts/tests/cli/board-live-filter.test.ts', [reader]],
+      ['scripts/tests/cli/board-ui-v4.test.ts', [reader]],
+    ])
+    const text = (module: string): string => module === reader ? 'readFileSync(path.join(import.meta.dirname, \'script.js\'), \'utf8\')' : ''
+    const run = selectRun([page], graph, text)
+    expect(run).toMatchObject({ kind: 'layers', tests: ['scripts/tests/cli/board-live-filter.test.ts', 'scripts/tests/cli/board-ui-v4.test.ts'] })
+  })
+
+  it('the name of an imported module selects nothing: its importers already reach it', () => {
+    const run = layersRun(['scripts/nodes/merge/merge-worker.ts'], module => module === 'scripts/notes/print.ts' ? 'merge-worker.ts' : '')
+    expect(run.tests).toEqual(['scripts/tests/bus/merge-worker.test.ts'])
+  })
+
+  it('the CI selection holds every test of the registry tier', () => {
+    const tier = ['scripts/tests/contract/seal.test.ts', 'scripts/tests/policy/rules.test.ts', 'tests/contract/surface.test.ts']
+    const graph: Graph = new Map([...GRAPH, ...tier.map(test => [test, []] as const)])
+    const changed = ['scripts/nodes/merge/merge-worker.ts']
+    expect(registryTier(graph, () => '')).toEqual(tier)
+    expect(selectRun(changed, graph, () => '')).toMatchObject({ tests: ['scripts/tests/bus/merge-worker.test.ts'] })
+    expect(ciRun(changed, graph, () => '')).toEqual({ kind: 'layers', layers: ['bus:merge'], tests: ['scripts/tests/bus/merge-worker.test.ts', ...tier] })
+    expect(ciRun(['vitest.config.ts'], graph, () => '').kind).toBe('full')
   })
 
   it('a test that walks the scripts or src tree is selected by a change it neither imports nor names', () => {

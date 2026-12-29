@@ -1837,7 +1837,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
 
   it('the bus and the node rows list the same understood versions, the one before this build among them', () => {
     expect(UNDERSTOOD_NOW).toEqual(REVIEW_NODE.understands)
-    expect(UNDERSTOOD_NOW.bus.slice(-2)).toEqual([versionModule.BUS_VERSION_BEFORE_COMPLETED_PASS, versionModule.BUS_VERSION])
+    expect(UNDERSTOOD_NOW.bus.slice(-2)).toEqual([versionModule.BUS_VERSION_BEFORE_MAIN_SETTLED, versionModule.BUS_VERSION])
   })
 
   const TURNS: Readonly<Record<string, { run: (turning: Turning, db: DatabaseSync, clock: Clock) => Promise<unknown>, answers: unknown }>> = {

@@ -12,7 +12,7 @@ import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { TICK_MS, WAKE_GAP_MS } from '../../core/session/cadence.js'
 import { parseIncluded } from '../../ports/github.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { FAILED_READS_TO_SETTLE, NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf, touchesMechanics } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
@@ -178,8 +178,135 @@ describe('netwatch', () => {
     clock.advance(TICK_MS)
     netWatch.poll()
     const ticks = events(db, 'netwatch.tick')
-    expect(ticks.map(tick => tick.payload.calls)).toEqual([11, 8])
-    expect(ticks.map(tick => tick.payload.rate_remaining)).toEqual([4989, 4981])
+    expect(ticks.map(tick => tick.payload.calls)).toEqual([11, 9])
+    expect(ticks.map(tick => tick.payload.rate_remaining)).toEqual([4989, 4980])
+    db.close()
+  })
+
+  const FAILED_ON_MAIN = 'scripts/tests/a.test.ts > a law > holds'
+  const JOB_LOG = `2026-10-09T12:00:00.0000000Z  FAIL  ${FAILED_ON_MAIN}\n2026-10-09T12:00:01.0000000Z  Test Files  1 failed | 3 passed (4)\n2026-10-09T12:00:01.0000000Z       Tests  1 failed | 9 passed (10)\n`
+
+  function withARedShard(gitHub: FakeGitHub, commit: string, ci: { required: 'pending' | 'success' | 'failure' }): GitHub {
+    return (endpoint) => {
+      const answered = gitHub.client(endpoint.endsWith('/logs') ? `${REPO}/commits/main` : endpoint)
+      if (endpoint.endsWith('/actions/jobs/77/logs')) {
+        gitHub.calls.splice(-1, 1, endpoint)
+        return { ...answered, body: JOB_LOG }
+      }
+      if (!endpoint.includes(`/commits/${commit}/check-runs`))
+        return answered
+      const required = { name: 'required', status: ci.required === 'pending' ? 'in_progress' : 'completed', conclusion: ci.required === 'pending' ? null : ci.required }
+      return { ...answered, body: { check_runs: [required, ...(ci.required === 'failure' ? [{ id: 77, name: 'vitest 3/8', status: 'completed', conclusion: 'failure' }] : [])] } }
+    }
+  }
+
+  it('the CI of the current main is read again until it settles, and one main.settled names the failed tests', () => {
+    const { db, gitHub, clock } = setUp()
+    const ci: { required: 'pending' | 'failure' } = { required: 'pending' }
+    const netWatch = realNetWatch(db, withARedShard(gitHub, MAIN_1, ci), clock.now)
+    const tick = (): number => {
+      gitHub.calls = []
+      netWatch.poll()
+      clock.advance(TICK_MS)
+      return gitHub.calls.filter(call => call.includes(`/commits/${MAIN_1}/check-runs`)).length
+    }
+    expect([tick(), tick()]).toEqual([1, 1])
+    expect(events(db, 'main.settled')).toEqual([])
+
+    ci.required = 'failure'
+    expect(tick()).toBe(1)
+    expect(events(db, 'main.settled').map(event => [event.dedupe_key, event.payload])).toEqual([[`main:${MAIN_1}:settled`, { sha: MAIN_1, ci: 'red', failures: [FAILED_ON_MAIN] }]])
+    expect(events(db, 'main.advanced')).toHaveLength(1)
+    expect(tick()).toBe(0)
+
+    const restarted = realNetWatch(db, withARedShard(gitHub, MAIN_1, ci), clock.now)
+    restarted.poll()
+    expect(events(db, 'main.settled')).toHaveLength(1)
+    db.close()
+  })
+
+  type LogAnswer = 'served' | 'failed' | 'limited'
+
+  function withALog(client: GitHub, log: { answer: LogAnswer }): GitHub {
+    return (endpoint) => {
+      const answered = client(endpoint)
+      if (!endpoint.endsWith('/logs') || log.answer === 'served')
+        return answered
+      return log.answer === 'failed' ? { status: 599, headers: {}, body: null } : { status: 429, headers: { 'retry-after': '150' }, body: { message: 'rate limit' } }
+    }
+  }
+
+  function redAt(commit: string, pr?: number): { db: ReturnType<typeof openBus>, log: { answer: LogAnswer }, tick: () => ReturnType<NetWatch['poll']> } {
+    const { db, gitHub, clock } = setUp()
+    if (pr !== undefined)
+      gitHub.open({ number: pr })
+    const log: { answer: LogAnswer } = { answer: 'failed' }
+    const netWatch = realNetWatch(db, withALog(withARedShard(gitHub, commit, { required: 'failure' }), log), clock.now)
+    return { db, log, tick: () => {
+      const poll = netWatch.poll()
+      clock.advance(TICK_MS)
+      return poll
+    } }
+  }
+
+  it('a rate limit on a job log of main backs the poll off and settles nothing, and the names are read after it', () => {
+    const { db, log, tick } = redAt(MAIN_1)
+    log.answer = 'limited'
+    expect(tick()).toMatchObject({ kind: 'skipped', cause: 'rate-limited', until: '2026-10-09T12:02:30.000Z' })
+    log.answer = 'served'
+    expect([tick(), tick()]).toEqual([expect.objectContaining({ cause: 'retry-after' }), expect.objectContaining({ cause: 'retry-after' })])
+    expect(events(db, 'main.settled')).toEqual([])
+    expect(tick()).toMatchObject({ kind: 'ticked' })
+    expect(events(db, 'main.settled').map(event => event.payload.failures)).toEqual([[FAILED_ON_MAIN]])
+    db.close()
+  })
+
+  it('a failed read of main settles nothing and is read again', () => {
+    const { db, log, tick } = redAt(MAIN_1)
+    tick()
+    expect(events(db, 'main.settled')).toEqual([])
+    log.answer = 'served'
+    tick()
+    expect(events(db, 'main.settled').map(event => event.payload.failures)).toEqual([[FAILED_ON_MAIN]])
+    db.close()
+  })
+
+  it('a log of main that never reads settles without names at the limit, so the red main is still announced', () => {
+    const { db, tick } = redAt(MAIN_1)
+    for (let read = 1; read < FAILED_READS_TO_SETTLE; read += 1)
+      tick()
+    expect(events(db, 'main.settled')).toEqual([])
+    tick()
+    expect(events(db, 'main.settled').map(event => event.payload)).toEqual([{ sha: MAIN_1, ci: 'red', failures: [] }])
+    db.close()
+  })
+
+  it('a failed read of a red head records no failures and is read again', () => {
+    const { db, log, tick } = redAt(sha('a'), 913)
+    tick()
+    log.answer = 'served'
+    tick()
+    expect(events(db, 'pr.observed').map(event => event.payload.failures)).toEqual([undefined, [FAILED_ON_MAIN]])
+    db.close()
+  })
+
+  it('a red head whose log never reads is recorded without names at the limit', () => {
+    const { db, tick } = redAt(sha('a'), 914)
+    for (let read = 1; read <= FAILED_READS_TO_SETTLE + 2; read += 1)
+      tick()
+    expect(events(db, 'pr.observed').map(event => event.payload.failures)).toEqual([undefined, []])
+    db.close()
+  })
+
+  it('a red head carries the names of its failed tests, read once per head', () => {
+    const { db, gitHub, clock } = setUp()
+    gitHub.open({ number: 912 })
+    const netWatch = realNetWatch(db, withARedShard(gitHub, sha('a'), { required: 'failure' }), clock.now)
+    netWatch.poll()
+    clock.advance(TICK_MS)
+    netWatch.poll()
+    expect(events(db, 'pr.observed').map(event => event.payload)).toEqual([expect.objectContaining({ ci: 'red', failed_checks: ['vitest 3/8'], failures: [FAILED_ON_MAIN] })])
+    expect(gitHub.calls.filter(call => call.endsWith('/logs'))).toHaveLength(1)
     db.close()
   })
 

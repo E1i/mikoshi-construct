@@ -2,106 +2,21 @@
 import type { PackOutcomes } from '../../ci/mutants/survivors.js'
 import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { MutationRecord } from '../../core/quality/mutation-record.js'
-import type { ExecutorParts, Lease, MergeOwnerAsk } from '../../nodes/merge/merge-executor.js'
 import type { PackVerdictReads } from '../../nodes/merge/pack-verdicts.js'
-import { Buffer } from 'node:buffer'
-import { spawnSync } from 'node:child_process'
-import path from 'node:path'
-import process from 'node:process'
-import { pathToFileURL } from 'node:url'
-import { beforeAll, expect, it } from 'vitest'
-import { WEIGHTS_PATH } from '../../ci/weights-law.js'
+import { expect, it } from 'vitest'
 import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events/events.js'
-import { FACTORY_CONCEPT_FOLDER } from '../../core/layout/generated-files.js'
-import { RECOMPUTED_TABLE_DECIDED_BY_THE_WINDOW } from '../../core/ports/bus-contract.js'
-import { HEAD_OUTSIDE_TOUCHES, MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { unreadAlarm, unreadRefOf } from '../../nodes/merge/mutation-survivors.js'
 import { PACK_JUDGED_COMMAND, PACK_LEFT_OPEN, packIsJudged, PackVerdicts } from '../../nodes/merge/pack-verdicts.js'
-import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const MERGE_ROOT = pathToFileURL(path.join(REPO_ROOT, 'scripts/nodes/merge/merge-root.ts')).href
-const PROGRAM_LIMIT_MS = 60_000
-const SETUP_LIMIT_MS = 90_000
 const TS = '1970-01-01T00:00:00.000Z'
 const CARD = 3530
 const OTHER_CARD = 3531
 const PR = 71
 const HEAD = 'a'.repeat(40)
-const BASE = 'b'.repeat(40)
 const RUN = 50
-const DECISION = 9
 const MUTATION = 'f'.repeat(64)
-const REQUIRED_CHECK = 'quality'
 const WHY = 'the run was cancelled'
-const TOUCHED = 'docs/cli.md'
-const TWIN_OF_ANOTHER_SOURCE = `${FACTORY_CONCEPT_FOLDER}/modules.json`
-const STRAY_SOURCE = 'src/stray.ts'
-const LEASE = { cardId: CARD, pr: PR, head: HEAD } as Lease
 const MERGED = { pr: PR, card: CARD, head: HEAD }
-const NO_PATCH_FOR_THE_WEIGHTS = `GitHub gives no patch for ${WEIGHTS_PATH}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`
-
-const WINDOW_DECISION_OF_THE_ROOT = `
-  const { MergeNode } = await import(${JSON.stringify(MERGE_ROOT)})
-  const noBus = { prepare: () => { throw new Error('the bus was asked') } }
-  const gitHub = () => { throw new Error('GitHub was asked') }
-  const node = new MergeNode({ db: noBus, gitHub, clock: () => new Date(0), session: 'mutations', mode: 'live', env: {}, silentMs: 1, run: null, overlaps: () => false }, { append: () => {} })
-  const asked = []
-  Object.assign(node.executor.parts, { closedWaits: () => [], tasks: { openOwnerWait: (_closed, _ts, _actor, ask) => asked.push(ask) } })
-  node.executor.askTheOwnerToMerge(${JSON.stringify(LEASE)}, { kind: 'authority', rule: 'unsandboxed_command', detail: ${JSON.stringify(NO_PATCH_FOR_THE_WEIGHTS)} })
-  process.stdout.write(JSON.stringify(asked))
-`
-
-let askedByTheRoot: MergeOwnerAsk[] = []
-
-beforeAll(() => {
-  const { stdout, stderr, status } = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '--eval', WINDOW_DECISION_OF_THE_ROOT], { cwd: REPO_ROOT, encoding: 'utf8', timeout: PROGRAM_LIMIT_MS })
-  if (status !== 0)
-    throw new Error(`the merge root did not ask its question: ${stderr}`)
-  askedByTheRoot = JSON.parse(stdout) as MergeOwnerAsk[]
-}, SETUP_LIMIT_MS)
-
-interface PullState {
-  review?: 'success' | 'failure'
-  mergeable?: string
-  decided?: number
-}
-
-function executorOver(answers: Readonly<Record<string, unknown>>, parts: object): MergeExecutor {
-  const gitHub = (endpoint: string): { status: number, headers: Record<string, string>, body: unknown } => {
-    const found = Object.entries(answers).find(([part]) => endpoint.includes(part))
-    return found === undefined ? { status: 404, headers: {}, body: { message: endpoint } } : { status: 200, headers: {}, body: found[1] }
-  }
-  return new MergeExecutor({ bus: { messageOf: String }, clock: () => new Date(0), gitHub, requiredCheck: () => REQUIRED_CHECK, ...parts } as unknown as ExecutorParts)
-}
-
-function contentOf(text: string): { content: string } {
-  return { content: Buffer.from(text).toString('base64') }
-}
-
-function checkedInTheFastLane({ review, mergeable = 'clean', decided }: PullState): unknown {
-  const executor = executorOver({
-    '/files?': [],
-    '/check-runs': { check_runs: [{ name: REQUIRED_CHECK, status: 'completed', conclusion: 'success' }] },
-    '/status': { statuses: review === undefined ? [] : [{ context: REVIEW_STATUS_CONTEXT, state: review }] },
-    '/contents/': contentOf(''),
-    [`/pulls/${PR}`]: { state: 'open', base: { ref: 'main', sha: BASE }, head: { sha: HEAD, ref: 'feat/x' }, mergeable_state: mergeable },
-  }, {
-    merges: { inTheFastLane: () => true, mergeDecided: () => decided ?? null },
-    decisionsInForce: () => [],
-    shards: { activeForTheRun: () => false, unspent: () => null, active: () => [] },
-  })
-  // eslint-disable-next-line dot-notation
-  return executor['fresh'](LEASE)
-}
-
-function deniedOutsideTouches(files: readonly string[]): unknown {
-  const executor = executorOver({ '/contents/': contentOf('{}\n') }, {
-    cards: { contractOf: () => ({ touches: [TOUCHED], creates: [], admissionEventId: 1 }), widenedOnTheAdmission: () => [] },
-  })
-  // eslint-disable-next-line dot-notation
-  return executor['outsideTouches'](LEASE, files.map(filename => ({ filename })))
-}
 
 type RecordedPull = ReturnType<PackVerdictReads['pullRequests']>[number]
 
@@ -160,28 +75,6 @@ class PackBench {
 }
 
 const KILLED = { killed: [MUTATION] }
-
-it('M23bfd665d97f24175a45916062cd4f470073b98bc86a89c29066a5ef16ea98c0', () => {
-  expect(deniedOutsideTouches([TOUCHED, TWIN_OF_ANOTHER_SOURCE])).toBeNull()
-  expect(deniedOutsideTouches([TWIN_OF_ANOTHER_SOURCE, STRAY_SOURCE])).toMatchObject({ reason: HEAD_OUTSIDE_TOUCHES, paths: [STRAY_SOURCE] })
-})
-
-it('Maf24175c7f61e807795a9f867cce3b2542643225b80e159cb4d5eeb0502314e0', () => {
-  expect(checkedInTheFastLane({ review: 'failure' })).toMatchObject({ kind: 'denied', denial: { reason: 'no_pass_on_head', parkedUntil: 'new_head' } })
-  expect(checkedInTheFastLane({ review: 'failure', decided: DECISION })).toMatchObject({ kind: 'ready', fastLane: false, decidedPastRoundLimit: DECISION })
-})
-
-it('M4a25cbd39e14b5806f5c791f013ddae79691772f9c9c0a33591ff47a9d7ec605', () => {
-  expect(checkedInTheFastLane({ decided: DECISION })).toMatchObject({ kind: 'ready', fastLane: true, decidedPastRoundLimit: null })
-})
-
-it('Mbb5cc6393cd65367957e06d468f95763c407528e0b247e36c6b991397376f1c6', () => {
-  expect(checkedInTheFastLane({ mergeable: 'blocked' })).toMatchObject({ kind: 'ready', fastLane: true })
-})
-
-it('Mca49836c10cd86e4414bcd6b511bca12d64e387dd7777420af4cbbe4a0b89f4e', () => {
-  expect(askedByTheRoot).toMatchObject([{ need: 'merge', card: CARD, pr: PR, decision: RECOMPUTED_TABLE_DECIDED_BY_THE_WINDOW, lift: { on: ['new-head', 'pr-merged'] } }])
-})
 
 it('M4fdf05d73bc1637e4e1b43c340ff58467874b365c210fedcbf613da230199912', () => {
   expect(judgedByTheUnreadHeadOf({})).toBe(true)

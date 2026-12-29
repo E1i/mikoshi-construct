@@ -13,7 +13,7 @@ import { repositoryRoot } from '../core/layout/built-entry.js'
 import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
-import { importingTests, narrowRun, NO_JUDGES, readsEverything, repositoryTests, sealsIn, selectRun, windowGate, withJudgesMet } from './layers.js'
+import { importingTests, narrowRun, NO_BASE, NO_JUDGES, readsEverything, registryTier, repositoryTests, sealsIn, selectRun, windowGate, withJudgesMet } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
 import { WEIGHTS_PATH } from './weights-law.js'
@@ -53,6 +53,11 @@ export function reportedRun(run: Run): Run {
   if (run.kind === 'layers' && run.tests.length === 0)
     return { kind: 'full', why: 'the touched layers reach no test file, and vitest given no file runs every test' }
   return run
+}
+
+export function ciRun(changed: readonly string[], graph: Graph, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE): Run {
+  const run = selectRun(changed, graph, testText, map, base)
+  return run.kind === 'full' ? run : { ...run, tests: [...new Set([...run.tests, ...registryTier(graph, testText)])].sort() }
 }
 
 export async function pathsOf(args: readonly string[], stdin: () => Readable): Promise<string[]> {
@@ -269,7 +274,7 @@ async function main(): Promise<void> {
   const { rev, rest } = baseRevOf(process.argv.slice(2))
   requireBase(git, rev)
   const changed = await pathsOf(rest, () => process.stdin)
-  const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
+  const run = reportedRun(changed.length === 0 ? ciRun([], new Map(), () => '') : ciRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
   console.log(runSummary(run))
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, `${outputLines(run)}liveness=${livenessApplies(changed)}\n`)

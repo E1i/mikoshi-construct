@@ -1,0 +1,51 @@
+[
+  {
+    "id": "93267193c1bd08de6a48aed13e263b1009395d2da99b5a618bcdc358bb131d03",
+    "file": "scripts/nodes/merge/pack-verdicts.ts",
+    "operator": "code:drop-call",
+    "source": "    const gone = (outcomes?.gone ?? []).filter(id => this.isOpen(id))",
+    "replacement": "    const gone = (outcomes?.gone ?? [])"
+  },
+  {
+    "id": "23bfd665d97f24175a45916062cd4f470073b98bc86a89c29066a5ef16ea98c0",
+    "file": "scripts/nodes/merge/merge-executor.ts",
+    "operator": "review:prose",
+    "source": "    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach) && !admittedBySource(file, touches, regeneratedOnMain))",
+    "replacement": "    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach))"
+  },
+  {
+    "id": "af24175c7f61e807795a9f867cce3b2542643225b80e159cb4d5eeb0502314e0",
+    "file": "scripts/nodes/merge/merge-executor.ts",
+    "operator": "review:prose",
+    "source": "        fastLane = verdict !== 'pass' && verdict !== CHANGES_VERDICT && this.inTheFastLane(lease)",
+    "replacement": "        fastLane = verdict !== 'pass' &&  this.inTheFastLane(lease)"
+  },
+  {
+    "id": "4a25cbd39e14b5806f5c791f013ddae79691772f9c9c0a33591ff47a9d7ec605",
+    "file": "scripts/nodes/merge/merge-executor.ts",
+    "operator": "review:prose",
+    "source": "        if (verdict !== 'pass' && !fastLane)",
+    "replacement": "        if (verdict !== 'pass')"
+  },
+  {
+    "id": "bb5cc6393cd65367957e06d468f95763c407528e0b247e36c6b991397376f1c6",
+    "file": "scripts/nodes/merge/merge-executor.ts",
+    "operator": "review:prose",
+    "source": "        const unmergeable = decidedPastRoundLimit === null && !fastLane ? this.notClean(pull, lease) : null",
+    "replacement": "        const unmergeable = decidedPastRoundLimit === null ? this.notClean(pull, lease) : null"
+  },
+  {
+    "id": "ca49836c10cd86e4414bcd6b511bca12d64e387dd7777420af4cbbe4a0b89f4e",
+    "file": "scripts/nodes/merge/merge-root.ts",
+    "operator": "review:prose",
+    "source": "    this.executor = new MergeExecutor({ ...repositories, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })",
+    "replacement": "    this.executor = new MergeExecutor({ ...repositories, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), requiredCheck: () => requiredCheckAt() })"
+  },
+  {
+    "id": "86aeccd536ef5be3bd8fd82f9c461f294764e8a73b9afc02f6cafd02340a84a9",
+    "file": "scripts/nodes/merge/version-smoke.ts",
+    "operator": "review:prose",
+    "source": "  return kind === 'exhausted' ? 'the consumer smoke is not started again on' : 'the consumer smoke was not started on'",
+    "replacement": "  return kind !== '' ? 'the consumer smoke is not started again on' : 'the consumer smoke was not started on'"
+  }
+]

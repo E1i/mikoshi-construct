@@ -249,6 +249,7 @@ export function selectRun(given: readonly string[], graph: Graph, testText: (tes
   const why = fullRunReason(changed, graph, moduleText, map)
   if (why !== null)
     return { kind: 'full', why }
+  const readAsText = changed.filter(file => !isTest(file) && graph.has(file) && !isImported(file, graph)).flatMap(file => readersByName(file, graph, moduleText))
   const readByPath = new Map(changed.filter(file => !isTest(file) && !isDocument(file) && (!graph.has(file) || !resolvedByLayers(file, graph, map))).map(file => [file, pathReaders(file, graph, moduleText)]))
   const allTests = [...graph.keys()].filter(isTest)
   const reverse = reverseGraph(graph)
@@ -258,7 +259,7 @@ export function selectRun(given: readonly string[], graph: Graph, testText: (tes
   const busWide = changed.some(file => BUS_SHARED.includes(file)) ? allTests.filter(test => test.startsWith(BUS_TESTS)) : []
   const named = changed.flatMap(file => NAMED_READERS[file] ?? []).filter(test => graph.has(test))
   const recordReaders = changed.some(file => isRecord(map, file)) ? allTests.filter(test => test.startsWith(CONTRACT_RECORD_TESTS)) : []
-  const spawning = [...[...readByPath.values()].flat(), ...spawnedBy(reached, readers, moduleText), ...changed.flatMap(file => scanning(file, allTests)), ...treeScanners, ...busWide, ...named, ...recordReaders, ...changesetReaders, ...staleExceptionChecks(changed, graph, moduleText)]
+  const spawning = [...readAsText, ...[...readByPath.values()].flat(), ...spawnedBy(reached, readers, moduleText), ...changed.flatMap(file => scanning(file, allTests)), ...treeScanners, ...busWide, ...named, ...recordReaders, ...changesetReaders, ...staleExceptionChecks(changed, graph, moduleText)]
   const closure = dependents([...reached, ...spawning], reverse)
   const layers = [...new Set([...closure].flatMap(file => layersInOf(map, file)))].sort()
   const tests = [...closure].filter(isTest).sort()
