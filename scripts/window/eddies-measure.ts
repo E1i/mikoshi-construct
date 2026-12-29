@@ -135,10 +135,6 @@ export function gaugesOf({ context, spend, model, subagents }: Pick<SessionMeasu
   }
 }
 
-export function sessionGauges(home: string, root: string, session: string, client: SessionMeter): SessionGauges {
-  return gaugesOf(client.measure({ session, cwd: root, env: envAt(home, {}) }))
-}
-
 export function contextOfCounters(counters: Counters | null): number | null {
   return counters === null ? null : counters.input + counters.cache_write + counters.cache_read
 }

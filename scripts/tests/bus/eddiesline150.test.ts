@@ -22,7 +22,7 @@ import { reachedContextLine } from '../../nodes/launch/continuation.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { realExitReadings, sessionGauges } from '../../window/eddies-measure.js'
+import { gaugesOf, realExitReadings } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { printBoardOnTheFake } from './board-on-fake.js'
@@ -269,7 +269,7 @@ describe('one number, one line, one denominator', () => {
     const transcript = transcriptAt(root, 's-1801', AT_THE_LINE)
     hookOn(root, 's-1801', transcript, '1801')
     const [line] = readFileSync(eddiesJournalPath(root), 'utf8').trim().split('\n').map(text => JSON.parse(text) as { event: string, spent: number, limit: number })
-    const gauges = sessionGauges(root, root, 's-1801', claudeClient)
+    const gauges = gaugesOf(claudeClient.measure({ session: 's-1801', cwd: root, env: { HOME: root } }))
 
     const html = boardOver(root, [cardBeat(gauges)])
 
@@ -309,7 +309,7 @@ describe('one number, one line, one denominator', () => {
     const root = treeWithLimits()
     transcriptAt(root, 'named', 1000)
     transcriptAt(root, 'unnamed', 1000, null)
-    expect(sessionGauges(root, root, 'named', claudeClient).model).toBe(MODEL)
-    expect(sessionGauges(root, root, 'unnamed', claudeClient)).not.toHaveProperty('model')
+    expect(gaugesOf(claudeClient.measure({ session: 'named', cwd: root, env: { HOME: root } })).model).toBe(MODEL)
+    expect(gaugesOf(claudeClient.measure({ session: 'unnamed', cwd: root, env: { HOME: root } }))).not.toHaveProperty('model')
   })
 })

@@ -11,7 +11,7 @@ import { CLIENT_SANDBOX_DIRECTORY, WINDOW_COMMAND_VARIABLE, WINDOW_KEPT_TOOLS, W
 import { findTranscript, measuredSession, measuredSpent, ownerMessagesOf, stoppedTasksOf, transcriptContext, transcriptCounters, transcriptFile, transcriptModel } from '../../ports/client/claude/transcript.js'
 import { TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { queueDir } from '../../quality/lock.js'
-import { sessionGauges } from '../../window/eddies-measure.js'
+import { gaugesOf } from '../../window/eddies-measure.js'
 import { claudeArgv } from '../../window/loop.js'
 import { claudeClient } from './claude-client.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from './claude-window.js'
@@ -190,5 +190,5 @@ it('the measured session the adapter reads is what the window gauges report', ()
   const measured = measuredSession(home, file)
   expect(measured.context).toBe(60)
   expect(measured.spent).toBe(measuredSpent(home, file))
-  expect(sessionGauges(home, home, SESSION, claudeClient)).toEqual({ ...measured, model: MODEL })
+  expect(gaugesOf(claudeClient.measure({ session: SESSION, cwd: home, env: { HOME: home } }))).toEqual({ ...measured, model: MODEL })
 })

@@ -16,7 +16,8 @@ import { roleStampOf } from '../../policy/role-contract.js'
 import { measuredOr } from '../../ports/client/contract.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
+import { measureSession } from '../../supervisor/heartbeat.js'
+import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, PROJECT_VARIABLE } from '../../window/eddies-measure.js'
 import { runSession } from '../../window/loop.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
@@ -221,14 +222,14 @@ describe('the window heartbeat', () => {
     writeFileSync(transcript, `${JSON.stringify({ requestId: 'r1', message: { role: 'assistant', usage: { input_tokens: 2_000, cache_creation_input_tokens: 30_000, cache_read_input_tokens: 10_000 } } })}\n`)
     const file = busFile()
     const look = (window: WindowSession): WindowLook => lookAtWindow(claudeClient, { ...window, root }, {}, home)
-    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, session => sessionGauges(home, root, session, claudeClient), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, session => measureSession(claudeClient, session, { HOME: home, [PROJECT_VARIABLE]: root }), () => {}, look)()
     const db = openBus(file)
     const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toEqual({ session: 'abc-1', mode: 'loop', context: 42_000, spent: 2_000 + 30_000 * 1.25 + 10_000 * 0.1, crawlers: [], skills: [] })
 
     const unread = busFile()
-    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, {}, () => START, session => sessionGauges(home, root, session, claudeClient), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, {}, () => START, session => measureSession(claudeClient, session, { HOME: home, [PROJECT_VARIABLE]: root }), () => {}, look)()
     const quiet = openBus(unread)
     expect(quiet.prepare('SELECT payload FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ payload: JSON.stringify({ session: 'abc-2', mode: 'tab', reason: NO_TRANSCRIPT, ...UNSEEN }) }])
     quiet.close()
