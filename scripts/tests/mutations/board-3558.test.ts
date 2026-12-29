@@ -5,14 +5,16 @@ import type { BoardData, BoardFormat } from '../../cli/board-page.js'
 import type { BoardMemory } from '../../cli/board-page/board-memory.js'
 import type { BoardPageFile, BoardPageRepository } from '../../cli/board-page/bus-port.js'
 import type { WindowOverhead } from '../../window/board.js'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { boardProjection, printBoard, printPlan } from '../../cli/board-page.js'
-import { percentile } from '../../cli/board-page/bench.js'
 import { BOARD_DATA_PREFIX, HANDOFF_DIALOG } from '../../cli/board-page/constants.js'
 import { FULL_BUILD_MS } from '../../cli/board-page/sections.js'
 import { CARD_ADMITTED } from '../../core/events/events.js'
@@ -23,6 +25,10 @@ import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const BENCH = pathToFileURL(path.join(REPO_ROOT, 'scripts/cli/board-page/bench.ts')).href
+const PROGRAM_LIMIT_MS = 60_000
+const TEST_LIMIT_MS = 90_000
 const NOW = new Date('2026-12-29T12:00:00.000Z')
 const DAY_MS = 24 * 60 * 60 * 1000
 const TICK_MS = 10_000
@@ -104,6 +110,12 @@ function memoryReading(reading: OverheadReading): BoardMemory {
 
 function ownerWait(id: string): OwnerWait {
   return { id, need: 'decision', text: `decide ${id}`, command: null, card: null, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null }
+}
+
+function percentileInAProcessOfItsOwn(samples: readonly number[], rank: number): string {
+  const script = `const { percentile } = await import(${JSON.stringify(BENCH)}); console.log(percentile(${JSON.stringify(samples)}, ${rank}))`
+  const { stdout, stderr } = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '--eval', script], { cwd: REPO_ROOT, encoding: 'utf8', timeout: PROGRAM_LIMIT_MS })
+  return `${stdout}${stderr}`.trim()
 }
 
 function pageSaysNoSessionRuns(services: BusService[]): boolean {
@@ -217,6 +229,6 @@ it('Mb90b50a0b361fdd54de838d8e530cbf9b0a90b69edd26d9b9c7453001d59e597', () => {
   expect(cardIds(printedJson())).toEqual([LIVE_CARD, MERGED_CARD])
 })
 
-it('Mc3e09248ba8ee538938efa579a3b460e1e4cd4af5995395da65349c74445e7f0', () => {
-  expect(percentile([30, 10, 20], 0.5)).toBe(20)
+it('Mc3e09248ba8ee538938efa579a3b460e1e4cd4af5995395da65349c74445e7f0', { timeout: TEST_LIMIT_MS }, () => {
+  expect(percentileInAProcessOfItsOwn([30, 10, 20], 0.5)).toBe('20')
 })
