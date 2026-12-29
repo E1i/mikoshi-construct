@@ -15,6 +15,7 @@ const FACTORY_NODES = 'scripts/contract/factory/nodes.ts'
 const TREE_PR = 'scripts/nodes/launch/tree-pr-process.ts'
 const ANSWER = 'scripts/owner/answer-process.ts'
 const TREE_PR_ENTRY = 'scripts/nodes/launch/tree-pr-cli.ts'
+const MCP_ROOT = 'scripts/supervisor/mcp-root.ts'
 const ANSWER_ENTRY = 'scripts/owner/answer.ts'
 const BOARD_SERVER_ROOT = 'scripts/cli/board-server-root.ts'
 const OFF_THE_BUS = [NODE_ROWS, FACTORY_NODES, TREE_PR, ANSWER]
@@ -83,7 +84,7 @@ describe('the node rows, the tree-pr process and the owner answer process stand 
     const edges = edgesOf(ROOT, SOURCE_TREES)
     const importersOf = (file: string): string[] => edges.filter(({ from, to }) => to === file && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
     expect(importersOf(NODE_ROWS)).toEqual([FACTORY_NODES, ...NODE_ROOTS].sort())
-    expect(importersOf(TREE_PR)).toEqual([TREE_PR_ENTRY])
+    expect(importersOf(TREE_PR)).toEqual([TREE_PR_ENTRY, MCP_ROOT])
     expect(importersOf(ANSWER)).toEqual([BOARD_SERVER_ROOT, ANSWER_ENTRY])
   }, MEASURE_TIMEOUT)
 

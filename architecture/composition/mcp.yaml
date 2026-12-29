@@ -1,0 +1,85 @@
+id: mcp
+title: construct mcp composition
+description: >-
+  `runMcp(ui, ports, version, streams)` in `src/commands/mcp/index.ts` serves five tools to one MCP
+  client over stdio, and each tool is one call the factory already had. The published CLI holds no port
+  to a bus, so with no `ports` it refuses, names `construct-intake mcp` and exits 2. That bin resolves the
+  bus, refuses with none, and loads `scripts/supervisor/mcp-root.ts`, which works in any repository that
+  `init` or `attach` set up. There the check of a card is the harness command `construct.json` or
+  `.construct/attach.json` records, run in the tree of the card, and it is refused when neither records
+  one; in the factory's own checkout it is the pre-push gate. The pull request starts from the package.
+  `replyTo` in `src/commands/mcp/protocol.ts` answers one JSON-RPC line at a time. While it serves, stdout
+  carries the protocol only: whatever a port writes there goes to stderr. `mcpPortsOf` in
+  `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes, checks and hands in only a card that
+  is held or is not the shift's, since the bus could launch or be running any other. The server keeps no
+  state and writes nothing of its own; every event comes from the call behind the tool.
+doc: architecture/mcp.md
+boundaries:
+  - id: entry
+    label: Entry
+  - id: protocol
+    label: Protocol · JSON-RPC 2.0, one JSON per line
+  - id: ports
+    label: Ports · one tool, one existing call
+  - id: bus
+    label: What each call writes
+nodes:
+  - id: bin
+    label: construct-intake mcp · the bus, or a refusal
+    path: scripts/cli/intake-root.ts
+    boundary: entry
+  - id: published
+    label: construct mcp · no ports
+    path: src/command-tree.ts
+    boundary: entry
+  - id: refused
+    label: refused, construct-intake mcp named, exit 2
+    path: src/commands/mcp/index.ts
+    boundary: entry
+  - id: serve
+    label: runMcp · one line in, at most one line out
+    path: src/commands/mcp/index.ts
+    boundary: protocol
+  - id: reply
+    label: replyTo · initialize, ping, tools/list, tools/call
+    path: src/commands/mcp/protocol.ts
+    boundary: protocol
+  - id: root
+    label: mcpPortsAt · the real calls in this repository
+    path: scripts/supervisor/mcp-root.ts
+    boundary: ports
+  - id: guest
+    label: mcpPortsOf · a guest works only a card that is held or not the shift's
+    path: scripts/cli/mcp-ports.ts
+    boundary: ports
+  - id: take
+    label: take_card · startTask, card.started
+    path: scripts/cli/task-start.ts
+    boundary: bus
+  - id: rules
+    label: card_rules · runCard with the intake contract, a read
+    path: scripts/cli/card.ts
+    boundary: bus
+  - id: check
+    label: run_check · the recorded harness command in the tree of the card, or our own prepush with gate.run
+    path: scripts/supervisor/mcp-root.ts
+    boundary: bus
+  - id: evidence
+    label: hand_in_evidence · runTreePr, pr.opened
+    path: scripts/nodes/launch/tree-pr-process.ts
+    boundary: bus
+  - id: question
+    label: ask_question · requestFromWindow, window.request
+    path: scripts/window/window-requests.ts
+    boundary: bus
+edges:
+  - {from: published, to: refused, kind: sequence}
+  - {from: bin, to: root, kind: sequence}
+  - {from: root, to: guest, kind: sequence}
+  - {from: guest, to: serve, kind: sequence}
+  - {from: serve, to: reply, kind: sequence}
+  - {from: reply, to: take, kind: route, label: take_card}
+  - {from: reply, to: rules, kind: route, label: card_rules}
+  - {from: reply, to: check, kind: route, label: run_check}
+  - {from: reply, to: evidence, kind: route, label: hand_in_evidence}
+  - {from: reply, to: question, kind: route, label: ask_question}

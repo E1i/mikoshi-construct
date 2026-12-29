@@ -1,11 +1,14 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { runCli } from './cli-process.js'
+import { cliEnv, runCli } from './cli-process.js'
 
 const EXISTING_MONOREPO = path.join(import.meta.dirname, 'fixtures/existing-monorepo')
+const REPO_ROOT = path.resolve(import.meta.dirname, '..')
+const CONSTRUCT_INTAKE = path.join(REPO_ROOT, 'scripts/cli/intake-root.ts')
 const FROZEN_010 = path.join(import.meta.dirname, 'fixtures/sync/materialized-by-0.1.0')
 
 interface World {
@@ -183,6 +186,13 @@ describe.concurrent('every command exits with the code it exits with today, as a
     const record = async (text: string): Promise<number | null> => (await runCli(['run-record', text, '--dir', w.dir], w.home, { CONSTRUCT_BUS_DB: path.join(w.home, 'no-bus.db') })).status
     expect(await record(JSON.stringify({ run: 'wf_1', at: '2026-11-10T11:00:00.000Z', task: 'a task', effort: 'low', status: 'done', rung: 'low', attempts: [{ rung: 1, effort: 'low', outcome: 'passed', reason: '' }], agents: 1, tokens: 10, toolUses: 2, seconds: 30 }))).toBe(0)
     expect(await record('{"undeclared":true}')).toBe(2)
+  })
+
+  it('mcp: served 0, refused without ports 2', async () => {
+    const w = world()
+    const served = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CONSTRUCT_INTAKE, 'mcp'], { cwd: REPO_ROOT, env: { ...cliEnv(w.home), CONSTRUCT_BUS_DB: path.join(w.home, 'bus.db') }, encoding: 'utf8', input: '' })
+    expect({ status: served.status, stdout: served.stdout }).toEqual({ status: 0, stdout: '' })
+    expect((await runCli(['mcp'], w.home)).status).toBe(2)
   })
 
   it('soulkill and its aliases: 0, with and without --json', async () => {

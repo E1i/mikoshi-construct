@@ -341,6 +341,16 @@
         }
       }
     },
+    "mcp": {
+      "flags": {
+        "johnny": {
+          "type": "boolean"
+        },
+        "plain": {
+          "type": "boolean"
+        }
+      }
+    },
     "mutate apply": {
       "flags": {
         "dir": {
@@ -528,6 +538,11 @@
       "failed": 1,
       "refused": 2,
       "written": 0
+    },
+    "mcp": {
+      "failed": 1,
+      "needsPorts": 2,
+      "served": 0
     },
     "mutate apply": {
       "applied": 0,
@@ -3032,6 +3047,7 @@
     "init": 1,
     "intake": 1,
     "limit": 1,
+    "mcp": 1,
     "mutate apply": 1,
     "mutate judge": 1,
     "run-record": 1,

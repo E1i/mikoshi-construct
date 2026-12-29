@@ -5,7 +5,6 @@ import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
 import type { MachineLimitPort } from './commands/limit.js'
 import type { MutationJudgedPort } from './commands/mutate/journal.js'
-import type { LadderRunPort } from './commands/run-record.js'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -29,6 +28,7 @@ import { listFlagOf, runAmend } from './commands/intake/amend.js'
 import { defaultParking, INTAKE_EXIT, printIntake, readStdinToEnd, runIntake } from './commands/intake/index.js'
 import { printMove, runMove } from './commands/intake/move.js'
 import { MACHINE_LIMIT_ARGS, runLimitCommand } from './commands/limit.js'
+import { MCP_EXIT, runMcp } from './commands/mcp/index.js'
 import { applyExit, applyJson, applyMutation, judgeExit, judgeJson, printApply, printJudge, REPORT_FORMATS, runJudge } from './commands/mutate/index.js'
 import { printRunRecord, runRecord } from './commands/run-record.js'
 import { printDetectReport, SOULKILL_EXIT, soulkillJson } from './commands/soulkill.js'
@@ -429,7 +429,7 @@ function limitCommand(machineLimit: MachineLimitPort | undefined) {
 
 const RUN_RECORD_FROM_STDIN = '-'
 
-function runRecordCommand(ladderRun: LadderRunPort | undefined) {
+function runRecordCommand(ladderRun: BusPorts['ladderRun']) {
   return withKnownFlags(defineCommand({
     meta: { name: 'run-record', description: 'Record one /implement ladder run: one line in .construct/runs.jsonl where no bus is wired, a bus ladder event through construct-intake run-record where one is; the record is the JSON argument, or stdin with -' },
     args: commonArgs,
@@ -442,6 +442,28 @@ function runRecordCommand(ladderRun: LadderRunPort | undefined) {
       })
       if (failed !== 0)
         process.exitCode = failed
+    },
+  }), ROOT_META)
+}
+
+export { MCP_EXIT }
+
+function mcpCommand(ports: BusPorts['mcp']) {
+  return withKnownFlags(defineCommand({
+    meta: { name: 'mcp', description: 'Serve five tools to an MCP client over stdio: take a card, read its rules, run the check, hand in the evidence, ask a question; served by construct-intake mcp in any repository that has a bus, refused where no bus port is wired in' },
+    args: {
+      plain: commonArgs.plain,
+      johnny: commonArgs.johnny,
+    },
+    async run({ args }) {
+      const console = ui(args, stderrWriter)
+      try {
+        process.exitCode = await runMcp(console, ports, VERSION, { input: process.stdin, output: process.stdout, errors: process.stderr })
+      }
+      catch (error) {
+        flatlineFor(console, error)
+        process.exitCode = FAILED_EXIT
+      }
     },
   }), ROOT_META)
 }
@@ -630,7 +652,8 @@ export interface BusPorts {
   cardHistory?: CardHistoryPort
   cardAdmissions: CardAdmissionsPort
   mutationJudged?: MutationJudgedPort
-  ladderRun?: LadderRunPort
+  ladderRun?: Parameters<typeof runRecord>[2]
+  mcp?: Parameters<typeof runMcp>[1]
   decisions?: AdmitOptions['decisions']
   cardWaits?: AdmitOptions['cardWaits']
   cardHead?: AdmitOptions['cardHead']
@@ -666,6 +689,7 @@ export function createMain(boardBus: BoardBusOfTheRoot, bus?: Partial<BusPorts>)
       say,
       'limit': limitCommand(bus?.machineLimit),
       'run-record': runRecordCommand(bus?.ladderRun),
+      'mcp': mcpCommand(bus?.mcp),
     },
   })
 }

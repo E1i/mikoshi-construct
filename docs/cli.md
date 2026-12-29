@@ -1135,6 +1135,43 @@ Exit `0` when the run was recorded, or was already on the bus; `2` when the reco
 names a field the ledger does not declare, or when a bus is wired and the call was not
 `construct-intake run-record`, and nothing is written.
 
+## construct mcp
+
+An MCP server over stdio for an agent the factory did not start. It gives that agent five tools, and
+each one is a call the factory already has:
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `take_card` | `card` | Cuts the tree and the branch of the card, and records its start on the bus. Its packages are installed only when that tree holds `pnpm-lock.yaml`; otherwise nothing is installed and the agent prepares the tree itself. It refuses a card of the shift that nobody holds, because the bus could launch it too. |
+| `card_rules` | `card` | Returns the contract of the card as JSON: what it touches and creates, its risk, its witnesses. |
+| `run_check` | `card` | Runs the check of the repository in the tree of the card: the harness command recorded for it. It can take many minutes, and the server answers nothing else until it ends. A check that is cut short says why. |
+| `hand_in_evidence` | `card` | Commits and pushes the tree of the card and opens its pull request. Under push policy `none`, the default of `attach`, it leaves the tree as it is and says so. |
+| `ask_question` | `question`, `card` (optional) | Asks the owner a question through the bus, which takes it on its next tick. |
+
+`run_check` and `hand_in_evidence` refuse a card of the shift that nobody holds too, because a session of the
+bus may be at work in its tree. Keep the hold until the evidence is handed in.
+
+**The server works in any repository that `init` or `attach` set up and that has a bus.** Start it as
+`construct-intake mcp` in that repository; everything but the check itself runs from the installed
+package. The check is `harness.command` of `construct.json` in the tree of the card or, where there is
+none, of `.construct/attach.json` in the main checkout. With no recorded command `run_check` refuses and
+names both files; the other tools still work. In a checkout of mikoshi-construct itself the check is the
+pre-push gate, which records its outcome on the bus; a harness command records nothing there.
+
+`construct mcp` holds no port to a bus: it refuses, names `construct-intake mcp` and exits `2`.
+
+In the settings of the MCP client, the command is `construct-intake`, its one argument is `mcp`, and the
+working directory is the repository.
+
+The messages are JSON-RPC 2.0, one JSON per line: `initialize`, `notifications/initialized`, `ping`,
+`tools/list` and `tools/call`. The server speaks the protocol versions `2025-11-25` and `2025-06-18`.
+Later versions drop `initialize`, so a client that speaks only those cannot use it. Stdout carries nothing else; every
+other line goes to stderr. A call the factory refuses comes back as a tool result with `isError`, with
+the reason in its text. The flow: [architecture/mcp.md](https://github.com/E1i/mikoshi-construct/blob/main/architecture/mcp.md).
+
+Exit `0` when the client closes the input; `1` with no bus; `2`
+when no port is wired in.
+
 ## construct say
 
 The owner's channel for a decision, in the published package: the same write as the repository's
@@ -2898,7 +2935,7 @@ one of the forms above.
 |---|---|
 | `0` | The command did what it said. `detach` with nothing attached, `graph` with no model to draw, `atlas` once its page is written and every `soulkill` exit `0`. |
 | `1` | `init` was declined, had no terminal without `--yes`, refused a preset that contradicts the detected stack, or failed; `attach` refused for any reason but an unresolvable required check, was cancelled or had no terminal (`attach --entry` exits `0`); `detach` refused; `doctor` found a missing baseline file or a broken harness, found no `construct.json`, or found one written by a later build; `sync` found no `construct.json` or failed to write; `cost` could not match the directory to the recorded project key (`mismatch` or `unknown`); `mutate apply` or `mutate judge` refused; `intake` refused a draft; `say` ran in a window or card session, or could not write to the owner channel; `atlas` found neither a `construct.json` nor an attach record, met an Engram from a later build, or failed to write. |
-| `2` | `attach` was given `--harness` without `--required-check` and no CI job with a fixed check name runs that command; `sync` classified at least one path as `add` or `update`; under `--apply`, one of them was refused because it is a `merge-json` target; `mutate judge` found an outcome that does not match the prediction, or no witness; `intake` holds corrected cards, or a corrected card under `--admit`, until a person confirms them; `run-record` refused a record that does not parse or names an undeclared field, or found a bus wired outside `construct-intake run-record`; `say` was given no words. |
+| `2` | `attach` was given `--harness` without `--required-check` and no CI job with a fixed check name runs that command; `sync` classified at least one path as `add` or `update`; under `--apply`, one of them was refused because it is a `merge-json` target; `mutate judge` found an outcome that does not match the prediction, or no witness; `intake` holds corrected cards, or a corrected card under `--admit`, until a person confirms them; `run-record` refused a record that does not parse or names an undeclared field, or found a bus wired outside `construct-intake run-record`; `mcp` ran outside `construct-intake mcp`; `say` was given no words. |
 | `3` | `cost` ran under a runtime that does not expose per-run token usage (`unsupported`); `mutate judge` met a hard failure; `intake --admit` left a card parked because a card it depends on is not merged. |
 
 ### The recorded surface

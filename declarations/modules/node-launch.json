@@ -24,6 +24,7 @@
     "scripts/nodes/launch/prompt.ts",
     "scripts/nodes/launch/report-collect.ts",
     "scripts/nodes/launch/session-journal.ts",
+    "scripts/nodes/launch/tree-pr-process.ts",
     "scripts/ladder/ladder-starter.ts"
   ]
 }
