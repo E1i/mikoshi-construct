@@ -9,6 +9,7 @@ import { processGit } from '../../ports/git.js'
 import { mutationGate, testsOfChange } from '../gate-mutations.js'
 import { REPO_ROOT } from '../test-command.js'
 import { changedLines, MutantGenerator } from './generate.js'
+import { judgePacks } from './packs.js'
 import { thisRepository } from './project.js'
 import { mutantChild, runMutants } from './run.js'
 import { SURVIVORS_FILE, survivorsText } from './survivors.js'
@@ -74,14 +75,17 @@ async function readingOf(files: readonly string[], generator: MutantGenerator, h
 
 export async function runMutationsInCi(host: MutationHost): Promise<void> {
   const started = Date.now()
-  const { read, project, log, out, seconds = MUTATION_MINUTES * SECONDS_IN_A_MINUTE } = host
+  const { read, project, log, out, start = () => mutantChild(project.root), seconds = MUTATION_MINUTES * SECONDS_IN_A_MINUTE } = host
+  const until = started + seconds * MS_IN_A_SECOND
   const generator = await generatorFor(project)
   const head = read(['rev-parse', PULL_REQUEST_HEAD]).trim()
-  const files = filesOfChange(read).filter(file => project.isMutated(file) && existsSync(path.join(project.root, file)))
-  const { judged, survivors, unchecked, lines } = await readingOf(files, generator, host, started + seconds * MS_IN_A_SECOND)
+  const changed = filesOfChange(read)
+  const packs = await judgePacks(changed, { read, project, generator, start, until, log })
+  const files = changed.filter(file => project.isMutated(file) && existsSync(path.join(project.root, file)))
+  const { judged, survivors, unchecked, lines } = await readingOf(files, generator, host, until)
   lines.forEach(line => log(line))
   log(`mutations on ${head}: ${files.length} changed files, ${judged} judged, ${survivors.length} survived, ${unchecked.length} unchecked, in ${minutesSince(started)} minutes`)
-  writeReport(out, survivorsText(head, unchecked, survivors))
+  writeReport(out, survivorsText(head, unchecked, survivors, packs))
 }
 
 if (process.argv[1] === import.meta.filename) {

@@ -261,6 +261,24 @@ describe('the mutation repository', () => {
     expect(lastRunAfter(() => mutations.killed(TS, ACTOR, LAST_HEAD, ID, NEWER_RUN))).toBe(NEWER_RUN)
   })
 
+  it('a record stands in its state since the event that brought it there, and a later sight of the same state moves nothing', () => {
+    const { store, mutations, folded } = bench()
+    const lastEvent = (): number => Number(store.db.prepare('SELECT max(id) AS id FROM events WHERE type LIKE \'mutation.%\'').get()!.id)
+    const sinceAfter = (write: () => boolean): number | null => {
+      write()
+      expect(folded()).toBe(0)
+      return mutations.stateSince(ID)
+    }
+
+    expect(mutations.stateSince(ID)).toBeNull()
+    const opened = sinceAfter(() => mutations.survived(TS, ACTOR, HEAD, SURVIVOR, OLDER_RUN))
+    expect(opened).toBe(lastEvent())
+    expect(sinceAfter(() => mutations.survived(TS, ACTOR, NEXT_HEAD, SURVIVOR, RUN))).toBe(opened)
+    expect(sinceAfter(() => mutations.killed(TS, ACTOR, NEXT_HEAD, ID, RUN))).toBe(lastEvent())
+    expect(sinceAfter(() => mutations.survived(TS, ACTOR, LAST_HEAD, SURVIVOR, NEWER_RUN))).toBe(lastEvent())
+    expect(mutations.stateSince(ID)).toBeGreaterThan(opened!)
+  })
+
   it('the open records come in the order of their file and line', () => {
     const { mutations, folded } = bench()
     const places = [['src/b.ts', 1], ['src/a.ts', 20], ['src/a.ts', 3]] as const
@@ -294,7 +312,7 @@ describe('the mutation repository', () => {
   it('the repository hands out no connection and no SQL', () => {
     const { mutations } = bench()
 
-    expect(Object.keys(mutations).sort()).toEqual(['closedCounts', 'gone', 'killed', 'lastRun', 'openRecords', 'record', 'survived', 'unchecked', 'uncheckedRecords'])
+    expect(Object.keys(mutations).sort()).toEqual(['closedCounts', 'gone', 'killed', 'lastRun', 'openRecords', 'record', 'stateSince', 'survived', 'unchecked', 'uncheckedRecords'])
     expect(Object.values(mutations).every(member => typeof member === 'function')).toBe(true)
   })
 })

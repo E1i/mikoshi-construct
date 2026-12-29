@@ -6,8 +6,9 @@ import { builtEntry } from '../../core/layout/built-entry.js'
 import { startMutantProcess } from '../../ports/mutant-process.js'
 
 export type ChildOrder
-  = | { order: 'open', tests: readonly string[], skipping: string | null }
+  = | { order: 'open', tests: readonly string[], skipping: string | null, toTheEnd?: boolean }
     | { order: 'mutant', file: string, code: string }
+    | { order: 'on-disk', file: string, title: string }
     | { order: 'close' }
 
 export interface ChildAnswer { outcome: 'killed' | 'survived' | 'untested' | 'broken' | 'closed', why: string | null, ms: number }
@@ -42,8 +43,8 @@ export const MUTANT_LANES = 3
 export const LEAST_DEADLINE_MS = 5000
 export const KILLED_AT_THE_DEADLINE = 'the deadline'
 export const NO_TEST_LOADS_IT = 'no test loads its file'
-const HANGS_AFTER_CLEAN_RUNS = 3
-const CLOSE_MS = 5000
+export const HANGS_AFTER_CLEAN_RUNS = 3
+export const CLOSE_MS = 5000
 const OPTION = '-'
 const CHILD = startedAnywhere(builtEntry(new URL('./child.ts', import.meta.url), import.meta.url))
 
