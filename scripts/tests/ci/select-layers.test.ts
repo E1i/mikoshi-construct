@@ -252,8 +252,10 @@ describe('the window gate of D-194 takes the CI selection by layers', () => {
   })
 
   it('the window gate prints the vitest command of its tests, or says there is none', () => {
-    expect(windowLines({ kind: 'layers', layers: ['bus:merge'], tests: ['a.test.ts', 'b.test.ts'] })).toContain('pnpm exec vitest run a.test.ts b.test.ts')
-    expect(windowLines({ kind: 'layers', layers: [], tests: [] })).not.toContain('vitest run')
+    const some = { kind: 'layers' as const, layers: ['bus:merge'], tests: ['a.test.ts', 'b.test.ts'] }
+    const none = { kind: 'layers' as const, layers: [], tests: [] }
+    expect(windowLines(some)).toBe(`${runSummary(some)}\nWindow gate (D-194): the card's witnesses, then pnpm exec vitest run a.test.ts b.test.ts, pnpm typecheck and pnpm lint, each as its own command.`)
+    expect(windowLines(none)).toBe(`${runSummary(none)}\nWindow gate (D-194): the card's witnesses, then no test file, pnpm typecheck and pnpm lint, each as its own command.`)
   })
 
   it('the changed paths of a tree are the diff against the merge base and the untracked files, each once', () => {
