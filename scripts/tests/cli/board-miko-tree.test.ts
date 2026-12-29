@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { HandoffTokens, MIKO_ROOT_TREE, mikoBay, mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
-import { promptTokens } from '../../ports/client/claude/adapter.js'
+import { promptTokens } from '../../ports/prompt-size.js'
 
 const NOW = new Date('2026-12-02T15:02:00.000Z')
 const UNTIL = '2026-12-03T00:55:00.000Z'

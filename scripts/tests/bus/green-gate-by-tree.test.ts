@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GATE_RUN_SPOOL, gateRunEvent, greenGateOn, leftAtContextLine, verdictOfCode, workingTreeHash } from '../../ci/gate-runs.js'
-import { cardLineIn, EDDIES_CONFIG_FILE, startContextOver, startOverheadOf } from '../../ports/client/claude/adapter.js'
+import { startOverheadOf } from '../../ports/client/claude/adapter.js'
+import { cardLineIn, EDDIES_CONFIG_FILE } from '../../ports/eddies-config.js'
+import { startContextOver } from '../../ports/prompt-size.js'
 
 const GIT_IDENTITY = ['-c', 'user.name=green-gate', '-c', 'user.email=green-gate@example.invalid', '-c', 'commit.gpgsign=false']
 const CARD = 2564

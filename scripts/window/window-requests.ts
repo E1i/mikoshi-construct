@@ -17,6 +17,7 @@ import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from '../core/events/events.js'
 import { windowQuestion } from '../core/ports/bus-questions.js'
 import { machineDir } from '../core/quality/machine-sessions.js'
 import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
+import { sessionOfAnyClient } from '../ports/client/index.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
 import { EITHER_JOURNAL, heldCardIn, RequestContext } from './requests/context.js'
@@ -25,7 +26,6 @@ import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } f
 import { ANSWER_SOURCE, cardIdOf, declaredPayload, FACTORY_MODES, ghApi, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, OWNER_ANSWER_USAGE, PLAN_OPS, text, unknownRequestKind } from './requests/request.js'
 
-export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
 export { ALLOW_MERGE_RECORD, allowMergeRuleInForce } from './requests/allow-merge.js'
 export { optionSaid } from './requests/asked-question.js'
 export type { OpenOwnerStop, RequestBusReads, RequestBusWrites, WindowRequestBus, WindowRequestRepository } from './requests/context.js'
@@ -366,8 +366,8 @@ export function requestSession(client: SessionOwner, env: NodeJS.ProcessEnv): st
   return text(client.ownSession(env)) ?? BY_HAND
 }
 
-export function invocationOf(client: SessionOwner, env: NodeJS.ProcessEnv, ownerChannel: string): RequestInvocation {
-  return { invoker: invokerOf(env, text(client.ownSession(env))), ownerChannel }
+export function invocationOf(env: NodeJS.ProcessEnv, ownerChannel: string): RequestInvocation {
+  return { invoker: invokerOf(env, sessionOfAnyClient(env)), ownerChannel }
 }
 
 export function requestActor(bus: Pick<WindowRequestRepository, 'windowActor'>, client: SessionOwner, env: NodeJS.ProcessEnv): string {

@@ -12,7 +12,6 @@ import { Rejection } from '../../core/events/stored-event.js'
 import { taskWorktree } from '../../ports/worktree.js'
 import { runMikoExit } from '../../window/exit.js'
 import { AGENTS_FILE, dirtyOpenCardTrees, dirtyTreesOf, liveAgentsOf } from '../../window/window-agents.js'
-import { SESSION_VARIABLE } from '../../window/window-requests.js'
 import { presenceAt } from '../bus/bound-window.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore, cardTreeOf } from '../bus/bus-fake.js'
@@ -70,7 +69,6 @@ function journal(events: string[]): string {
 }
 
 const SESSION = 's-now'
-const THIS_SESSION = { [SESSION_VARIABLE]: SESSION }
 const start = (id: string, type: string | null = 'implementer', session: string | null = SESSION): string => JSON.stringify({ event: 'start', id, type, session })
 const stop = (id: string, type: string | null = 'implementer', session: string | null = SESSION): string => JSON.stringify({ event: 'stop', id, type, session })
 const hookInput = (name: string, id: string): string => JSON.stringify({ hook_event_name: name, agent_id: id, agent_type: 'implementer', session_id: SESSION })
@@ -98,25 +96,25 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
 
   it('pairs by agent id: of two agents of one type, a stop strikes only its own', () => {
     const root = journal([start('a1'), start('a2'), stop('a1'), 'not json', JSON.stringify({ event: 'start', type: 'review' })])
-    expect(liveAgentsOf(root, THIS_SESSION)).toEqual(['implementer'])
+    expect(liveAgentsOf(root, SESSION)).toEqual(['implementer'])
   })
 
   it('a resume starts the same id again: start, stop, start leaves it live', () => {
     const root = journal([start('a1'), stop('a1'), start('a1')])
-    expect(liveAgentsOf(root, THIS_SESSION)).toEqual(['implementer'])
+    expect(liveAgentsOf(root, SESSION)).toEqual(['implementer'])
   })
 
   it('names an agent without a type by its id', () => {
-    expect(liveAgentsOf(journal([start('a9', null)]), THIS_SESSION)).toEqual(['a9'])
+    expect(liveAgentsOf(journal([start('a9', null)]), SESSION)).toEqual(['a9'])
   })
 
   it('a start line left by another session counts as no live agent', () => {
     const root = journal([start('old', 'implementer', 's-crashed'), start('legacy', 'implementer', null), start('a1')])
-    expect(liveAgentsOf(root, THIS_SESSION)).toEqual(['implementer'])
+    expect(liveAgentsOf(root, SESSION)).toEqual(['implementer'])
   })
 
   it('with the session variable unset counts no agent, so exit is never locked forever', () => {
-    expect(liveAgentsOf(journal([start('a1')]), {})).toEqual([])
+    expect(liveAgentsOf(journal([start('a1')]), null)).toEqual([])
   })
 
   it('the hook and the reader name one journal file', async () => {
@@ -132,19 +130,19 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
   it('a denied launch leaves no live agent: a PreToolUse input writes nothing', async () => {
     const denied = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { subagent_type: 'implementer' } })
     expect(await agentLineOf(denied, 't')).toBeNull()
-    expect(liveAgentsOf(journal([]), THIS_SESSION)).toEqual([])
+    expect(liveAgentsOf(journal([]), SESSION)).toEqual([])
   })
 
   it('a SubagentStart and SubagentStop pair of one agent_id leaves no live agent', async () => {
     const pair = [hookInput('SubagentStart', 'a1'), hookInput('SubagentStop', 'a1')]
     const lines = await Promise.all(pair.map(async text => JSON.stringify(await agentLineOf(text, 't'))))
-    expect(liveAgentsOf(journal(lines), THIS_SESSION)).toEqual([])
+    expect(liveAgentsOf(journal(lines), SESSION)).toEqual([])
   })
 
   it('a SubagentStart input written through the hook is read back as live', async () => {
     const root = journal([])
     execFileSync(process.execPath, [HOOK], { input: hookInput('SubagentStart', 'a1'), env: { ...process.env, CLAUDE_PROJECT_DIR: root, CONSTRUCT_CARD: '' } })
-    expect(liveAgentsOf(root, THIS_SESSION)).toEqual(['implementer'])
+    expect(liveAgentsOf(root, SESSION)).toEqual(['implementer'])
   })
 
   it('names a directory that is not a git repository as unreadable', () => {
@@ -202,6 +200,6 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
   })
 
   it('reads no agents from a missing journal', () => {
-    expect(liveAgentsOf(path.join(tmpdir(), 'no-such-window-root'), THIS_SESSION)).toEqual([])
+    expect(liveAgentsOf(path.join(tmpdir(), 'no-such-window-root'), SESSION)).toEqual([])
   })
 })

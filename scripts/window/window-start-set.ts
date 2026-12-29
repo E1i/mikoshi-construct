@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { promptTokens } from '../ports/client/claude/adapter.js'
+import { promptTokens } from '../ports/prompt-size.js'
 
 export const WINDOW_START_BOUND = 30000
 export const CORE_FILE = path.join('architecture', 'window-core.md')
