@@ -81,6 +81,10 @@ nodes:
     label: 'guard entry out: the copy''s bytes when the file is as attach left it, else cut'
     path: src/commands/detach/restore.ts
     boundary: remove
+  - id: mcp
+    label: server construct out of .mcp.json while it equals the record; the file goes when attach made it and it is empty
+    path: src/commands/attach/mcp.ts
+    boundary: remove
   - id: remove
     label: files by sha, empty directories, runtime files, run directories, .construct/browser, exclude block, record
     path: src/commands/detach/remove.ts
@@ -110,7 +114,9 @@ edges:
   - {from: runtime, to: preview, kind: sequence, label: nothing changed}
   - {from: preview, to: confirm, kind: sequence}
   - {from: confirm, to: restore, kind: sequence, label: apply; entry out first}
-  - {from: restore, to: remove, kind: sequence}
+  - {from: restore, to: mcp, kind: sequence, label: when the record holds an entry}
+  - {from: mcp, to: remove, kind: sequence}
+  - {from: indexreader, to: mcp, kind: wires, label: tracked set}
   - {from: indexreader, to: settings, kind: wires, label: tracked set}
   - {from: indexreader, to: runtime, kind: wires, label: tracked set}
   - {from: runtime, to: runtimelist, kind: wires}

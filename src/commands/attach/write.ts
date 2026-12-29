@@ -1,17 +1,37 @@
 import type { MutationsRecord } from '../../manifest.js'
 import type { FileOp } from '../../materialize/plan.js'
 import type { AttachRecord } from './record.js'
-import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { repositoryRoot } from '../../../scripts/core/layout/bus-path.js'
+import { DECISIONS_FILE } from '../../../scripts/policy/decisions/decisions.js'
 import { mutationsOf, mutationsWorkflowVars, sha256 } from '../../manifest.js'
 import { strategyFor } from '../../materialize/strategies.js'
 import { listTemplateFiles, render } from '../../materialize/templates.js'
 import { ATTACH_WINDOW_HOOKS, mutationsGroups } from '../../presets/index.js'
 import { VERSION } from '../../version.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
+import { factoryHomeFor } from './beside.js'
 import { directoriesToCreate } from './carriers.js'
 import { MUTATIONS_WORKFLOW_FILE } from './record.js'
+
+export const OWNER_DECISIONS_HEADER = '# Owner decisions\n\nAppend-only. One dated line per decision; a later line may supersede an earlier one by naming it, never by editing it.\n'
+
+export function writeOwnerDecisionsBeside(root: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string | undefined {
+  if (repositoryRoot(root) == null)
+    return undefined
+  const factoryHome = factoryHomeFor(root, env, home)
+  if (factoryHome == null)
+    return undefined
+  const file = path.join(factoryHome, DECISIONS_FILE)
+  if (existsSync(file))
+    return undefined
+  mkdirSync(factoryHome, { recursive: true })
+  writeFileSync(file, OWNER_DECISIONS_HEADER, { flag: 'wx' })
+  return file
+}
 
 export function planWindowHooks(): FileOp[] {
   const wanted: string[] = [ATTACH_WINDOW_HOOKS.target, ATTACH_WINDOW_HOOKS.rules]

@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { mapRulesForTargets } from './rules.js'
-import { appendBlock, mergeHookSettings, mergeJson, strategyFor } from './strategies.js'
+import { appendBlock, isMcpFile, mergeHookSettings, mergeJson, mergeMcpServers, strategyFor } from './strategies.js'
 import { listTemplateFiles, render } from './templates.js'
 import { yamlScalar } from './yaml-scalar.js'
 
@@ -122,6 +122,15 @@ function planOne(root: string, target: string, content: string, conflicts: strin
     return strategy === 'append-block'
       ? { target, strategy, action: 'create', content: appendBlock('', content, target), variant: 'default' }
       : { target, strategy, action: 'create', content }
+  }
+
+  if (isMcpFile(target)) {
+    const merge = mergeMcpServers(readFileSync(absolute, 'utf8'), content)
+    if (merge.kind === 'merged')
+      return { target, strategy, action: 'merge', content: merge.content }
+    if (merge.kind === 'held')
+      conflicts.push(...merge.keys.map(key => `${target}: ${key}`))
+    return { target, strategy, action: 'skip', content, note: 'exists, review manually' }
   }
 
   if (strategy === 'merge-json') {

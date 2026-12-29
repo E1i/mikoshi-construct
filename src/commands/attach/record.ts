@@ -40,6 +40,13 @@ export interface AttachRecord {
   serve?: ServeRecord
   visual?: VisualRecord
   mutations?: MutationsRecord
+  mcp?: McpRecord
+}
+
+export interface McpRecord {
+  file: string
+  entry: Record<string, unknown>
+  created: { file: boolean, servers: boolean }
 }
 
 function isHttpUrl(url: string): boolean {

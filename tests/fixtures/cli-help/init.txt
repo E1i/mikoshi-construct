@@ -16,6 +16,7 @@ OPTIONS
                                               --lanes=<lanes>    How many parallel lanes the bus runs, recorded in construct.json         
                                          --mutations=<ci|off>    Mutation testing in the CI: ci | off (default: ci in a new project)      
                          --mutationMinutes=<mutation_minutes>    How many minutes the mutations of a pull request may take (default: 15)  
+                                                        --mcp    Register the construct MCP server with the selected agents (default: off)
                                                     -y, --yes    Non-interactive: take defaults and skip the confirmation (Default: false)
                                                      --dryRun    Print the plan, write nothing (Default: false)                           
 

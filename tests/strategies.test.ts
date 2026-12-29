@@ -9,6 +9,13 @@ describe('strategyFor', () => {
     expect(strategyFor('src/app.ts')).toBe('create')
   })
 
+  it('merges the MCP file of each agent by its whole path', () => {
+    expect(strategyFor('.mcp.json')).toBe('merge-json')
+    expect(strategyFor('.cursor/mcp.json')).toBe('merge-json')
+    expect(strategyFor('apps/api/.mcp.json')).toBe('create')
+    expect(strategyFor('mcp.json')).toBe('create')
+  })
+
   it('merges hooks only into the Claude Code project settings, not any settings.json', () => {
     expect(strategyFor('.claude/settings.json')).toBe('merge-hooks')
     expect(strategyFor('.vscode/settings.json')).toBe('create')

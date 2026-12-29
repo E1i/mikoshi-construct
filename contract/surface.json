@@ -41,6 +41,9 @@
         "lanes": {
           "type": "string"
         },
+        "mcp": {
+          "type": "boolean"
+        },
         "mutationMinutes": {
           "type": "string"
         },
@@ -204,6 +207,9 @@
         },
         "lanes": {
           "type": "string"
+        },
+        "mcp": {
+          "type": "boolean"
         },
         "mutationMinutes": {
           "type": "string"
