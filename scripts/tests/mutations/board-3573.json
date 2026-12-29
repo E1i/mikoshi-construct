@@ -1,0 +1,107 @@
+[
+  {
+    "id": "9beaba83a6f1e6fb71d4953b33641a26506e1461b8d9405462d28609836775e2",
+    "file": "scripts/cli/board-page/bench.ts",
+    "operator": "review:prose",
+    "source": "  return BENCH_PLANS.filter(plan => now[plan].p95 > earlier[plan].p95 * (1 + ALLOWED_GROWTH))",
+    "replacement": "  return BENCH_PLANS.filter(plan => now[plan].p95 >= earlier[plan].p95 * (1 + ALLOWED_GROWTH))"
+  },
+  {
+    "id": "961ee57f091f3cb8077fbcec6e6a80a7b28b434c66afe9e332ad16a01cfd5a4a",
+    "file": "scripts/cli/board-page/bench.ts",
+    "operator": "review:prose",
+    "source": "    copy.touchCard(card, now)",
+    "replacement": "    void card"
+  },
+  {
+    "id": "a8db86caf4623eece6c9b5ff3c7ac363ec0cc0f18e20c24c7b5c2a63635c5dc4",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:number",
+    "source": "  const packs = records.length === 0 ? null : packsById(page)",
+    "replacement": "  const packs = records.length === 1 ? null : packsById(page)"
+  },
+  {
+    "id": "cfdfeb503b3e5ca2acca60c27da063c4af357bc26cfe1dccec5d58bbd377d53b",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:condition-false",
+    "source": "  const packs = records.length === 0 ? null : packsById(page)",
+    "replacement": "  const packs = false ? null : packsById(page)"
+  },
+  {
+    "id": "1a0a88dceff520797f2475e4dc19bc1a05ea1f11a6c83c196979b49c78edc524",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:<",
+    "source": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 1))",
+    "replacement": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour <= right.contour ? -1 : 1))"
+  },
+  {
+    "id": "5d811552a0363b4ea6c3054e6ebbdc24012bb73f1f20da1160eaec299cfefa97",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:number",
+    "source": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 1))",
+    "replacement": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -2 : 1))"
+  },
+  {
+    "id": "f2756d88701aeb5cf72e5242ca5042d5dbea297cdc0f21858af7491a06649307",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:condition-true",
+    "source": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 1))",
+    "replacement": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (true ? -1 : 1))"
+  },
+  {
+    "id": "f8533642700402310125164c3ceeab4f1a51d0338ac35d08829b135481c77e77",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:number",
+    "source": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 1))",
+    "replacement": "  return [...rows.values()].sort((left, right) => right.open.length - left.open.length || (left.contour < right.contour ? -1 : 2))"
+  },
+  {
+    "id": "cc7e597ae28254bc28e2ee454156d520e7969d42cf37a4184f3637d24bc8d1a8",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:condition-false",
+    "source": "  return page.mutations === undefined ? [] : blindSpotRows(page.mutations, page)",
+    "replacement": "  return false ? [] : blindSpotRows(page.mutations, page)"
+  },
+  {
+    "id": "3d4f090948d20e9057dd5faf2151868234080516420bf9808bfec5d2de47d4d0",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:drop-call",
+    "source": "  const packs = [...new Set(open.flatMap(({ pack }) => pack === null ? [] : [pack]))].sort((left, right) => left - right)",
+    "replacement": "  const packs = [...new Set(open.flatMap(({ pack }) => pack === null ? [] : [pack]))]"
+  },
+  {
+    "id": "fffbf15d49b380bbe2954623185bec3ca3c6d5fff7f1b523e36cc616be4de80f",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:-",
+    "source": "  const packs = [...new Set(open.flatMap(({ pack }) => pack === null ? [] : [pack]))].sort((left, right) => left - right)",
+    "replacement": "  const packs = [...new Set(open.flatMap(({ pack }) => pack === null ? [] : [pack]))].sort((left, right) => left + right)"
+  },
+  {
+    "id": "65feb0ec6d69e317df90714108227bd2fe3c0537e9386a50a98a62c068ea1fee",
+    "file": "scripts/cli/board-page/blind-spots.ts",
+    "operator": "code:drop-call",
+    "source": "  return rowsOf(page).filter(hasRecords).map(row => [sectionHash(row.contour), recordsHtml(row, page)])",
+    "replacement": "  return rowsOf(page).map(row => [sectionHash(row.contour), recordsHtml(row, page)])"
+  },
+  {
+    "id": "102adb241fd597461beb98ff10cae3b106d199402aa1c67a8ae321bb77282265",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:condition-false",
+    "source": "    return reading.stale === null ? reading : { stale: staleLine(reading.stale) }",
+    "replacement": "    return false ? reading : { stale: staleLine(reading.stale) }"
+  },
+  {
+    "id": "4e0593d86f6e3be6ace26aae22cb197688766e0bb82b3cb94701c2d7fa41cb02",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:condition-true",
+    "source": "    return reading.stale === null ? reading : { stale: staleLine(reading.stale) }",
+    "replacement": "    return true ? reading : { stale: staleLine(reading.stale) }"
+  },
+  {
+    "id": "585d8744cfaf7bfa333ac50e079db2efbb155b1fc2847ea06102aa393755737d",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:===",
+    "source": "    return reading.stale === null ? reading : { stale: staleLine(reading.stale) }",
+    "replacement": "    return reading.stale !== null ? reading : { stale: staleLine(reading.stale) }"
+  }
+]

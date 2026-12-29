@@ -1573,6 +1573,8 @@
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/mutations/board-3558.json",
     "scripts/tests/mutations/board-3558.test.ts",
+    "scripts/tests/mutations/board-3573.json",
+    "scripts/tests/mutations/board-3573.test.ts",
     "scripts/tests/mutations/card-3407.test.ts",
     "scripts/tests/mutations/card-3408.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",
