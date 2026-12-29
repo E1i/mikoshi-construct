@@ -43,6 +43,7 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     models: () => opened().models(),
     modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
     ownSession: env => opened().ownSession(env),
+    roleText: name => opened().roleText(name),
   }
 }
 

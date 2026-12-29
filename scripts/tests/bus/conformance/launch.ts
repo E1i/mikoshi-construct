@@ -584,7 +584,7 @@ export function launchCases(): void {
       const fakeSteps = fakeModule.handoffLadderStepsOnFakeStore({ briefPathOf, tasksFilePathOf, tasksFileText, read: file => readTreeFile(file)?.content ?? null, write: (file, text) => void written(file, text), ghostLinesText: FAKE_CONTRACT.ghostLinesText, exists: existsSync, step: ladderStep, briefBody, reviewBody, reviewOf })(handoff, repo, env, busPath)
       const realSteps = handoffLadderSteps(handoff, repo, env, busPath)
       const shiftTask = shiftTaskOf('Do the card.')
-      const read = (steps: LadderSteps): unknown => ({ step: steps.stepOf(shiftTask), tree: steps.tree(shiftTask), brief: steps.brief(shiftTask), bodies: (['brief', 'review'] as const).map(step => steps.body(shiftTask, step as Parameters<LadderSteps['body']>[1])) })
+      const read = (steps: LadderSteps): unknown => ({ step: steps.stepOf(shiftTask), tree: steps.tree(shiftTask), brief: steps.brief(shiftTask), bodies: (['brief', 'review'] as const).map(step => steps.body(shiftTask, step as Parameters<LadderSteps['body']>[1], claudeClient)) })
       const both = (): unknown => {
         const real = read(realSteps)
         expect(read(fakeSteps)).toEqual(real)

@@ -1,4 +1,5 @@
 import type { BusEventDraft } from '../../core/ports/bus-contract.js'
+import type { RoleTexts } from '../../ports/client/contract.js'
 import type { ProcessRow, ProcessTable } from '../../ports/process-table.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { Lease } from './depth-sources.js'
@@ -18,7 +19,7 @@ export const REVIEW_CEILING_MINUTES = 20
 
 export const REVIEW_CEILING_MS = REVIEW_CEILING_MINUTES * 60_000
 
-export function reviewSession(repo: string, dir: string, session: string, lease: Lease, plan: ReviewPlan, env: NodeJS.ProcessEnv, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): SpawnSessionParams & { tree: string, verdictPath: string } {
+export function reviewSession(client: RoleTexts, repo: string, dir: string, session: string, lease: Lease, plan: ReviewPlan, env: NodeJS.ProcessEnv, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): SpawnSessionParams & { tree: string, verdictPath: string } {
   const tree = path.join(dir, session)
   const verdictPath = path.join(dir, `${session}.verdict.json`)
   return {
@@ -27,7 +28,7 @@ export function reviewSession(repo: string, dir: string, session: string, lease:
     cwd: repo,
     addDirs: [dir, ...shotsOf(plan)],
     sessionId: session,
-    prompt: reviewPrompt(lease, plan, tree, verdictPath, card, prBody, proven, decisions),
+    prompt: reviewPrompt(client, lease, plan, tree, verdictPath, card, prBody, proven, decisions),
     stdoutPath: path.join(dir, `${session}.out.jsonl`),
     stderrPath: path.join(dir, `${session}.err.log`),
     model: reviewModelOf(env),

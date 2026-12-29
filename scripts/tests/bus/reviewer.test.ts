@@ -45,19 +45,19 @@ describe('reviewer', () => {
   })
 
   it('the prompt names the task, the pull request, its tree, its head and the verdict file', () => {
-    const prompt = reviewPrompt(lease, full, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, lease, full, '/tmp/t', '/tmp/v.json')
     expect(prompt.split('\n')[0]).toBe(`[review:${lease.taskKey}]`)
     expect(prompt).toContain(`Pull request #950 of card #1050 is checked out at /tmp/t, at its head ${sha('a')}`)
     expect(prompt).toContain('writing /tmp/v.json as JSON')
   })
 
   it('the prompt of the first full review asks for every finding of the pass in one verdict, not in portions', () => {
-    const prompt = reviewPrompt(lease, full, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, lease, full, '/tmp/t', '/tmp/v.json')
     expect(prompt).toContain('Read every changed line and report every finding of this pass in one verdict, not in portions.')
   })
 
   it('the prompt of a first diff review reads only since..head against the card, its witnesses and touches, and makes each touch finding a finding', () => {
-    const prompt = reviewPrompt(lease, { depth: 'diff', round: 'first', why: 'by rule docs-only', since: sha('c'), touchFindings: ['architecture/window.md is outside the touches of card #1050 (docs/**)'], touchNotes: [] }, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, lease, { depth: 'diff', round: 'first', why: 'by rule docs-only', since: sha('c'), touchFindings: ['architecture/window.md is outside the touches of card #1050 (docs/**)'], touchNotes: [] }, '/tmp/t', '/tmp/v.json')
     expect(prompt).toContain(`Read only the diff ${sha('c')}..${sha('a')} against the card, its witnesses, its touches, its creates and its runs (the tests the card's Runs: line names); do not walk the modules it touches.`)
     expect(prompt).toContain('Report as a finding of this review: architecture/window.md is outside the touches of card #1050 (docs/**)')
     expect(prompt).not.toContain('Review the whole pull request')
@@ -65,7 +65,7 @@ describe('reviewer', () => {
   })
 
   it('the prompt of a re-review names the earlier findings, the diff since..head and a regression outside the diff the change causes', () => {
-    const prompt = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'after changes', since: sha('b'), reviewed: sha('c'), findings: ['a.ts:1 x'] }, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, lease, { depth: 'diff', round: 'again', why: 'after changes', since: sha('b'), reviewed: sha('c'), findings: ['a.ts:1 x'] }, '/tmp/t', '/tmp/v.json')
     expect(prompt).toContain('Earlier finding: a.ts:1 x')
     expect(prompt).toContain(`explore the diff ${sha('b')}..${sha('a')}`)
     expect(prompt).toContain(`${sha('b')} is the merge-base of main and the head, so that diff is the card's change alone; the earlier verdict read ${sha('c')}`)
@@ -78,29 +78,29 @@ describe('reviewer', () => {
     const shots = '/trees/1050/.construct/browser/run'
     const visual = { adapter: 'sample', shots }
     const first = { depth: 'diff' as const, round: 'first' as const, why: 'visual', since: sha('c'), touchFindings: ['server/pay.ts is outside the touches'], touchNotes: [] }
-    const prompt = reviewPrompt(lease, { ...first, visual }, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, lease, { ...first, visual }, '/tmp/t', '/tmp/v.json')
     expect(prompt).toContain(`Read every before and after shot in ${shots}`)
     expect(prompt).toContain(`${sha('c')}..${sha('a')}`)
     expect(prompt).toContain('Report as a finding of this review: server/pay.ts is outside the touches')
     expect(prompt).toContain(VISUAL_RUNS_LINE)
     expect(prompt).not.toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain('writing /tmp/v.json as JSON')
-    expect(reviewSession('/repo', '/reviews', 's-1', lease, { ...first, visual }, {}).addDirs).toEqual(['/reviews', shots])
+    expect(reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, { ...first, visual }, {}).addDirs).toEqual(['/reviews', shots])
 
-    const again = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('b'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
+    const again = reviewPrompt(claudeClient, lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('b'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
     expect(again).toContain(`Read every before and after shot in ${shots}`)
     expect(again).toContain('Earlier finding: the field is cut')
     expect(again).toContain('a new finding on code the change neither touches nor affects, which the first pass already read, is not allowed')
     expect(again).not.toContain('Report no new finding against the code')
-    const unchanged = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('a'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
+    const unchanged = reviewPrompt(claudeClient, lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('a'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
     expect(unchanged).toContain('Report no new finding against the code')
 
-    expect(reviewPrompt(lease, first, '/tmp/t', '/tmp/v.json')).toContain(WITNESS_RUNS_LINE)
-    expect(reviewSession('/repo', '/reviews', 's-1', lease, first, {}).addDirs).toEqual(['/reviews'])
+    expect(reviewPrompt(claudeClient, lease, first, '/tmp/t', '/tmp/v.json')).toContain(WITNESS_RUNS_LINE)
+    expect(reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, first, {}).addDirs).toEqual(['/reviews'])
   })
 
   it('the review session starts in the worker repository, never in the tree of the pull request it reviews', () => {
-    const params = reviewSession('/repo', '/reviews', 's-1', lease, full, {})
+    const params = reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, full, {})
     expect(params.cwd).toBe('/repo')
     expect(params.tree).toBe('/reviews/s-1')
     expect(params.cwd).not.toBe(params.tree)
@@ -109,12 +109,12 @@ describe('reviewer', () => {
   })
 
   it('the review session passes CONSTRUCT_REVIEW_MODEL as its model, and none without it', () => {
-    expect(reviewSession('/repo', '/reviews', 's-1', lease, full, { CONSTRUCT_REVIEW_MODEL: 'claude-sonnet-5-5' }).model).toBe('claude-sonnet-5-5')
-    expect(reviewSession('/repo', '/reviews', 's-1', lease, full, {}).model).toBeUndefined()
+    expect(reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, full, { CONSTRUCT_REVIEW_MODEL: 'claude-sonnet-5-5' }).model).toBe('claude-sonnet-5-5')
+    expect(reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, full, {}).model).toBeUndefined()
   })
 
   it('a review session is spawned with an env without CONSTRUCT_CARD, and a session that fails is a review failure by its own message, never a ceiling', async () => {
-    const params = reviewSession('/repo', '/reviews', 's-1', lease, full, { CONSTRUCT_CARD: '1146', PATH: '/bin' })
+    const params = reviewSession(claudeClient, '/repo', '/reviews', 's-1', lease, full, { CONSTRUCT_CARD: '1146', PATH: '/bin' })
     expect(params.env).toEqual({ PATH: '/bin' })
 
     const dir = mkdtempSync(path.join(tmpdir(), 'bus-reviewer-ceiling-'))
@@ -418,7 +418,7 @@ describe('reviewer', () => {
 
   it('a cheap card without a D-76 line gets no D-76 finding', () => {
     const card = '#1050 x [implement/netwatch/S/cheap/auto] · depends — · blocks —\n\nDo x.'
-    const prompt = reviewPrompt(lease, fullReview('MORSE predicts ladder by rule instructions', { verdict: 'ladder', rule: 'instructions', why: ['.claude/agents/review.md'] }), '/tmp/t', '/tmp/v.json', card)
+    const prompt = reviewPrompt(claudeClient, lease, fullReview('MORSE predicts ladder by rule instructions', { verdict: 'ladder', rule: 'instructions', why: ['.claude/agents/review.md'] }), '/tmp/t', '/tmp/v.json', card)
 
     expect(prompt).toContain('cheap is the default path (D-224), so a card or pull request that names no D-76 reason is not a finding.')
     expect(prompt).not.toContain('make a missing reason a finding')
@@ -443,7 +443,7 @@ describe('reviewer', () => {
       })(lease, full, 'the card text')
 
       expect({ asked, body: given.includes(`<pull-request>\n${body.trimEnd()}\n</pull-request>`), card: given.includes('<card>\nthe card text\n</card>') }).toEqual({ asked: [950], body: true, card: true })
-      expect(reviewPrompt(lease, full, '/tmp/t', '/tmp/v.json')).not.toContain('<pull-request>')
+      expect(reviewPrompt(claudeClient, lease, full, '/tmp/t', '/tmp/v.json')).not.toContain('<pull-request>')
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
@@ -451,7 +451,7 @@ describe('reviewer', () => {
   })
 
   it('the reviewer instruction names no install, symlink or git archive workaround', () => {
-    const prompt = reviewPrompt(lease, full, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, lease, full, '/tmp/t', '/tmp/v.json')
     const role = readFileSync(path.join(process.cwd(), '.claude', 'agents', 'review.md'), 'utf8')
 
     expect(prompt).toContain(PREPARED_TREE_LINE)

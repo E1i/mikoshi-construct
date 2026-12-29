@@ -9,11 +9,12 @@ import { EDIT_MAP_FORM, editMapSection, HANDOFF_FIELDS } from '../../core/sessio
 import { continuationBody, renderPrompt } from '../../nodes/launch/prompt.js'
 import { SESSION_BASH_CAP } from '../../ports/shift-settings.js'
 import { MAX_TEST_DIRECTORIES, WIDE_VITEST_RULE } from '../../ports/wide-vitest-guard.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const HEADER = readFileSync(path.join(import.meta.dirname, '../../nodes/launch/header.md'), 'utf8')
 const OWN_GATE = readShiftGate(path.join(import.meta.dirname, '../../..'))
 const UNDECLARED_GATE = { prepush: ['pnpm run quality'], handoffWrite: null, codeMatrix: null }
-const PLACES = { worktree: '/tmp/tree', report: '/tmp/report.md', gate: OWN_GATE }
+const PLACES = { worktree: '/tmp/tree', report: '/tmp/report.md', gate: OWN_GATE, client: claudeClient }
 const PROBE_LINE = 'Прочитай .claude/skills/probe/SKILL.md целиком и работай по нему'
 
 function taskOf(kind: 'implement' | 'probe', body: string): ShiftTask {

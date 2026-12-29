@@ -13,10 +13,10 @@ import { resolveTheme } from '../src/ui/theme.js'
 const MIKOSHI_ROOT = path.resolve(import.meta.dirname, '..')
 
 const READ_BY: Record<string, string> = {
-  '.claude/agents/brief.md': 'scripts/ladder/ladder.ts',
-  '.claude/agents/review.md': 'scripts/ladder/ladder.ts',
-  '.claude/agents/scan.md': 'scripts/ladder/ladder.ts',
-  '.claude/skills/probe/SKILL.md': 'scripts/nodes/launch/prompt.ts',
+  '.claude/agents/brief.md': 'scripts/ports/client/claude/adapter.ts',
+  '.claude/agents/review.md': 'scripts/ports/client/claude/adapter.ts',
+  '.claude/agents/scan.md': 'scripts/ports/client/claude/adapter.ts',
+  '.claude/skills/probe/SKILL.md': 'scripts/ports/client/claude/adapter.ts',
   '.claude/eddies.json': 'scripts/cli/board-page.ts',
   '.claude/settings.json': 'scripts/ports/isolation.ts',
   'architecture/decisions/window-allow-merge.md': 'scripts/window/requests/allow-merge.ts',

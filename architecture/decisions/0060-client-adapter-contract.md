@@ -28,6 +28,9 @@ window build `claude` argv at several points, and the same flags are written in 
 7. The flags a role passes today differ and stay different: `SessionPolicy` carries `profile` (`sandboxed` is the
    shift settings, `client-default` none) and `mcpOff` per call, because a ladder start and a window run with
    neither today.
+8. A prompt names a role text (the probe skill, the brief, scan and review roles) only through `roleText(name)` of
+   the adapter, which returns the path its client reads it at or a `Refusal`. The texts have one copy, in this
+   repository, so Claude and Codex return the same path; a refusal stops the start and keeps its reason.
 
 ## Selection of the client and the model
 
@@ -98,5 +101,6 @@ run on, and it names one per role. So `ai` is kept and is not overloaded:
 
 L3: `scripts/tests/client/contract.test.ts` compares each role's invocation, as a start and as a resume, with the
 argv of the existing code, and `scripts/tests/client/nodes-ask-the-recorded-client.test.ts` loads the seven roots
-on a record and checks which client each one asks. L1 review for the rest of the selection design. The rule that a
+on a record and checks which client each one asks. `scripts/tests/client/prompts-name-the-role-text.test.ts` builds
+each prompt on a client that keeps its role texts elsewhere. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

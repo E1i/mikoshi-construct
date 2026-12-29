@@ -25,6 +25,7 @@ import { classify } from '../../policy/morse/rules.js'
 import { followsTouches, neverFollows } from '../../policy/touch-scope.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { claudeClient } from '../client/claude-client.js'
 import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
@@ -104,7 +105,7 @@ describe('a file outside the touches, first bar', () => {
     const plan = firstPlan(UNRELATED_TEST)
     expect(plan.touchFindings).toEqual([])
     expect(plan.touchNotes).toEqual([line(UNRELATED_TEST)])
-    const prompt = reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')
+    const prompt = reviewPrompt(claudeClient, LEASE, plan, '/tmp/t', '/tmp/v.json')
     expect(prompt).toContain(`Note in the report, not as a finding and no reason for changes; the pull request names it: ${line(UNRELATED_TEST)}`)
     expect(prompt).not.toContain(`Report as a finding of this review: ${line(UNRELATED_TEST)}`)
   })
@@ -119,14 +120,14 @@ describe('a file outside the touches, first bar', () => {
     const plan = firstPlan(SOURCE)
     expect(plan.touchFindings).toEqual([])
     expect(plan.touchNotes).toEqual([line(SOURCE)])
-    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).not.toContain(`Report as a finding of this review: ${line(SOURCE)}`)
+    expect(reviewPrompt(claudeClient, LEASE, plan, '/tmp/t', '/tmp/v.json')).not.toContain(`Report as a finding of this review: ${line(SOURCE)}`)
   })
 
   it('an R1 source file outside the touches stays a finding the prompt asks for', () => {
     const plan = firstPlan(R1_SOURCE)
     expect(plan.touchFindings).toEqual([line(R1_SOURCE)])
     expect(plan.touchNotes).toEqual([])
-    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).toContain(`Report as a finding of this review: ${line(R1_SOURCE)}`)
+    expect(reviewPrompt(claudeClient, LEASE, plan, '/tmp/t', '/tmp/v.json')).toContain(`Report as a finding of this review: ${line(R1_SOURCE)}`)
   })
 
   it.each([
@@ -230,8 +231,8 @@ describe('a finding on the pull request description, third bar', () => {
   })
 
   it('every prompt states that only code, test and contract defects make the verdict changes', () => {
-    expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(ADVICE_LINE)
-    expect(reviewPrompt(LEASE, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json')).toContain(ADVICE_LINE)
+    expect(reviewPrompt(claudeClient, LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(ADVICE_LINE)
+    expect(reviewPrompt(claudeClient, LEASE, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json')).toContain(ADVICE_LINE)
     expect(ADVICE_LINE).toContain('Only a defect of code, tests or the contract makes the verdict changes')
   })
 })
@@ -244,9 +245,9 @@ describe('one bar', () => {
     expect(REVIEW_BAR_LINE).toContain('A surviving mutation is no finding')
     expect(REVIEW_BAR_LINE).not.toContain('tail card')
     expect(REVIEW_BAR_LINE).not.toContain('R3 or R4')
-    expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
-    expect(reviewPrompt(LEASE, { depth: 'full', why: 'a fixed plan', prediction: null }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
-    expect(reviewPrompt(LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
+    expect(reviewPrompt(claudeClient, LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
+    expect(reviewPrompt(claudeClient, LEASE, { depth: 'full', why: 'a fixed plan', prediction: null }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
+    expect(reviewPrompt(claudeClient, LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
   })
 })
 
@@ -254,7 +255,7 @@ describe('the mutations belong to CI', () => {
   it('every review depth leaves the mutations to CI', () => {
     const plans: ReviewPlan[] = [firstPlan(SOURCE), fullReview('a fixed plan'), { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }]
     for (const plan of plans) {
-      const prompt = reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')
+      const prompt = reviewPrompt(claudeClient, LEASE, plan, '/tmp/t', '/tmp/v.json')
       expect(prompt).toContain(ESCAPED_MUTATIONS_LINE)
       expect(prompt).toContain('survivingMutations is optional: leave it out')
       expect(prompt).not.toMatch(/walk every mutation|witnesses and its mutations|survived: lines/i)
