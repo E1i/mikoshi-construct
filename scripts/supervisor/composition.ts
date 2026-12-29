@@ -46,7 +46,6 @@ import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
 import type { MergeReadingParts, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
-import process from 'node:process'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
@@ -111,7 +110,6 @@ import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
 import { cardTreeReading, realCardTrees, recordedTreeOf } from '../nodes/answer/card-tree.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../nodes/launch/card-lives.js'
-import { mainCheckoutOf } from '../nodes/launch/lane-assign.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
 import { BusDecisions, DECISION_FOLDS } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
@@ -124,7 +122,6 @@ import { isFullSha } from '../ports/identifier-shapes.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { requiredCheckOf } from '../ports/snapshot.js'
 import { busWorktreeHome, cardTree, cardTreeRoots } from '../ports/worktree-home.js'
-import { clientPortOf } from '../window/loop.js'
 import { foldPlanEvent } from '../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../window/takeover-push-release.js'
 import { fastLaneOnTheBus } from '../window/window-prs.js'
@@ -141,7 +138,7 @@ import { derivedQueues, dueAgainSource, restartSource, settleSource } from './de
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
-import { recordedAdapterOf, recordedClientOf, recordedProcessesOf, storedMachineIdentities } from './machine-table.js'
+import { recordedAdapterOf, recordedClientOf, recordedProcessesOf, recordedWindowAdapterOf, storedMachineIdentities } from './machine-table.js'
 import { mergeOnGitHub } from './merge-on-github.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
@@ -365,7 +362,7 @@ export function withSlots(kind: NodeKind, env: NodeJS.ProcessEnv, slots: number)
 }
 
 export const clientAdapterOfTheBus = (role: Role): ClientAdapter | Refusal => recordedAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
-export const windowClientOfTheBus = (): ClientAdapter | Refusal => clientPortOf(claudeAdapterWith({ shiftSettings, settingsFlag })).windowAdapterIn(mainCheckoutOf(process.cwd()))
+export const windowClientOfTheBus = (): ClientAdapter | Refusal => recordedWindowAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
 export const recordedClientOfTheBus = (role: Role): ReturnType<typeof recordedClientOf> => recordedClientOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
 export const clientProcessesOfTheBus = (): ReturnType<typeof recordedProcessesOf> => recordedProcessesOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
 
