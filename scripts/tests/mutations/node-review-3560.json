@@ -1,0 +1,107 @@
+[
+  {
+    "id": "75fee6e9685f0c31775635e55b5079caf064bfebad42321962f96a72bc79f802",
+    "file": "scripts/nodes/review/review-executor.ts",
+    "operator": "code:||",
+    "source": "    if (previous.data?.verdict !== CHANGES || asked.length === 0 || !sameCard || judgedOnThisHead || mutationOnlyFindings(read) !== null || clearedByMarks([read, judged]))",
+    "replacement": "    if (previous.data?.verdict !== CHANGES || asked.length === 0 || !sameCard || judgedOnThisHead || mutationOnlyFindings(read) !== null && clearedByMarks([read, judged]))"
+  },
+  {
+    "id": "efb598a1f2397a8b4993129f84ed412916263ed56716e7764f9c5ed52c43611e",
+    "file": "scripts/nodes/review/review-executor.ts",
+    "operator": "code:||",
+    "source": "    if (previous.data?.verdict !== CHANGES || asked.length === 0 || !sameCard || judgedOnThisHead || mutationOnlyFindings(read) !== null || clearedByMarks([read, judged]))",
+    "replacement": "    if (previous.data?.verdict !== CHANGES || asked.length === 0 && !sameCard || judgedOnThisHead || mutationOnlyFindings(read) !== null || clearedByMarks([read, judged]))"
+  },
+  {
+    "id": "ba72183e50a78d01321c6ee676c275f635d4594e1c62d0b4db1a90f2a4b8a675",
+    "file": "scripts/nodes/review/review-executor.ts",
+    "operator": "code:&&",
+    "source": "    const fresh = judged.findings.filter(finding => !asked.includes(finding) && !allFindingsRepeat([finding], [asked]))",
+    "replacement": "    const fresh = judged.findings.filter(finding => !asked.includes(finding) || !allFindingsRepeat([finding], [asked]))"
+  },
+  {
+    "id": "fa165c69aee2ea7788cce81ad8a4b15a8f8e10b4ee0e47f93f4e25f689a4fce0",
+    "file": "scripts/nodes/review/review-executor.ts",
+    "operator": "code:condition-true",
+    "source": "    return earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }",
+    "replacement": "    return true ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }"
+  },
+  {
+    "id": "bd6452e42315da4e4b127b9a77931222509f909703ae3b8acaf6682c3c707313",
+    "file": "scripts/nodes/review/review-executor.ts",
+    "operator": "code:drop-call",
+    "source": "    return allFindingsRepeat(review.findings.filter(finding => finding !== AMEND_KEEPS_CHANGES), earlierRoundsFindings(this.parts.reviews, lease)) && !this.followsAnOwnerAmend(lease, lease.pr, review)",
+    "replacement": "    return allFindingsRepeat(review.findings, earlierRoundsFindings(this.parts.reviews, lease)) && !this.followsAnOwnerAmend(lease, lease.pr, review)"
+  },
+  {
+    "id": "b55f874d8e9374bb3b038eff601c860732eeaadf6c8c8e2a4a2122a92b349836",
+    "file": "scripts/nodes/review/review-executor.ts",
+    "operator": "code:>=",
+    "source": "    if (before >= reviews.reviewRounds || (rounds < reviews.reviewRounds && !repeats))",
+    "replacement": "    if (before > reviews.reviewRounds || (rounds < reviews.reviewRounds && !repeats))"
+  },
+  {
+    "id": "5757654140c03b897e1536be99a2ccb1f8d723bc0126a721164a10c47fd44307",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:!==",
+    "source": "    decisionsShardActive: (db, now) => activeDecisionsShard(rulesOf(db), now) !== null,",
+    "replacement": "    decisionsShardActive: (db, now) => activeDecisionsShard(rulesOf(db), now) === null,"
+  },
+  {
+    "id": "72562843911791d909710612f5cb7a0b75e38796d24bd6825ebb4a8ede24c40c",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:??",
+    "source": "  const reviewer: ExecutorParts['reviewer'] = (lease, plan, card, proven) => parts.reviewer(lease, plan, reviews.bodyOfKey(lease, card ?? null), proven, decisionsOnTheCard(reviews, lease.cardId, parts.clock(), lease.pr))",
+    "replacement": "  const reviewer: ExecutorParts['reviewer'] = (lease, plan, card, proven) => parts.reviewer(lease, plan, reviews.bodyOfKey(lease, card && null), proven, decisionsOnTheCard(reviews, lease.cardId, parts.clock(), lease.pr))"
+  },
+  {
+    "id": "a3a32a4ac6f268060c944cf7211dff88277daee64479c4d449337c994b85136a",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.clearLeftovers = parts.clearLeftovers",
+    "replacement": "    ;"
+  },
+  {
+    "id": "b86b12597e8eea714330f37fb98b7dcd59bee317f62becf9f151759b10d6a3d3",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    recordForeignDivergences(this.reviews, this.actor, this.ts(), foreign)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "82f7aeb6fa0c1aa5eb06947b6adb17a6f0606e84cfed76673daca2898069a583",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:condition-false",
+    "source": "    if (this.clearLeftovers !== undefined)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "649643e484291cf80170471f7629e64d17d057e7e60ebb6d6a70b12c6d3b0078",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "      recordLeftovers(this.reviews, this.actor, this.ts(), this.clearLeftovers())",
+    "replacement": "      ;"
+  },
+  {
+    "id": "789906a314dcbff7bee5be546cd7cc8eb989f9790a5396cc31d2753eb76840b0",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-call",
+    "source": "    return this.tasksAt(this.ts()).filter(task => inReviewScope(task, scope))",
+    "replacement": "    return this.tasksAt(this.ts())"
+  },
+  {
+    "id": "34308ebabb982baa26f20940c8cd2d1bf23a2aeebb6fb5f7ec639b937813a8f9",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.executor = executorOf(parts, reviewsOf(parts.db, this.cards))",
+    "replacement": "    ;"
+  },
+  {
+    "id": "3018c6db0befa1990a55b90da9c4f27973ca3f9c6a61ebe3717d9a97e5f00ebf",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "  keep(review.session, { pr, head: target.head })",
+    "replacement": "  ;"
+  }
+]
