@@ -1565,6 +1565,8 @@ describe('board.html', () => {
     const { html } = projectedWithHandoff()
     const storage = new MemoryStorage()
     const board = boardWindow(html, storage)
+    expect(/<title>[^<]*<\/title>/.exec(html)?.[0]).toBe('<title>construct board · </title>')
+    expect(/"titlePrefix":"[^"]*"/.exec(html)?.[0]).toBe('"titlePrefix":"construct board · "')
     board.location.hash = '#show-queue'
     board.scroller.scrollTop = 120
     board.scroller.dispatch('scroll')
