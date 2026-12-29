@@ -4,6 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 const CODEX_COMMAND = 'codex'
+const THREAD_VARIABLE = 'CODEX_THREAD_ID'
 const ARGV_HEAD_NAMING_THE_PROGRAM = 2
 const READ_ONLY_HEADLESS = ['exec', '--json', '-s', 'read-only'] as const
 const TREE_FLAG = '-C'
@@ -231,6 +232,8 @@ export const codexAdapter: ClientAdapter = {
     processNames: [CODEX_COMMAND],
     isolationCommand: () => [CODEX_COMMAND, ...READ_ONLY_HEADLESS, TREE_FLAG],
   },
-  ownSession: () => null,
+  envPrefixes: ['CODEX_'],
+  ownSession: env => env[THREAD_VARIABLE] || null,
+  compactionOverlay: () => ({}),
   roleText: name => ROLE_TEXTS_BY_PATH[name],
 }

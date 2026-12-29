@@ -1,13 +1,13 @@
-import type { ClientAdapter, Effort, Invocation, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
-import { Buffer } from 'node:buffer'
-import { readFileSync } from 'node:fs'
+import type { ClientAdapter, ClientIdentity, Effort, Invocation, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { capabilitySandbox } from '../../../../src/client-record.js'
 import { repositoryRoot } from '../../../core/layout/built-entry.js'
 import { FACTORY_RUNTIME } from '../../../core/layout/factory-paths.js'
+import { cardLineIn, jsonObjectIn } from '../../eddies-config.js'
 import { commandWords } from '../../isolation.js'
+import { promptTokens } from '../../prompt-size.js'
 import { reviewModelOf } from '../../session.js'
 import { roleCommandsOf } from '../role-policy.js'
 import { readingOf } from './session-journal.js'
@@ -27,7 +27,11 @@ const WINDOW_ENV: NodeJS.ProcessEnv = {}
 const CARD_SESSION_TOOLS = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob']
 const TOOLS_OF_WORD: Record<SessionTool, string[]> = { web: ['WebFetch', 'WebSearch'], skills: ['Skill'], agents: ['Agent'] }
 const SLASH_COMMANDS_OFF_FLAG = '--disable-slash-commands'
-export const CLIENT_ENV_PREFIXES = ['CLAUDE_', 'ANTHROPIC_']
+export const claudeIdentity: ClientIdentity = {
+  id: CLAUDE_COMMAND,
+  envPrefixes: ['CLAUDE_', 'ANTHROPIC_'],
+  ownSession: env => env[SESSION_VARIABLE] || null,
+}
 const ROLE_TEXTS: Readonly<Record<RoleTextName, string>> = {
   'probe-skill': '.claude/skills/probe/SKILL.md',
   'brief-agent': '.claude/agents/brief.md',
@@ -66,10 +70,7 @@ function modelFor(role: Role, _effort: Effort | null, wanted: ModelChoice): Mode
   return offers.includes(wanted) ? { model: wanted, effort: null } : { kind: 'refused', reason: `the model ${wanted} is not offered: the offers are ${offers.join(', ')}` }
 }
 
-export const EDDIES_CONFIG_FILE = path.join('.claude', 'eddies.json')
 const SETTINGS_FILE = path.join('.claude', 'settings.json')
-const CARD_LINE = 'cardContextLine'
-const CARD_LINE_BY_SIZE = 'cardContextLineBySize'
 export const COMPACT_WINDOW_VARIABLE = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
 const COMPACT_WINDOW_SETTING = 'autoCompactWindow'
 const COMPACT_WINDOW_MAX = 1_000_000
@@ -86,70 +87,11 @@ export interface ShiftSettingsSource<Settings extends object> {
   settingsFlag: (settings: Settings) => string[]
 }
 
-export interface CardLine {
-  line: number
-  key: string
-}
-
-function positiveNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-}
-
-function jsonObjectIn(file: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
-  }
-  catch {
-    return null
-  }
-}
-
-export function eddiesConfigIn(root: string): Record<string, unknown> | null {
-  return jsonObjectIn(path.join(root, EDDIES_CONFIG_FILE))
-}
-
-function sizedLineOf(config: Record<string, unknown>, size: string | undefined): CardLine | null {
-  const lines = config[CARD_LINE_BY_SIZE]
-  if (size === undefined || lines === null || typeof lines !== 'object' || !Object.hasOwn(lines, size))
-    return null
-  const line = positiveNumber((lines as Record<string, unknown>)[size])
-  return line === null ? null : { line, key: `${CARD_LINE_BY_SIZE}.${size}` }
-}
-
-export function cardLineOfConfig(config: Record<string, unknown>, size: string | undefined): CardLine | null {
-  const sized = sizedLineOf(config, size)
-  if (sized !== null)
-    return sized
-  const line = positiveNumber(config[CARD_LINE])
-  return line === null ? null : { line, key: CARD_LINE }
-}
-
-export const PROMPT_BYTES_PER_TOKEN = 3
-
-export function promptTokens(prompt: string): number {
-  return Math.ceil(Buffer.byteLength(prompt) / PROMPT_BYTES_PER_TOKEN)
-}
-
-export function startContextOver(prompt: string, line: number | null, overhead = 0): number | null {
-  const start = overhead + promptTokens(prompt)
-  return line !== null && start >= line ? start : null
-}
-
 export function startOverheadOf(transcript: string | null): number {
   if (transcript === null)
     return 0
   const first = startContextOf(transcript, '').firstTurn
   return first === null ? 0 : Math.max(0, first - promptTokens(firstPromptOf(transcript)))
-}
-
-export function cardLineIn(root: string, size: string | undefined): CardLine | null {
-  const config = eddiesConfigIn(root)
-  return config === null ? null : cardLineOfConfig(config, size)
-}
-
-export function startOverLineDetail(cardId: number, tokens: number, line: string, size: string | null | undefined): string {
-  return `card #${cardId}: the start prompt measures about ${tokens} tokens before the spawn, at or past the context warn line ${line} of a ${size ?? 'unsized'} card, so the session is not spawned to die at the warn and be leased again; cut the card or raise its size`
 }
 
 function compactWindowOf(value: unknown): number | null {
@@ -166,9 +108,8 @@ function compactWindowAbove(line: number): number {
   return Math.min(COMPACT_WINDOW_MAX, Math.round(line * COMPACT_ABOVE_LINE))
 }
 
-export function compactWindowOverlay(root: string, base: NodeJS.ProcessEnv, size: string | null): NodeJS.ProcessEnv {
-  const config = eddiesConfigIn(root)
-  const cardLine = config === null ? null : cardLineOfConfig(config, size ?? undefined)
+function compactionOverlay(root: string, base: NodeJS.ProcessEnv, size: string | null): NodeJS.ProcessEnv {
+  const cardLine = cardLineIn(root, size ?? undefined)
   const window = compactWindowOf(base[COMPACT_WINDOW_VARIABLE]) ?? declaredCompactWindow(root)
   return cardLine === null || window === null || cardLine.line <= window ? {} : { [COMPACT_WINDOW_VARIABLE]: String(compactWindowAbove(cardLine.line)) }
 }
@@ -250,7 +191,7 @@ export function cardIsolationCommand(client: string): string[] {
 export function claudeAdapterWith<Settings extends object>(source: ShiftSettingsSource<Settings>): ClientAdapter {
   const settings: SessionFlags = spec => settingsOf(source, spec)
   return {
-    id: 'claude',
+    ...claudeIdentity,
     capabilities: {
       identity: 'assigned',
       ladder: true,
@@ -269,7 +210,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
       processNames: CLAUDE_PROCESS_NAMES,
       isolationCommand: () => [CLAUDE_COMMAND, ...HEADLESS_OUTPUT, MCP_OFF_FLAG, SESSION_ID_FLAG],
     },
-    ownSession: env => env[SESSION_VARIABLE] || null,
+    compactionOverlay,
     roleText: name => ROLE_TEXTS[name],
   }
 }

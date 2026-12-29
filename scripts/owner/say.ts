@@ -5,7 +5,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { defaultBusPath } from '../core/layout/bus-path.js'
-import { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
+import { sessionOfAnyClient } from '../ports/client/index.js'
 import { asksForHelp, invokerOf, ownerChannelOfBus, ownerIdentityRefusal, sayToOwnerChannel } from './channel.js'
 
 export { invokerOf } from './channel.js'
@@ -37,4 +37,4 @@ export function runOwnerSay(args: readonly string[], channel: string, now: Date,
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runOwnerSay(process.argv.slice(2), ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, process.env[SESSION_VARIABLE]))
+  process.exitCode = runOwnerSay(process.argv.slice(2), ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, sessionOfAnyClient(process.env)))
