@@ -36,7 +36,8 @@ export interface ClientAdapter extends ClientIdentity {
   invocation: (spec: SessionSpec) => Invocation | Refusal
   window: () => WindowCommand | Refusal
   reading: (place: SessionPlace) => SessionReading
-  readBudget: (place: BudgetPlace) => ReadBudget
+  measure: (place: MeasurePlace) => SessionMeasures
+  transcripts: ClientTranscripts
   models: () => ModelOffer[] | null
   modelFor: (role: Role, effort: Effort | null, wanted: ModelChoice) => ModelPick | Refusal
   processes: ClientProcesses
@@ -98,7 +99,40 @@ export interface SessionPlace {
   exitCode: number | null
 }
 
-export type BudgetPlace = Pick<SessionPlace, 'session' | 'cwd' | 'stdoutPath'>
+export interface TranscriptPlace {
+  session: string
+  cwd: string
+  env: NodeJS.ProcessEnv
+}
+
+export interface AgentStart {
+  type: string | null
+  at: string | null
+}
+
+export interface MeasurePlace extends TranscriptPlace {
+  agents?: ReadonlyMap<string, AgentStart>
+}
+
+export interface Unmeasured {
+  unmeasured: string
+}
+
+export type Measured<T> = T | Unmeasured
+
+export const NO_TRANSCRIPT = 'no-transcript'
+
+export function isUnmeasured(value: unknown): value is Unmeasured {
+  return typeof value === 'object' && value !== null && 'unmeasured' in value
+}
+
+export function measuredOr<T, F>(value: Measured<T>, otherwise: F): T | F {
+  return isUnmeasured(value) ? otherwise : value
+}
+
+export function unmeasuredNote(what: string, value: unknown): string {
+  return isUnmeasured(value) ? `; ${what} is not measured: ${value.unmeasured}` : ''
+}
 
 export interface Usage {
   input: number
@@ -123,9 +157,16 @@ export interface ToolUse {
 
 export type JournalChange = { kind: 'write', content: string, at: number } | { kind: 'edit', oldString: string, newString: string, replaceAll: boolean, at: number }
 
+export interface CommandRun {
+  startedAt: number
+  endedAt: number
+}
+
 export interface SessionJournal {
+  start: number
   end: number
   changes: ReadonlyMap<string, JournalChange[]>
+  commandRuns: readonly CommandRun[]
 }
 
 export interface SessionReading {
@@ -142,13 +183,65 @@ export interface SessionReading {
   lastSteps: string[] | null
   contextTokens: number | null
   clientSession: string | null
+  resultText: string | null
+  reportedUsage: unknown | null
 }
 
-export interface ReadBudget {
-  startContext: number | null
-  readBeforeEdit: number | null
-  model?: string
-  spent?: number
+export interface TokenCounters {
+  input: number
+  cache_write: number
+  cache_read: number
+}
+
+export interface MeasuredSubagent {
+  name: string
+  context: Measured<number>
+  spent: Measured<number>
+  at: string
+}
+
+export const CRAWLER_STATES = { crawling: 'CRAWLING', idle: 'IDLE' } as const
+
+export type CrawlerState = typeof CRAWLER_STATES[keyof typeof CRAWLER_STATES]
+
+export interface WindowCrawler {
+  id: string
+  kind: string
+  description: string | null
+  started_at: string | null
+  state: CrawlerState
+  ctx: Measured<number>
+  spent: Measured<number>
+}
+
+export type UsageLimit = { kind: 'not-reached' } | { kind: 'reached', resetsAt: Measured<string> }
+
+export interface SessionMeasures {
+  startedAt: Measured<string>
+  firstReply: Measured<TokenCounters>
+  lastReply: Measured<TokenCounters>
+  context: Measured<number>
+  contextSource: Measured<string>
+  startContext: Measured<number>
+  readBeforeEdit: Measured<number>
+  model: Measured<string>
+  spend: Measured<number>
+  spendBasis: Measured<string>
+  subagents: Measured<MeasuredSubagent[]>
+  crawlers: Measured<WindowCrawler[]>
+  skills: Measured<string[]>
+  stoppedTasks: Measured<ReadonlySet<string>>
+  lastSteps: Measured<string[]>
+  usageLimit: Measured<UsageLimit>
+  ownerMessages: Measured<number>
+}
+
+export interface ClientTranscripts {
+  exists: (place: TranscriptPlace) => boolean
+  text: (place: TranscriptPlace) => string | null
+  carry: (env: NodeJS.ProcessEnv, session: string, from: string, to: string) => boolean
+  startOverhead: (text: string | null) => Measured<number>
+  journal: (text: string, cwd: string) => Measured<SessionJournal>
 }
 
 export const GAUGE_UNREAD = 'unread'
@@ -176,9 +269,10 @@ export function reportedGauges(reading: { model?: unknown, spent?: unknown }): R
   return { model: reportedModel(reading.model) ?? GAUGE_UNREAD, spent: reportedSpent(reading.spent) ?? GAUGE_UNREAD }
 }
 
-export function readGauges(read: () => Pick<ReadBudget, 'model' | 'spent'>): ReportedGauges {
+export function readGauges(read: () => Pick<SessionMeasures, 'model' | 'spend'>): ReportedGauges {
   try {
-    return reportedGauges(read())
+    const { model, spend } = read()
+    return reportedGauges({ model, spent: spend })
   }
   catch {
     return { ...UNREAD_GAUGES }

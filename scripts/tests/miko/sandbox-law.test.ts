@@ -100,7 +100,7 @@ function exitDepsOf(handoff: string): MikoExitDeps {
     tab: false,
     liveAgents: () => [],
     dirtyTrees: () => [],
-    ownerMessages: () => null,
+    ownerMessages: () => ({ unmeasured: 'no-transcript' }),
   }
 }
 

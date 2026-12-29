@@ -3,7 +3,7 @@ import type { BusCatalog } from '../../ci/card-runs.js'
 import type { MachineGate } from '../../core/quality/machine-sessions.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
-import type { ClientAdapter, RoleStamp, SessionTool } from '../../ports/client/contract.js'
+import type { ClientAdapter, Measured, RoleStamp, SessionTool } from '../../ports/client/contract.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { UnselectedWitness } from '../../ports/witnesses.js'
 import type { WidenedPath, worktreeCoverage } from '../launch/tree-pr-widening.js'
@@ -71,7 +71,7 @@ export interface AnswererTools {
   spent?: (session: string) => number | null
   spendWarn?: () => number | null
   overspent?: (card: CardSession) => boolean
-  startOverhead?: (card: CardSession) => number
+  startOverhead?: (card: CardSession) => Measured<number>
   greenGate?: (card: CardSession, cardId: number) => string | null
   catalog?: () => BusCatalog
   diff?: (card: CardSession) => string | null

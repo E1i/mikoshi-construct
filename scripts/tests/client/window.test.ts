@@ -1,6 +1,6 @@
 import type { Invocation, SessionSpec } from '../../ports/client/contract.js'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -8,13 +8,11 @@ import { afterEach, expect, it } from 'vitest'
 import { capabilitySandbox } from '../../../src/client-record.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { CLIENT_SANDBOX_DIRECTORY, WINDOW_COMMAND_VARIABLE, WINDOW_KEPT_TOOLS, WINDOW_MCP_CONFIG, WINDOW_UNUSED_TOOLS, windowCommand } from '../../ports/client/claude/adapter.js'
-import { findTranscript, measuredSession, measuredSpent, ownerMessagesOf, stoppedTasksOf, transcriptContext, transcriptCounters, transcriptModel } from '../../ports/client/claude/transcript.js'
+import { findTranscript, measuredSession, measuredSpent, ownerMessagesOf, stoppedTasksOf, transcriptContext, transcriptCounters, transcriptFile, transcriptModel } from '../../ports/client/claude/transcript.js'
 import { TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { queueDir } from '../../quality/lock.js'
-import { sessionGauges } from '../../window/eddies-measure.js'
-import { ownerMessagesOf as exitOwnerMessagesOf } from '../../window/exit.js'
+import { gaugesOf } from '../../window/eddies-measure.js'
 import { claudeArgv } from '../../window/loop.js'
-import { stoppedTasksOf as agentsStoppedTasksOf, sessionTranscriptOf } from '../../window/window-agents.js'
 import { claudeClient } from './claude-client.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from './claude-window.js'
 
@@ -133,22 +131,29 @@ it('the sandbox directory of the lock and of the shift settings is one value', (
   expect(path.dirname(TSX_PIPE_DIRECTORY)).toBe(CLIENT_SANDBOX_DIRECTORY)
 })
 
-it('the loop and the exit read the window through the adapter functions themselves', () => {
+it('the loop reads the window command through the adapter function itself', () => {
   expect(claudeCommand).toBe(windowCommand)
-  expect(exitOwnerMessagesOf).toBe(ownerMessagesOf)
-  expect(agentsStoppedTasksOf).toBe(stoppedTasksOf)
 })
 
-it('the adapter finds a transcript under any project, throws without the projects directory, and the window keeps its null', () => {
+it('one lookup finds a transcript by its session id under any project of the client home, the one of the tree asked for first, else the newest', () => {
   const home = scratch()
   const file = transcriptIn(home, SESSION, [])
-  expect(findTranscript(home, SESSION)).toBe(file)
-  expect(findTranscript(home, 'another')).toBeNull()
-  expect(sessionTranscriptOf(home, SESSION)).toBe(file)
-  const empty = scratch()
-  expect(() => findTranscript(empty, SESSION)).toThrow()
-  expect(sessionTranscriptOf(empty, SESSION)).toBeNull()
-  expect(sessionTranscriptOf(home, '../escape')).toBeNull()
+  const place = (session: string, env: NodeJS.ProcessEnv = { HOME: home }) => ({ session, cwd: '/tree', env })
+  expect(findTranscript(place(SESSION))).toBe(file)
+  expect(findTranscript(place(SESSION, { HOME: scratch(), CLAUDE_CONFIG_DIR: path.join(home, '.claude') }))).toBe(file)
+  expect(findTranscript(place('another'))).toBeNull()
+  expect(findTranscript(place('../escape'))).toBeNull()
+  expect(findTranscript(place(SESSION, { HOME: scratch() }))).toBeNull()
+  const newer = path.join(home, '.claude', 'projects', 'b-project', `${SESSION}.jsonl`)
+  mkdirSync(path.dirname(newer))
+  writeFileSync(newer, '')
+  utimesSync(file, new Date(1_000), new Date(1_000))
+  expect(findTranscript(place(SESSION))).toBe(newer)
+  const own = transcriptFile(path.join(home, '.claude'), '/tree', SESSION)!
+  mkdirSync(path.dirname(own))
+  writeFileSync(own, '')
+  utimesSync(own, new Date(500), new Date(500))
+  expect(findTranscript(place(SESSION))).toBe(own)
 })
 
 it('the counters, context and model come from the assistant lines, the last one for the context, and a torn line counts for nothing', () => {
@@ -185,5 +190,5 @@ it('the measured session the adapter reads is what the window gauges report', ()
   const measured = measuredSession(home, file)
   expect(measured.context).toBe(60)
   expect(measured.spent).toBe(measuredSpent(home, file))
-  expect(sessionGauges(home, home, SESSION)).toEqual({ ...measured, model: MODEL })
+  expect(gaugesOf(claudeClient.measure({ session: SESSION, cwd: home, env: { HOME: home } }))).toEqual({ ...measured, model: MODEL })
 })

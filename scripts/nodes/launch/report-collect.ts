@@ -1,10 +1,12 @@
 import type { BusEvent } from '../../ports/bus-shapes.js'
+import type { Measured, UsageLimit } from '../../ports/client/contract.js'
 import type { LaunchBus } from './launch-executor.js'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
+import { isUnmeasured } from '../../ports/client/contract.js'
 
 export const REPORT_MISSING = 'report-missing'
 
@@ -107,35 +109,12 @@ export function missingReportDetail(cardId: number, collection: Exclude<ReportCo
 
 export const USAGE_LIMIT = 'usage-limit'
 
-const USAGE_LIMIT_REACHED = 'usage_limit_reached'
-const CONVERSATION_RECORDS: readonly unknown[] = ['assistant', 'user']
-const MS_PER_SECOND = 1000
 const RESETS_AT = /\bresets at (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/
 
-interface TranscriptRecord {
-  type?: unknown
-  apiError?: unknown
-  quotaLimits?: { resetsAt?: unknown } | null
-}
-
-function recordOf(line: string): TranscriptRecord | null {
-  try {
-    const parsed = JSON.parse(line) as unknown
-    return parsed !== null && typeof parsed === 'object' ? parsed as TranscriptRecord : null
-  }
-  catch {
-    return null
-  }
-}
-
-export function usageLimitResetOf(transcript: string | null): string | null {
-  if (transcript === null)
-    return null
-  const last = transcript.split('\n').map(recordOf).filter(record => record !== null && CONVERSATION_RECORDS.includes(record.type)).at(-1)
-  const resetsAt = last?.quotaLimits?.resetsAt
-  if (last?.apiError !== USAGE_LIMIT_REACHED || typeof resetsAt !== 'number' || !Number.isFinite(resetsAt))
-    return null
-  return new Date(resetsAt * MS_PER_SECOND).toISOString()
+export function usageLimitResetOf(limit: Measured<UsageLimit>): Measured<string | null> {
+  if (isUnmeasured(limit))
+    return limit
+  return limit.kind === 'reached' ? limit.resetsAt : null
 }
 
 export function usageLimitDetail(cardId: number, session: string, reset: string): string {

@@ -11,6 +11,7 @@ import path from 'node:path'
 import { readShiftGate } from '../../../src/manifest.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
+import { measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, withAccountToken } from '../../ports/session.js'
@@ -154,12 +155,13 @@ function startOf(tools: AnswererTools, plan: RoundPlan): FittedStart {
   const promptWith = (diff?: string | null): string => roundPrompt(plan, ciLog, diff)
   if (plan.resumed)
     return { kind: 'fits', prompt: promptWith() }
-  return fittedStart(promptWith, tools.diff?.(card), card.worktree, text => startContextOver(text, tools.contextWarn?.(size) ?? null, tools.startOverhead?.(card) ?? 0))
+  return fittedStart(promptWith, tools.diff?.(card), card.worktree, text => startContextOver(text, tools.contextWarn?.(size) ?? null, measuredOr(tools.startOverhead?.(card) ?? 0, 0)))
 }
 
 function overTheLine(tools: AnswererTools, { request, size, session, resumed, gate }: RoundPlan, tokens: number): Answered {
   const { card, lease } = request
-  return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineQuestion(questionAfter(request, '.start'), startOverLineDetail(lease.cardId, tokens, String(tools.contextWarn?.(size)), size)), gate: gate.prepush }
+  const detail = `${startOverLineDetail(lease.cardId, tokens, String(tools.contextWarn?.(size)), size)}${unmeasuredNote('the start overhead of the session before it', tools.startOverhead?.(card))}`
+  return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineQuestion(questionAfter(request, '.start'), detail), gate: gate.prepush }
 }
 
 class AnswerRound {

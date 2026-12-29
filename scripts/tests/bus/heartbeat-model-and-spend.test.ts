@@ -2,6 +2,7 @@ import type { CardService } from '../../cli/board-page/session-card.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NO_SESSION_VIEW, sessionCard, UNREAD_WORD, unreadGauges } from '../../cli/board-page/session-card.js'
 import { clientHome, measuredSpent } from '../../ports/client/claude/transcript.js'
@@ -41,7 +42,7 @@ function homeHolding(session: string, lines: string[]): { root: string, transcri
 }
 
 function gaugesOf(client: typeof claudeClient | typeof codexAdapter, root: string, session: string): ReturnType<typeof readGauges> {
-  return readGauges(() => client.readBudget({ session, cwd: root, stdoutPath: null }))
+  return readGauges(() => client.measure({ session, cwd: root, env: process.env }))
 }
 
 function serviceOf(gauges: { model: string, spent: number | string }): CardService {

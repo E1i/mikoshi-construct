@@ -1,10 +1,12 @@
+import type { TranscriptPlace } from '../../ports/client/contract.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refusedOwnerQuestionIn } from '../../nodes/answer/answer-prompts.js'
-import { clientLastSteps, hasClientTranscript, transcriptFile } from '../../ports/client/claude/transcript.js'
+import { transcriptFile } from '../../ports/client/claude/transcript.js'
+import { NO_TRANSCRIPT } from '../../ports/client/contract.js'
 import { readResultFields } from '../../ports/result.js'
 import { streamReading } from '../../ports/session.js'
 import { claudeClient } from './claude-client.js'
@@ -45,6 +47,10 @@ function aTranscript(...lines: string[]): void {
   const file = transcriptFile(home, TREE, SESSION)!
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, `${lines.join('\n')}\n`)
+}
+
+function placeOf(session: string): TranscriptPlace {
+  return { session, cwd: TREE, env: process.env }
 }
 
 function transcriptReading(): ReturnType<typeof streamReading> {
@@ -151,21 +157,22 @@ describe('a transcript reading', () => {
     expect(reading.journal).toMatchObject({ end: Date.parse('2026-11-05T00:00:01.000Z') })
     expect(reading.journal === 'unreadable' ? null : [...reading.journal.changes.keys()]).toEqual(['src/a.ts'])
     expect(reading.lastSteps).toEqual(['said something', 'Edit /tree/src/a.ts'])
-    expect(clientLastSteps(process.env, TREE, SESSION)).toEqual(['said something', 'Edit /tree/src/a.ts'])
+    expect(claudeClient.measure(placeOf(SESSION)).lastSteps).toEqual(['said something', 'Edit /tree/src/a.ts'])
   })
 
-  it('the last steps of a session with no transcript read null', () => {
+  it('the last steps of a session with no transcript are named unmeasured', () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', aRoot())
-    expect(clientLastSteps(process.env, TREE, SESSION)).toBeNull()
+    expect(claudeClient.measure(placeOf(SESSION)).lastSteps).toEqual({ unmeasured: NO_TRANSCRIPT })
   })
 
   it('whether a transcript exists is answered without reading it', () => {
     const home = aRoot()
     vi.stubEnv('CLAUDE_CONFIG_DIR', home)
-    expect(hasClientTranscript(process.env, TREE, SESSION)).toBe(false)
+    const { exists } = claudeClient.transcripts
+    expect(exists(placeOf(SESSION))).toBe(false)
     mkdirSync(transcriptFile(home, TREE, SESSION)!, { recursive: true })
-    expect(hasClientTranscript(process.env, TREE, SESSION)).toBe(true)
-    expect(hasClientTranscript(process.env, TREE, 'not/plain')).toBe(false)
+    expect(exists(placeOf(SESSION))).toBe(true)
+    expect(exists(placeOf('not/plain'))).toBe(false)
   })
 
   it('a transcript that does not parse reads an unreadable journal', () => {

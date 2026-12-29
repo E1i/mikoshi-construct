@@ -2,11 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseSessionJournal } from '../../ports/client/claude/session-journal.js'
-import { lastSteps, ownerMessagesOf, reportedContext, startContextOf, transcriptContext, transcriptCounters, transcriptModel } from '../../ports/client/claude/transcript.js'
+import { lastSteps, ownerMessagesOf, startContextOf, transcriptContext, transcriptCounters, transcriptModel } from '../../ports/client/claude/transcript.js'
 
 const FOLDER = path.join(import.meta.dirname, '../../ports/client/claude')
 const LINE_LIMIT = 700
-const PARTS = ['adapter.ts', 'session-journal.ts', 'transcript.ts']
+const PARTS = ['adapter.ts', 'session-journal.ts', 'transcript.ts', 'usage-limit.ts', 'window-presence.ts']
 const TREE = '/tree'
 const START = '2026-12-24T10:00:00.000Z'
 const END = '2026-12-24T10:00:05.000Z'
@@ -35,7 +35,7 @@ describe('the Claude adapter split by duty', () => {
   })
 
   it('the journal of a session is parsed without the adapter', () => {
-    for (const part of ['session-journal.ts', 'transcript.ts'])
+    for (const part of PARTS.filter(each => each !== 'adapter.ts'))
       expect(sourceOf(part), part).not.toContain('/adapter.js')
     const parsed = parseSessionJournal(journal(
       use('w', 'Write', { file_path: '/tree/a.ts', content: 'one' }),
@@ -70,7 +70,6 @@ describe('the Claude adapter split by duty', () => {
     )
     expect(transcriptCounters(text)).toEqual({ start: { input: 1, cache_write: 20, cache_read: 300 }, end: { input: 2, cache_write: 30, cache_read: 400 }, startedAt: START })
     expect(transcriptContext(text)).toBe(432)
-    expect(reportedContext(text)).toBe(432)
     expect(transcriptModel(text)).toBe('claude-opus-5-5')
     expect(ownerMessagesOf(text)).toBe(1)
     expect(startContextOf(text, 'pnpm lint')).toEqual({ firstTurn: 321, atMarker: 432 })

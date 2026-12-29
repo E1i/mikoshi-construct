@@ -11,11 +11,11 @@ import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT } fro
 import { builtEntry } from '../core/layout/built-entry.js'
 import { machineVitalsWriter } from '../core/quality/machine-sessions.js'
 import { ROLE_CONTRACTS } from '../policy/role-contract.js'
-import { reportedGauges } from '../ports/client/contract.js'
+import { measuredOr, reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { projectRoot, sessionGauges } from '../window/eddies-measure.js'
+import { envAt, gaugesOf, projectRoot } from '../window/eddies-measure.js'
 import { crossedVitals, hostDegradedCause, MACHINE_PROBE, VitalsSampler } from './host-vitals.js'
 
 export type { LastHeartbeat } from '../core/card/card-reads.js'
@@ -110,31 +110,21 @@ export type BeatReading = SessionGauges & { start_context?: number | null, read_
 
 export type SessionMeasure = (session: string) => BeatReading
 
-function budgetReading(client: ClientAdapter, root: string, session: string): BeatReading {
-  try {
-    const { startContext, readBeforeEdit, model, spent } = client.readBudget({ session, cwd: root, stdoutPath: null })
-    return { start_context: startContext, read_before_edit: readBeforeEdit, ...(model === undefined ? {} : { model }), ...(spent === undefined ? {} : { spent }) }
-  }
-  catch {
-    return {}
-  }
-}
-
-function beatReading(client: ClientAdapter, home: string, root: string, session: string): BeatReading {
-  const { model: _measuredModel, spent: _measuredSpent, ...gauges } = sessionGauges(home, root, session)
-  return gauges.reason === undefined ? { ...gauges, ...budgetReading(client, root, session) } : gauges
+function beatReading(client: Pick<ClientAdapter, 'measure'>, env: NodeJS.ProcessEnv, root: string, session: string): BeatReading {
+  const measures = client.measure({ session, cwd: root, env })
+  return { ...gaugesOf(measures), start_context: measuredOr(measures.startContext, null), read_before_edit: measuredOr(measures.readBeforeEdit, null) }
 }
 
 function beatPayloadGauges(reading: BeatReading): Omit<BeatReading, 'model' | 'spent'> & ReportedGauges {
   return { ...reading, ...reportedGauges(reading) }
 }
 
-export function measureSession(session: string, env: NodeJS.ProcessEnv): BeatReading {
-  return sessionGauges(os.homedir(), projectRoot(env), session)
+export function measureSession(client: Pick<ClientAdapter, 'measure'>, session: string, env: NodeJS.ProcessEnv): BeatReading {
+  return gaugesOf(client.measure({ session, cwd: projectRoot(env), env }))
 }
 
 export function measureCardSession(client: ClientAdapter, env: NodeJS.ProcessEnv): SessionMeasure {
-  return session => beatReading(client, os.homedir(), projectRoot(env), session)
+  return session => beatReading(client, env, projectRoot(env), session)
 }
 
 export function roleStampEnv(stamp: RoleStamp): Record<string, string> {
@@ -242,7 +232,7 @@ export function runHeartbeatOn(open: OpenSessionBeats, client: ClientAdapter, en
     return 0
   const beats = open(busPath)
   try {
-    recordHeartbeatOn(beats, now().toISOString(), beat, session => beatReading(client, home, root, session))
+    recordHeartbeatOn(beats, now().toISOString(), beat, session => beatReading(client, envAt(home, env), root, session))
   }
   finally {
     beats.close()

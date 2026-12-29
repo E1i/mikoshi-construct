@@ -7,10 +7,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_HEARTBEAT } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
+import { ownerMessagesOf, stoppedTasksOf } from '../../ports/client/claude/transcript.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
-import { doneWaitsForTheOwner, ownerMessagesOf, runMikoExit } from '../../window/exit.js'
+import { doneWaitsForTheOwner, runMikoExit } from '../../window/exit.js'
 import { TAB_MODE } from '../../window/loop.js'
-import { AGENTS_FILE, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn, stoppedTasksOf } from '../../window/window-agents.js'
+import { AGENTS_FILE, liveAgentsOf } from '../../window/window-agents.js'
 import { WINDOW_BEAT_MS, windowOf } from '../../window/window-heartbeat.js'
 import { windowBeat } from '../bus/bound-window.js'
 import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
@@ -75,7 +76,9 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const spoken = `${transcript}\n${user([{ type: 'text', text: 'новая задача' }])}`
     expect(ownerMessagesOf(spoken)).toBe(2)
     expect(exitAtDone({ ownerMessages: () => ownerMessagesOf(spoken) })).toMatchObject({ code: 0, requests: ['/r'] })
-    expect(exitAtDone({ ownerMessages: () => null })).toMatchObject({ code: 0, requests: ['/r'] })
+    const unmeasured = exitAtDone({ ownerMessages: () => ({ unmeasured: 'no-transcript' }) })
+    expect(unmeasured).toMatchObject({ code: 0, requests: ['/r'] })
+    expect(unmeasured.lines.join('\n')).toContain('whether the owner wrote in this session is not measured: no-transcript')
   })
 
   it('a stopped subagent is not live: a TaskStop in the session transcript strikes its start line', () => {
@@ -86,15 +89,14 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const project = path.join(home, '.claude', 'projects', '-repo')
     mkdirSync(project, { recursive: true })
     writeFileSync(path.join(project, `${SESSION}.jsonl`), [user('go'), taskStop('a1'), 'not json'].join('\n'))
-    const transcript = sessionTranscriptOf(home, SESSION)
-    expect(transcript).toBe(path.join(project, `${SESSION}.jsonl`))
+    const stoppedIn = (session: string) => claudeClient.measure({ session, cwd: root, env: { HOME: home } }).stoppedTasks
     expect(stoppedTasksOf(taskStop('a1'))).toEqual(new Set(['a1']))
     expect(liveAgentsOf(root, SESSION)).toEqual(['implementer', 'implementer'])
-    expect(liveAgentsOf(root, SESSION, stoppedTasksIn(transcript))).toEqual(['implementer'])
+    expect(liveAgentsOf(root, SESSION, stoppedIn(SESSION))).toEqual(['implementer'])
     writeFileSync(path.join(project, `${SESSION}.jsonl`), [taskStop('a1'), taskStop('a2')].join('\n'))
-    expect(liveAgentsOf(root, SESSION, stoppedTasksIn(transcript))).toEqual([])
-    expect(stoppedTasksIn(null)).toEqual(new Set())
-    expect(sessionTranscriptOf(home, '../escape')).toBeNull()
+    expect(liveAgentsOf(root, SESSION, stoppedIn(SESSION))).toEqual([])
+    const unmeasured = 'implementer (whether it was stopped is not measured: no-transcript)'
+    expect(liveAgentsOf(root, SESSION, stoppedIn('../escape'))).toEqual([unmeasured, unmeasured])
   })
 
   it('a second window names the first before writing its own beat', () => {

@@ -1,21 +1,11 @@
-import type { Denial, JournalChange, SessionJournal, SessionPlace, SessionReading, ToolUse, Usage } from '../contract.js'
+import type { CommandRun, Denial, JournalChange, SessionJournal, SessionPlace, SessionReading, ToolUse, Usage } from '../contract.js'
 import path from 'node:path'
 import process from 'node:process'
-import { clientTranscript, entriesOf, EXEC_TOOL, lastSteps, reportedContext, textOf, transcriptModel } from './transcript.js'
+import { clientTranscript, entriesOf, EXEC_TOOL, lastSteps, textOf, transcriptContext, transcriptModel } from './transcript.js'
 
 const WRITE_TOOL = 'Write'
 const WRITING_TOOLS: ReadonlySet<string> = new Set(['Edit', 'MultiEdit', WRITE_TOOL, 'NotebookEdit'])
 const JOURNALED_TOOLS: ReadonlySet<string> = new Set([WRITE_TOOL, 'Edit', EXEC_TOOL])
-
-interface CommandRun {
-  startedAt: number
-  endedAt: number
-}
-
-export interface CommandJournal extends SessionJournal {
-  start: number
-  commandRuns: readonly CommandRun[]
-}
 
 interface JournaledUse {
   id: string
@@ -43,7 +33,7 @@ function changeOf(use: JournaledUse, at: number): JournalChange | null {
   return { kind: 'edit', oldString: input.old_string, newString: input.new_string, replaceAll: input.replace_all === true, at }
 }
 
-export function parseSessionJournal(text: string, worktree: string): CommandJournal {
+export function parseSessionJournal(text: string, worktree: string): SessionJournal {
   const uses: JournaledUse[] = []
   const results = new Map<string, JournaledResult>()
   let start = Number.POSITIVE_INFINITY
@@ -91,7 +81,7 @@ export function parseSessionJournal(text: string, worktree: string): CommandJour
   return { start, end, changes, commandRuns }
 }
 
-function journalOf(transcript: string | null, cwd: string): CommandJournal | 'unreadable' {
+function journalOf(transcript: string | null, cwd: string): SessionJournal | 'unreadable' {
   if (transcript === null)
     return 'unreadable'
   try {
@@ -193,7 +183,7 @@ function clientSessionOf(entries: RawEntry[], place: SessionPlace): string | nul
 }
 
 export function readingOf(place: SessionPlace): SessionReading {
-  const transcript = clientTranscript(process.env, place.cwd, place.session)
+  const transcript = clientTranscript({ env: process.env, cwd: place.cwd, session: place.session })
   const source = place.stdoutPath === null ? transcript : textOf(place.stdoutPath)
   const entries = rawEntriesOf(source ?? '')
   const result = resultLineOf(entries)
@@ -208,16 +198,9 @@ export function readingOf(place: SessionPlace): SessionReading {
     toolUses: toolUsesOf(entries),
     journal: journalOf(transcript, place.cwd),
     lastSteps: transcript === null ? null : lastSteps(transcript),
-    contextTokens: transcript === null ? null : reportedContext(transcript),
+    contextTokens: transcript === null ? null : transcriptContext(transcript),
     clientSession: clientSessionOf(entries, place),
+    resultText: stringOrNull(result?.result),
+    reportedUsage: result?.usage ?? null,
   }
-}
-
-export function rawUsageIn(stdoutPath: string): unknown | null {
-  return resultLineOf(rawEntriesOf(textOf(stdoutPath) ?? ''))?.usage ?? null
-}
-
-export function resultTextIn(stdoutPath: string): string | null {
-  const text = resultLineOf(rawEntriesOf(textOf(stdoutPath) ?? ''))?.result
-  return typeof text === 'string' ? text : null
 }

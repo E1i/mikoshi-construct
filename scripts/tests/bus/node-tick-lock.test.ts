@@ -20,6 +20,7 @@ import { launchNodeBuilder } from '../../nodes/launch/launch-root.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { claudeClient } from '../client/claude-client.js'
 import { nodeRepositoryInMemory } from './bus-fake.js'
 import { Clock, sha } from './github-fake.js'
 
@@ -192,7 +193,7 @@ describe('a node beat carries the last pass the node completed', () => {
 
   it('every pass of the launch node runs the overdue stops', async () => {
     const db = openBus(busFile())
-    const { build } = launchNodeBuilder({ busPath: '', session: 'launch', launchDir: '', pause: async () => {}, starter: { start: lockedBus, stop: lockedBus }, isolation: lockedBus })
+    const { build } = launchNodeBuilder({ busPath: '', client: claudeClient, session: 'launch', launchDir: '', pause: async () => {}, starter: { start: lockedBus, stop: lockedBus }, isolation: lockedBus })
     const node = build(db, 'live', nodeRepositoryOf(db))
     const stopOverdue = vi.spyOn(LaunchDuty.prototype, 'stopOverdue').mockReturnValue([])
     const controller = new AbortController()

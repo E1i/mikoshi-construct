@@ -1,4 +1,4 @@
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ClientAdapter, SessionMeasures } from '../ports/client/contract.js'
 import type { MikoExitDeps, ProcessRow } from './exit.js'
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -11,22 +11,23 @@ import { windowPresenceAt, windowPresenceReadAt, windowRolesAt } from '../core/r
 import { statusOfFile } from '../core/session/handoff-status.js'
 import { raisedByTheBus } from '../core/session/roles.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
+import { measuredOr } from '../ports/client/contract.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
-import { appendExitLine, realExitReadings } from './eddies-measure.js'
-import { chainRowsOf, endSession, exitRootOf, loopRequestOf, mtimeOf, ownerMessagesIn, runMikoExit, sessionClaudeOf } from './exit.js'
+import { appendExitLine, realExitReadings, UNKNOWN } from './eddies-measure.js'
+import { chainRowsOf, endSession, exitRootOf, loopRequestOf, mtimeOf, runMikoExit, sessionClaudeOf } from './exit.js'
 import { mikoHandoff, PREFIX } from './loop.js'
 import { realRoleStopObserver } from './role-bus.js'
 import { windowEndObserver } from './role-end.js'
 import { tabWindowOf } from './tab.js'
-import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
+import { dirtyOpenCardTrees, liveAgentsOf } from './window-agents.js'
 import { busActivitySince } from './window-heartbeat.js'
 
 export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoExitDeps {
   const root = exitRootOf(process.env, process.cwd())
   const session = client.ownSession(process.env)
-  const transcript = (): string | null => sessionTranscriptOf(os.homedir(), session ?? undefined)
+  const measures = (): SessionMeasures => client.measure({ session: session ?? '', cwd: root, env: process.env })
   const roles = windowRolesAt(ROLE_BUS)
   const table = (): ProcessRow[] => chainRowsOf(new OsProcessTable())
   return {
@@ -50,9 +51,10 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
     observeStop: realRoleStopObserver(roles, () => new Date(), line => console.error(`${PREFIX}${line}`)),
     endWindow: windowEndObserver({ open: roles, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
-    liveAgents: () => liveAgentsOf(root, session, stoppedTasksIn(transcript())),
+    liveAgents: () => liveAgentsOf(root, session, measures().stoppedTasks),
     dirtyTrees: () => dirtyOpenCardTrees({ open: windowPresenceAt(WINDOW_SESSION_BUS), treeOf: WINDOW_SESSION_BUS.cardTree }, process.env, defaultBusPath()),
-    ownerMessages: () => ownerMessagesIn(transcript()),
+    ownerMessages: () => measures().ownerMessages,
+    spendBasis: () => measuredOr(measures().spendBasis, UNKNOWN),
   }
 }
 

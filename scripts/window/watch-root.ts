@@ -1,4 +1,5 @@
 import type { WindowWatchRepository } from '../core/repositories/window-watch-repository.js'
+import type { SessionMeter } from './eddies-measure.js'
 import type { BoardBeat, BusEvent, CardActivity, StuckPr, Wake, WatchDeps, WatchSignal } from './watch.js'
 import type { SessionOwner } from './window-heartbeat.js'
 import { mkdirSync, realpathSync } from 'node:fs'
@@ -115,7 +116,7 @@ function recordWake(bus: string, actor: string, wake: Wake, ts: string): void {
   readBus(bus, db => WINDOW_SESSION_BUS.appendEvent(db, { ts, type: WINDOW_WOKEN, actor, cardId: wake.card ?? null, pr: null, head: null, dedupeKey: wakeKey(actor, wake, ts), payload: { through: wake.through, lines: wake.lines, quiet: wake.quiet }, legacy: false }))
 }
 
-export function productionDeps(handoff: string, bus: string, client: SessionOwner): WatchDeps {
+export function productionDeps(handoff: string, bus: string, client: SessionOwner & SessionMeter): WatchDeps {
   const woken = path.join(handoff, WOKEN_STALLS)
   const actor = requestActor(WINDOW_SESSION_BUS, client, process.env)
   return {
@@ -143,7 +144,7 @@ export function productionDeps(handoff: string, bus: string, client: SessionOwne
     woken: wake => recordWake(bus, actor, wake, new Date().toISOString()),
     emit: emitLine,
     beforeCommit: async () => {},
-    beat: windowBeat(windowPresenceAt(WINDOW_SESSION_BUS), bus, windowOf(client, process.env), process.env, Date.now),
+    beat: windowBeat(client, windowPresenceAt(WINDOW_SESSION_BUS), bus, windowOf(client, process.env), process.env, Date.now),
   }
 }
 
