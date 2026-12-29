@@ -138,7 +138,7 @@ async function runLimit(argv: readonly string[]): Promise<void> {
 }
 
 interface McpRoot {
-  mcpPortsAt: (checkout: string, busPath: string, client: ReturnType<typeof claudeAdapterWith>) => BusPorts['mcp'] | null
+  mcpPortsAt: (busPath: string, client: ReturnType<typeof claudeAdapterWith>) => BusPorts['mcp']
 }
 
 async function runMcp(argv: readonly string[]): Promise<void> {
@@ -146,11 +146,7 @@ async function runMcp(argv: readonly string[]): Promise<void> {
   if (busPath === null)
     return
   const { mcpPortsAt } = await import(builtEntry(new URL('../supervisor/mcp-root.ts', import.meta.url), import.meta.url).url.href) as McpRoot
-  const mcp = mcpPortsAt(process.cwd(), busPath, claudeAdapterWith({ shiftSettings, settingsFlag }))
-  if (mcp === null) {
-    refused(`Refused: ${process.cwd()} is not a checkout of the factory, and the check and the pull request of a card start from one; run construct-intake ${MCP_SUBCOMMAND} in the root of that checkout. Nothing was served.`)
-    return
-  }
+  const mcp = mcpPortsAt(busPath, claudeAdapterWith({ shiftSettings, settingsFlag }))
   await runMain(createMain(() => BOARD_BUS, { mcp }), { rawArgs: [...argv] })
 }
 

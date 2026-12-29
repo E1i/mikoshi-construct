@@ -14,7 +14,7 @@ import { runMcp } from '../../../src/commands/mcp/index.js'
 import { createUi } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { runCard } from '../../cli/card.js'
-import { CHECK_ENTRY, mcpPortsOf } from '../../cli/mcp-ports.js'
+import { mcpPortsOf } from '../../cli/mcp-ports.js'
 import { cardHoldOn } from '../../core/card/card-hold.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_STARTED, PR_OPENED, WINDOW_REQUEST, writtenBeforeHistoryEnds } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
@@ -79,8 +79,7 @@ function newWorld(): World {
   git(origin, 'init', '-q', '--bare', '-b', 'main')
   git(root, 'clone', '-q', origin, repo)
   git(repo, 'checkout', '-q', '-b', 'main')
-  mkdirSync(path.dirname(path.join(repo, CHECK_ENTRY)), { recursive: true })
-  writeFileSync(path.join(repo, CHECK_ENTRY), 'export {}\n')
+  writeFileSync(path.join(repo, 'package.json'), '{}\n')
   git(repo, 'add', '.')
   git(repo, 'commit', '-q', '-m', 'world')
   git(repo, 'push', '-q', 'origin', 'main')
@@ -131,11 +130,13 @@ function callsOf(world: World): McpCalls {
       readings: (_bus, _absent, read) => read({ currentBodyOf: (id: number) => ({ admissionEventId: 1, text: cardTextOf(id), textSha: textSha(cardTextOf(id)), lane: 'lane-1', state: 'queued' }), lastHeartbeat: () => null } as unknown as Parameters<typeof read>[0]),
     }),
     treeOf,
-    hasCheck: tree => existsSync(path.join(tree, CHECK_ENTRY)),
-    check: (tree) => {
-      world.checkedIn.push(tree)
-      return { ...GREEN, ...world.checkEnds }
-    },
+    hasTree: existsSync,
+    checkOf: tree => ({
+      run: () => {
+        world.checkedIn.push(tree)
+        return { ...GREEN, ...world.checkEnds }
+      },
+    }),
     treePr: (card, tree, say) => runTreePr([String(card), tree], openedOnGitHub(world), say),
     ownerWait: (question, card) => onTheBus(world, db => requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), SESSION, { kind: 'owner.wait', need: 'decision', text: question, ...(card === null ? {} : { card }) })),
   }

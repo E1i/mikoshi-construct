@@ -13,7 +13,7 @@ function orNull<T>(read: () => T): T | null {
   }
 }
 
-function attachedRoot(tree: string): string {
+export function attachedRoot(tree: string): string {
   return path.dirname(gitIn(tree, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim())
 }
 

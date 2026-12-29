@@ -1142,22 +1142,26 @@ each one is a call the factory already has:
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `take_card` | `card` | Cuts the tree and the branch of the card and records its start on the bus. It refuses a card of the shift that nobody holds, because the bus could launch it too. |
+| `take_card` | `card` | Cuts the tree and the branch of the card, installs its packages with pnpm and records its start on the bus. It refuses a card of the shift that nobody holds, because the bus could launch it too. |
 | `card_rules` | `card` | Returns the contract of the card as JSON: what it touches and creates, its risk, its witnesses. |
-| `run_check` | `card` | Runs the pre-push check in the tree of the card; the check records its outcome on the bus. It can take many minutes, and the server answers nothing else until it ends. A check that is cut short says why. |
-| `hand_in_evidence` | `card` | Commits and pushes the tree of the card and opens its pull request. |
+| `run_check` | `card` | Runs the check of the repository in the tree of the card: the harness command recorded for it. It can take many minutes, and the server answers nothing else until it ends. A check that is cut short says why. |
+| `hand_in_evidence` | `card` | Commits and pushes the tree of the card and opens its pull request. Under push policy `none`, the default of `attach`, it leaves the tree as it is and says so. |
 | `ask_question` | `question`, `card` (optional) | Asks the owner a question through the bus, which takes it on its next tick. |
 
 `run_check` and `hand_in_evidence` refuse a card of the shift that nobody holds too, because a session of the
 bus may be at work in its tree. Keep the hold until the evidence is handed in.
 
-**The server serves a checkout of the factory.** The check and the pull request start from the scripts
-of a checkout, not from the installed package, so start it as `construct-intake mcp` in the root of that
-checkout. In any other directory it refuses, exits `1` and serves nothing. The published `construct mcp`
-holds no port to a bus: it refuses, names `construct-intake mcp` and exits `2`.
+**The server works in any repository that `init` or `attach` set up and that has a bus.** Start it as
+`construct-intake mcp` in that repository; everything but the check itself runs from the installed
+package. The check is `harness.command` of `construct.json` in the tree of the card or, where there is
+none, of `.construct/attach.json` in the main checkout. With no recorded command `run_check` refuses and
+names both files; the other tools still work. In a checkout of mikoshi-construct itself the check is the
+pre-push gate, which records its outcome on the bus; a harness command records nothing there.
+
+`construct mcp` holds no port to a bus: it refuses, names `construct-intake mcp` and exits `2`.
 
 In the settings of the MCP client, the command is `construct-intake`, its one argument is `mcp`, and the
-working directory is the checkout.
+working directory is the repository.
 
 The messages are JSON-RPC 2.0, one JSON per line: `initialize`, `notifications/initialized`, `ping`,
 `tools/list` and `tools/call`. The server speaks the protocol versions `2025-11-25` and `2025-06-18`.
@@ -1165,7 +1169,7 @@ Later versions drop `initialize`, so a client that speaks only those cannot use 
 other line goes to stderr. A call the factory refuses comes back as a tool result with `isError`, with
 the reason in its text. The flow: [architecture/mcp.md](https://github.com/E1i/mikoshi-construct/blob/main/architecture/mcp.md).
 
-Exit `0` when the client closes the input; `1` outside a checkout of the factory or with no bus; `2`
+Exit `0` when the client closes the input; `1` with no bus; `2`
 when no port is wired in.
 
 ## construct say

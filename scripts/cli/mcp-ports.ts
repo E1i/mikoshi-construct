@@ -7,7 +7,7 @@ import { parseParkingFile } from '../../src/card/parking.js'
 
 const SHIFT = 'shift'
 
-export const CHECK_ENTRY = 'scripts/ci/prepush-entry.ts'
+export type CheckOfTree = { run: () => ProgramResult } | { missing: string }
 
 export interface McpCalls {
   cardText: (card: number) => string | null
@@ -15,8 +15,8 @@ export interface McpCalls {
   startTask: (branch: string, line: string) => { stdout: readonly string[], stderr: readonly string[], exitCode: number }
   cardContract: (card: number, say: (text: string) => void) => number
   treeOf: (card: number) => string
-  hasCheck: (tree: string) => boolean
-  check: (tree: string) => ProgramResult
+  hasTree: (tree: string) => boolean
+  checkOf: (tree: string) => CheckOfTree
   treePr: (card: number, tree: string, say: (line: string) => void) => number
   ownerWait: (question: string, card: number | null) => number
 }
@@ -56,7 +56,7 @@ export function mcpPortsOf(calls: McpCalls): McpPorts {
   }
   const inItsTree = (card: number, run: (tree: string) => McpAnswer): McpAnswer => forTheGuest(card, () => {
     const tree = calls.treeOf(card)
-    return calls.hasCheck(tree) ? run(tree) : refused(`card #${card} has no tree with ${CHECK_ENTRY} at ${tree}: take the card first; nothing was done`)
+    return calls.hasTree(tree) ? run(tree) : refused(`card #${card} has no tree at ${tree}: take the card first; nothing was done`)
   })
   return {
     takeCard: card => forTheGuest(card, (task) => {
@@ -65,7 +65,10 @@ export function mcpPortsOf(calls: McpCalls): McpPorts {
     }),
     cardRules: card => collected(say => calls.cardContract(card, say)),
     runCheck: card => inItsTree(card, (tree) => {
-      const ended = calls.check(tree)
+      const check = calls.checkOf(tree)
+      if ('missing' in check)
+        return refused(`card #${card} has no check to run: ${check.missing}; nothing was done`)
+      const ended = check.run()
       const why = whyCutShort(ended)
       return { done: why === null, text: [`${ended.output}${ended.errors}`.trimEnd(), why ?? ''].filter(part => part !== '').join('\n') }
     }),

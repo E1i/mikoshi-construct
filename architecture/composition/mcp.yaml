@@ -4,8 +4,10 @@ description: >-
   `runMcp(ui, ports, version, streams)` in `src/commands/mcp/index.ts` serves five tools to one MCP
   client over stdio, and each tool is one call the factory already had. The published CLI holds no port
   to a bus, so with no `ports` it refuses, names `construct-intake mcp` and exits 2. That bin resolves the
-  bus, loads `scripts/supervisor/mcp-root.ts` and refuses in a directory without
-  `scripts/ci/prepush-entry.ts`, because the check and the pull request of a card start from a checkout.
+  bus, refuses with none, and loads `scripts/supervisor/mcp-root.ts`, which works in any repository that
+  `init` or `attach` set up. There the check of a card is the harness command `construct.json` or
+  `.construct/attach.json` records, run in the tree of the card, and it is refused when neither records
+  one; in the factory's own checkout it is the pre-push gate. The pull request starts from the package.
   `replyTo` in `src/commands/mcp/protocol.ts` answers one JSON-RPC line at a time. While it serves, stdout
   carries the protocol only: whatever a port writes there goes to stderr. `mcpPortsOf` in
   `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes, checks and hands in only a card that
@@ -23,7 +25,7 @@ boundaries:
     label: What each call writes
 nodes:
   - id: bin
-    label: construct-intake mcp · the bus and the checkout, or a refusal
+    label: construct-intake mcp · the bus, or a refusal
     path: scripts/cli/intake-root.ts
     boundary: entry
   - id: published
@@ -43,7 +45,7 @@ nodes:
     path: src/commands/mcp/protocol.ts
     boundary: protocol
   - id: root
-    label: mcpPortsAt · the real calls of this checkout
+    label: mcpPortsAt · the real calls in this repository
     path: scripts/supervisor/mcp-root.ts
     boundary: ports
   - id: guest
@@ -59,8 +61,8 @@ nodes:
     path: scripts/cli/card.ts
     boundary: bus
   - id: check
-    label: run_check · prepush in the tree of the card, gate.run
-    path: scripts/ci/prepush.ts
+    label: run_check · the recorded harness command in the tree of the card, or our own prepush with gate.run
+    path: scripts/supervisor/mcp-root.ts
     boundary: bus
   - id: evidence
     label: hand_in_evidence · runTreePr, pr.opened

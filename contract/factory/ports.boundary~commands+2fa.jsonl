@@ -1,2 +1,2 @@
 {"key":"src/commands/attach/index.ts","value":{"constants":["ATTACH_EXIT: Record<AttachResult['status'] | 'required-check-unresolvable', number>"],"functions":{},"reexports":["SETTINGS_FILE"],"types":{}}}
-{"key":"src/commands/attach/record.ts","value":{"constants":[],"functions":{"readAttachRecord":"(root: string): AttachRecord | null"},"reexports":["ATTACH_RECORD_FILE"],"types":{"PushPolicy":"type PushPolicy = 'none' | 'bus'"}}}
+{"key":"src/commands/attach/record.ts","value":{"constants":["NO_HARNESS"],"functions":{"readAttachRecord":"(root: string): AttachRecord | null"},"reexports":["ATTACH_RECORD_FILE"],"types":{"PushPolicy":"type PushPolicy = 'none' | 'bus'"}}}
