@@ -1,9 +1,9 @@
-import type { MutantsLeft, NightMutant, NightOfRun, NightReport, NightUnchecked, SurvivingMutant, SurvivorsOfRun } from '../../ci/mutants/survivors.js'
+import type { MutantsLeft, NightMutant, NightOfRun, NightReport, NightUnchecked, PackOutcomes, SurvivingMutant, SurvivorsLeft, SurvivorsOfRun } from '../../ci/mutants/survivors.js'
 import type { BusEventDraft } from '../../core/ports/bus-contract.js'
 import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import type { MutationRepository, Survivor } from '../../core/repositories/mutation-repository.js'
 import type { CiRead, MergedMutations, PullRequestRuns, PullRequestWorkflow } from '../../ports/ci-reading.js'
-import { MUTATIONS_JOB, NIGHT_ARTIFACT } from '../../ci/mutants/survivors.js'
+import { isRefusedForTheContract, MUTATIONS_JOB, NIGHT_ARTIFACT } from '../../ci/mutants/survivors.js'
 import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events/events.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { GONE_MUTATION, KILLED_MUTATION, mutationIdOf, OPEN_MUTATION, UNCHECKED_MUTATION } from '../../core/quality/mutation-record.js'
@@ -30,6 +30,11 @@ export interface UnreadSource {
   name: string
 }
 
+export interface ToldAlarm {
+  ref?: unknown
+  detail?: unknown
+}
+
 export interface SurvivorAlarms {
   told: () => ReadonlySet<string>
   tell: (source: UnreadSource, why: string) => void
@@ -48,12 +53,19 @@ export interface NightRuns {
   ownerOf: (pr: number) => OwnerOfPull | null
 }
 
+export interface PackVerdictReader {
+  judged: (merged: MergedHead, run: number, outcomes: PackOutcomes | undefined) => void
+  withoutARun: (merged: MergedHead, why: string) => void
+  unread: (merged: MergedHead, why: string) => void
+}
+
 export interface MutationSurvivorsParts {
   on: () => boolean
   merged: () => readonly MergedHead[]
   runOn: (head: string) => MutationsRun
   artifactOf: (run: number, head: string) => SurvivorsOfRun
   nights: NightRuns
+  packs: PackVerdictReader
   mutations: Pick<MutationRepository, 'survived' | 'unchecked' | 'killed' | 'gone' | 'record'>
   together: (work: () => void) => void
   releaseOf: (card: number) => string | null
@@ -103,6 +115,7 @@ export const HEADS_ASKED_IN_A_TURN = 5
 export const NIGHTS_ASKED_IN_A_TURN = 5
 export const NIGHTS_LISTED_EVERY_MS = 10 * 60_000
 export const NIGHT_READ_COMMAND = 'mutations-night-read'
+export const NO_MUTATIONS_JOB = 'no mutations job ran on the head of its pull request'
 export const NAMED_BY_A_NIGHT_FIRST = 'a night judged it before the bus had a record of it'
 
 type JobInRun = MutationsRun | { kind: 'unlisted', ended: boolean }
@@ -162,6 +175,10 @@ function sourceWithNoCard(pr: number): UnreadSource {
 
 export function unreadAlarm({ ref, name }: UnreadSource, why: string, ts: string): BusEventDraft {
   return { ts, type: BOARD_ALARM, actor: MUTATION_SURVIVORS_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${MUTATIONS_UNREAD}:${ref}`, payload: { reason: MUTATIONS_UNREAD, ref, detail: `${name}: ${why}` }, legacy: false }
+}
+
+export function refsToldForGood(alarms: readonly ToldAlarm[]): Set<string> {
+  return new Set(alarms.filter(({ detail }) => !isRefusedForTheContract(String(detail))).map(({ ref }) => String(ref)))
 }
 
 export function nightReadDraft(run: number, head: string, ts: string): BusEventDraft {
@@ -328,13 +345,15 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
     const { pr, head } = merged
     try {
       const run = this.parts.runOn(head)
+      if (run.kind === 'no-job')
+        this.parts.packs.withoutARun(merged, NO_MUTATIONS_JOB)
       if (run.kind !== 'ended')
         return { ...run, pr }
       const artifact = this.parts.artifactOf(run.run, head)
       if (artifact.kind === 'read')
         return { kind: 'recorded', pr, survivors: artifact.survivors.length, unchecked: artifact.unchecked.length, unnamed: artifact.unnamed, ...this.record(merged, run.run, artifact) }
       if (artifact.kind === 'unread')
-        this.parts.alarms.tell(sourceOfHead(merged), artifact.why)
+        this.leaveUnread(merged, artifact.why)
       return { ...artifact, pr }
     }
     catch (error) {
@@ -342,7 +361,18 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
     }
   }
 
-  private record({ pr, card, head }: MergedHead, run: number, { survivors, unchecked }: MutantsLeft): AddedToTheBus {
+  private leaveUnread(merged: MergedHead, why: string): void {
+    this.parts.packs.unread(merged, why)
+    this.parts.alarms.tell(sourceOfHead(merged), why)
+  }
+
+  private record(merged: MergedHead, run: number, artifact: SurvivorsLeft): AddedToTheBus {
+    const counted = this.recordLeft(merged, run, artifact)
+    this.parts.packs.judged(merged, run, artifact.packs)
+    return counted
+  }
+
+  private recordLeft({ pr, card, head }: MergedHead, run: number, { survivors, unchecked }: MutantsLeft): AddedToTheBus {
     const { mutations, together, releaseOf, modules, clock } = this.parts
     const counted: AddedToTheBus = { added: 0, uncheckedAdded: 0 }
     if (survivors.length + unchecked.length === 0)

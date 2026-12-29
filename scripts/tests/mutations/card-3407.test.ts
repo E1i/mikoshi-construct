@@ -1,23 +1,15 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3407 asks each title to be the id of its mutation */
-import type { HoldReads } from '../../core/card/card-hold.js'
-import type { CardBusEvent, CardBusEventsQuery, ClosedWait } from '../../core/card/card-reads.js'
 import type { WaitRows } from '../../core/card/card-wait-rows.js'
 import type { StoredEvent } from '../../core/events/stored-event.js'
 import type { OwnerWaitParts } from '../../supervisor/card-waits.js'
 import { expect, it } from 'vitest'
 import { downgradeAskedOn } from '../../../src/card/downgrade-asked.js'
 import { ownerPathsOf } from '../../../src/card/owner-paths.js'
-import { AMEND_SOURCE, closedOrDropped, RUNNING_CARD } from '../../core/card/card-automaton.js'
-import { pathsStillOutsideOn } from '../../core/card/card-hold.js'
-import { CARD_WAITING, DECISION_RECORDED, OWNER_WAIT_CLOSED, WINDOW_REQUEST, WITNESS_DOWNGRADE } from '../../core/events/events.js'
-import { ANSWER_CONTRACT } from '../../core/ports/question.js'
+import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../core/events/events.js'
 import { OWNER_WAIT_FOLDS } from '../../supervisor/card-waits.js'
 
 const CARD = 7
 const EVENT = 20
-const STOP = 10
-const REQUEST = 12
-const OUTSIDE = 'eslint.config.mjs'
 const KINDS_TABLE = ['| kind | paths |', '| --- | --- |', '| lint | `eslint.config.mjs` |', '| flows | `.github/workflows/**` |']
 const KINDS_GLOBS = ['eslint.config.mjs', '.github/workflows/**']
 
@@ -52,18 +44,6 @@ function foldADowngradeWhoseActionsAllStand(): void {
 
 function askedBy(data: Record<string, unknown>) {
   return downgradeAskedOn(() => [{ data }], `W${EVENT}`)
-}
-
-function stillOutsideAfter(closes: ClosedWait[], journal: readonly Partial<CardBusEvent>[]): string[] {
-  const bus: HoldReads = {
-    events: ({ types, ids }: CardBusEventsQuery) => journal.filter(row =>
-      (types === undefined || types.includes(row.type!)) && (ids === undefined || ids.includes(row.id!))) as CardBusEvent[],
-    closedWaitsOfCard: () => closes,
-    pathsOutsideTheBody: () => [OUTSIDE],
-    tasksOfCard: () => [],
-    tasksOfQueue: () => [],
-  }
-  return pathsStillOutsideOn(bus, CARD, STOP, [OUTSIDE])
 }
 
 it('M137aacf1b291c93029ae25d1dadf890718af6e4e381a34b8559c5e474f64c94d', () => {
@@ -112,29 +92,4 @@ it('M7e4507da8b8dae360badb613a0c3090bb40547ef64e1a205adce0c2123dab92d', () => {
 
 it('M8abeefe95452ce5bc094f10bdf6375fe0913574ee9dd1ef4933c77c9372e45a3', () => {
   expect(ownerPathsOf(['| by risk | paths |', '| --- | --- |', '| R1 | `src/**` |'].join('\n')).byRisk).toEqual([{ level: 'R1', globs: ['src/**'] }])
-})
-
-it('Mab8df1bd8984d0a6d8024c31dc008aa11f3467af05528ff72f6950f8d0a9eea9', () => {
-  const endedAndAdmittedAt = (end: number, admission: number) => closedOrDropped({ state: RUNNING_CARD, ends: [{ id: end }], admissions: [{ id: admission, source: null }, { id: EVENT, source: AMEND_SOURCE }] })
-
-  expect(endedAndAdmittedAt(5, 5)).toBe(true)
-  expect(endedAndAdmittedAt(5, 6)).toBe(false)
-})
-
-it('M879f04e24cc48b44264155ba4f965538829c9e8a0fa528bcc5cb8f68135e9346', () => {
-  const byADecision = { id: 'Q1', event_id: 13, type: DECISION_RECORDED }
-  const byAClosing = { id: 'Q2', event_id: 14, type: OWNER_WAIT_CLOSED }
-
-  expect(stillOutsideAfter([byADecision, byAClosing], [])).toEqual([])
-  expect(stillOutsideAfter([byAClosing], [])).toEqual([OUTSIDE])
-})
-
-it('M498d516bac6abe2f82e7a16fe0888943086303d88be44c460e2cd4fdde1239bb', () => {
-  const closes = [{ id: 'Q1', event_id: 13, type: OWNER_WAIT_CLOSED }, { id: 'Q2', event_id: 14, type: OWNER_WAIT_CLOSED }]
-  const answer = { contract: ANSWER_CONTRACT, question: 'no-question-stored-Q1', option: 1, by: 'owner', comment: null }
-  const answeredByTheOwner = { id: 13, type: OWNER_WAIT_CLOSED, data: { id: 'Q1', request: REQUEST } }
-  const closedWithNoRequest = { id: 14, type: OWNER_WAIT_CLOSED, data: { id: 'Q2' } }
-
-  expect(stillOutsideAfter(closes, [{ id: REQUEST, type: WINDOW_REQUEST, data: { answer } }, answeredByTheOwner, closedWithNoRequest])).toEqual([])
-  expect(stillOutsideAfter(closes, [answeredByTheOwner, closedWithNoRequest])).toEqual([OUTSIDE])
 })

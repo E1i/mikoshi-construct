@@ -101,6 +101,7 @@ class ListingBench {
   lists = 0
   nowMs = 0
   readonly watch = new MutationSurvivorsWatch({
+    packs: { judged: () => {}, withoutARun: () => {}, unread: () => {} },
     on: () => true,
     merged: () => [],
     runOn: () => ({ kind: 'no-job' }),

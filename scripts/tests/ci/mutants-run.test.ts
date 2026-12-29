@@ -104,7 +104,7 @@ function inMemory(judge: Judge, opening: MutantReply = SURVIVED): { start: () =>
             log.push(`open ${tests.join(' ')}`)
             return opening
           }
-          if (order.order === 'close')
+          if (order.order !== 'mutant')
             return SURVIVED
           log.push(order.code)
           return judge(order, tests)

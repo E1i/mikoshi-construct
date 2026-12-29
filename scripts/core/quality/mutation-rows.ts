@@ -17,6 +17,7 @@ export interface MutationRows {
   uncheckedRecords: () => MutationRecord[]
   closedCounts: () => ClosedCount[]
   lastRun: (id: string) => number | null
+  stateSince: (id: string) => number | null
 }
 
 type MutationRow = Omit<MutationRecord, 'contract' | 'card'> & { card_id: number }
@@ -26,6 +27,7 @@ type ClosedState = typeof KILLED_MUTATION | typeof GONE_MUTATION
 interface Standing {
   state: MutationState
   run: number | null
+  event_id: number
 }
 
 const RUN_BEFORE_EVERY_OTHER = 0
@@ -33,7 +35,7 @@ const RECORD_COLUMNS = 'file, line, operator, source, replacement, card_id, pr, 
 const RECORD_BY_ID = `SELECT ${RECORD_COLUMNS} FROM mutation_records WHERE id = ?`
 const RECORDS_IN_STATE = `SELECT ${RECORD_COLUMNS} FROM mutation_records WHERE state = ? ORDER BY file, line, id`
 const CLOSED_COUNTS = 'SELECT module, file, COUNT(*) AS closed FROM mutation_records WHERE state IN (?, ?) GROUP BY module, file ORDER BY file, module'
-const STANDING = 'SELECT state, run FROM mutation_records WHERE id = ?'
+const STANDING = 'SELECT state, run, event_id FROM mutation_records WHERE id = ?'
 const RECORDED = `INSERT INTO mutation_records (id, ${RECORD_COLUMNS}, event_id, run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 const SEEN_AGAIN = 'UPDATE mutation_records SET line = ?, card_id = ?, pr = ?, release = ?, module = ?, state = ?, reason = ?, event_id = ?, run = ? WHERE id = ?'
 const SEEN_THE_SAME = 'UPDATE mutation_records SET reason = ?, run = ? WHERE id = ?'
@@ -55,6 +57,7 @@ export function mutationRowsOf(db: DatabaseSync): MutationRows {
     uncheckedRecords: () => inState(UNCHECKED_MUTATION),
     closedCounts: () => (db.prepare(CLOSED_COUNTS).all(KILLED_MUTATION, GONE_MUTATION) as unknown as ClosedCount[]).map(count => ({ ...count })),
     lastRun: id => standingOf(db, id)?.run ?? null,
+    stateSince: id => standingOf(db, id)?.event_id ?? null,
   }
 }
 

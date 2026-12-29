@@ -3,7 +3,7 @@ import type { MergeBusReads } from '../core/repositories/merge-repository.js'
 import type { CardsSelected } from '../core/repositories/queue-repository.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'
-import type { ModuleRegistry, OwnerOfPull } from '../nodes/merge/mutation-survivors.js'
+import type { ModuleRegistry, OwnerOfPull, PackVerdictReader } from '../nodes/merge/mutation-survivors.js'
 import type { GitHub } from '../ports/github.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -32,7 +32,7 @@ import { intakeRepositoryOf } from '../intake/intake-repository.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
-import { finishedNights, MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, NIGHT_READ_COMMAND, nightReadDraft, unreadAlarm } from '../nodes/merge/mutation-survivors.js'
+import { finishedNights, MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, NIGHT_READ_COMMAND, nightReadDraft, refsToldForGood, unreadAlarm } from '../nodes/merge/mutation-survivors.js'
 import { RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { launchDirOf } from '../ports/tree-publish.js'
@@ -87,10 +87,11 @@ export function ownerOfPull(db: Parameters<typeof ofPr>[0], pr: number): OwnerOf
   return ownerInRowsOf(db, pr) ?? fromArchivedCardRows(db, archive => ownerInRowsOf(archive, pr), null)
 }
 
-export function mutationSurvivorsWatch(root: string): Required<MergeRun>['survivors'] {
+export function mutationSurvivorsWatch(root: string, packVerdictsOf: (db: Parameters<typeof events>[0]) => PackVerdictReader): Required<MergeRun>['survivors'] {
   const ci = new GhCiRuns()
   const clock = (): Date => new Date()
   return db => new MutationSurvivorsWatch({
+    packs: packVerdictsOf(db),
     on: () => mutationsAreOnAt(root),
     merged: () => pullRequests(db).flatMap(({ pr, card_id: card, head, state }) => state === 'merged' && card !== null && head !== null ? [{ pr, card, head }] : []),
     runOn: head => mutationsRunOn(ci, head),
@@ -100,7 +101,7 @@ export function mutationSurvivorsWatch(root: string): Required<MergeRun>['surviv
     releaseOf: card => releases.ofCard(db, card),
     modules: () => modulesAt(root),
     alarms: {
-      told: () => new Set(BUS_CONTRACT.slicesOf(db).where({ actor: MUTATION_SURVIVORS_ACTOR }).slice(BOARD_ALARM, ['reason', 'ref']).filter(({ fields }) => fields.reason === MUTATIONS_UNREAD).map(({ fields }) => String(fields.ref))),
+      told: () => refsToldForGood(BUS_CONTRACT.slicesOf(db).where({ actor: MUTATION_SURVIVORS_ACTOR }).slice(BOARD_ALARM, ['reason', 'ref', 'detail']).filter(({ fields }) => fields.reason === MUTATIONS_UNREAD).map(({ fields }) => fields)),
       tell: (source, why) => void appendEvent(db, unreadAlarm(source, why, clock().toISOString()) as Parameters<typeof appendEvent>[1]),
     },
     nights: {

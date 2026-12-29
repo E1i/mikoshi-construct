@@ -89,7 +89,6 @@ export class LaunchDuty {
   candidates(): QueuedLaunch[] {
     if (!this.executes())
       return launchTasks(this.launches, this.now)
-    this.withFiller('settle', filler => filler.settle())
     if (this.host.held() !== null)
       return []
     const ts = this.ts()

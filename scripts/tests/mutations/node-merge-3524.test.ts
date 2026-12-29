@@ -88,6 +88,7 @@ beforeAll(() => {
 
 function readNight(found: Partial<NightReport>): SurvivorsOutcome[] {
   return new MutationSurvivorsWatch({
+    packs: { judged: () => {}, withoutARun: () => {}, unread: () => {} },
     on: () => true,
     merged: () => [],
     runOn: () => ({ kind: 'no-job' }),
@@ -134,6 +135,7 @@ it('Mf37859a326911c5b3b9025383bd5bc48a183bca756454ed0cb6b86d4c0ca62f7', () => {
 
 it('Mf96a540a72afec0950d2abfa71ac29424fcfc337b3ed3a39f80a706176c794c5', () => {
   expect(readNight({ survivors: [A_OF_AN_UNKNOWN_PR] })).toEqual([{ ...NIGHT_READ, unowned: [UNKNOWN_PR] }])
+  expect(readNight({ unchecked: [{ ...A_OF_AN_UNKNOWN_PR, reason: 'no test loads its file', nights: 1 }] })).toEqual([{ ...NIGHT_READ, unowned: [UNKNOWN_PR] }])
 })
 
 it('M3fd4130443960e61ac2a06ba98ca39ed121497925261c790f473b787ce6d321c', () => {

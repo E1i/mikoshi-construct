@@ -1,22 +1,17 @@
 import type { MutationRecord } from '../../core/quality/mutation-record.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { MutationRepository } from '../../core/repositories/mutation-repository.js'
-import type { Pack, PackedMutation } from './filler-card.js'
-import { MUTATION_JUDGED_EVENT } from '../../../src/commands/mutate/journal.js'
+import type { EarlierTest, Pack, PackedMutation } from './filler-card.js'
 import { cardHoldOn } from '../../core/card/card-hold.js'
-import { COMMAND_EXECUTED, GHOST_LINE } from '../../core/events/events.js'
 import { mutationIdOf, OPEN_MUTATION } from '../../core/quality/mutation-record.js'
 import { withinTouches } from '../../policy/touch-scope.js'
 import { cardLives, cardSet, NO_LONGER_CANDIDATES, runs } from './card-lives.js'
-import { FILLER_ACTOR, fillerCardText, isMergedPack, isOpenPack, MUTATION_TITLE, packedMutationOf, packsIn } from './filler-card.js'
+import { FILLER_ACTOR, fillerCardText, isOpenPack, mergedAmong, MUTATION_TITLE, packedMutationOf, packsIn } from './filler-card.js'
 import { heldSessionStop, OPEN_LAUNCHES, OPEN_PR_CARDS } from './launch-holds.js'
 
 export const PACK_SIZE = 15
-export const PACK_SETTLED_COMMAND = 'filler-pack-settled'
 export const FILLER_FAILED = 'filler_failed'
 export const MODULES_FIRST = ['node-merge', 'node-witness', 'node-review', 'rules', 'quality'] as const
-const NAMED_RED = 'named-red'
-const MERGED_PULL = 'merged'
 
 export type FilesOfModules = Readonly<Record<string, readonly string[]>>
 
@@ -28,15 +23,15 @@ export interface MainOfTheRepository {
 
 export interface FillerParts {
   launches: LaunchRepository
-  mutations: Pick<MutationRepository, 'gone' | 'killed' | 'lastRun' | 'openRecords' | 'record'>
+  mutations: Pick<MutationRepository, 'gone' | 'lastRun' | 'openRecords' | 'record' | 'stateSince'>
   archivedPacks: () => readonly Pack[]
+  isJudged: (card: number) => boolean
   main: MainOfTheRepository
   admit: (textOf: (card: number) => string, after: number | null) => number
   clock: () => Date
 }
 
 export interface SlotFiller {
-  settle: () => number
   fill: () => number | null
 }
 
@@ -92,48 +87,56 @@ export class MutationFiller implements SlotFiller {
 
   constructor(private readonly parts: FillerParts) {}
 
-  settle(): number {
-    this.forgetTheFolded()
-    const { launches, mutations } = this.parts
-    const pack = packsIn(launches).at(-1)
-    if (pack === undefined || this.isSettled(pack) || !isMergedPack(launches, pack.card))
-      return 0
-    const head = launches.pullRequests().filter(pull => pull.card_id === pack.card && pull.state === MERGED_PULL).at(-1)?.head ?? null
-    if (head === null)
-      return 0
-    const red = this.judgedRed(pack.card)
-    const ts = this.parts.clock().toISOString()
-    const killed = launches.inTransaction(() => {
-      const closed = pack.mutations.filter(id => red.has(id) && mutations.record(id)?.state === OPEN_MUTATION && mutations.killed(ts, FILLER_ACTOR, head, id, mutations.lastRun(id) ?? undefined))
-      launches.append({ ts, type: COMMAND_EXECUTED, actor: FILLER_ACTOR, cardId: pack.card, pr: null, head, dedupeKey: this.settledKey(pack), payload: { command: PACK_SETTLED_COMMAND, ok: true }, legacy: false })
-      return closed
-    })
-    killed.forEach(id => this.closedBeforeTheFold.set(id, mutations.lastRun(id)))
-    return killed.length
-  }
-
   fill(): number | null {
+    this.forgetTheFolded()
     const { launches, main, admit } = this.parts
     const packs = packsIn(launches)
     const last = packs.at(-1)
-    if (last !== undefined && (isOpenPack(launches, last.card) || (isMergedPack(launches, last.card) && !this.isSettled(last))))
+    if (last !== undefined && isOpenPack(launches, last.card))
+      return null
+    const lastMerged = mergedAmong(launches, packs).at(-1)
+    if (lastMerged !== undefined && !this.parts.isJudged(lastMerged.card))
       return null
     const open = this.openMutations()
     if (open.length === 0)
       return null
+    const everyPack = [...this.parts.archivedPacks(), ...packs].sort((a, b) => a.event - b.event)
+    const merged = mergedAmong(launches, everyPack)
     const head = main.head()
+    const heldSince = new Map(merged.flatMap(({ event, mutations }) => mutations.map(id => [id, event] as const)))
+    const waiting = open.filter(({ id, record }) => !this.isHeld(id, heldSince) || this.leftItsFile(id, record, head))
     const files = main.modules(head)
     const touched = touchesOfLiveCards(launches)
-    const free = tailsOf(open, files).filter(({ module, mutations }) => ![...files[module ?? ''] ?? [], ...mutations.map(({ record }) => record.file)].some(file => withinTouches(file, touched)))
-    if (free.length === 0)
-      return null
-    const packedIn = new Map([...this.parts.archivedPacks(), ...packs].sort((a, b) => a.event - b.event).flatMap(({ event, mutations }) => mutations.map(id => [id, event] as const)))
+    const free = tailsOf(waiting, files).filter(({ module, mutations }) => ![...files[module ?? ''] ?? [], ...mutations.map(({ record }) => record.file)].some(file => withinTouches(file, touched)))
+    const packedIn = new Map(everyPack.flatMap(({ event, mutations }) => mutations.map(id => [id, event] as const)))
     for (const { module, mutations } of free) {
       const pack = this.packOf(mutations.sort((a, b) => (packedIn.get(a.id) ?? 0) - (packedIn.get(b.id) ?? 0)), head)
       if (pack.length > 0)
-        return admit(card => fillerCardText(card, module, pack), last?.card ?? null)
+        return admit(card => fillerCardText(card, module, pack, this.earlierTests(pack, merged, head)), last?.card ?? null)
     }
     return null
+  }
+
+  private isHeld(id: string, heldSince: ReadonlyMap<string, number>): boolean {
+    return (heldSince.get(id) ?? 0) > (this.parts.mutations.stateSince(id) ?? 0)
+  }
+
+  private leftItsFile(id: string, record: MutationRecord, head: string): boolean {
+    return this.packedAt(id, record, head) === null
+  }
+
+  private packedAt(id: string, record: MutationRecord, head: string): PackedMutation | null {
+    const text = this.parts.main.textAt(head, record.file)
+    return text === null ? null : packedMutationOf(id, record, text)
+  }
+
+  private earlierTests(pack: readonly PackedMutation[], merged: readonly Pack[], head: string): EarlierTest[] {
+    const packed = new Set(pack.map(({ id }) => id))
+    return merged.flatMap(({ mutations, testFile }) => {
+      const again = mutations.filter(id => packed.has(id))
+      const text = again.length === 0 ? null : this.parts.main.textAt(head, testFile)
+      return text === null ? [] : again.filter(id => text.includes(`${MUTATION_TITLE}${id}`)).map(id => ({ id, testFile }))
+    })
   }
 
   private packOf(mutations: readonly OpenMutation[], head: string): PackedMutation[] {
@@ -141,8 +144,7 @@ export class MutationFiller implements SlotFiller {
     for (const { id, record } of mutations) {
       if (pack.length === PACK_SIZE)
         break
-      const text = this.parts.main.textAt(head, record.file)
-      const packed = text === null ? null : packedMutationOf(id, record, text)
+      const packed = this.packedAt(id, record, head)
       if (packed === null)
         this.close(id, head)
       else
@@ -169,19 +171,5 @@ export class MutationFiller implements SlotFiller {
     return mutations.openRecords()
       .map(record => ({ id: mutationIdOf(record), record }))
       .filter(({ id }) => !this.closedBeforeTheFold.has(id) || this.closedBeforeTheFold.get(id) !== mutations.lastRun(id))
-  }
-
-  private judgedRed(card: number): Set<string> {
-    return new Set(this.parts.launches.events({ types: [GHOST_LINE], card })
-      .filter(({ data }) => data?.event === MUTATION_JUDGED_EVENT && data.outcome === NAMED_RED)
-      .map(({ data }) => String(data?.id).slice(MUTATION_TITLE.length)))
-  }
-
-  private settledKey(pack: Pack): string {
-    return `${COMMAND_EXECUTED}:${PACK_SETTLED_COMMAND}:${pack.card}`
-  }
-
-  private isSettled(pack: Pack): boolean {
-    return this.parts.launches.events({ types: [COMMAND_EXECUTED], card: pack.card, keys: [this.settledKey(pack)] }).length > 0
   }
 }
