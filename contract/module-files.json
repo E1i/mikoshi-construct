@@ -1559,6 +1559,8 @@
     "scripts/tests/morse/fixtures/world.sh",
     "scripts/tests/morse/journal.test.ts",
     "scripts/tests/morse/rules.test.ts",
+    "scripts/tests/mutations/board-3558.json",
+    "scripts/tests/mutations/board-3558.test.ts",
     "scripts/tests/mutations/card-3407.test.ts",
     "scripts/tests/mutations/card-3408.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",
