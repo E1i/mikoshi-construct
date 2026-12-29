@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 
 export interface CommandResult {
   exitCode: number
@@ -20,7 +21,16 @@ export interface Evidence {
   preparation?: string
 }
 
+export interface RunCost {
+  status: string
+  line?: string
+  file?: string
+  verdicts?: Record<string, unknown>
+  notCounted?: string[]
+}
+
 export interface DaemonResult {
+  cost?: RunCost
   status: string
   run: string
   line?: string
@@ -49,8 +59,18 @@ export function commandOf(prompt: string): string {
   return command
 }
 
+const FAKE_BIN = 'fake-bin'
+
+export function fakeConstruct(root: string, body: string): void {
+  mkdirSync(path.join(root, FAKE_BIN), { recursive: true })
+  writeFileSync(path.join(root, FAKE_BIN, 'construct'), `#!/usr/bin/env node\n${body}`, { mode: 0o755 })
+}
+
 export function run(root: string, command: string): CommandResult {
-  const result = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8' })
+  if (!existsSync(path.join(root, FAKE_BIN, 'construct')))
+    fakeConstruct(root, 'process.exit(1)\n')
+  const PATH = [path.join(root, FAKE_BIN), process.env.PATH].join(path.delimiter)
+  const result = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', env: { ...process.env, PATH } })
   return { exitCode: result.status ?? 1, stdout: result.stdout, stderr: result.stderr }
 }
 

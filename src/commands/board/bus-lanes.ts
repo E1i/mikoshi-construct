@@ -2,7 +2,7 @@ import type { BoardBus, BoardEvents, BusCard, BusCardEvent, BusFacts, BusService
 import type { Goal } from './goal.js'
 import type { BusDb } from './index.js'
 import type { CardStage } from './live-view.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, LANE_ASSIGNED, LANE_HELD, PROCESS_HEARTBEAT, SLICE_PARENTS_BACKFILLED, TERMINAL_LANES } from '../../../scripts/core/events/events.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_START_HELD, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, LANE_ASSIGNED, LANE_HELD, PROCESS_HEARTBEAT, SLICE_PARENTS_BACKFILLED, TERMINAL_LANES } from '../../../scripts/core/events/events.js'
 import { SLOT_WAIT } from '../../ui/limit-lore.js'
 import { payloadOf, text } from './bus-panel.js'
 import { isUnsettled } from './live-view.js'
@@ -149,8 +149,19 @@ export function latestCardEvents(bus: BoardBus, db: BusDb, perCard: number): Map
   return events
 }
 
+function notStarted(cards: readonly BusCard[]): Set<number> {
+  return new Set(cards.filter(card => card.stage === 'planned' || card.stage === 'queue').map(card => card.id))
+}
+
+export function startHoldFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<BusFacts, 'startHolds'> {
+  const planned = notStarted(cards)
+  const latest = new Map(events.of(CARD_START_HELD).filter(row => row.legacy === 0).map(row => [row.card_id, text(payloadOf(row.payload).reason)] as const))
+  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])
+  return startHolds.length === 0 ? {} : { startHolds }
+}
+
 function laneHeads(events: BoardEvents, cards: readonly BusCard[]): LaneHead[] {
-  const planned = new Set(cards.filter(card => card.stage === 'planned' || card.stage === 'queue').map(card => card.id))
+  const planned = notStarted(cards)
   const latest = new Map<string, LaneHead | null>()
   for (const row of events.of(LANE_HELD).filter(each => each.legacy === 0)) {
     const payload = payloadOf(row.payload)

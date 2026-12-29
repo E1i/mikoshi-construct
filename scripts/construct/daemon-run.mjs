@@ -13,6 +13,11 @@ const EVIDENCE_FILE = 'evidence.json'
 const PREPARED_FILE = 'prepared.json'
 const CONSOLE_FILE = 'console.json'
 const NETWORK_FILE = 'network.json'
+const COST_FILE = 'cost.json'
+const COST_COMMAND = ['construct', 'cost', '--json'].join(' ')
+const OUTPUT_LIMIT = 256 * 1024 * 1024
+const NOT_COUNTED = ['objects', 'report']
+const SUM_PRECISION = 1e6
 const LAB_OUTPUT = /^lab-.+\.json$/
 const SCREENSHOT = /\.png$/
 const SAFE_ID = /^[\w.-]+$/
@@ -37,6 +42,8 @@ const USAGE = [
   '  unobserved <adapter> <run> <object> --line <text> [--agent <id>] [--lab <path>]  write evidence.json as unobserved, remove the lab copy',
   '  verdict and unobserved also take --profile <path>, a kept profile to remove, and --fresh, which writes preparation: fresh into evidence.json',
   '  verdict marks the profile this run kept as ready for --from, and unobserved removes it when no verdict did',
+  '  report <run>                                   ask construct for the cost, write the rows of the run to its cost.json; prints the seconds, tokens and dollars of each verdict',
+  '    a sum with an unknown part is null: uncounted names the objects with a step that ran and was not read, unpriced the models with no price; notCounted names the steps left out',
   '  exit: 0 done, 1 the adapter or a step refused, 2 a usage error',
 ].join('\n')
 
@@ -47,7 +54,7 @@ function quoted(argument) {
 }
 
 function shell(command, root, args = []) {
-  const result = spawnSync([command, ...args.map(quoted)].join(' '), { cwd: root, shell: true, encoding: 'utf8' })
+  const result = spawnSync([command, ...args.map(quoted)].join(' '), { cwd: root, shell: true, encoding: 'utf8', maxBuffer: OUTPUT_LIMIT })
   return { exitCode: result.status, signal: result.signal, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
 }
 
@@ -301,6 +308,66 @@ export function judgeObject(argument, run, object, agent, closing = {}) {
   return evidence
 }
 
+function readCostRows(root, run) {
+  const result = shell(COST_COMMAND, root)
+  if (result.exitCode !== 0)
+    throw new Refused(`${COST_COMMAND} ${ended(result)}: ${firstLine(result.stderr, result.stdout)}`)
+  let report
+  try {
+    report = JSON.parse(result.stdout)
+  }
+  catch {
+    throw new Refused(`${COST_COMMAND} printed no JSON: ${firstLine(result.stdout)}`)
+  }
+  const rows = (Array.isArray(report?.daemon) ? report.daemon : []).filter(({ run: rowRun }) => rowRun === run)
+  if (rows.length === 0)
+    throw new Refused(`${COST_COMMAND} names no object of the run ${run}, status ${report?.status}`)
+  if (!rows.every(row => Array.isArray(row.steps)))
+    throw new Refused(`${COST_COMMAND} gives no steps: construct ${report.version} is older than this script`)
+  return rows
+}
+
+function sumOfKnown(values) {
+  if (values.includes(null))
+    return null
+  return Math.round(values.reduce((sum, value) => sum + value, 0) * SUM_PRECISION) / SUM_PRECISION
+}
+
+function missesStep({ agent, verdict, steps }) {
+  const has = name => steps.some(({ step }) => step === name)
+  const observed = agent == null || (has('observe') && (has('verdict') || has('unobserved')))
+  const triaged = verdict !== 'triage' || has('triage')
+  return !(has('prepare') && observed && triaged)
+}
+
+function costOfRows(rows) {
+  const steps = rows.flatMap(row => row.steps)
+  const uncounted = rows.filter(missesStep).map(row => row.object)
+  const sum = key => uncounted.length > 0 ? null : sumOfKnown(steps.map(step => step[key]))
+  return {
+    objects: rows.length,
+    seconds: sum('seconds'),
+    tokens: sum('tokens'),
+    dollars: sum('dollars'),
+    unpriced: [...new Set(steps.flatMap(step => step.unpriced))],
+    uncounted,
+  }
+}
+
+export function reportCost(run, root = process.cwd()) {
+  if (!RUN_ID.test(run))
+    throw new UsageError(`${run} is not a run id`)
+  const directory = path.join(root, DAEMON_HOME, run)
+  if (!existsSync(directory))
+    throw new Refused(`the run ${run} has no directory in ${DAEMON_HOME}`)
+  const objects = readCostRows(root, run)
+  const names = [...new Set(objects.map(row => row.verdict))]
+  const verdicts = Object.fromEntries(names.map(verdict => [verdict, costOfRows(objects.filter(row => row.verdict === verdict))]))
+  const file = path.join(directory, COST_FILE)
+  writeFileSync(file, `${JSON.stringify({ run, verdicts, notCounted: NOT_COUNTED, objects }, null, 2)}\n`)
+  return { status: 'read', run, file: relative(root, file), verdicts, notCounted: NOT_COUNTED }
+}
+
 function optionValue(rest, flag) {
   const index = rest.indexOf(flag)
   if (index === -1)
@@ -361,6 +428,11 @@ export function runCommand(argv) {
     if (positionals.length !== 3 || line === undefined)
       throw new UsageError('unobserved takes an adapter, a run, an object and --line')
     return recordUnobserved(positionals[0], positionals[1], positionals[2], line, agent ?? null, closing)
+  }
+  if (command === 'report') {
+    if (rest.length !== 1)
+      throw new UsageError('report takes a run')
+    return reportCost(rest[0])
   }
   throw new UsageError(command === undefined ? 'no command' : `unknown command: ${command}`)
 }

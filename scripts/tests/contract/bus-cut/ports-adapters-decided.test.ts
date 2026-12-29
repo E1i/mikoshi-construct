@@ -25,7 +25,7 @@ const DECLARED_IN_BUS = [
 
 const DECLARED_IN_QUALITY = ['scripts/ports/witnesses.ts']
 
-const DECLARED_IN_PROJECT = ['scripts/ports/serve-record.ts', 'scripts/ports/shift-settings.ts', 'scripts/ports/prepare-tree.ts']
+const DECLARED_IN_PROJECT = ['scripts/ports/serve-record.ts', 'scripts/ports/session-hosts.ts', 'scripts/ports/shift-settings.ts', 'scripts/ports/prepare-tree.ts']
 
 const DECLARED_IN_SESSION = ['scripts/ports/result.ts']
 

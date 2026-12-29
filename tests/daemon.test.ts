@@ -12,7 +12,7 @@ import { askDetach } from '../src/commands/detach/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { UNREAD_BUS } from './cost-roots.js'
-import { commandOf, CORE, evidenceDirectoryOf, REPO_ROOT, run, runWorkflow } from './daemon-workflow.js'
+import { commandOf, CORE, evidenceDirectoryOf, fakeConstruct, REPO_ROOT, run, runWorkflow } from './daemon-workflow.js'
 import { useIsolatedHome } from './isolated-home.js'
 
 const TWINS = ['scripts/construct/daemon-run.mjs', 'scripts/construct/daemon.workflow']
@@ -150,18 +150,20 @@ describe('daemon.workflow and daemon-run.mjs', () => {
 
   it('each role runs on the model the adapter names, then on the one the args name, else on that of the session', async () => {
     const observed = `daemon:${RUN}:alpha`
+    const [prepare, verdict, unobserved] = ['prepare', 'verdict', 'unobserved'].map(step => `${step}:${RUN}:alpha`) as [string, string, string]
+    const report = `report:${RUN}`
     const root = repository(['alpha'])
 
-    expect((await runDaemon(root, 1)).modelOf).toEqual({ 'objects': SESSION_MODEL, 'prepare:alpha': SESSION_MODEL, [observed]: SESSION_MODEL, 'verdict:alpha': SESSION_MODEL })
+    expect((await runDaemon(root, 1)).modelOf).toEqual({ objects: SESSION_MODEL, [prepare]: SESSION_MODEL, [observed]: SESSION_MODEL, [verdict]: SESSION_MODEL, [report]: SESSION_MODEL })
 
     const args = { command: 'args-command', object: 'args-object' }
-    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ 'objects': 'args-command', 'prepare:alpha': 'args-command', [observed]: 'args-object', 'verdict:alpha': 'args-command' })
+    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ objects: 'args-command', [prepare]: 'args-command', [observed]: 'args-object', [verdict]: 'args-command', [report]: 'args-command' })
 
     nameModels(root, { command: 'adapter-command' })
-    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ 'objects': 'args-command', 'prepare:alpha': 'adapter-command', [observed]: 'args-object', 'verdict:alpha': 'adapter-command' })
+    expect((await runDaemon(root, 1, undefined, 'observed', args)).modelOf).toEqual({ objects: 'args-command', [prepare]: 'adapter-command', [observed]: 'args-object', [verdict]: 'adapter-command', [report]: 'adapter-command' })
 
     nameModels(root, { command: 'adapter-command', object: 'adapter-object' })
-    expect((await runDaemon(root, 1, undefined, null)).modelOf).toEqual({ 'objects': SESSION_MODEL, 'prepare:alpha': 'adapter-command', [observed]: 'adapter-object', 'unobserved:alpha': 'adapter-command' })
+    expect((await runDaemon(root, 1, undefined, null)).modelOf).toEqual({ objects: SESSION_MODEL, [prepare]: 'adapter-command', [observed]: 'adapter-object', [unobserved]: 'adapter-command', [report]: 'adapter-command' })
   })
 
   it('objects prints the models of an adapter that has them and no key for one that has none', () => {
@@ -342,7 +344,7 @@ describe('an object the success command leaves to a person', () => {
     expect(result.unobserved).toEqual(['two', 'four'])
     expect(result.triage).toEqual([{ object: 'seen', line: 'the badge is grey, decide whether grey counts' }])
     const triaged = calls.filter(call => call.label.startsWith('triage:'))
-    expect(triaged.map(call => call.label)).toEqual(['triage:seen'])
+    expect(triaged.map(call => call.label)).toEqual([`triage:${RUN}:seen`])
     expect(triaged[0]?.prompt).toContain(`Read the evidence directory .construct/daemon/${RUN}/seen/`)
     expect(triaged[0]?.prompt).toContain('Change nothing')
   })
@@ -350,7 +352,7 @@ describe('an object the success command leaves to a person', () => {
   it('the triage agent runs on the model of its role and one that returns nothing leaves the verdict to triage', async () => {
     const root = repository(['seen'])
     successExits(root, { seen: 3 })
-    const triageModel = ({ calls }: Pass): string | undefined => calls.find(call => call.label === 'triage:seen')?.model
+    const triageModel = ({ calls }: Pass): string | undefined => calls.find(call => call.label === `triage:${RUN}:seen`)?.model
 
     expect(triageModel(await pass(root, {}))).toBeUndefined()
     expect(triageModel(await pass(root, { models: { triage: 'args-triage' } }))).toBe('args-triage')
@@ -477,7 +479,7 @@ describe('a preparation kept for a later pass', () => {
     let profile = ''
     async function agent(prompt: string, options: AgentOptions = {}): Promise<unknown> {
       const ran = run(root, commandOf(prompt))
-      if (options.label !== 'prepare:alpha')
+      if (options.label !== `prepare:${RUN}:alpha`)
         return ran
       profile = (JSON.parse(ran.stdout) as { profile: string }).profile
       expect(existsSync(profile)).toBe(true)
@@ -669,6 +671,21 @@ describe('detach and .construct/daemon', () => {
     expect(exists(dir, `.construct/daemon/${RUN}/alpha/evidence.json`)).toBe(true)
   })
 
+  it('removes a run directory with its cost.json and keeps one whose cost.json is tracked', async () => {
+    const dir = await attached()
+    const trackedRun = '20261028T101010125Z-7'
+    writeEvidence(dir)
+    write(dir, `.construct/daemon/${RUN}/cost.json`, '{}\n')
+    write(dir, `.construct/daemon/${trackedRun}/cost.json`, '{}\n')
+    git(dir, 'add', '-f', `.construct/daemon/${trackedRun}/cost.json`)
+    git(dir, 'commit', '-qm', 'track cost')
+
+    await askDetach(ui, { dir, yes: true })
+
+    expect(exists(dir, `.construct/daemon/${RUN}`)).toBe(false)
+    expect(exists(dir, `.construct/daemon/${trackedRun}/cost.json`)).toBe(true)
+  })
+
   it('keeps a run directory with a subdirectory inside an object directory', async () => {
     const dir = await attached()
     writeEvidence(dir)
@@ -788,10 +805,10 @@ describe('the daemon objects in the cost report', () => {
     const objects = readDaemonObjects(root, projects)
 
     expect(objects).toEqual([
-      { run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: 115 },
-      { run: RUN, object: 'broken', verdict: 'unobserved', agent: null, tokens: null },
+      { run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: 115, steps: [{ step: 'observe', seconds: 0, tokens: 115, models: [{ model: 'unnamed', input: 100, cacheWrite: 5, cacheRead: 1000, output: 10, dollars: null }], dollars: null, unpriced: ['unnamed'] }] },
+      { run: RUN, object: 'broken', verdict: 'unobserved', agent: null, tokens: null, steps: [] },
     ])
-    const json = costJson({ status: 'empty', runtime: 'claude-code', version: '0', turns: { status: 'not recorded' }, daemon: objects }, false)
+    const json = costJson({ status: 'empty', runtime: 'claude-code', version: '0', turns: { status: 'not recorded' }, eddies: { status: 'not recorded' }, daemon: objects }, false)
     expect(json.daemon).toEqual(objects)
   })
 
@@ -829,7 +846,189 @@ describe('the daemon objects in the cost report', () => {
 
     const report = costReport(root, { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
 
-    expect(report.daemon).toEqual([{ run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: null }])
+    expect(report.daemon).toEqual([{ run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: null, steps: [] }])
+  })
+})
+
+describe('the time, tokens and dollars of a daemon run', () => {
+  type Tokens = [input: number, cacheWrite: number, cacheRead: number, output: number]
+  interface Answer { id?: string, requestId?: string, at: string, model: string, usage: Tokens }
+
+  const OTHER_RUN = '20261028T111111123Z-4343'
+  const LABEL = `daemon:${RUN}:alpha`
+
+  function answerLine({ id, requestId, at, model, usage: [input, cacheWrite, cacheRead, output] }: Answer): string {
+    const usage = { input_tokens: input, cache_creation_input_tokens: cacheWrite, cache_read_input_tokens: cacheRead, output_tokens: output }
+    return JSON.stringify({ requestId, timestamp: `2026-10-28T10:00:${at}Z`, message: { id, role: 'assistant', model, usage } })
+  }
+
+  function stepsOfAlpha(agents: Record<string, Answer[]>): ReturnType<typeof readDaemonObjects>[number]['steps'] {
+    const root = scratch('construct-daemon-cost-')
+    const projects = scratch('construct-daemon-projects-')
+    const runDirectory = path.join(projects, projectKey(root), 'session-1', 'subagents', 'workflows', 'wf-1')
+    write(root, `.construct/daemon/${RUN}/alpha/evidence.json`, JSON.stringify({ object: 'alpha', verdict: 'triage', agent: LABEL }))
+    Object.entries(agents).forEach(([label, answers], index) => {
+      write(runDirectory, `agent-a${index}.meta.json`, JSON.stringify({ description: label }))
+      write(runDirectory, `agent-a${index}.jsonl`, answers.map(answerLine).join('\n'))
+    })
+    return readDaemonObjects(root, projects).flatMap(row => row.steps)
+  }
+
+  it('the cost of an object names the seconds, tokens per model and dollars of each step', () => {
+    const model = 'claude-opus-5'
+    const answer: Answer = { id: 'm1', at: '00', model, usage: [1000, 400, 2000, 100] }
+
+    const steps = stepsOfAlpha({
+      [`prepare:${RUN}:alpha`]: [answer],
+      [LABEL]: [answer, { ...answer, at: '30' }],
+      [`verdict:${RUN}:alpha`]: [answer],
+      [`triage:${RUN}:alpha`]: [{ ...answer, model: `${model}-20261028` }],
+      [`verdict:${OTHER_RUN}:alpha`]: [answer],
+    })
+
+    expect(steps.map(({ step, seconds, tokens, unpriced }) => ({ step, seconds, tokens, unpriced }))).toEqual([
+      { step: 'prepare', seconds: 0, tokens: 1500, unpriced: [] },
+      { step: 'observe', seconds: 30, tokens: 1500, unpriced: [] },
+      { step: 'verdict', seconds: 0, tokens: 1500, unpriced: [] },
+      { step: 'triage', seconds: 0, tokens: 1500, unpriced: [] },
+    ])
+    expect(steps[0]?.models).toEqual([{ model, input: 1000, cacheWrite: 400, cacheRead: 2000, output: 100, dollars: steps[0]?.dollars }])
+    for (const { dollars } of steps)
+      expect(dollars).toBeCloseTo((1000 + 500 + 200 + 500) * 5 / 1e6, 10)
+  })
+
+  it('a cache read costs the ratio of its model and a long prompt its own price, answer by answer', () => {
+    const dollarsFor = (model: string, ...usages: Tokens[]): number | null | undefined => stepsOfAlpha({ [LABEL]: usages.map((usage, index) => ({ id: `m${index}`, at: '00', model, usage })) })[0]?.dollars
+
+    expect(dollarsFor('claude-opus-5-6', [0, 0, 1e6, 0])).toBeCloseTo(0.2, 10)
+    expect(dollarsFor('claude-fable-5-2', [0, 0, 1e6, 0])).toBeCloseTo(0.2, 10)
+    expect(dollarsFor('claude-haiku-4-5-20251001', [0, 0, 1e6, 0])).toBeCloseTo(0.1, 10)
+    expect(dollarsFor('claude-haiku-5-5', [60_000, 0, 40_000, 0], [60_000, 0, 40_000, 0])).toBeCloseTo(2 * 64_000 * 0.1 / 1e6, 10)
+    expect(dollarsFor('claude-haiku-5-5', [60_000, 0, 40_001, 0])).toBeCloseTo((60_000 + 4000.1) * 0.5 / 1e6, 10)
+  })
+
+  it('a model without a price gives no dollars and is named', () => {
+    const steps = stepsOfAlpha({ [LABEL]: [{ id: 'm1', at: '00', model: 'model-of-nobody', usage: [10, 0, 0, 1] }] })
+
+    expect(steps).toEqual([{ step: 'observe', seconds: 0, tokens: 11, models: [{ model: 'model-of-nobody', input: 10, cacheWrite: 0, cacheRead: 0, output: 1, dollars: null }], dollars: null, unpriced: ['model-of-nobody'] }])
+  })
+
+  it('an answer is counted once by its message id, by its request id without one, and names no model when it has no tokens', () => {
+    const answer: Answer = { at: '00', model: 'model-of-nobody', usage: [10, 0, 0, 1] }
+
+    const [observed] = stepsOfAlpha({ [LABEL]: [
+      { ...answer, id: 'm1', requestId: 'r1' },
+      { ...answer, id: 'm1', requestId: 'r2' },
+      { ...answer, id: 'm2', requestId: 'r1' },
+      { ...answer, requestId: 'r3' },
+      { ...answer, requestId: 'r3' },
+      { ...answer, id: 'm4', model: 'no-tokens', usage: [0, 0, 0, 0] },
+    ] })
+
+    expect(observed).toMatchObject({ tokens: 33, unpriced: ['model-of-nobody'] })
+  })
+
+  function stepCost(dollars: number | null, unpriced: string[] = [], step = 'prepare'): Record<string, unknown> {
+    return { step, seconds: 2, tokens: 10, models: [], dollars, unpriced }
+  }
+
+  function costRow(object: string, verdict: string, steps: unknown[], runId = RUN): Record<string, unknown> {
+    return { run: runId, object, verdict, agent: null, tokens: null, steps }
+  }
+
+  function constructPrints(root: string, report: unknown): void {
+    fakeConstruct(root, `if (process.argv.slice(2).join(' ') !== 'cost --json') process.exit(9)\nconsole.log(${JSON.stringify(JSON.stringify(report))})\n`)
+  }
+
+  it('the workflow ends with the cost report and stays done when the cost cannot be read', async () => {
+    const root = repository(['alpha'])
+    constructPrints(root, { status: 'ok', version: '9', daemon: [costRow('alpha', 'holds', [stepCost(0.1), stepCost(0.2)])] })
+
+    const { result, calls } = await pass(root, {})
+
+    expect(calls.at(-1)?.label).toBe(`report:${RUN}`)
+    expect(result).toMatchObject({ status: 'done', cost: { status: 'read', file: `.construct/daemon/${RUN}/cost.json`, verdicts: { holds: { objects: 1, seconds: 4, tokens: 20, dollars: 0.3 } } } })
+    expect(result.cost?.notCounted).toContain('objects')
+
+    fakeConstruct(root, 'console.error(\'the records are locked\')\nprocess.exit(1)\n')
+    const unread = (await pass(root, {})).result
+
+    expect(unread).toMatchObject({ status: 'done', cost: { status: 'unread', line: 'the cost was not read: construct cost --json exited 1: the records are locked' } })
+    expect(unread.objects).toEqual(result.objects)
+  })
+
+  it('the workflow stays done when the report agent returns nothing or throws', async () => {
+    const root = repository([])
+    async function costWhen(report: () => null): Promise<unknown> {
+      const { status, cost } = await runWorkflow({ adapter: ADAPTER, run: RUN }, async (prompt, options = {}) => options.label === 'objects' ? run(root, commandOf(prompt)) : report())
+      return { status, line: cost?.line }
+    }
+
+    expect(await costWhen(() => null)).toEqual({ status: 'done', line: 'the cost was not read: report did not report' })
+    expect(await costWhen(() => {
+      throw new Error('no budget')
+    })).toEqual({ status: 'done', line: 'the cost was not read: no budget' })
+  })
+
+  it('report keeps the rows of its run and gives null for a sum with an unknown part', () => {
+    const root = repository([])
+    const rows = [costRow('alpha', 'holds', [stepCost(0.5)]), costRow('beta', 'false', [stepCost(0.5), stepCost(null, ['model-of-nobody'])]), costRow('gamma', 'unobserved', [])]
+    constructPrints(root, { status: 'ok', version: '9', daemon: [...rows, costRow('alpha', 'holds', [stepCost(7)], OTHER_RUN)] })
+    mkdirSync(path.join(root, '.construct/daemon', RUN), { recursive: true })
+
+    const { verdicts } = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs report ${RUN}`).stdout) as { verdicts: unknown }
+
+    expect(verdicts).toEqual({
+      holds: { objects: 1, seconds: 2, tokens: 10, dollars: 0.5, unpriced: [], uncounted: [] },
+      false: { objects: 1, seconds: 4, tokens: 20, dollars: null, unpriced: ['model-of-nobody'], uncounted: [] },
+      unobserved: { objects: 1, seconds: null, tokens: null, dollars: null, unpriced: [], uncounted: ['gamma'] },
+    })
+    expect(JSON.parse(readFileSync(path.join(root, '.construct/daemon', RUN, 'cost.json'), 'utf8'))).toEqual({ run: RUN, verdicts, notCounted: ['objects', 'report'], objects: rows })
+  })
+
+  it('report gives null and names the object when a step that ran was not read', () => {
+    const root = repository([])
+    const agent = 'daemon:agent'
+    const row = (object: string, verdict: string, steps: string[]): Record<string, unknown> => ({ ...costRow(object, verdict, steps.map(step => stepCost(0.01, [], step))), agent })
+    constructPrints(root, { status: 'ok', version: '9', daemon: [
+      row('whole', 'holds', ['prepare', 'observe', 'verdict']),
+      row('no-observe', 'false', ['prepare', 'verdict']),
+      row('no-prepare', 'false', ['observe', 'verdict']),
+      row('no-end', 'false', ['prepare', 'observe']),
+      row('closed', 'unobserved', ['prepare', 'observe', 'unobserved']),
+      row('no-triage', 'triage', ['prepare', 'observe', 'verdict']),
+    ] })
+    mkdirSync(path.join(root, '.construct/daemon', RUN), { recursive: true })
+
+    const { verdicts } = JSON.parse(run(root, `node scripts/construct/daemon-run.mjs report ${RUN}`).stdout) as { verdicts: unknown }
+
+    const counted = { objects: 1, seconds: 6, tokens: 30, dollars: 0.03, unpriced: [], uncounted: [] }
+    const unknown = { seconds: null, tokens: null, dollars: null, unpriced: [] }
+    expect(verdicts).toEqual({
+      holds: counted,
+      false: { objects: 3, ...unknown, uncounted: ['no-observe', 'no-prepare', 'no-end'] },
+      unobserved: counted,
+      triage: { objects: 1, ...unknown, uncounted: ['no-triage'] },
+    })
+  })
+
+  it('report refuses a cost it cannot use and says why', () => {
+    const root = repository([])
+    const report = (runId = RUN): ReturnType<typeof run> => run(root, `node scripts/construct/daemon-run.mjs report ${runId}`)
+
+    expect(report('../elsewhere').exitCode).toBe(2)
+    expect(report()).toMatchObject({ exitCode: 1, stderr: `the run ${RUN} has no directory in .construct/daemon\n` })
+    mkdirSync(path.join(root, '.construct/daemon', RUN), { recursive: true })
+    constructPrints(root, { status: 'unsupported', version: '9' })
+    expect(report().stderr).toBe(`construct cost --json names no object of the run ${RUN}, status unsupported\n`)
+    constructPrints(root, { status: 'ok', version: '0.1', daemon: [{ run: RUN, object: 'alpha', verdict: 'holds' }] })
+    expect(report().stderr).toContain('construct 0.1 is older than this script')
+    fakeConstruct(root, 'console.log(\'not json\')\n')
+    expect(report().stderr).toBe('construct cost --json printed no JSON: not json\n')
+    const missing = spawnSync(process.execPath, ['scripts/construct/daemon-run.mjs', 'report', RUN], { cwd: root, encoding: 'utf8', env: { PATH: '' } })
+    expect(missing.status).toBe(1)
+    expect(missing.stderr).toMatch(/^construct cost --json exited 127: .*construct: /)
+    expect(existsSync(path.join(root, '.construct/daemon', RUN, 'cost.json'))).toBe(false)
   })
 })
 

@@ -19,6 +19,7 @@
 {"key":"card.pulse","value":{"complete":true,"keys":["pgid","session","since"]}}
 {"key":"card.released","value":{"complete":true,"keys":["reason","request","takeover"]}}
 {"key":"card.session.ended","value":{"complete":true,"keys":["detail","pgid","published","session","stopped"]}}
+{"key":"card.start.held","value":{"complete":true,"keys":["hold","reason"]}}
 {"key":"card.started","value":{"complete":true,"keys":["admission","adopts","base","branch","card","contour","entry","forecast","instruction_sha","instruction_unread","isolation","isolationGaps","lease_gen","path","pgid","pid","prompt_path","prompt_sha","prompt_unstored","risk","role","role_version","session","shift","started","step","tree_origin","who","worktree"]}}
 {"key":"card.stopped","value":{"complete":true,"keys":["blocker","code","detail","dropped","paths","questions","reason","stop_reason","touches","widen","window"]}}
 {"key":"card.takeover","value":{"complete":true,"keys":["ground","reason","request"]}}

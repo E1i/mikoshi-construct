@@ -1,0 +1,8 @@
+{
+  "event": "card.start.held",
+  "constant": "CARD_START_HELD",
+  "payload": [
+    "hold",
+    "reason"
+  ]
+}

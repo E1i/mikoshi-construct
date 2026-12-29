@@ -1,6 +1,7 @@
 import type { BusEventRow } from '../../core/ports/bus-contract.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { CardLife } from './card-lives.js'
+import type { CardStartHold } from './card-start-holds.js'
 import type { LaunchHost } from './host-gate.js'
 import type { QueuedLaunch } from './launch-executor.js'
 import type { CardHolder, LaunchCatch, MachineReader, QueuedView, StartableHold, TreeReader } from './launch-holds.js'
@@ -12,10 +13,11 @@ import { cardHoldOn } from '../../core/card/card-hold.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, COMMAND_EXECUTED } from '../../core/events/events.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { cardLives, cardSet, droppedCards, fallCounts, FALLS_BEFORE_CUT, MERGED_CARDS, NO_LONGER_CANDIDATES, reviewDue, settledCards, withAssignedLanes } from './card-lives.js'
+import { recordStartHolds } from './card-start-holds.js'
 import { waitOnNeverMergingDependencies } from './dependency-alarms.js'
 import { holderOf } from './holders.js'
 import { repositoryLanes, startOrder } from './lane-assign.js'
-import { cardsBeatingLive, heldOutside, holdOf, holdReason, holdsOf, laneHeadHolds, laneHold, machineHere, machineHoldOf, OPEN_LAUNCHES, OPEN_PR_CARDS, openPrNumbers, queuedView, recordLaneHolds, standingTrees, START_PICK, stoppedOutsideTouches } from './launch-holds.js'
+import { cardsBeatingLive, dependencyHold, heldOutside, holdOf, holdReason, holdsOf, laneHeadHolds, laneHold, machineHere, machineHoldOf, noted, OPEN_LAUNCHES, OPEN_PR_CARDS, openPrNumbers, queuedView, recordLaneHolds, standingTrees, START_PICK, stoppedOutsideTouches } from './launch-holds.js'
 import { overlapHold } from './overlap.js'
 import { releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
@@ -89,20 +91,45 @@ export function plannedStalls(launches: LaunchRepository, nowMs: number, treeLiv
   return [...startableStalls(launches, nowMs, treeLive, shared, lanes, machine), ...heldSessions(launches, nowMs, machine)]
 }
 
-function logSkips(launches: LaunchRepository, onSkip: LaunchCatch['skipped'], verdict: OverlapVerdict<CardHolder>, lives: ReadonlyMap<number, CardLife>, launching: ReadonlySet<number>, stalls: readonly StartableCard[], heldThisTick: ReadonlyMap<number, StartableHold>): void {
+const FELL_TWICE_HOLD: StartableHold = { kind: 'fell-twice' }
+const HELD_BEFORE_ANY_OVERLAP: ReadonlySet<StartableHold['kind']> = new Set(['window', 'unclear', 'depends', 'dropped-depends'])
+
+interface TickHolds {
+  verdict: OverlapVerdict<CardHolder>
+  lives: ReadonlyMap<number, CardLife>
+  heldThisTick: ReadonlyMap<number, StartableHold>
+}
+
+function holdThisTick(launches: LaunchRepository, card: Pick<StartableCard, 'cardId' | 'hold'>, { verdict, lives, heldThisTick }: TickHolds): StartableHold {
+  const overlap = HELD_BEFORE_ANY_OVERLAP.has(card.hold.kind) ? null : verdict.on(lives.get(card.cardId)!)
+  return overlap === null ? heldThisTick.get(card.cardId) ?? card.hold : overlapHold(overlap, openPrNumbers(launches))
+}
+
+function logSkips(launches: LaunchRepository, onSkip: LaunchCatch['skipped'], tick: TickHolds, launching: ReadonlySet<number>, stalls: readonly StartableCard[], fallen: readonly CardLife[]): void {
+  for (const life of fallen)
+    onSkip(life.cardId, holdReason(FELL_TWICE_HOLD))
   for (const card of stalls) {
-    const overlap = card.hold.kind === 'window' || card.hold.kind === 'unclear' ? null : verdict.on(lives.get(card.cardId)!)
-    const hold = overlap === null ? heldThisTick.get(card.cardId) ?? card.hold : overlapHold(overlap, openPrNumbers(launches))
+    const hold = holdThisTick(launches, card, tick)
     if (hold.kind !== 'slots' || launching.has(card.cardId))
       onSkip(card.cardId, holdReason(hold))
   }
+}
+
+function startHoldsOf(launches: LaunchRepository, view: QueuedView, tick: TickHolds, dropped: ReadonlySet<number>, shared: readonly string[], lanes: number, machine: MachineReader): CardStartHold[] {
+  return view.queued.map((life) => {
+    const hold = dependencyHold(life, dropped, view.unsatisfied) ?? startableHold(launches, life, view, shared, lanes, machine)
+    const now = holdThisTick(launches, { cardId: life.cardId, hold }, tick)
+    return { cardId: life.cardId, ...noted(launches, life, now.kind === 'slots' && hold.kind === 'machine' ? hold : now, view.holds, shared) }
+  })
 }
 
 export function launchCandidates(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineHere(), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
   const lives = withAssignedLanes(launches, cardLives(launches))
   const inScope = releaseScopeOf(launches, lives)
   const laneLimit = lanes()
-  let free = thermalFree(machine.free(), thermal.level())
+  const [unoccupied, level] = [machine.free(), thermal.level()]
+  let free = thermalFree(unoccupied, level)
+  const noSlotLeft: StartableHold = free < unoccupied ? { kind: 'thermal', level } : { kind: 'slots' }
   const merged = cardSet(launches, MERGED_CARDS)
   const settled = settledCards(launches, merged)
   const unsatisfied = launches.unsatisfiedDependencies()
@@ -112,6 +139,7 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
   const beating = cardsBeatingLive(launches, now())
   const noLongerCandidates = cardSet(launches, NO_LONGER_CANDIDATES)
   const falls = fallCounts(launches)
+  const fellTwice = (life: CardLife): boolean => (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT
   const { verdict, busy: busyCards, heldByStalls } = holdsOf(launches, lives, merged, openPrs, beating, shared)
   const busy = [...busyCards]
   const chosen: LaunchCandidate[] = []
@@ -120,7 +148,7 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
   if ('stamp' in onOverlap)
     waitOnNeverMergingDependencies(launches, open.filter(life => isQueued(life, settled)), { dropped: droppedCards(launches), unsatisfied }, onOverlap.stamp)
   for (const life of START_PICK.firstToStart(open.sort(startOrder(open)))) {
-    if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOn(launches.holds(), life.cardId) !== null)
+    if (life.windowsToWork || fellTwice(life) || cardHoldOn(launches.holds(), life.cardId) !== null)
       continue
     if (reviewDue(life, settled)) {
       if (!launching.has(life.cardId) && free > 0) {
@@ -149,17 +177,21 @@ export function launchCandidates(launches: LaunchRepository, treeLive: TreeReade
       continue
     }
     if (free <= 0) {
-      heldThisTick.set(life.cardId, { kind: 'slots' })
+      heldThisTick.set(life.cardId, noSlotLeft)
       continue
     }
     free -= 1
     busy.push(started)
     chosen.push({ cardId: life.cardId, generation: launches.generationQueuedBy(life.generation, settled, life.cardId), ...continuedTree(life, trees) })
   }
+  const starting = new Set(chosen.map(candidate => candidate.cardId))
+  const fallen = open.filter(life => fellTwice(life) && isQueued(life, settled))
+  const tick: TickHolds = { verdict, lives, heldThisTick }
   if ('skipped' in onOverlap)
-    logSkips(launches, onOverlap.skipped, verdict, lives, launching, startableStalls(launches, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick)
+    logSkips(launches, onOverlap.skipped, tick, launching, startableStalls(launches, now(), treeLive, shared, lanes, machine).filter(card => !starting.has(card.cardId)), fallen)
   if ('stamp' in onOverlap) {
-    const starting = new Set(chosen.map(candidate => candidate.cardId))
+    const held = startHoldsOf(launches, queuedView(launches, treeLive, now(), shared, true), tick, droppedCards(launches), shared, laneLimit, machine).filter(card => !starting.has(card.cardId))
+    recordStartHolds(launches, [...held, ...fallen.map(life => ({ cardId: life.cardId, hold: FELL_TWICE_HOLD }))], onOverlap.stamp)
     recordLaneHolds(launches, laneHeadHolds(launches, treeLive, now, shared, lanes, machine).filter(head => !starting.has(head.cardId)), onOverlap.stamp)
   }
   return chosen
