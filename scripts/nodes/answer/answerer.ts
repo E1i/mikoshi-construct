@@ -11,7 +11,7 @@ import path from 'node:path'
 import { readShiftGate } from '../../../src/manifest.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { startContextOver, startOverLineDetail } from '../../ports/client/claude/adapter.js'
+import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, withAccountToken } from '../../ports/session.js'
 import { roleStampEnv } from '../../supervisor/heartbeat.js'
@@ -251,7 +251,7 @@ class AnswerRound {
         argv: invocation.args,
         stdoutPath: this.stdoutOf(step),
         stderrPath: this.stepFile(step, '.err.log'),
-        env: { ...withAccountToken(sessionEnv(tools.client, env, lease.cardId, cardSessionOverlay(projectRoot(env), env, this.plan.size)), env), ...roleStampEnv(this.stamp), ...invocation.env },
+        env: { ...withAccountToken(sessionEnv(tools.client, env, lease.cardId, cardSessionOverlay(tools.client, projectRoot(env), env, this.plan.size)), env), ...roleStampEnv(this.stamp), ...invocation.env },
         signal: withdrawn.signal,
         onLine: (line) => {
           timer.line(line)

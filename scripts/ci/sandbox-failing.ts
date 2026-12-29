@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { processPrograms } from '../ports/child-process.js'
 import { OsProcessTable, TECHNOLOGY_WORDS } from '../ports/process-table.js'
 import { lineCiJudges, REFUSALS } from './sandbox-refusals.js'
 import { testKey } from './vitest-report.js'
@@ -25,7 +26,7 @@ export const SANDBOX_FAILING: readonly SandboxFailing[] = parseSandboxFailing(re
 
 const [, PROCESS_LISTING] = TECHNOLOGY_WORDS
 
-export const CAPABILITIES = ['net-listen', PROCESS_LISTING, 'miko-session'] as const
+export const CAPABILITIES = ['net-listen', PROCESS_LISTING, 'miko-session', 'sandbox-exec'] as const
 
 export type Capability = typeof CAPABILITIES[number]
 
@@ -62,7 +63,11 @@ async function writesSessionHome(): Promise<boolean> {
   }
 }
 
-export const SANDBOX_PROBES: CapabilityProbes = { 'net-listen': listens, [PROCESS_LISTING]: readsProcesses, 'miko-session': writesSessionHome }
+async function startsASandbox(): Promise<boolean> {
+  return processPrograms.run('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).exitCode === 0
+}
+
+export const SANDBOX_PROBES: CapabilityProbes = { 'net-listen': listens, [PROCESS_LISTING]: readsProcesses, 'miko-session': writesSessionHome, 'sandbox-exec': startsASandbox }
 
 export async function probeCapabilities(probes: CapabilityProbes = SANDBOX_PROBES): Promise<ReadonlySet<Capability>> {
   const found = await Promise.all(CAPABILITIES.map(async capability => [capability, await probes[capability]().catch(() => false)] as const))

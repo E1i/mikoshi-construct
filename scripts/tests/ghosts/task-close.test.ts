@@ -183,7 +183,7 @@ describe('w3: task:close writes the closing line the board reads', () => {
 })
 
 const ENTRY_CONTRACT = 'implement · cheap · owner · touches not recorded on the card · law not recorded on the card'
-const ENTRY_EXPECT = 'expect not recorded on the start line: its session is the window\'s CLAUDE_CODE_SESSION_ID, shared by every task the window runs, so no session is this task\'s alone'
+const ENTRY_EXPECT = 'expect not recorded on the start line: its session is the window\'s own, shared by every task the window runs, so no session is this task\'s alone'
 
 function entryLine(id: string): string {
   return JSON.stringify({ event: 'entry', task: id, CONTRACT: ENTRY_CONTRACT, EXPECT: ENTRY_EXPECT, ACTION: 'a', RESULT: 'accepted · not started', ts: 'x' })
@@ -271,7 +271,7 @@ describe('task:close records when the task ended and the sessions it used, each 
 
   it('names the sessions as not recorded when neither the start line nor the closing window carries one', () => {
     const { deps } = world([startLine('5', 'implement')])
-    expect(runTaskClose(['5', '--pr', '9', '--verification', 'run'], deps).stdout[5]).toBe('[task:close] #5 sessions not recorded on the start line or in CLAUDE_CODE_SESSION_ID')
+    expect(runTaskClose(['5', '--pr', '9', '--verification', 'run'], deps).stdout[5]).toBe('[task:close] #5 sessions not recorded on the start line, and the client names no session of its own')
   })
 })
 

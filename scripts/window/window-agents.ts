@@ -5,7 +5,6 @@ import { WINDOW_WHO } from '../../src/card/parking.js'
 import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/transcript.js'
 import { processGit } from '../ports/git.js'
 import { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts } from './agents-journal.js'
-import { SESSION_VARIABLE } from './window-requests.js'
 
 export { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts, stoppedTasksOf }
 
@@ -154,8 +153,7 @@ export function windowPresenceOf(home: string, root: string, session: string): W
   return { crawlers: windowCrawlersOf(root, transcript, agentsFileText(root), session), skills: text === null ? [] : skillsOf(text) }
 }
 
-export function liveAgentsOf(root: string, env: NodeJS.ProcessEnv, stopped: Set<string> = new Set()): string[] {
-  const session = env[SESSION_VARIABLE]
+export function liveAgentsOf(root: string, session: string | null, stopped: Set<string> = new Set()): string[] {
   let text: string
   try {
     text = readFileSync(path.join(root, AGENTS_FILE), 'utf8')
@@ -165,7 +163,7 @@ export function liveAgentsOf(root: string, env: NodeJS.ProcessEnv, stopped: Set<
   }
   const live = new Map<string, string>()
   for (const { event, id, type, session: lineSession } of agentLines(text)) {
-    if (session === undefined || session === '' || lineSession !== session)
+    if (session === null || lineSession !== session)
       continue
     if (event === 'start')
       live.set(id, type ?? id)

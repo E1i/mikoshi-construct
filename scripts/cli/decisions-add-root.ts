@@ -9,7 +9,7 @@ import { withOwnerShellBus } from '../owner/shell-bus.js'
 import { roundLimitHeadRefusal } from '../policy/decisions/add.js'
 import { OWNER_SOURCE, PREFIX } from '../policy/decisions/decisions.js'
 import { ADD_COMMAND, CARD_FLAG, CARD_REFERENCE, endlessRefusal, FILE_FLAG, parseArgs, RELEASE_FLAG, sourceRefusal, STANDING_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../policy/decisions/writer.js'
-import { OWNER_SHELL_PORTS, runRequest, SESSION_VARIABLE } from '../window/window-door.js'
+import { OWNER_SHELL_PORTS, runRequest, sessionOfAnyClient } from '../window/window-door.js'
 
 export const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${RELEASE_FLAG} <plan id>] [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] [${STANDING_FLAG}] "[owner] <decision>"`
 
@@ -113,6 +113,6 @@ export function requestFromOwnerShell(args: string[], channel: string, requests:
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
-  process.exitCode = decisionBeforeTheBus(process.argv.slice(2), invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.log(line), line => console.error(line))
+  process.exitCode = decisionBeforeTheBus(process.argv.slice(2), invokerOf(process.env, sessionOfAnyClient(process.env)), line => console.log(line), line => console.error(line))
     ?? withOwnerShellBus(OWNER_SHELL_PORTS, ({ requests }, channel) => requestFromOwnerShell(process.argv.slice(2), channel, requests, new Date(), line => console.log(line), line => console.error(line), runRequest))
 }

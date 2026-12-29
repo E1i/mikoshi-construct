@@ -5,7 +5,7 @@ import { closeSync, openSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { BUS_DB_VARIABLE } from '../core/layout/bus-path.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../core/layout/session-marks.js'
-import { CLIENT_ENV_PREFIXES, compactWindowOverlay } from './client/claude/adapter.js'
+import { isVariableOfAnyClient } from './client/index.js'
 import { accountToken, recordedAccount } from './gh-account.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
 import { machineDirOf, storedReviewModel } from './machine-limit-file.js'
@@ -69,10 +69,9 @@ export function withoutCard(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 const WINDOW_LOOP_MARKS: readonly string[] = [LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE]
-const PREFIX_JOINER = /_$/
 
 function marksTheSession(name: string): boolean {
-  return WINDOW_LOOP_MARKS.includes(name) || CLIENT_ENV_PREFIXES.some(prefix => name.startsWith(prefix.replace(PREFIX_JOINER, '')))
+  return WINDOW_LOOP_MARKS.includes(name) || isVariableOfAnyClient(name)
 }
 
 export function witnessNodeEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -100,12 +99,9 @@ export function boundedShell(command: string, cwd: string, env: NodeJS.ProcessEn
 const SESSION_ENV_NAMES: ReadonlySet<string> = new Set([...PREPARE_ENV_KEYS, 'USER', 'LOGNAME', 'SHELL', 'TERM', 'GH_TOKEN', 'NODE_EXTRA_CA_CERTS'])
 const OWN_ENV_PREFIXES = ['CONSTRUCT_', 'LC_']
 
-function isSessionVariable(name: string): boolean {
-  return SESSION_ENV_NAMES.has(name) || [...OWN_ENV_PREFIXES, ...CLIENT_ENV_PREFIXES].some(prefix => name.startsWith(prefix))
-}
-
-function listedVariables(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(base).filter(([name]) => isSessionVariable(name)))
+function listedVariables({ envPrefixes }: ClientAdapter, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const prefixes = [...OWN_ENV_PREFIXES, ...envPrefixes]
+  return Object.fromEntries(Object.entries(base).filter(([name]) => SESSION_ENV_NAMES.has(name) || prefixes.some(prefix => name.startsWith(prefix))))
 }
 
 const BODY_CARD_PREFIX = 'card: '
@@ -119,8 +115,8 @@ export function cardSizeIn(cardBody: string | null): string | null {
   return SIZE_OF_CARD_LINE.exec(line)?.[1] ?? null
 }
 
-export function cardSessionOverlay(root: string, base: NodeJS.ProcessEnv, size: string | null): NodeJS.ProcessEnv {
-  return { ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }), ...compactWindowOverlay(root, base, size) }
+export function cardSessionOverlay(client: Pick<ClientAdapter, 'compactionOverlay'>, root: string, base: NodeJS.ProcessEnv, size: string | null): NodeJS.ProcessEnv {
+  return { ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }), ...client.compactionOverlay(root, base, size) }
 }
 
 export type AccountTokenOf = (account: string) => GhAccountToken
@@ -136,7 +132,7 @@ export function withAccountToken(session: NodeJS.ProcessEnv, launching: NodeJS.P
 }
 
 export function sessionEnv(adapter: ClientAdapter, base: NodeJS.ProcessEnv = process.env, card?: number, cardOverlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...witnessEnv(listedVariables(base)), ...withNoSession(adapter).env }
+  const env: NodeJS.ProcessEnv = { ...witnessEnv(listedVariables(adapter, base)), ...withNoSession(adapter).env }
   if (card === undefined)
     return env
   const { [BUS_DB_VARIABLE]: _ownersBus, [CARD_SIZE_VARIABLE]: _inheritedSize, ...cardEnv } = env

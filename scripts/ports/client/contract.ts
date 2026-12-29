@@ -25,8 +25,13 @@ export interface WindowCommand {
 
 export type RoleTextName = 'probe-skill' | 'brief-agent' | 'scan-agent' | 'review-agent'
 
-export interface ClientAdapter {
+export interface ClientIdentity {
   readonly id: string
+  readonly envPrefixes: readonly string[]
+  ownSession: (env: NodeJS.ProcessEnv) => string | null
+}
+
+export interface ClientAdapter extends ClientIdentity {
   readonly capabilities: Capabilities
   invocation: (spec: SessionSpec) => Invocation | Refusal
   window: () => WindowCommand | Refusal
@@ -35,7 +40,7 @@ export interface ClientAdapter {
   models: () => ModelOffer[] | null
   modelFor: (role: Role, effort: Effort | null, wanted: ModelChoice) => ModelPick | Refusal
   processes: ClientProcesses
-  ownSession: (env: NodeJS.ProcessEnv) => string | null
+  compactionOverlay: (root: string, base: NodeJS.ProcessEnv, size: string | null) => NodeJS.ProcessEnv
   roleText: (name: RoleTextName) => string | Refusal
 }
 

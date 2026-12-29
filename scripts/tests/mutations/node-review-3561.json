@@ -1,0 +1,107 @@
+[
+  {
+    "id": "77829eea090ad4fd2c0c5c8af4a92da2c7918d03881d6a7b494cce71081a83d6",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:??",
+    "source": "    const clientRefusal = run.clientRefusal?.() ?? null",
+    "replacement": "    const clientRefusal = run.clientRefusal?.() && null"
+  },
+  {
+    "id": "2294df711a79864dc567ef28624ffcad6cd4639ceca36b5d67b974289b05f459",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:!==",
+    "source": "    if (clientRefusal !== null) {",
+    "replacement": "    if (clientRefusal === null) {"
+  },
+  {
+    "id": "aaede80589e2025e57acfd3db3406808075ea0ecc90afae236b1c3366930d4f1",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:condition-false",
+    "source": "    if (clientRefusal !== null) {",
+    "replacement": "    if (false) {"
+  },
+  {
+    "id": "e9809f77d6406b6d3043daac74ffd7932b001d75052f7432adc2a9b4b8332def",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:condition-true",
+    "source": "    if (clientRefusal !== null) {",
+    "replacement": "    if (true) {"
+  },
+  {
+    "id": "d204706e940daf56e4750e593b235336830899675146b71a68857019c70a66c0",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "      console.error(`${PREFIX}${DRY_RUN_FLAG} ${mode.pr}: the client is refused: ${clientRefusal}; nothing reviewed`)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "e722b2db45bdeb3cfc56b9955fe0ff13fed8388bcc69ffd786aa5f268346f976",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-statement",
+    "source": "  stampLogOutput(process.env, () => new Date())",
+    "replacement": "  ;"
+  },
+  {
+    "id": "0fbe4bfa37560c0d9126c2fe2bcc91ed37bb5f4ad19ad5d396d137ded01a1cca",
+    "file": "scripts/nodes/review/review-root.ts",
+    "operator": "code:drop-call",
+    "source": "  const argv = process.argv.slice(2)",
+    "replacement": "  const argv = process.argv"
+  },
+  {
+    "id": "42b409aaa8702cf889fd00429c2a30296e8b46469defaabc97ac61853fadc112",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:condition-false",
+    "source": "  if (response.status !== 200)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "6886f71e030ce970554fe407092d914d1cdaaff590fa5bad66c9907fc77eda0a",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:!==",
+    "source": "  if (response.status !== 200)",
+    "replacement": "  if (response.status === 200)"
+  },
+  {
+    "id": "90f94dbb5ca3a4dc0fed9255b1a72dcf454a74f00b2e26f86819071045133cfa",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:condition-true",
+    "source": "  if (response.status !== 200)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "19d522d520daf7bc614401c884d0c35921c440707e0bf508d849549122a2bafc",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:condition-true",
+    "source": "  if (!isFullSha(head))",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "850c9b58187a9b6c8d8627717e5ae2ee3bdbe6da0584f5dbc485ebc856c55a23",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!isFullSha(head))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "07527bafcb47f70852adf4c8311dc989f071aceb76a64185730569b1799fc445",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:condition-true",
+    "source": "  if (cardId === null)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "6572a99bf259e9f845cd572d1ce1bf47cd8d12dc9027a83249c1fd944b76be4e",
+    "file": "scripts/nodes/review/review-worker.ts",
+    "operator": "code:condition-false",
+    "source": "  if (cardId === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "ee8ac9b463fc799e88be6cc90169064078ceae48649fd37ec3b5df12704c503b",
+    "file": "scripts/nodes/review/reviewer.ts",
+    "operator": "review:prose",
+    "source": "  return append({ ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })",
+    "replacement": "  return append({ ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })"
+  }
+]

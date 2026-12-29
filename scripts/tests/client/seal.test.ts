@@ -57,8 +57,6 @@ const GOLDEN_PIN_TESTS = [
   'client/startcost-hooks',
   'client/window',
   'core/factory-paths',
-  'ghosts/task-start-entry',
-  'ghosts/task-start',
   'ghosts/watch-process',
   'miko/compact-start',
   'miko/eddies-measure',

@@ -1,0 +1,261 @@
+import type { Programs, StreamTarget } from '../child-process.js'
+import type { FencePolicy, ProtectedPath } from './policy.js'
+import type { FencePlace, FenceProfile } from './profile.js'
+import type { FenceProxy } from './proxy.js'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { builtEntry } from '../../core/layout/built-entry.js'
+import { processPrograms } from '../child-process.js'
+import { endGroup } from '../mutant-process.js'
+import { holds, renderProfile } from './profile.js'
+import { openProxy } from './proxy.js'
+
+const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
+const REHEARSED_COMMAND = '/usr/bin/true'
+const FENCED_PLATFORM = 'darwin'
+const PREFIX = '[fence] '
+const LONGEST_TIMER_MS = 2 ** 31 - 1
+const SIGNAL_EXIT_BASE = 128
+const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
+const NOT_PRINTABLE = /\p{Cc}/u
+const QUOTED_IN_GIT_CONFIG = /[\\"]/g
+const DIRECT_HOSTS = 'localhost,127.0.0.1'
+
+export const TIME_LIMIT_EXIT = 124
+export const NOT_STARTED_EXIT = 125
+
+export interface GitIdentity {
+  name: string
+  email: string
+}
+
+export interface FenceSpec {
+  policy: FencePolicy
+  clientHome: string
+  tools: readonly string[]
+  identity: GitIdentity
+  limitMs: number
+  command: string
+  args: readonly string[]
+}
+
+type StopSignal = typeof STOP_SIGNALS[number]
+
+export interface FenceParts {
+  platform: string
+  home: string
+  env: Readonly<Record<string, string | undefined>>
+  programs: Programs
+  proxy: (hosts: readonly string[]) => Promise<FenceProxy>
+  stopGroup: (leader: number) => void
+  onStop: (stopped: (signal: StopSignal) => void) => () => void
+  output: StreamTarget
+  say: (line: string) => void
+}
+
+function onStopSignal(stopped: (signal: StopSignal) => void): () => void {
+  STOP_SIGNALS.forEach(signal => process.on(signal, stopped))
+  return () => STOP_SIGNALS.forEach(signal => process.off(signal, stopped))
+}
+
+export function machineParts(): FenceParts {
+  return {
+    platform: process.platform,
+    home: os.userInfo().homedir,
+    env: process.env,
+    programs: processPrograms,
+    proxy: openProxy,
+    stopGroup: endGroup,
+    onStop: onStopSignal,
+    output: 'terminal',
+    say: line => console.error(`${PREFIX}${line}`),
+  }
+}
+
+export function realPlace(file: string): string {
+  try {
+    return realpathSync.native(file)
+  }
+  catch {
+    const parent = path.dirname(file)
+    return parent === file ? file : path.join(realPlace(parent), path.basename(file))
+  }
+}
+
+function outsideTheWholeHome(file: string, home: string, what: string): string {
+  if (!path.isAbsolute(file))
+    throw new Error(`${what} ${file} is not an absolute path`)
+  const folder = realPlace(file)
+  if (holds(folder, home))
+    throw new Error(`${what} ${folder} would hold the whole home`)
+  return folder
+}
+
+export function toolFolder(tool: string, home: string): string {
+  if (!path.isAbsolute(tool))
+    throw new Error(`the tool ${tool} is not an absolute path`)
+  return outsideTheWholeHome(path.dirname(path.dirname(realpathSync.native(tool))), home, 'the tool folder')
+}
+
+function bothSpellings(entry: ProtectedPath, tree: string, realTree: string): ProtectedPath[] {
+  const spelled = holds(tree, entry.path) ? path.join(realTree, path.relative(tree, entry.path)) : entry.path
+  return [...new Set([spelled, realPlace(entry.path)])].map(file => ({ path: file, kind: entry.kind }))
+}
+
+function onRealPaths(policy: FencePolicy, home: string): FencePolicy {
+  const granted = (folder: string): string => outsideTheWholeHome(folder, home, 'the granted folder')
+  const tree = granted(policy.tree)
+  return {
+    ...policy,
+    tree,
+    writes: policy.writes.map(granted),
+    reads: policy.reads.map(granted),
+    sockets: policy.sockets.map(granted),
+    protectedPaths: policy.protectedPaths.flatMap(entry => bothSpellings(entry, policy.tree, tree)),
+  }
+}
+
+export function gitConfigOf({ name, email }: GitIdentity): string {
+  if (NOT_PRINTABLE.test(`${name}${email}`))
+    throw new Error('the git name or email holds a control character')
+  const quoted = (value: string): string => `"${value.replace(QUOTED_IN_GIT_CONFIG, '\\$&')}"`
+  return `[user]\n\tname = ${quoted(name)}\n\temail = ${quoted(email)}\n`
+}
+
+export function sandboxArguments(profile: FenceProfile, command: string, args: readonly string[]): string[] {
+  return [...profile.parameters.flatMap(([name, value]) => ['-D', `${name}=${value}`]), '-p', profile.text, command, ...args]
+}
+
+function fencedEnv(base: FenceParts['env'], temporary: string, gitConfig: string, port: number): Record<string, string | undefined> {
+  const proxy = `http://127.0.0.1:${port}`
+  return {
+    ...base,
+    TMPDIR: temporary,
+    GIT_CONFIG_GLOBAL: gitConfig,
+    HTTPS_PROXY: proxy,
+    https_proxy: proxy,
+    HTTP_PROXY: proxy,
+    http_proxy: proxy,
+    NO_PROXY: DIRECT_HOSTS,
+    no_proxy: DIRECT_HOSTS,
+  }
+}
+
+function refuseUnfit({ limitMs }: FenceSpec, platform: string): void {
+  if (platform !== FENCED_PLATFORM)
+    throw new Error(`the fence needs ${SANDBOX_EXEC} of macOS, and this machine is ${platform}`)
+  if (!(limitMs >= 1 && limitMs <= LONGEST_TIMER_MS))
+    throw new Error(`the time limit ${limitMs} ms is not between 1 and ${LONGEST_TIMER_MS}`)
+}
+
+function exitOfSignal(signal: string | null): number {
+  return SIGNAL_EXIT_BASE + (os.constants.signals[signal as NodeJS.Signals] ?? 0)
+}
+
+async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: number | null, signal: string | null }>, limitMs: number, parts: FenceParts): Promise<number> {
+  let cutShort: number | null = null
+  const stop = (exit: number): void => {
+    cutShort ??= exit
+    parts.stopGroup(leader)
+  }
+  const timer = setTimeout(() => {
+    parts.say(`the client ran past its limit of ${limitMs} ms and its process group was ended`)
+    stop(TIME_LIMIT_EXIT)
+  }, limitMs)
+  const release = parts.onStop(signal => stop(exitOfSignal(signal)))
+  const { exitCode, signal } = await exited
+  clearTimeout(timer)
+  parts.stopGroup(leader)
+  release()
+  return cutShort ?? exitCode ?? exitOfSignal(signal)
+}
+
+interface FenceGround {
+  policy: FencePolicy
+  folders: Omit<FencePlace, 'proxyPort'>
+  gitConfig: string
+}
+
+function groundOf(spec: FenceSpec, temporary: string, parts: FenceParts): FenceGround {
+  const home = realPlace(parts.home)
+  const gitConfig = path.join(temporary, 'gitconfig')
+  writeFileSync(gitConfig, gitConfigOf(spec.identity))
+  const clientHome = outsideTheWholeHome(spec.clientHome, home, 'the client home')
+  const tools = [...new Set(spec.tools.map(tool => toolFolder(tool, home)))]
+  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools }, gitConfig }
+}
+
+async function runBehind(proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {
+  const profile = renderProfile(policy, { ...folders, proxyPort: proxy.port })
+  const place = { cwd: policy.tree, env: fencedEnv(parts.env, folders.temporary, gitConfig, proxy.port) }
+  const rehearsal = parts.programs.run(SANDBOX_EXEC, sandboxArguments(profile, REHEARSED_COMMAND, []), place)
+  if (rehearsal.exitCode !== 0)
+    throw new Error(`${SANDBOX_EXEC} did not start: ${rehearsal.startError?.message ?? (rehearsal.errors.trim() || `exit ${rehearsal.exitCode}`)}`)
+  const client = parts.programs.start(SANDBOX_EXEC, sandboxArguments(profile, spec.command, spec.args), { ...place, detached: true, input: 'terminal', output: parts.output, errors: parts.output })
+  if (client.pid === null)
+    throw new Error(`the client did not start: ${(await client.exited).startError?.message ?? 'no process'}`)
+  return untilTheClientEnds(client.pid, client.exited, spec.limitMs, parts)
+}
+
+function removeTemporaryFolder(temporary: string, say: FenceParts['say']): void {
+  try {
+    rmSync(temporary, { recursive: true, force: true, maxRetries: 3 })
+  }
+  catch (error) {
+    say(`the temporary folder ${temporary} was left behind: ${(error as Error).message}`)
+  }
+}
+
+async function inATemporaryFolder(say: FenceParts['say'], run: (temporary: string) => Promise<number>): Promise<number> {
+  const temporary = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'fence-')))
+  try {
+    return await run(temporary)
+  }
+  finally {
+    removeTemporaryFolder(temporary, say)
+  }
+}
+
+export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts()): Promise<number> {
+  try {
+    refuseUnfit(spec, parts.platform)
+    return await inATemporaryFolder(parts.say, async (temporary) => {
+      const ground = groundOf(spec, temporary, parts)
+      const proxy = await parts.proxy(ground.policy.hosts)
+      try {
+        return await runBehind(proxy, ground, spec, parts)
+      }
+      finally {
+        await proxy.close()
+      }
+    })
+  }
+  catch (error) {
+    parts.say(`no client was started: ${(error as Error).message}`)
+    return NOT_STARTED_EXIT
+  }
+}
+
+export function fenceInvocation(spec: FenceSpec): { command: string, args: string[] } {
+  const entry = builtEntry(new URL('./fence-run.ts', import.meta.url), import.meta.url)
+  return { command: process.execPath, args: [...entry.loader, entry.file, JSON.stringify(spec)] }
+}
+
+async function main(text: string | undefined): Promise<number> {
+  const parts = machineParts()
+  try {
+    return await runFence(JSON.parse(text ?? '') as FenceSpec, parts)
+  }
+  catch (error) {
+    parts.say(`no client was started: ${(error as Error).message}`)
+    return NOT_STARTED_EXIT
+  }
+}
+
+if (process.argv[1] !== undefined && realPlace(process.argv[1]) === import.meta.filename) {
+  void (async () => {
+    process.exitCode = await main(process.argv[2])
+  })()
+}

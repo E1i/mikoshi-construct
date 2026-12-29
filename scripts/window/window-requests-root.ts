@@ -20,7 +20,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     const db = bus.open(busPath)
     try {
       const client = claudeAdapterWith({ shiftSettings, settingsFlag })
-      const invocation = invocationOf(client, process.env, ownerChannelOfBus(os.homedir(), busPath))
+      const invocation = invocationOf(process.env, ownerChannelOfBus(os.homedir(), busPath))
       process.exitCode = runRequest(requestRepositoryOver(bus)(db), argv, new Date(), requestSession(client, process.env), line => console.log(line), invocation)
     }
     finally {

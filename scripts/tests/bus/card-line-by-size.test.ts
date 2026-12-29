@@ -148,35 +148,35 @@ describe('the line follows the size of the card', () => {
 describe('compaction of a card session', () => {
   it('a card session compacts above its line', () => {
     const root = treeWithLimits()
-    const overlay = cardSessionOverlay(root, {}, 'L')
+    const overlay = cardSessionOverlay(claudeClient, root, {}, 'L')
     expect(Number(overlay[COMPACT_WINDOW_VARIABLE])).toBeGreaterThan(L_LINE)
     expect(sessionEnv(claudeClient, {}, 1, overlay)).toMatchObject({ [CARD_SIZE_VARIABLE]: 'L', [COMPACT_WINDOW_VARIABLE]: overlay[COMPACT_WINDOW_VARIABLE] })
   })
 
   it('a card session whose line is under the window keeps the window it has', () => {
     const root = treeWithLimits()
-    expect(cardSessionOverlay(root, {}, 'M')).toEqual({ [CARD_SIZE_VARIABLE]: 'M' })
-    expect(cardSessionOverlay(root, {}, null)).toEqual({})
+    expect(cardSessionOverlay(claudeClient, root, {}, 'M')).toEqual({ [CARD_SIZE_VARIABLE]: 'M' })
+    expect(cardSessionOverlay(claudeClient, root, {}, null)).toEqual({})
   })
 
   it('a window from the environment is read before the setting, in both directions', () => {
     const root = treeWithLimits()
-    expect(cardSessionOverlay(root, { [COMPACT_WINDOW_VARIABLE]: '900000' }, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L' })
-    expect(Number(cardSessionOverlay(treeWithLimits(LIMITS, 900_000), { [COMPACT_WINDOW_VARIABLE]: '400000' }, 'L')[COMPACT_WINDOW_VARIABLE])).toBeGreaterThan(L_LINE)
+    expect(cardSessionOverlay(claudeClient, root, { [COMPACT_WINDOW_VARIABLE]: '900000' }, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L' })
+    expect(Number(cardSessionOverlay(claudeClient, treeWithLimits(LIMITS, 900_000), { [COMPACT_WINDOW_VARIABLE]: '400000' }, 'L')[COMPACT_WINDOW_VARIABLE])).toBeGreaterThan(L_LINE)
   })
 
   it('a card line equal to the window is not above it and asks for no override', () => {
     const root = treeWithLimits({ ...LIMITS, cardContextLineBySize: { ...LIMITS.cardContextLineBySize, L: COMPACT_WINDOW } })
-    expect(cardSessionOverlay(root, {}, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L' })
+    expect(cardSessionOverlay(claudeClient, root, {}, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L' })
   })
 
   it('the window asked above a line never passes the ceiling of 1000000 the setting accepts', () => {
     const root = treeWithLimits({ ...LIMITS, cardContextLineBySize: { ...LIMITS.cardContextLineBySize, L: 800_000 } })
-    expect(cardSessionOverlay(root, {}, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L', [COMPACT_WINDOW_VARIABLE]: '1000000' })
+    expect(cardSessionOverlay(claudeClient, root, {}, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L', [COMPACT_WINDOW_VARIABLE]: '1000000' })
   })
 
   it('no declared window asks for no override', () => {
-    expect(cardSessionOverlay(treeWithLimits(LIMITS, null), {}, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L' })
+    expect(cardSessionOverlay(claudeClient, treeWithLimits(LIMITS, null), {}, 'L')).toEqual({ [CARD_SIZE_VARIABLE]: 'L' })
   })
 })
 

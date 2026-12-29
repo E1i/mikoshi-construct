@@ -27,7 +27,7 @@ const INBOX = 'scripts/core/decisions/inbox.ts'
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const MAIN_GUARD = /^if \(process\.argv\[1\] !== undefined/
 const DOOR_IMPORT = /from '[^']*window-door\.js'/
-const RUNNERS_OF: Record<string, readonly string[]> = { [ADD]: ['runRequest', 'SESSION_VARIABLE'], [DROP]: ['runRequest', 'SESSION_VARIABLE'], [ANSWER]: ['requestFromWindow'] }
+const RUNNERS_OF: Record<string, readonly string[]> = { [ADD]: ['runRequest', 'sessionOfAnyClient'], [DROP]: ['runRequest', 'sessionOfAnyClient'], [ANSWER]: ['requestFromWindow', 'sessionOfAnyClient'] }
 const NOW = new Date('2026-11-21T10:00:00.000Z')
 const GIVEN_REQUEST = 41
 
@@ -81,9 +81,9 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
     expect(graph.imports.filter(({ from, to }) => sourceImporters.includes(from) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
-  it('the door carries only the window runners, the session variable, the option an answer names and the ports of the owner shell, and answer.ts reaches the door and not the inbox', () => {
+  it('the door carries only the window runners, the session of any client, the option an answer names and the ports of the owner shell, and answer.ts reaches the door and not the inbox', () => {
     const exported = /export \{([^}]*)\}/.exec(readFileSync(path.join(REPO, DOOR), 'utf8'))![1]!.split(',').map(name => name.trim()).sort()
-    expect(exported).toEqual(['OWNER_SHELL_PORTS', 'SESSION_VARIABLE', 'optionSaid', 'requestFromWindow', 'runRequest'])
+    expect(exported).toEqual(['OWNER_SHELL_PORTS', 'optionSaid', 'requestFromWindow', 'runRequest', 'sessionOfAnyClient'])
     const answerImports = reportOnce().graph.imports.filter(({ from }) => from === ANSWER).map(({ to }) => to)
     expect(answerImports).toContain(DOOR)
     expect(answerImports).not.toContain(INBOX)
