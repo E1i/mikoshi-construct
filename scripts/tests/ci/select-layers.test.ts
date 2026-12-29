@@ -1,11 +1,14 @@
 import type { Graph } from '../../ci/layers.js'
-import { existsSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, TRACED_TREE_SPAWNERS, TRACED_TREE_WALKERS } from '../../../src/card/covering-tests.js'
 import { BUS_CORE as CORE_PATTERN, selectRun, BUS_SERVICE as SERVICE_PATTERN, windowGate } from '../../ci/layers.js'
-import { changedPathsOf, outputLines, pathsOf, reportedRun, runSummary, windowLines } from '../../ci/select.js'
+import { BASE_FLAG, changedPathsOf, CI_BASE, outputLines, pathsOf, reportedRun, runSummary, windowLines } from '../../ci/select.js'
 import { layerOf } from '../../core/quality/layer-map.js'
 
 const GRAPH: Graph = new Map([
@@ -298,6 +301,33 @@ describe('the changed paths come from argv, or from NUL-separated stdin under --
     const listed = paths.map(entry => `${entry}\0`).join('')
     expect(listed.length).toBeGreaterThan(65536)
     expect(await pathsOf(['--stdin'], () => Readable.from([listed.slice(0, 65536), listed.slice(65536)]))).toEqual(paths)
+  })
+})
+
+const SELECT_ENTRY = path.resolve(import.meta.dirname, '..', '..', 'ci', 'select.ts')
+
+function selectWithNoBaseInTheClone(args: readonly string[]): { status: number | null, stdout: string, stderr: string } {
+  const bin = mkdtempSync(path.join(tmpdir(), 'select-base-bin-'))
+  try {
+    writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexit 1\n')
+    chmodSync(path.join(bin, 'git'), 0o755)
+    const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' }
+    return spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), SELECT_ENTRY, ...args], { encoding: 'utf8', env })
+  }
+  finally {
+    rmSync(bin, { recursive: true, force: true })
+  }
+}
+
+describe('the select entry refuses a base this clone does not have', () => {
+  it.each([
+    { base: CI_BASE, args: [] },
+    { base: 'no-such-base', args: [BASE_FLAG, 'no-such-base'] },
+  ])('exits red naming $base and selects nothing', ({ base, args }) => {
+    const run = selectWithNoBaseInTheClone(args)
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(`the base ${base} is not in this clone`)
+    expect(run.stdout).toBe('')
   })
 })
 
