@@ -295,6 +295,7 @@ export const codexAdapter: ClientAdapter = {
     sessionMarker: () => null,
     processNames: [CODEX_COMMAND],
     isolationCommand: () => [CODEX_COMMAND, ...READ_ONLY_HEADLESS, TREE_FLAG],
+    cardIsolationCommand: () => [CODEX_COMMAND, ...READ_ONLY_HEADLESS, TREE_FLAG],
   },
   envPrefixes: ['CODEX_'],
   ownSession: env => env[THREAD_VARIABLE] || null,

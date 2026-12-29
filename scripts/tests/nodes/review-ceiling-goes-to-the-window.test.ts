@@ -23,7 +23,7 @@ import { ReviewTrees } from '../../nodes/review/review-trees.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, REVIEW_CEILING, ReviewFailed } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { clientCommand, sessionSpawner } from '../../ports/session.js'
+import { sessionSpawner } from '../../ports/session.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
@@ -98,7 +98,7 @@ function leasesOf(bench: MergeBench): number {
 
 function stubClient(script: string): string {
   const dir = temporary('review-ceiling-bin-')
-  const client = path.join(dir, clientCommand(claudeClient))
+  const client = path.join(dir, claudeClient.processes.isolationCommand()[0]!)
   writeFileSync(client, `#!/usr/bin/env bash\n${script}\n`)
   chmodSync(client, 0o755)
   return dir
@@ -121,7 +121,7 @@ function writtenTable(pids: string): ProcessTable {
       return { readable: true, rows: [] }
     const [root, background, session] = readFileSync(pids, 'utf8').trim().split(' ')
     const rows: ProcessRow[] = [
-      { pid: Number(root), ppid: 1, pgid: Number(root), started: 'root', command: `${clientCommand(claudeClient)} ${session}` },
+      { pid: Number(root), ppid: 1, pgid: Number(root), started: 'root', command: `${claudeClient.processes.isolationCommand()[0]!} ${session}` },
       { pid: Number(background), ppid: Number(root), pgid: Number(root), started: 'background', command: 'sleep 30' },
     ]
     return { readable: true, rows: rows.filter(row => alive(row.pid)) }

@@ -15,6 +15,7 @@ import { claudeClient } from './claude-client.js'
 const SCRIPTS = path.join(import.meta.dirname, '..', '..')
 const FAKE = 'fake-client'
 const UNKNOWN = 'no-such-client'
+const LIFTS_THE_SETTINGS = '--settings=of-the-fake'
 const CARD = 3540
 const CHILD_LIMIT_MS = 120_000
 const GIT_IDENTITY = ['-c', 'user.name=recorded-client', '-c', 'user.email=recorded-client@example.invalid', '-c', 'commit.gpgsign=false']
@@ -27,6 +28,7 @@ interface Asked {
   launch: string[]
   ladder: string | null
   launchRefusal: string | null
+  launchIsolation: { level: string, why?: string } | null
   answer: string[]
   answerRefusal: string | null
   review: string[]
@@ -49,7 +51,8 @@ const fake = {
   ...codexAdapter,
   id: '${FAKE}',
   invocation: () => ({ command: '${FAKE}', args: [], env: {}, stdin: null }),
-  processes: { ...codexAdapter.processes, processNames: ['${FAKE}'], isolationCommand: () => ['${FAKE}'] },
+  processes: { ...codexAdapter.processes, processNames: ['${FAKE}'], isolationCommand: () => ['${FAKE}'], cardIsolationCommand: () => ['${FAKE}', '${LIFTS_THE_SETTINGS}'] },
+  confinement: () => 'own',
 }
 export class ClientPort extends Actual {
   constructor(client, configOf) { super(client, configOf, [codexAdapter, fake]) }
@@ -96,6 +99,7 @@ const store = () => ({ recordSessionBeat: () => { beats += 1 }, close: () => {} 
 const seen = {
   launch: await askedDuring(() => launch.starter.ports.client.id),
   launchRefusal: launch.clientRefusal('cheap'),
+  launchIsolation: launch.clientRefusal('cheap') === null ? launch.isolation('launch') : null,
   ladder: launch.clientRefusal('ladder'),
   answer: await askedDuring(() => answer.answerer({ card: { worktree: cwd + '/gone' }, lease: { cardId: ${CARD} } })),
   answerRefusal: answer.clientRefusal(),
@@ -188,6 +192,13 @@ describe('every node takes its client from the record of the repository checkout
     expect(namesListed(asked.close)).toEqual([...claudeNames, FAKE])
     expect(namesListed(asked.tick)).toEqual([...claudeNames, FAKE])
     expect([asked.heartbeatExit, asked.beats]).toEqual([0, 1])
+  })
+
+  it('the launch node judges the isolation of the card command its own client names, with no flag of Claude on it', () => {
+    const { launchIsolation } = seen.fake.asked
+    expect(launchIsolation).toMatchObject({ level: 'none', why: expect.stringContaining(`the session command ${FAKE} ${LIFTS_THE_SETTINGS} carries ${LIFTS_THE_SETTINGS},`) as unknown })
+    for (const word of claudeClient.processes.cardIsolationCommand())
+      expect(launchIsolation!.why).not.toContain(` ${word} `)
   })
 
   it('no record sends all seven places to Claude', () => {

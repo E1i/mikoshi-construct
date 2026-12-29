@@ -5,8 +5,7 @@ import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
 import { openBus } from '../core/db.js'
 import { repositoryRoot } from '../core/layout/built-entry.js'
 import { GENERATED_FILES } from '../core/layout/generated-files.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { defaultClientOfTheBus } from '../supervisor/composition.js'
 import { generateFactory, renderFactory } from './factory.js'
 import { CONCEPT_FOLDER, conceptFiles, renderFactoryIndex } from './factory/by-concept.js'
 import { withLaws } from './factory/laws.js'
@@ -16,7 +15,7 @@ const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const SURFACE_FILE = path.join(REPO_ROOT, GENERATED_FILES.surface.path)
 const FACTORY_FILE = path.join(REPO_ROOT, GENERATED_FILES.factory.path)
 const CONCEPTS_DIR = path.join(REPO_ROOT, CONCEPT_FOLDER)
-const client = claudeAdapterWith({ shiftSettings, settingsFlag })
+const client = defaultClientOfTheBus()
 
 writeFileSync(SURFACE_FILE, renderSurface(generateSurface()))
 console.warn(`[contract] ${path.relative(process.cwd(), SURFACE_FILE)}`)

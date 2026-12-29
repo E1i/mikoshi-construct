@@ -361,10 +361,11 @@ export function withSlots(kind: NodeKind, env: NodeJS.ProcessEnv, slots: number)
   return { ...env, [slotsVariable(kind)]: String(slots) }
 }
 
-export const clientAdapterOfTheBus = (role: Role): ClientAdapter | Refusal => recordedAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
-export const windowClientOfTheBus = (): ClientAdapter | Refusal => recordedWindowAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
-export const recordedClientOfTheBus = (role: Role): ReturnType<typeof recordedClientOf> => recordedClientOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
-export const clientProcessesOfTheBus = (): ReturnType<typeof recordedProcessesOf> => recordedProcessesOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
+export const defaultClientOfTheBus = (): ClientAdapter => claudeAdapterWith({ shiftSettings, settingsFlag })
+export const clientAdapterOfTheBus = (role: Role): ClientAdapter | Refusal => recordedAdapterOf(defaultClientOfTheBus(), role)
+export const windowClientOfTheBus = (): ClientAdapter | Refusal => recordedWindowAdapterOf(defaultClientOfTheBus())
+export const recordedClientOfTheBus = (role: Role): ReturnType<typeof recordedClientOf> => recordedClientOf(defaultClientOfTheBus(), role)
+export const clientProcessesOfTheBus = (): ReturnType<typeof recordedProcessesOf> => recordedProcessesOf(defaultClientOfTheBus())
 
 export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {
   return busSessionPulseOn(sessionBeatsAt(SESSION_BUS), busPath, clock, measure)
