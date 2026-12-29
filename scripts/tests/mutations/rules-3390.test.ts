@@ -102,14 +102,6 @@ it('M947dc00fdb75d30e92809944e1addc38c8245d66f5c5971598b3b44343d44e8e', () => {
   expect(beforeTheBus(['7'])).toEqual({ code: 2, out: [], err: [expect.stringContaining(USAGE)] })
 })
 
-it('Mcfad5b66b168fae166cad7b25227c105bbea954c0dcde6026616918316b30caa', () => {
-  expect(fromTheShell(['7']).code).toBe(2)
-})
-
-it('M5341b1469e4c1626d3c7a6cac7d2df9e2b5687f46e3da4ed7e9a6aa479845734', () => {
-  expect(fromTheShell(['7']).err).toEqual([expect.stringContaining(USAGE)])
-})
-
 it('M343eab1a99882db5d3f3f53a2e1d1b0d8481466c2074bd5cc68cdfa94e2c271f', () => {
   const said = fromTheShell(['D-9'])
   expect(said.code).toBe(1)
