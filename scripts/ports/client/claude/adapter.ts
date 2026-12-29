@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool, WakeWords } from '../contract.js'
+import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelOffer, ModelPick, Refusal, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool, Strength, WakeWords, WindowCommand } from '../contract.js'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,8 +9,7 @@ import { FACTORY_RUNTIME } from '../../../core/layout/factory-paths.js'
 import { cardLineIn, jsonObjectIn } from '../../eddies-config.js'
 import { commandWords } from '../../isolation.js'
 import { promptTokens } from '../../prompt-size.js'
-import { reviewModelOf } from '../../session.js'
-import { isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
+import { CLIENT_DEFAULT, isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
 import { roleCommandsOf } from '../role-policy.js'
 import { parseSessionJournal, readingOf } from './session-journal.js'
 import { budgetOf, carryTranscript, clientTranscript, CONFIG_DIR_VARIABLE, contextOfCounters, findTranscript, firstPromptOf, hasClientTranscript, lastSteps, measuredSpent, measuredSubagents, NO_REPLY, ownerMessagesOf, spendBasis, startContextOf, stoppedTasksOf, TASK_STOP, transcriptCounters, transcriptModel } from './transcript.js'
@@ -63,21 +62,25 @@ const RESUME_REFUSAL = 'the policy of this session allows no resume'
 
 const OFFERED_MODELS = ['fable', 'opus', 'sonnet', 'haiku', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5'] as const
 const OFFERED_EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
-const AUTO_MODEL: ModelChoice = 'auto'
+const MODEL_OF_STRENGTH: Readonly<Record<Strength, typeof OFFERED_MODELS[number] | null>> = { [CLIENT_DEFAULT]: null, light: 'haiku', standard: 'sonnet', strong: 'opus' }
 
 function models(): ModelOffer[] {
   return OFFERED_MODELS.map(id => ({ id, efforts: [...OFFERED_EFFORTS], contextWindow: null, recommendedFor: [] }))
 }
 
-function autoPick(role: Role): ModelPick {
-  return { model: role === 'review' ? reviewModelOf() ?? null : null, effort: null }
+function refused(reason: string): Refusal {
+  return { kind: 'refused', reason }
 }
 
-function modelFor(role: Role, _effort: Effort | null, wanted: ModelChoice): ModelPick | Refusal {
-  if (wanted === AUTO_MODEL)
-    return autoPick(role)
-  const offers = models().map(offer => offer.id)
-  return offers.includes(wanted) ? { model: wanted, effort: null } : { kind: 'refused', reason: `the model ${wanted} is not offered: the offers are ${offers.join(', ')}` }
+function modelFor({ strength, effort, configured }: ModelAsk): ModelPick | Refusal {
+  const offers: readonly string[] = OFFERED_MODELS
+  if (configured?.from === 'client-record' && !offers.includes(configured.name))
+    return refused(`the model ${configured.name} is not offered: the offers are ${offers.join(', ')}`)
+  if (!Object.hasOwn(MODEL_OF_STRENGTH, strength))
+    return refused(`the strength ${strength} is not carried by this client: the strengths are ${Object.keys(MODEL_OF_STRENGTH).join(', ')}`)
+  if (effort !== null && !OFFERED_EFFORTS.includes(effort))
+    return refused(`the effort ${effort} is not carried by this client: the efforts are ${OFFERED_EFFORTS.join(', ')}`)
+  return { model: configured?.name ?? MODEL_OF_STRENGTH[strength], effort }
 }
 
 const SETTINGS_FILE = path.join('.claude', 'settings.json')
@@ -244,8 +247,12 @@ function toolsOf({ policy }: SessionSpec): string[] {
   return ['--tools', names.join(','), ...(words.includes('skills') ? [] : [SLASH_COMMANDS_OFF_FLAG])]
 }
 
+function pickWords({ model, effort }: SessionSpec['pick']): string[] {
+  return [...(model === null ? [] : ['--model', model]), ...(effort == null ? [] : ['--effort', effort])]
+}
+
 function selectionOf(spec: SessionSpec): string[] {
-  return [...spec.addDirs.flatMap(dir => ['--add-dir', dir]), ...(spec.pick.model === null ? [] : ['--model', spec.pick.model])]
+  return [...spec.addDirs.flatMap(dir => ['--add-dir', dir]), ...pickWords(spec.pick)]
 }
 
 function mcpOf(policy: SessionPolicy): string[] {
@@ -305,7 +312,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
     },
     invocation: spec => sessionOf(settings, spec),
     confinement: () => 'own',
-    window: () => ({ variable: WINDOW_COMMAND_VARIABLE, command: windowCommand }),
+    window: windowOf,
     wakeWords: WAKE_WORDS,
     reading: place => readingOf(place),
     measure: measureOf,
@@ -325,4 +332,10 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
 
 export function windowCommand(env: NodeJS.ProcessEnv): string {
   return env[WINDOW_COMMAND_VARIABLE] ?? [CLAUDE_COMMAND, ...WINDOW_SOURCES, MCP_OFF_FLAG, ...WINDOW_DIET].join(' ')
+}
+
+function windowOf(pick: ModelPick = { model: null, effort: null }): WindowCommand {
+  const words = pickWords(pick)
+  const command: WindowCommand['command'] = words.length === 0 ? windowCommand : env => env[WINDOW_COMMAND_VARIABLE] ?? [windowCommand({}), ...words].join(' ')
+  return { variable: WINDOW_COMMAND_VARIABLE, command }
 }

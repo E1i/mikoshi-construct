@@ -1,5 +1,5 @@
 import type { BusEventDraft } from '../../core/ports/bus-contract.js'
-import type { RoleTexts } from '../../ports/client/contract.js'
+import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { ProcessRow, ProcessTable } from '../../ports/process-table.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { Lease } from './depth-sources.js'
@@ -9,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_ALARM, SESSION_STALLED } from '../../core/events/events.js'
+import { modelPickOf } from '../../policy/model-policy.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { reviewModelOf, withoutCard } from '../../ports/session.js'
 import { reviewPrompt, shotsOf } from './review-prompt.js'
@@ -19,9 +20,10 @@ export const REVIEW_CEILING_MINUTES = 20
 
 export const REVIEW_CEILING_MS = REVIEW_CEILING_MINUTES * 60_000
 
-export function reviewSession(client: RoleTexts, repo: string, dir: string, session: string, lease: Lease, plan: ReviewPlan, env: NodeJS.ProcessEnv, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): SpawnSessionParams & { tree: string, verdictPath: string } {
+export function reviewSession(client: Pick<ClientAdapter, 'roleText' | 'modelFor' | 'recordedModel'>, repo: string, dir: string, session: string, lease: Lease, plan: ReviewPlan, env: NodeJS.ProcessEnv, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): SpawnSessionParams & { tree: string, verdictPath: string } {
   const tree = path.join(dir, session)
   const verdictPath = path.join(dir, `${session}.verdict.json`)
+  const pick = modelPickOf(client, 'review', reviewModelOf(env))
   return {
     role: 'review',
     policy: policyOf('review'),
@@ -31,7 +33,8 @@ export function reviewSession(client: RoleTexts, repo: string, dir: string, sess
     prompt: reviewPrompt(client, lease, plan, tree, verdictPath, card, prBody, proven, decisions),
     stdoutPath: path.join(dir, `${session}.out.jsonl`),
     stderrPath: path.join(dir, `${session}.err.log`),
-    model: reviewModelOf(env),
+    model: pick.model ?? undefined,
+    effort: pick.effort ?? undefined,
     env: withoutCard(env),
     tree,
     verdictPath,

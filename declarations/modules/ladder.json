@@ -23,7 +23,9 @@
   "shared": [],
   "contract": [
     "scripts/ladder/brief-finish.ts",
+    "scripts/ladder/journal.ts",
     "scripts/ladder/ladder.ts",
+    "scripts/ladder/supervise.ts",
     "scripts/ladder/verdict.ts",
     "src/commands/cost/bus.ts",
     "src/commands/cost/cheap.ts",

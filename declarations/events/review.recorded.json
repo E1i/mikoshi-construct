@@ -2,6 +2,8 @@
   "event": "review.recorded",
   "constant": "REVIEW_RECORDED",
   "payload": [
+    "asked_effort",
+    "asked_model",
     "cache_r",
     "cache_w",
     "card_body",
