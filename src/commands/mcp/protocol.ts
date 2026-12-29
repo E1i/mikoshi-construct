@@ -1,4 +1,4 @@
-export const MCP_PROTOCOL_VERSION = '2025-06-18'
+export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18'] as const
 
 export const MCP_ERRORS = { brokenJson: -32700, invalidRequest: -32600, unknownMethod: -32601, invalidParams: -32602 } as const
 
@@ -23,12 +23,10 @@ export interface McpAnswer {
   text: string
 }
 
-export type McpToolOutcome = { kind: 'answered', answer: McpAnswer } | { kind: 'invalid', reason: string }
-
 export interface McpServer {
   info: { name: string, version: string }
   tools: readonly McpToolDescription[]
-  call: (name: string, given: Fields) => McpToolOutcome
+  call: (name: string, given: Fields) => McpAnswer | null
 }
 
 function isFields(value: unknown): value is Fields {
@@ -43,7 +41,7 @@ function resultLine(id: RequestId, result: Fields): string {
   return JSON.stringify({ jsonrpc: JSON_RPC, id, result })
 }
 
-function errorLine(id: RequestId | null, code: number, message: string): string {
+function errorLine(id: RequestId | undefined, code: number, message: string): string {
   return JSON.stringify({ jsonrpc: JSON_RPC, id, error: { code, message } })
 }
 
@@ -54,16 +52,21 @@ function toolCallLine(id: RequestId, params: unknown, server: McpServer): string
   const given = named.arguments ?? {}
   if (!isFields(given))
     return errorLine(id, MCP_ERRORS.invalidParams, `the arguments of ${named.name} are not an object`)
-  const outcome = server.call(named.name, given)
-  if (outcome.kind === 'invalid')
-    return errorLine(id, MCP_ERRORS.invalidParams, outcome.reason)
-  return resultLine(id, { content: [{ type: 'text', text: outcome.answer.text }], isError: !outcome.answer.done })
+  const answer = server.call(named.name, given)
+  if (answer === null)
+    return errorLine(id, MCP_ERRORS.invalidParams, `unknown tool: ${named.name}`)
+  return resultLine(id, { content: [{ type: 'text', text: answer.text }], isError: !answer.done })
+}
+
+function versionFor(params: unknown): string {
+  const asked = isFields(params) ? params.protocolVersion : undefined
+  return MCP_PROTOCOL_VERSIONS.find(version => version === asked) ?? MCP_PROTOCOL_VERSIONS[0]
 }
 
 function requestLine(id: RequestId, method: string, params: unknown, server: McpServer): string {
   switch (method) {
     case 'initialize':
-      return resultLine(id, { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: server.info })
+      return resultLine(id, { protocolVersion: versionFor(params), capabilities: { tools: {} }, serverInfo: server.info })
     case 'ping':
       return resultLine(id, {})
     case 'tools/list':
@@ -87,9 +90,9 @@ function parsedOf(line: string): { message: unknown } | null {
 export function replyTo(line: string, server: McpServer): string | null {
   const parsed = parsedOf(line)
   if (parsed === null)
-    return errorLine(null, MCP_ERRORS.brokenJson, 'the line is not JSON')
+    return errorLine(undefined, MCP_ERRORS.brokenJson, 'the line is not JSON')
   const { message } = parsed
   if (!isFields(message) || message.jsonrpc !== JSON_RPC || typeof message.method !== 'string' || ('id' in message && !isRequestId(message.id)))
-    return errorLine(isFields(message) && isRequestId(message.id) ? message.id : null, MCP_ERRORS.invalidRequest, 'the line is not one JSON-RPC 2.0 request or notification')
+    return errorLine(isFields(message) && isRequestId(message.id) ? message.id : undefined, MCP_ERRORS.invalidRequest, 'the line is not one JSON-RPC 2.0 request or notification')
   return isRequestId(message.id) ? requestLine(message.id, message.method, message.params, server) : null
 }

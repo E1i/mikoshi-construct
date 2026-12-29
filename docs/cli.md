@@ -1153,12 +1153,12 @@ of a checkout, not from the installed package, so start it as `construct-intake 
 checkout. In any other directory it refuses, exits `1` and serves nothing. The published `construct mcp`
 holds no port to a bus: it refuses, names `construct-intake mcp` and exits `2`.
 
-```json
-{ "mcpServers": { "construct": { "command": "construct-intake", "args": ["mcp"] } } }
-```
+In the settings of the MCP client, the command is `construct-intake`, its one argument is `mcp`, and the
+working directory is the checkout.
 
-The messages are JSON-RPC 2.0, one JSON per line, protocol version `2025-06-18`: `initialize`,
-`notifications/initialized`, `ping`, `tools/list` and `tools/call`. Stdout carries nothing else; every
+The messages are JSON-RPC 2.0, one JSON per line: `initialize`, `notifications/initialized`, `ping`,
+`tools/list` and `tools/call`. The server speaks the protocol versions `2025-11-25` and `2025-06-18`.
+Later versions drop `initialize`, so a client that speaks only those cannot use it. Stdout carries nothing else; every
 other line goes to stderr. A call the factory refuses comes back as a tool result with `isError`, with
 the reason in its text. The flow: [architecture/mcp.md](https://github.com/E1i/mikoshi-construct/blob/main/architecture/mcp.md).
 

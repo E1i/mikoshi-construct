@@ -6,7 +6,7 @@ import path from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { MCP_EXIT, runMcp } from '../src/commands/mcp/index.js'
-import { MCP_ERRORS, MCP_PROTOCOL_VERSION } from '../src/commands/mcp/protocol.js'
+import { MCP_ERRORS, MCP_PROTOCOL_VERSIONS } from '../src/commands/mcp/protocol.js'
 import { createUi } from '../src/ui/console.js'
 import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -14,6 +14,7 @@ import { runCli } from './cli-process.js'
 
 const TOOL_NAMES = ['take_card', 'card_rules', 'run_check', 'hand_in_evidence', 'ask_question']
 const VERSION = '1.2.3'
+const [LATEST] = MCP_PROTOCOL_VERSIONS
 
 type Reply = Record<string, unknown>
 
@@ -65,16 +66,23 @@ function call(id: number, name: string, given?: unknown): string {
 describe('construct mcp', () => {
   it('answers initialize with its version and tools, ping with nothing, and a notification with no line', async () => {
     const { exit, replies } = await served([
-      request(1, 'initialize', { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'guest', version: '0' } }),
+      request(1, 'initialize', { protocolVersion: LATEST, capabilities: {}, clientInfo: { name: 'guest', version: '0' } }),
       `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
       request('two', 'ping'),
     ])
 
     expect(exit).toBe(MCP_EXIT.served)
     expect(replies).toEqual([
-      { jsonrpc: '2.0', id: 1, result: { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: { name: 'construct', version: VERSION } } },
+      { jsonrpc: '2.0', id: 1, result: { protocolVersion: LATEST, capabilities: { tools: {} }, serverInfo: { name: 'construct', version: VERSION } } },
       { jsonrpc: '2.0', id: 'two', result: {} },
     ])
+  })
+
+  it('answers initialize with the version the client asked for, and with its latest for one it does not know', async () => {
+    const asked = [...MCP_PROTOCOL_VERSIONS, '2024-11-05', undefined]
+    const { replies } = await served(asked.map((protocolVersion, index) => request(index, 'initialize', { protocolVersion })))
+
+    expect(replies.map(reply => (reply.result as { protocolVersion: string }).protocolVersion)).toEqual([...MCP_PROTOCOL_VERSIONS, LATEST, LATEST])
   })
 
   it('lists five tools, and each one requires what it cannot run without', async () => {
@@ -112,21 +120,29 @@ describe('construct mcp', () => {
     ['a tool of the prototype', call(1, 'toString'), MCP_ERRORS.invalidParams, 1],
     ['a call with no tool name', request(1, 'tools/call', {}), MCP_ERRORS.invalidParams, 1],
     ['arguments that are no object', call(1, 'take_card', [7]), MCP_ERRORS.invalidParams, 1],
-    ['a missing card', call(1, 'take_card'), MCP_ERRORS.invalidParams, 1],
-    ['a card that is no number', call(1, 'take_card', { card: '7' }), MCP_ERRORS.invalidParams, 1],
-    ['card zero', call(1, 'take_card', { card: 0 }), MCP_ERRORS.invalidParams, 1],
-    ['an undeclared argument', call(1, 'take_card', { card: 7, force: true }), MCP_ERRORS.invalidParams, 1],
-    ['an empty question', call(1, 'ask_question', { question: ' ' }), MCP_ERRORS.invalidParams, 1],
-    ['an unknown method', request(1, 'resources/list'), MCP_ERRORS.unknownMethod, 1],
-    ['broken JSON', '{"jsonrpc":\n', MCP_ERRORS.brokenJson, null],
-    ['a batch', `[${request(1, 'ping').trim()}]\n`, MCP_ERRORS.invalidRequest, null],
+    ['the discovery of a later protocol', request(1, 'server/discover'), MCP_ERRORS.unknownMethod, 1],
+    ['broken JSON', '{"jsonrpc":\n', MCP_ERRORS.brokenJson, undefined],
+    ['a batch', `[${request(1, 'ping').trim()}]\n`, MCP_ERRORS.invalidRequest, undefined],
     ['another version of JSON-RPC', '{"jsonrpc":"1.0","id":1,"method":"ping"}\n', MCP_ERRORS.invalidRequest, 1],
-    ['an id that is null', '{"jsonrpc":"2.0","id":null,"method":"ping"}\n', MCP_ERRORS.invalidRequest, null],
+    ['an id that is null', '{"jsonrpc":"2.0","id":null,"method":"ping"}\n', MCP_ERRORS.invalidRequest, undefined],
   ])('refuses %s, calls no port and goes on serving', async (_name, line, code, id) => {
     const { asked, replies } = await served([line, request(9, 'ping')])
 
     expect(asked).toEqual([])
-    expect(replies).toEqual([{ jsonrpc: '2.0', id, error: { code, message: expect.any(String) } }, { jsonrpc: '2.0', id: 9, result: {} }])
+    expect(replies).toEqual([{ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), error: { code, message: expect.any(String) } }, { jsonrpc: '2.0', id: 9, result: {} }])
+  })
+
+  it.each([
+    ['a missing card', call(1, 'take_card'), 'take_card needs card'],
+    ['a card that is no number', call(1, 'take_card', { card: '7' }), 'take_card takes card as a positive integer'],
+    ['card zero', call(1, 'take_card', { card: 0 }), 'take_card takes card as a positive integer'],
+    ['an undeclared argument', call(1, 'take_card', { card: 7, force: true }), 'take_card takes no force'],
+    ['an empty question', call(1, 'ask_question', { question: ' ' }), 'ask_question takes question as a text that is not empty'],
+  ])('answers %s with an error result the model can correct, and calls no port', async (_name, line, reason) => {
+    const { asked, replies } = await served([line])
+
+    expect(asked).toEqual([])
+    expect(replies).toEqual([{ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: `${reason}; nothing was called` }], isError: true } }])
   })
 
   it('prints only the protocol: what a port writes to stdout goes to stderr', async () => {

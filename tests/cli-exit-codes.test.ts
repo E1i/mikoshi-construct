@@ -1,11 +1,14 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { runCli } from './cli-process.js'
+import { cliEnv, runCli } from './cli-process.js'
 
 const EXISTING_MONOREPO = path.join(import.meta.dirname, 'fixtures/existing-monorepo')
+const REPO_ROOT = path.resolve(import.meta.dirname, '..')
+const CONSTRUCT_INTAKE = path.join(REPO_ROOT, 'scripts/cli/intake-root.ts')
 const FROZEN_010 = path.join(import.meta.dirname, 'fixtures/sync/materialized-by-0.1.0')
 
 interface World {
@@ -185,8 +188,11 @@ describe.concurrent('every command exits with the code it exits with today, as a
     expect(await record('{"undeclared":true}')).toBe(2)
   })
 
-  it('mcp: refused without ports 2', async () => {
-    expect((await runCli(['mcp'], world().home)).status).toBe(2)
+  it('mcp: served 0, refused without ports 2', async () => {
+    const w = world()
+    const served = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CONSTRUCT_INTAKE, 'mcp'], { cwd: REPO_ROOT, env: { ...cliEnv(w.home), CONSTRUCT_BUS_DB: path.join(w.home, 'bus.db') }, encoding: 'utf8', input: '' })
+    expect({ status: served.status, stdout: served.stdout }).toEqual({ status: 0, stdout: '' })
+    expect((await runCli(['mcp'], w.home)).status).toBe(2)
   })
 
   it('soulkill and its aliases: 0, with and without --json', async () => {

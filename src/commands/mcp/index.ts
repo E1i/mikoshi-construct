@@ -1,6 +1,6 @@
 import type { Readable, Writable } from 'node:stream'
 import type { Ui } from '../../ui/console.js'
-import type { McpAnswer, McpProperty, McpServer, McpToolDescription, McpToolOutcome } from './protocol.js'
+import type { McpAnswer, McpProperty, McpServer, McpToolDescription } from './protocol.js'
 import { replyTo } from './protocol.js'
 
 export const MCP_EXIT = { served: 0, needsPorts: 2 } as const
@@ -85,16 +85,16 @@ function answerOf(call: () => McpAnswer): McpAnswer {
   }
 }
 
-function callTool(ports: McpPorts, name: string, given: Record<string, unknown>): McpToolOutcome {
+function callTool(ports: McpPorts, name: string, given: Record<string, unknown>): McpAnswer | null {
   const tool = TOOLS.find(known => known.name === name)
   if (tool === undefined)
-    return { kind: 'invalid', reason: `unknown tool: ${name}` }
+    return null
   const reason = invalidArgument(tool, given)
   if (reason !== null)
-    return { kind: 'invalid', reason }
+    return { done: false, text: `${reason}; nothing was called` }
   const card = isCardNumber(given.card) ? given.card : null
   const question = typeof given.question === 'string' ? given.question.trim() : ''
-  return { kind: 'answered', answer: answerOf(() => tool.call(ports, { card, question })) }
+  return answerOf(() => tool.call(ports, { card, question }))
 }
 
 async function* linesOf(input: Readable): AsyncGenerator<string> {

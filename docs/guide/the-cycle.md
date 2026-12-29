@@ -85,6 +85,8 @@ Each run ends with one call, `construct run-record`, which records what the ladd
 
 `construct board` shows where each task stands while it runs, on one screen: Flow, the live Backlog, and Services with the window and its subagents, all read from the bus; without a bus it reads the ladder runs in `.construct/runs.jsonl` and the open pull requests, see [the reference](/cli#construct-board).
 
+An agent the factory did not start can work a card too: `construct mcp` is an MCP server with five tools, from taking the card to handing in its evidence, served by `construct-intake mcp` in a checkout of the factory, see [the reference](/cli#construct-mcp).
+
 The bus and the board live per repository, in `~/.construct/<owner>--<repo>/`, `<owner>/<repo>` read from the git remote of the checkout (`origin` first). The launchd job `scripts/supervisor/launchd/dev.mikoshi.bus.plist` starts the bus in the checkout `CONSTRUCT_FACTORY_DIR` names, so set it once with `launchctl setenv CONSTRUCT_FACTORY_DIR <checkout>` before loading the job; without it the job exits 1 and only `~/.construct/dev.mikoshi.bus.log` says why. The job passes no `GH_TOKEN`: gh answers with its active account.
 
 ## 5. Verify — the step that is allowed to say "done"
