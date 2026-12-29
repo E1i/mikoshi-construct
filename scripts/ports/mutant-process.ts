@@ -26,7 +26,7 @@ function withoutTheOuterVitest(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith(OUTER_VITEST)))
 }
 
-function endGroup(leader: number): void {
+export function endGroup(leader: number): void {
   try {
     process.kill(-leader, 'SIGKILL')
   }

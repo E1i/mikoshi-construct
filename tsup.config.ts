@@ -12,7 +12,8 @@ export const FACTORY_DIRECTORIES = FACTORY_FOLDERS.entries
 const FACTORY_SCRIPT = new RegExp(`^${packageScriptStarter()} (${FACTORY_ROOT}/(?:${FACTORY_DIRECTORIES.join('|')})(?:/[\\w-]+)*/[\\w-]+\\.ts)(?:\\s|$)`)
 const LAUNCHED_SCRIPT = new RegExp(`(?:^|\\s)${PACKAGE_SCRIPT_LAUNCHER.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')} (${FACTORY_ROOT}/(?:[\\w-]+/)*[\\w-]+\\.ts)(?=\\s|$)`, 'g')
 const RUNTIME_ASSETS = Object.values(FACTORY_RUNTIME).filter(file => !file.endsWith('.ts'))
-const RUNTIME_SOURCES = Object.values(FACTORY_RUNTIME).filter(file => file.endsWith('.ts'))
+const FENCE_STARTER = 'scripts/ports/fence/fence-run.ts'
+const RUNTIME_SOURCES = [...Object.values(FACTORY_RUNTIME).filter(file => file.endsWith('.ts')), FENCE_STARTER]
 const STATIC_IMPORT = /^(?:import|export) (?!type )(?:(?:\{[^}]*\}|\* as \w+|\*|\w+(?:, \{[^}]*\})?) from )?['"](\.{1,2}\/[^'"]+)['"]/gm
 const DYNAMIC_IMPORT = /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g
 const NAMED_SCRIPT = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b/g
