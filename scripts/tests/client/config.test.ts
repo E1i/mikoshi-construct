@@ -63,7 +63,13 @@ describe('client choice is configuration (D-323)', () => {
   it('reads the client config of a root only through the reader its builder hands it', () => {
     expect(port.clientForRoleIn('/a-repository', 'window')).toEqual({ adapter: codexAdapter, model: 'auto' })
     expect(port.clientForRoleIn('/another-repository', 'window')).toEqual({ adapter: claudeAdapter, model: 'auto' })
-    expect(port.windowCommandIn('/a-repository')).toEqual(codexAdapter.window())
+    expect(port.windowAdapterIn('/another-repository')).toBe(claudeAdapter)
+  })
+
+  it('a client with no window is refused for the window with its own reason and the cure', () => {
+    const refusal = { kind: 'refused', reason: expect.stringMatching(/^this client opens no window: .*; to open the window, record roles\.window: claude in the client branch of construct\.json$/) }
+    expect(port.windowAdapterIn('/a-repository')).toEqual(refusal)
+    expect(port.windowCommandIn('/a-repository')).toEqual(refusal)
   })
 
   it('a reader that throws becomes a Refusal naming the root', () => {

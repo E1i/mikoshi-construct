@@ -5,10 +5,12 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/layout/handoff-dir.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../scripts/ports/session.js'
-import { WAKE_UP } from '../scripts/window/compact-start.js'
+import { claudeClient } from '../scripts/tests/client/claude-client.js'
+import { wakeUpOf } from '../scripts/window/compact-start.js'
 import { MIKO_HANDOFF_NAME, repositoryContinuePrompt, TAB_MODE } from '../scripts/window/loop.js'
 import { ENTRYPOINT_VARIABLE } from '../scripts/window/tab.js'
 
+const WAKE_UP = wakeUpOf(claudeClient)
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const HOOK = path.join(REPO_ROOT, '.claude', 'hooks', 'window-core.mjs')
 const CORE_TEXT = '# Window core\n\nwindow-core v1\n\nÅ unicode and `code`\n'

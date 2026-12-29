@@ -9,9 +9,10 @@ import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_WATCH_COMMAND } from '../core
 import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { RAISED_STATUS } from '../core/session/roles.js'
 import { isUnmeasured, unmeasuredNote } from '../ports/client/contract.js'
+import { projectRootOfAnyClient } from '../ports/client/index.js'
 import { rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
-import { EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
+import { EDDIES_JOURNAL_FILE, exitLineOf, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, PREFIX } from './loop.js'
 import { cardTreeHomes } from './tab.js'
 
@@ -278,5 +279,5 @@ export function endSession(pid: number): void {
 }
 
 export function exitRootOf(env: NodeJS.ProcessEnv, cwd: string): string {
-  return projectRoot({ [PROJECT_VARIABLE]: env[PROJECT_VARIABLE] || cwd })
+  return projectRootOfAnyClient(env) ?? cwd
 }

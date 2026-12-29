@@ -6,7 +6,7 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/layout/handoff-dir.js'
 import { CARD_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { compactContextOf, sourceOf, startContextOf, WAKE_UP } from '../../window/compact-start.js'
+import { compactContextOf, sourceOf, startContextOf, wakeUpOf } from '../../window/compact-start.js'
 import { windowTreeHomes } from '../../window/exit.js'
 import { CONTINUE_PROMPT, MIKO_HANDOFF_NAME, repositoryContinuePrompt, TAB_MODE } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
@@ -14,6 +14,7 @@ import { busWorktreeHomeOf } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const TAB = { CLAUDE_CODE_SESSION_ID: 's-tab', [HANDOFF_DIR_VARIABLE]: '/h', [WINDOW_VARIABLE]: TAB_MODE }
+const WAKE_UP = wakeUpOf(claudeClient)
 const always = (): boolean => true
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WINDOW_CORE = path.join(REPO_ROOT, '.claude', 'hooks', 'window-core.mjs')

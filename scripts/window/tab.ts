@@ -3,11 +3,13 @@ import type { SessionOwner, WindowSession } from './window-heartbeat.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { isTabWindowIn, tabCandidate, worktreeHomesOf } from '../../.claude/hooks/tab-window.mjs'
+import { inCardTree, worktreeHomesOf } from '../../.claude/hooks/tab-window.mjs'
 import { builtEntry } from '../core/layout/built-entry.js'
 import { isOwnerCheckout, REPO_ID_SEPARATOR, repoIdOf } from '../core/layout/bus-path.js'
 import { statusOfFile } from '../core/session/handoff-status.js'
-import { windowModeOf } from '../ports/session.js'
+import { raisedByTheBus } from '../core/session/roles.js'
+import { isHeadlessInAnyClient } from '../ports/client/index.js'
+import { CARD_VARIABLE, windowModeOf } from '../ports/session.js'
 import { PREFIX } from './loop.js'
 import { handToRoot } from './root-handover.js'
 import { windowOf } from './window-heartbeat.js'
@@ -20,8 +22,12 @@ export const PROMPT_REFUSED_EXIT = 2
 const OWNER_WINDOW = 'the owner checkout'
 const ADDRESSED_HANDOFF = /\.construct\/(?:([\w.-]+)\/)?handoff\/miko\.md/
 
+function tabCandidate(env: NodeJS.ProcessEnv, headless: boolean): boolean {
+  return !env[CARD_VARIABLE] && windowModeOf(env) !== 'loop' && !headless && !raisedByTheBus(env)
+}
+
 export function tabWindowOf(client: SessionOwner, env: NodeJS.ProcessEnv): WindowSession | null {
-  return tabCandidate(env) ? windowOf(client, env) : null
+  return tabCandidate(env, client.isHeadless(env)) ? windowOf(client, env) : null
 }
 
 export function cardTreeHomes(env: NodeJS.ProcessEnv, busTrees: string): string[] {
@@ -29,7 +35,7 @@ export function cardTreeHomes(env: NodeJS.ProcessEnv, busTrees: string): string[
 }
 
 export function tabWindowIn(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string, treeHomes: readonly string[]): WindowSession | null {
-  return isTabWindowIn(env, dir, treeHomes) ? windowOf(client, env) : null
+  return inCardTree(dir, treeHomes) ? null : tabWindowOf(client, env)
 }
 
 export function handoffStatusOf(handoff: string | null): Status | null {
@@ -38,7 +44,7 @@ export function handoffStatusOf(handoff: string | null): Status | null {
 
 export function noWindowRefusal(client: SessionOwner, env: NodeJS.ProcessEnv): string | null {
   const isClientSession = client.ownSession(env) !== null
-  return isClientSession && tabCandidate(env) && windowModeOf(env) === null ? NO_WINDOW : null
+  return isClientSession && tabCandidate(env, client.isHeadless(env)) && windowModeOf(env) === null ? NO_WINDOW : null
 }
 
 function windowNameOf(repository: string | null): string {
@@ -46,7 +52,7 @@ function windowNameOf(repository: string | null): string {
 }
 
 export function misaddressedPromptRefusal(prompt: string, env: NodeJS.ProcessEnv, dir: string): string | null {
-  if (windowModeOf(env) === null && !tabCandidate(env))
+  if (windowModeOf(env) === null && !tabCandidate(env, isHeadlessInAnyClient(env)))
     return null
   const firstLine = prompt.split(/\r?\n/, 1)[0] ?? ''
   const address = ADDRESSED_HANDOFF.exec(firstLine)

@@ -29,6 +29,13 @@ export interface ClientIdentity {
   readonly id: string
   readonly envPrefixes: readonly string[]
   ownSession: (env: NodeJS.ProcessEnv) => string | null
+  projectRoot: (env: NodeJS.ProcessEnv) => string | null
+  isHeadless: (env: NodeJS.ProcessEnv) => boolean
+}
+
+export interface WakeWords {
+  schedule: string
+  watch: string
 }
 
 export interface ClientAdapter extends ClientIdentity {
@@ -36,6 +43,7 @@ export interface ClientAdapter extends ClientIdentity {
   invocation: (spec: SessionSpec) => Invocation | Refusal
   confinement: (policy: SessionPolicy) => Confinement
   window: () => WindowCommand | Refusal
+  readonly wakeWords: WakeWords | null
   reading: (place: SessionPlace) => SessionReading
   measure: (place: MeasurePlace) => SessionMeasures
   transcripts: ClientTranscripts
