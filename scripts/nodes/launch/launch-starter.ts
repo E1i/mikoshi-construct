@@ -1,12 +1,12 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { Programs } from '../../ports/child-process.js'
-import type { ClientAdapter, RoleStamp, SessionSpec } from '../../ports/client/contract.js'
+import type { ClientAdapter, Measured, RoleStamp, SessionJournal, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree, UnfinishedMerge } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
-import type { SessionJournal, TreeFile } from './session-journal.js'
+import type { TreeFile } from './session-journal.js'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -17,7 +17,7 @@ import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../../ports/child-process.js'
-import { startOverheadOf } from '../../ports/client/claude/adapter.js'
+import { isUnmeasured, measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
 import { cardLineIn } from '../../ports/eddies-config.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
@@ -29,7 +29,7 @@ import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/workt
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
 import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
-import { journalDoubt, parseSessionJournal } from './session-journal.js'
+import { journalDoubt } from './session-journal.js'
 
 export interface DetachedSpawn {
   command: string
@@ -302,12 +302,8 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const text = this.ports.readTranscript(worktree, session)
     if (text === null)
       return `the journal of session ${session} cannot be read`
-    try {
-      return parseSessionJournal(text, worktree)
-    }
-    catch (error) {
-      return `the journal of session ${session} cannot be read: ${messageOf(error)}`
-    }
+    const journal = this.ports.client.transcripts.journal(text, worktree)
+    return isUnmeasured(journal) ? `the journal of session ${session} cannot be read: ${journal.unmeasured}` : journal
   }
 
   private reportOf(cardId: number): string {
@@ -358,17 +354,18 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const line = cardLineIn(worktree, size)
     if (line === null)
       return null
-    const tokens = startContextOver(prompt, line.line, this.startOverhead(cardId, worktree))
-    return tokens === null ? null : startOverLineDetail(cardId, tokens, `${line.line} (${line.key})`, size)
+    const overhead = this.startOverhead(cardId, worktree)
+    const tokens = startContextOver(prompt, line.line, measuredOr(overhead, 0))
+    return tokens === null ? null : `${startOverLineDetail(cardId, tokens, `${line.line} (${line.key})`, size)}${unmeasuredNote('the start overhead of the session before it', overhead)}`
   }
 
-  private startOverhead(cardId: number, worktree: string): number {
+  private startOverhead(cardId: number, worktree: string): Measured<number> {
     for (const session of [...this.ports.cardSessions(cardId)].reverse()) {
       const transcript = this.ports.readTranscript(worktree, session)
       if (transcript !== null)
-        return startOverheadOf(transcript)
+        return this.ports.client.transcripts.startOverhead(transcript)
     }
-    return 0
+    return this.ports.client.transcripts.startOverhead(null)
   }
 
   private groupOrKill(pid: number): number {

@@ -1,7 +1,8 @@
-import type { ClientAdapter, ClientGuarantees, Invocation, ModelPick, ReadBudget, Refusal, RoleTextName, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
+import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Invocation, Measured, MeasurePlace, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
 
 const CODEX_COMMAND = 'codex'
 const THREAD_VARIABLE = 'CODEX_THREAD_ID'
@@ -13,7 +14,10 @@ const FAILED_WITH_NO_TEXT = 'the client reported a failed turn and no text'
 
 const ONLY_READ_ONLY_REVIEW = 'this client runs only a read-only review session (Q167)'
 const NO_RESUME_OF_REVIEW = 'this client starts a read-only review session and never resumes one: resume takes neither the tree nor the sandbox flag (Q167)'
-const NO_BUDGET_READING: ReadBudget = { startContext: null, readBeforeEdit: null }
+const NOT_READ_YET = { unmeasured: 'the adapter of this client does not read it yet' }
+const NO_SPEND_BASIS = { unmeasured: 'the token counts of this client have no spend basis' }
+const NO_TOKEN_COUNT = { unmeasured: 'the rollout of the session holds no token count' }
+const CONTEXT_SOURCE = 'the rollout of the session'
 const NO_WRITE_PATHS = 'a read-only review writes nowhere, and the policy names paths to write'
 const ROLE_TEXTS_BY_PATH: Readonly<Record<RoleTextName, string>> = {
   'probe-skill': '.claude/skills/probe/SKILL.md',
@@ -201,7 +205,50 @@ function streamReadingOf(place: SessionPlace): SessionReading {
     lastSteps: null,
     contextTokens: null,
     clientSession: threadOf(entries),
+    resultText: null,
+    reportedUsage: null,
   }
+}
+
+function contextOf({ env, session }: MeasurePlace): Measured<number> {
+  try {
+    const rollout = rolloutOf(env, session)
+    return rollout === null ? { unmeasured: NO_TRANSCRIPT } : windowMeasureOf(rollout).contextTokens ?? NO_TOKEN_COUNT
+  }
+  catch (error) {
+    return { unmeasured: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function measureOf(place: MeasurePlace): SessionMeasures {
+  const context = contextOf(place)
+  return {
+    startedAt: NOT_READ_YET,
+    firstReply: NOT_READ_YET,
+    lastReply: NOT_READ_YET,
+    context,
+    contextSource: isUnmeasured(context) ? context : CONTEXT_SOURCE,
+    startContext: NOT_READ_YET,
+    readBeforeEdit: NOT_READ_YET,
+    model: NOT_READ_YET,
+    spend: NO_SPEND_BASIS,
+    spendBasis: NO_SPEND_BASIS,
+    subagents: NOT_READ_YET,
+    crawlers: NOT_READ_YET,
+    skills: NOT_READ_YET,
+    stoppedTasks: NOT_READ_YET,
+    lastSteps: NOT_READ_YET,
+    usageLimit: NOT_READ_YET,
+    ownerMessages: NOT_READ_YET,
+  }
+}
+
+const NO_TRANSCRIPTS: ClientTranscripts = {
+  exists: () => false,
+  text: () => null,
+  carry: () => false,
+  startOverhead: () => NOT_READ_YET,
+  journal: () => NOT_READ_YET,
 }
 
 function isCodexArgv(argv: string): boolean {
@@ -223,7 +270,8 @@ export const codexAdapter: ClientAdapter = {
   invocation: invocationOf,
   window: () => refused(NO_WINDOW),
   reading: readingOf,
-  readBudget: () => ({ ...NO_BUDGET_READING }),
+  measure: measureOf,
+  transcripts: NO_TRANSCRIPTS,
   models: () => null,
   modelFor: (_role, _effort, wanted) => modelOf(wanted),
   processes: {

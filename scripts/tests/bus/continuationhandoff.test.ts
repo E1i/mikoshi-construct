@@ -18,10 +18,10 @@ import { eddiesJournalPath, reportPath } from '../../core/session/places.js'
 import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, eddiesEvidence, MAX_RESTARTS, NO_EDIT_MAP, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
 import { gitChangedPaths, pathTokens } from '../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
-import { transcriptFile } from '../../nodes/launch/session-journal.js'
 import { asksNothing, sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { reportClosingOf } from '../../nodes/launch/tree-pr-format.js'
-import { clientLastSteps } from '../../ports/client/claude/transcript.js'
+import { transcriptFile } from '../../ports/client/claude/transcript.js'
+import { measuredOr } from '../../ports/client/contract.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { processGit } from '../../ports/git.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -55,7 +55,7 @@ const handoffBuilder = handoffBuilderOnFakeStore({
   },
   ...TREE_READS,
   diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
-  lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
+  lastSteps: (worktree, session) => measuredOr(claudeClient.measure({ session, cwd: worktree, env: process.env }).lastSteps, null),
 })
 
 const benches: MergeBench[] = []

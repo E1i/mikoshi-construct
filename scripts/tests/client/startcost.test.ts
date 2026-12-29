@@ -1,4 +1,4 @@
-import type { Invocation, ReadBudget, SessionPolicy, SessionSpec } from '../../ports/client/contract.js'
+import type { Invocation, SessionMeasures, SessionPolicy, SessionSpec } from '../../ports/client/contract.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -163,15 +163,14 @@ describe('the tools line of a card header', () => {
 describe('the heartbeat of a card session', () => {
   const ENV = { CONSTRUCT_CARD: '5', CONSTRUCT_STEP: 'launch' }
 
-  function budgetIn(home: string): ReadBudget {
-    vi.stubEnv('HOME', home)
-    return claudeClient.readBudget({ session: SESSION, cwd: '/tree', stdoutPath: null })
+  function budgetIn(home: string): Pick<SessionMeasures, 'startContext' | 'readBeforeEdit'> {
+    const { startContext, readBeforeEdit } = claudeClient.measure({ session: SESSION, cwd: '/tree', env: { HOME: home } })
+    return { startContext, readBeforeEdit }
   }
 
-  function payloadOf(home: string): Record<string, unknown> {
-    vi.stubEnv('HOME', home)
+  function payloadOf(home: string, env: NodeJS.ProcessEnv = {}): Record<string, unknown> {
     const file = path.join(aRoot(), 'bus.db')
-    expect(runHeartbeatOn(heartbeats, claudeClient, ENV, SESSION, file, () => new Date('2026-11-05T00:00:00.000Z'), home, home)).toBe(0)
+    expect(runHeartbeatOn(heartbeats, claudeClient, { ...ENV, ...env }, SESSION, file, () => new Date('2026-11-05T00:00:00.000Z'), home, home)).toBe(0)
     const db = openBus(file)
     try {
       const row = db.prepare(`SELECT payload FROM events WHERE type = 'session.heartbeat'`).get() as { payload: string }
@@ -193,16 +192,17 @@ describe('the heartbeat of a card session', () => {
     expect(payloadOf(written)).toMatchObject({ start_context: 10, read_before_edit: 40 })
   })
 
-  it('the budget and the gauges read one place when the client config variable names another', () => {
-    const home = transcriptIn([assistant(contextUsage(100, 20_000, 0)), assistant(contextUsage(100, 500, 20_000), 'Edit')])
-    vi.stubEnv('CLAUDE_CONFIG_DIR', aRoot())
-    expect(payloadOf(home)).toMatchObject({ context: 20_600, start_context: 20_100, read_before_edit: 500 })
+  it('the budget and the gauges read the one place the client config variable names, and not the home beside it', () => {
+    const named = transcriptIn([assistant(contextUsage(100, 20_000, 0)), assistant(contextUsage(100, 500, 20_000), 'Edit')])
+    const beside = transcriptIn([assistant(contextUsage(1, 1, 1))])
+    expect(payloadOf(beside, { CLAUDE_CONFIG_DIR: path.join(named, '.claude') })).toMatchObject({ context: 20_600, start_context: 20_100, read_before_edit: 500 })
   })
 
-  it('a value the client did not report is null, never zero', () => {
+  it('a value the client did not report is named unmeasured and written null, never zero', () => {
     const missing = transcriptIn([assistant({ output_tokens: 1 }), assistant(contextUsage(1, 1, 1), 'Edit')])
-    expect(budgetIn(missing)).toEqual({ startContext: null, readBeforeEdit: null })
-    expect(budgetIn(aRoot())).toEqual({ startContext: null, readBeforeEdit: null })
+    expect(budgetIn(missing)).toEqual({ startContext: { unmeasured: expect.any(String) }, readBeforeEdit: { unmeasured: expect.any(String) } })
+    expect(budgetIn(aRoot())).toEqual({ startContext: { unmeasured: 'no-transcript' }, readBeforeEdit: { unmeasured: 'no-transcript' } })
+    expect(payloadOf(missing)).toMatchObject({ start_context: null, read_before_edit: null })
 
     const file = path.join(aRoot(), 'bus.db')
     const db = openBus(file)

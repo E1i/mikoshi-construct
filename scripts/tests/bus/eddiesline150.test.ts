@@ -269,7 +269,7 @@ describe('one number, one line, one denominator', () => {
     const transcript = transcriptAt(root, 's-1801', AT_THE_LINE)
     hookOn(root, 's-1801', transcript, '1801')
     const [line] = readFileSync(eddiesJournalPath(root), 'utf8').trim().split('\n').map(text => JSON.parse(text) as { event: string, spent: number, limit: number })
-    const gauges = sessionGauges(root, root, 's-1801')
+    const gauges = sessionGauges(root, root, 's-1801', claudeClient)
 
     const html = boardOver(root, [cardBeat(gauges)])
 
@@ -309,7 +309,7 @@ describe('one number, one line, one denominator', () => {
     const root = treeWithLimits()
     transcriptAt(root, 'named', 1000)
     transcriptAt(root, 'unnamed', 1000, null)
-    expect(sessionGauges(root, root, 'named').model).toBe(MODEL)
-    expect(sessionGauges(root, root, 'unnamed')).not.toHaveProperty('model')
+    expect(sessionGauges(root, root, 'named', claudeClient).model).toBe(MODEL)
+    expect(sessionGauges(root, root, 'unnamed', claudeClient)).not.toHaveProperty('model')
   })
 })

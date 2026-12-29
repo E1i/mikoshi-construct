@@ -8,6 +8,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { measuredOr } from '../../ports/client/contract.js'
 import { appendExitLine, LOADED_CORE_VARIABLE, realExitReadings, UNKNOWN, UNREAD } from '../../window/eddies-measure.js'
 import { ancestors, exitDecision, FRESH_MS, loopExitDecision, loopRequestOf, NOT_AT_A_STOP_CONDITION, notAtAStopRefusal, runMikoExit, SANDBOX_REFUSAL, sessionClaudeOf, stopReasonOf, TAB_THRESHOLD } from '../../window/exit.js'
 import { MIKO_HANDOFF_NAME, mikoHandoff } from '../../window/loop.js'
@@ -287,7 +288,7 @@ describe('miko:exit ends a session only at a stop reason', () => {
     ]
     for (const { status, readings, reason } of cases) {
       const dir = scratch()
-      exit({ status: () => status, readings: () => readings, recordExit: line => appendExitLine(dir, line) })
+      exit({ status: () => status, readings: () => readings, recordExit: line => appendExitLine(dir, line), spendBasis: () => measuredOr(claudeClient.measure({ session: SESSION, cwd: dir, env: {} }).spendBasis, UNKNOWN) })
       expect(journal(dir)).toEqual([{ v: 1, event: 'session-exit', session_id: SESSION, start: UNKNOWN, end: UNKNOWN, spent: readings.spent, measurement_basis: expect.stringContaining('spent = input_tokens'), reason, cards: UNKNOWN, bus_events: UNKNOWN, at: new Date(0).toISOString() }])
     }
   })
@@ -337,10 +338,10 @@ describe('the line this session crossed is the stop, by the record of the hook',
 
   function compactedSession(journalLines: string[]): ExitReadings {
     const dir = scratch()
-    const file = transcript(dir, [usageLine('2026-11-05T00:00:00.000Z', 'r1', { input: CONTEXT_WARN }), usageLine('2026-11-05T00:10:00.000Z', 'r2', { input: COMPACTED })])
+    transcript(dir, [usageLine('2026-11-05T00:00:00.000Z', 'r1', { input: CONTEXT_WARN }), usageLine('2026-11-05T00:10:00.000Z', 'r2', { input: COMPACTED })])
     writeFileSync(path.join(dir, '.construct', 'eddies.jsonl'), `${journalLines.join('\n')}\n`)
     const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
-    expect(readings).toMatchObject({ context: COMPACTED, contextSource: file })
+    expect(readings).toMatchObject({ context: COMPACTED, contextSource: 'the transcript of the session' })
     return readings
   }
 

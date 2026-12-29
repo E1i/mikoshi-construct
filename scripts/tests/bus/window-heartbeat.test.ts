@@ -13,6 +13,7 @@ import { Rejection } from '../../core/events/stored-event.js'
 import { machineDir, machineQuiet } from '../../core/quality/machine-sessions.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { roleStampOf } from '../../policy/role-contract.js'
+import { measuredOr } from '../../ports/client/contract.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
@@ -36,6 +37,7 @@ const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { windowActor: WINDOW_ACTOR } = WINDOW_SESSION_BUS
 
 const START = Date.parse('2026-10-20T10:00:00.000Z')
+const UNSEEN = { crawlers: { unmeasured: NO_TRANSCRIPT }, skills: { unmeasured: NO_TRANSCRIPT } }
 const roots: string[] = []
 
 afterEach(() => {
@@ -218,17 +220,17 @@ describe('the window heartbeat', () => {
     mkdirSync(path.dirname(transcript), { recursive: true })
     writeFileSync(transcript, `${JSON.stringify({ requestId: 'r1', message: { role: 'assistant', usage: { input_tokens: 2_000, cache_creation_input_tokens: 30_000, cache_read_input_tokens: 10_000 } } })}\n`)
     const file = busFile()
-    const look = (window: WindowSession): WindowLook => lookAtWindow({ ...window, root }, {}, home)
-    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    const look = (window: WindowSession): WindowLook => lookAtWindow(claudeClient, { ...window, root }, {}, home)
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, session => sessionGauges(home, root, session, claudeClient), () => {}, look)()
     const db = openBus(file)
     const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toEqual({ session: 'abc-1', mode: 'loop', context: 42_000, spent: 2_000 + 30_000 * 1.25 + 10_000 * 0.1, crawlers: [], skills: [] })
 
     const unread = busFile()
-    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, {}, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, {}, () => START, session => sessionGauges(home, root, session, claudeClient), () => {}, look)()
     const quiet = openBus(unread)
-    expect(quiet.prepare('SELECT payload FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ payload: JSON.stringify({ session: 'abc-2', mode: 'tab', reason: NO_TRANSCRIPT, crawlers: [], skills: [] }) }])
+    expect(quiet.prepare('SELECT payload FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ payload: JSON.stringify({ session: 'abc-2', mode: 'tab', reason: NO_TRANSCRIPT, ...UNSEEN }) }])
     quiet.close()
   })
 
@@ -294,7 +296,7 @@ describe('a crawler reaches the bus at once', () => {
   it('a SubagentStart beats a window.heartbeat carrying the crawler within seconds, a SubagentStop one without it, and the five-minute schedule stays', () => {
     const { home, root, bus } = crawlerTree()
     let now = START
-    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, seen => lookAtWindow(claudeClient, seen, {}, home))
     beat()
     hook(root, 'SubagentStart', 'a1')
     now += 2 * SECOND
@@ -324,7 +326,7 @@ describe('a crawler reaches the bus at once', () => {
     const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, (seen) => {
       if (lock)
         throw locked
-      return lookAtWindow(seen, {}, home)
+      return lookAtWindow(claudeClient, seen, {}, home)
     })
     beat()
     hook(root, 'SubagentStart', 'a1')
@@ -371,14 +373,15 @@ describe('what the window beat sees of the window session', () => {
     const usage = { input_tokens: 1_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 10 }
     subagent(transcript, 'a1', { agentType: 'general-purpose', description: 'reads the diff' }, [{ type: 'assistant', requestId: 'r1', message: { role: 'assistant', stop_reason: 'tool_use', usage, content: [{ type: 'tool_use', name: 'Bash', input: {} }] } }])
     subagent(transcript, 'a2', { agentType: 'explore' }, [{ type: 'assistant', requestId: 'r1', message: { role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text: 'done' }] } }])
-    const look = lookAtWindow({ session: 'w-1', mode: 'loop', root }, { [LOADED_CORE_VARIABLE]: '9' }, home)
+    const look = lookAtWindow(claudeClient, { session: 'w-1', mode: 'loop', root }, { [LOADED_CORE_VARIABLE]: '9' }, home)
     expect(look.core).toBe(9)
     expect(look.skills).toEqual(['intake'])
-    expect(look.crawlers.map(({ id, kind, description, state }) => ({ id, kind, description, state }))).toEqual([
+    const crawlers = measuredOr(look.crawlers, [])
+    expect(crawlers.map(({ id, kind, description, state }) => ({ id, kind, description, state }))).toEqual([
       { id: 'a1', kind: 'general-purpose', description: 'reads the diff', state: 'CRAWLING' },
       { id: 'a2', kind: 'explore', description: null, state: 'IDLE' },
     ])
-    expect(look.crawlers[0]!.ctx).toBeGreaterThan(0)
+    expect(crawlers[0]!.ctx).toBeGreaterThan(0)
   })
 
   it('a subagent the window transcript stopped with TaskStop leaves the list though the hook record never wrote its stop', () => {
@@ -388,13 +391,13 @@ describe('what the window beat sees of the window session', () => {
       { event: 'start', id: 'a1', type: 'general-purpose', session: 'w-1', at: '2026-10-20T09:58:00.000Z' },
       { event: 'start', id: 'a2', type: 'explore', session: 'w-1', at: '2026-10-20T09:59:00.000Z' },
     ].map(line => JSON.stringify(line)).join('\n'))
-    const look = lookAtWindow({ session: 'w-1', mode: 'loop', root }, {}, home)
-    expect(look.crawlers.map(({ id }) => id)).toEqual(['a1'])
+    const look = lookAtWindow(claudeClient, { session: 'w-1', mode: 'loop', root }, {}, home)
+    expect(measuredOr(look.crawlers, []).map(({ id }) => id)).toEqual(['a1'])
   })
 
-  it('a window with no transcript sees no crawler and no skill, and an unset core is left out', () => {
+  it('a window with no transcript says its crawlers and skills are not measured, never an empty list, and an unset core is left out', () => {
     const { home, root } = windowTree()
-    expect(lookAtWindow({ session: 'w-2', mode: 'loop', root }, {}, home)).toEqual({ crawlers: [], skills: [] })
+    expect(lookAtWindow(claudeClient, { session: 'w-2', mode: 'loop', root }, {}, home)).toEqual(UNSEEN)
   })
 })
 
@@ -414,7 +417,7 @@ describe('the role stamp of a window beat', () => {
 
   function beatOf(dir: string, env: NodeJS.ProcessEnv): Record<string, unknown> {
     const file = busFile()
-    windowBeat(WINDOW_SESSION_BUS, file, { session: 'w-1', mode: 'loop', root: dir }, env, () => START, () => ({}), () => {}, seen => lookAtWindow(seen, env, dir))()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'w-1', mode: 'loop', root: dir }, env, () => START, () => ({}), () => {}, seen => lookAtWindow(claudeClient, seen, env, dir))()
     const db = openBus(file)
     try {
       return JSON.parse((db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }).payload) as Record<string, unknown>
@@ -424,7 +427,7 @@ describe('the role stamp of a window beat', () => {
     }
   }
 
-  const unstamped = (dir: string): Record<string, unknown> => ({ session: 'w-1', mode: 'loop', root: dir, crawlers: [], skills: [] })
+  const unstamped = (dir: string): Record<string, unknown> => ({ session: 'w-1', mode: 'loop', root: dir, ...UNSEEN })
 
   it('a window beat carries the role stamp the loop started the window with', async () => {
     const dir = scratch()

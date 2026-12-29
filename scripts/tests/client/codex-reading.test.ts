@@ -10,7 +10,7 @@ import { claudeClient } from './claude-client.js'
 const TREE = '/tree'
 const W1 = path.join(import.meta.dirname, 'fixtures', 'codex-w1.jsonl')
 const W6 = path.join(import.meta.dirname, 'fixtures', 'codex-w6.jsonl')
-const NOT_REPORTED = { costUsd: null, turns: null, durationMs: null, model: null, denials: null, journal: 'unreadable', lastSteps: null, contextTokens: null }
+const NOT_REPORTED = { costUsd: null, turns: null, durationMs: null, model: null, denials: null, journal: 'unreadable', lastSteps: null, contextTokens: null, resultText: null, reportedUsage: null }
 const UNAVAILABLE = 'The model is not supported when using Codex with a ChatGPT account.'
 
 const roots: string[] = []
@@ -169,7 +169,7 @@ describe('the rest of the contract', () => {
     expect(codexAdapter.processes.sessionMarker('core-session')).toBeNull()
     expect(codexAdapter.ownSession({})).toBeNull()
     expect(codexAdapter.processes.processNames).toEqual(['codex'])
-    expect(codexAdapter.readBudget({ session: 'core-session', cwd: '/tree', stdoutPath: null })).toEqual({ startContext: null, readBeforeEdit: null })
+    expect(codexAdapter.measure({ session: 'core-session', cwd: '/tree', env: {} })).toMatchObject({ startContext: { unmeasured: expect.any(String) }, readBeforeEdit: { unmeasured: expect.any(String) } })
     expect(codexAdapter.processes.isolationCommand()).toEqual(['codex', 'exec', '--json', '-s', 'read-only', '-C'])
   })
 })

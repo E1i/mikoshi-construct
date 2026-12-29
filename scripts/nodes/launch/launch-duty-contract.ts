@@ -1,6 +1,7 @@
 import type { BusCardTransitions } from '../../core/ports/bus-contract.js'
 import type { MachineSessions } from '../../core/quality/machine-sessions.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
+import type { Measured } from '../../ports/client/contract.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { PidAlive } from '../../quality/pid-alive.js'
@@ -38,7 +39,7 @@ export interface LaunchDutyParts {
   handedOff?: (card: StartedCard, start: SessionStart) => boolean
   reportOf?: (start: SessionStart) => string | null
   collected?: (card: StartedCard, start: SessionStart) => string | null
-  usageLimitedUntil?: (card: StartedCard) => string | null
+  usageLimitedUntil?: (card: StartedCard) => Measured<string | null>
   warned?: (card: StartedCard) => boolean
   atContextLine?: (card: StartedCard) => boolean
   spendStopped?: (card: StartedCard) => boolean

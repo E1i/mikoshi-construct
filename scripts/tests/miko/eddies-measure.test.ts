@@ -50,7 +50,7 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
       start: { input: 100, cache_write: 1000, cache_read: 0 },
       end: { input: 10, cache_write: 200, cache_read: 1100 },
       context: 1310,
-      contextSource: file,
+      contextSource: 'the transcript of the session',
       contextWarn: LIMITS.contextLimit * LIMITS.warnRatio,
       contextWarnSource: '.claude/eddies.json contextLimit × warnRatio',
       budgetWarned: false,
@@ -142,7 +142,7 @@ describe('sessionGauges measures a session from its transcript by the hook funct
     const agent = path.join(file.replace(/\.jsonl$/, ''), 'subagents', 'agent-a1.jsonl')
     mkdirSync(path.dirname(agent), { recursive: true })
     writeFileSync(agent, `${usageLine('2026-10-15T00:00:30.000Z', 'a1', { input: 50 })}\n`)
-    const gauges = sessionGauges(dir, dir, SESSION)
+    const gauges = sessionGauges(dir, dir, SESSION, claudeClient)
     expect(gauges).toEqual({ context: 1310, spent: 100 + 10 + 50 + (1000 + 200) * 1.25 + 1100 * 0.1, subagents: [{ name: 'agent-a1', context: 50, spent: 50, at: expect.any(String) as string }] })
     const exit = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(gauges).toMatchObject({ context: exit.context, spent: exit.spent })
@@ -151,12 +151,12 @@ describe('sessionGauges measures a session from its transcript by the hook funct
   it('names a subagent by the agentType of its meta file and carries no list without subagents', () => {
     const dir = scratch()
     const file = transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 100 })])
-    expect(sessionGauges(dir, dir, SESSION)).not.toHaveProperty('subagents')
+    expect(sessionGauges(dir, dir, SESSION, claudeClient)).not.toHaveProperty('subagents')
     const agent = path.join(file.replace(/\.jsonl$/, ''), 'subagents', 'agent-a1.jsonl')
     mkdirSync(path.dirname(agent), { recursive: true })
     writeFileSync(agent, `${usageLine('2026-10-15T00:00:30.000Z', 'a1', { input: 50 })}\n`)
     writeFileSync(agent.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: 'implementer' }))
-    expect(sessionGauges(dir, dir, SESSION).subagents?.map(each => each.name)).toEqual(['implementer'])
+    expect(sessionGauges(dir, dir, SESSION, claudeClient).subagents?.map(each => each.name)).toEqual(['implementer'])
   })
 
   it.each([
@@ -167,7 +167,7 @@ describe('sessionGauges measures a session from its transcript by the hook funct
     const dir = scratch()
     if (projects)
       transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 1 })])
-    expect(sessionGauges(dir, dir, session)).toEqual({ reason: NO_TRANSCRIPT })
+    expect(sessionGauges(dir, dir, session, claudeClient)).toEqual({ reason: NO_TRANSCRIPT })
   })
 
   it('an empty measure names its reason: a transcript it cannot read is unread, beside the message of the error reading it threw', () => {
@@ -175,7 +175,7 @@ describe('sessionGauges measures a session from its transcript by the hook funct
     const file = transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 1 })])
     rmSync(file)
     mkdirSync(file)
-    expect(sessionGauges(dir, dir, SESSION)).toEqual({ reason: GAUGES_UNREAD, error: 'EISDIR: illegal operation on a directory, read' })
+    expect(sessionGauges(dir, dir, SESSION, claudeClient)).toEqual({ reason: GAUGES_UNREAD, error: 'EISDIR: illegal operation on a directory, read' })
   })
 })
 

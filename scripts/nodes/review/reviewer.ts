@@ -159,8 +159,8 @@ export function recordReviewSessionBegan(append: ReviewReadings['append'], ts: s
   return append({ ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })
 }
 
-export function reviewSessionGauges(client: Pick<ClientAdapter, 'readBudget'> | null, cwd: string, session: string): ReportedGauges {
-  return client === null ? { ...UNREAD_GAUGES } : readGauges(() => client.readBudget({ session, cwd, stdoutPath: null }))
+export function reviewSessionGauges(client: Pick<ClientAdapter, 'measure'> | null, cwd: string, session: string, env: NodeJS.ProcessEnv): ReportedGauges {
+  return client === null ? { ...UNREAD_GAUGES } : readGauges(() => client.measure({ session, cwd, env }))
 }
 
 function announceBegan(start: ReviewStart, lease: Lease, session: string, stamp: RoleStamp): void {
@@ -234,10 +234,10 @@ function renewedWhileHeld(records: ReviewStartRecords, now: () => number): (leas
   }
 }
 
-export function realReviewStart(records: ReviewStartRecords, env: NodeJS.ProcessEnv, table: ProcessTable, clock: () => Date, client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
+export function realReviewStart(records: ReviewStartRecords, env: NodeJS.ProcessEnv, table: ProcessTable, clock: () => Date, client: Pick<ClientAdapter, 'measure'> | null = null): ReviewStart {
   const { append, busPath } = records
   return { env, gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(pidAlive) }), keep: renewedWhileHeld(records, () => clock().getTime()), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(table), children: records.children(spawnedIdentity(table, 'joins-the-spawner', clock), clock, env), atCeiling: (lease, session) => raiseCeilingAlarm(append, clock().toISOString(), lease, session), began: (lease, session, stamp) => {
-    const gauges = reviewSessionGauges(client, process.cwd(), session)
+    const gauges = reviewSessionGauges(client, process.cwd(), session, env)
     recordReviewSessionBegan(append, clock().toISOString(), lease, session, gauges, stamp)
   } }
 }

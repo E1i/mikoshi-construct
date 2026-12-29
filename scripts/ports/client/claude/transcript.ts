@@ -1,4 +1,4 @@
-import type { BudgetPlace, ReadBudget } from '../contract.js'
+import type { Measured, MeasuredSubagent, TokenCounters, TranscriptPlace } from '../contract.js'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -8,6 +8,7 @@ import { repositoryRoot } from '../../../core/layout/built-entry.js'
 export const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
 export const EXEC_TOOL = 'Bash'
 export const TASK_STOP = 'TaskStop'
+export const NO_REPLY = 'no reply of the session reports its tokens'
 const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'Write'])
 const PLAIN_SESSION = /^[\w-]+$/
 const LAST_STEP_COUNT = 12
@@ -29,7 +30,7 @@ interface HookMeasure {
   addTokens: (into: HookTokens, tokens: HookTokens) => HookTokens
   spentOf: (tokens: HookTokens) => number
   contextOf: (tokens: HookTokens) => number
-  readTranscript: (root: string, transcript: string) => { tokens: HookTokens, last: HookTokens }
+  readTranscript: (root: string, transcript: string) => { tokens: HookTokens, first: HookTokens | null, last: HookTokens }
   sumTranscripts: (root: string, files: string[]) => HookTokens
   agentTranscriptsUnder: (dir: string) => string[]
 }
@@ -38,11 +39,7 @@ function hookMeasure(): HookMeasure {
   return createRequire(import.meta.url)(HOOK_MEASURE_MODULE) as HookMeasure
 }
 
-export interface TranscriptCounters {
-  input: number
-  cache_write: number
-  cache_read: number
-}
+type ReportedUsage = Record<string, unknown>
 
 interface TranscriptEntry {
   type?: unknown
@@ -53,7 +50,7 @@ interface TranscriptEntry {
     role?: unknown
     model?: unknown
     content?: unknown
-    usage?: { input_tokens?: unknown, cache_creation_input_tokens?: unknown, cache_read_input_tokens?: unknown } | null
+    usage?: ReportedUsage | null
   }
 }
 
@@ -69,39 +66,56 @@ export function entriesOf(text: string): TranscriptEntry[] {
   })
 }
 
-function tokenCount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+function tokenCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 }
 
-function countersOf(entry: TranscriptEntry): TranscriptCounters | null {
-  const usage = entry.message?.role === 'assistant' ? entry.message.usage : null
-  if (usage == null || typeof usage !== 'object')
-    return null
-  return { input: tokenCount(usage.input_tokens), cache_write: tokenCount(usage.cache_creation_input_tokens), cache_read: tokenCount(usage.cache_read_input_tokens) }
+function countersIn(usage: ReportedUsage | null | undefined): TokenCounters | null {
+  const input = tokenCount(usage?.input_tokens)
+  const cacheWrite = tokenCount(usage?.cache_creation_input_tokens)
+  const cacheRead = tokenCount(usage?.cache_read_input_tokens)
+  return input === null || cacheWrite === null || cacheRead === null ? null : { input, cache_write: cacheWrite, cache_read: cacheRead }
 }
 
-export function findTranscript(home: string, session: string): string | null {
-  const projects = path.join(home, '.claude', 'projects')
-  return readdirSync(projects).map(project => path.join(projects, project, `${session}.jsonl`)).find(existsSync) ?? null
+export function contextOfCounters(counters: TokenCounters): number {
+  return counters.input + counters.cache_write + counters.cache_read
 }
 
-export function transcriptCounters(text: string): { start: TranscriptCounters | null, end: TranscriptCounters | null, startedAt: string | null } {
+function contextIn(entry: TranscriptEntry | undefined): number | null {
+  const counters = countersIn(entry?.message?.usage)
+  return counters === null ? null : contextOfCounters(counters)
+}
+
+function repliesWithUsage(entries: TranscriptEntry[]): TranscriptEntry[] {
+  return entries.filter(entry => entry.message?.role === 'assistant' && entry.message.usage != null && typeof entry.message.usage === 'object')
+}
+
+function newestFirst(files: string[]): string[] {
+  return files.map(file => ({ file, at: statSync(file).mtimeMs })).sort((a, b) => b.at - a.at).map(({ file }) => file)
+}
+
+function transcriptsNamed(home: string, session: string): string[] {
+  const projects = path.join(home, 'projects')
+  if (!PLAIN_SESSION.test(session) || !existsSync(projects))
+    return []
+  return readdirSync(projects).map(project => path.join(projects, project, `${session}.jsonl`)).filter(existsSync)
+}
+
+export function findTranscript({ env, session, cwd }: TranscriptPlace): string | null {
+  const home = clientHome(env)
+  const own = transcriptFile(home, cwd, session)
+  return own !== null && existsSync(own) ? own : newestFirst(transcriptsNamed(home, session)).at(0) ?? null
+}
+
+export function transcriptCounters(text: string): { start: TokenCounters | null, end: TokenCounters | null, startedAt: string | null } {
   const entries = entriesOf(text)
-  const counters = entries.map(countersOf).filter(counter => counter !== null)
+  const replies = repliesWithUsage(entries)
   const startedAt = entries.map(entry => entry.timestamp).find(stamp => typeof stamp === 'string') as string | undefined
-  return { start: counters.at(0) ?? null, end: counters.at(-1) ?? null, startedAt: startedAt ?? null }
+  return { start: countersIn(replies.at(0)?.message?.usage), end: countersIn(replies.at(-1)?.message?.usage), startedAt: startedAt ?? null }
 }
 
 export function transcriptContext(text: string): number | null {
-  const { end } = transcriptCounters(text)
-  return end === null ? null : end.input + end.cache_write + end.cache_read
-}
-
-export function reportedContext(transcript: string): number | null {
-  const usages = entriesOf(transcript).map(entry => entry.message?.role === 'assistant' ? entry.message.usage : null).filter(usage => usage != null && typeof usage === 'object')
-  const last = usages.at(-1)
-  const reports = [last?.input_tokens, last?.cache_creation_input_tokens, last?.cache_read_input_tokens].some(count => typeof count === 'number')
-  return reports ? transcriptContext(transcript) : null
+  return contextIn(repliesWithUsage(entriesOf(text)).at(-1))
 }
 
 export function transcriptModel(text: string): string | null {
@@ -137,7 +151,7 @@ export function spendBasis(): string {
   return hookMeasure().SPEND_BASIS
 }
 
-function subagentsDirOf(transcript: string): string {
+export function subagentsDirOf(transcript: string): string {
   return path.join(transcript.replace(/\.jsonl$/, ''), 'subagents')
 }
 
@@ -152,39 +166,37 @@ function subagentNameOf(file: string): string {
   }
 }
 
-export interface MeasuredSubagent {
-  name: string
-  context: number
-  spent: number
-  at: string
+interface MeasuredFigures {
+  context: Measured<number>
+  spent: Measured<number>
 }
+
+const NO_FIGURES: MeasuredFigures = { context: { unmeasured: NO_REPLY }, spent: { unmeasured: NO_REPLY } }
 
 export function measuredSubagents(root: string, transcript: string): MeasuredSubagent[] {
   const measure = hookMeasure()
   return measure.agentTranscriptsUnder(subagentsDirOf(transcript)).map((file) => {
-    const { tokens, last } = measure.readTranscript(root, file)
-    return { name: subagentNameOf(file), context: measure.contextOf(last), spent: measure.spentOf(tokens), at: statSync(file).mtime.toISOString() }
+    const { tokens, first, last } = measure.readTranscript(root, file)
+    const figures = first === null ? NO_FIGURES : { context: measure.contextOf(last), spent: measure.spentOf(tokens) }
+    return { name: subagentNameOf(file), ...figures, at: statSync(file).mtime.toISOString() }
   })
 }
 
-function spentWithAgents(root: string, transcript: string, parent: HookTokens): number {
+export function measuredSession(root: string, transcript: string): MeasuredFigures {
   const measure = hookMeasure()
+  const { tokens, first, last } = measure.readTranscript(root, transcript)
+  if (first === null)
+    return NO_FIGURES
   const agents = measure.sumTranscripts(root, measure.agentTranscriptsUnder(subagentsDirOf(transcript)))
-  return measure.spentOf(measure.addTokens({ ...parent }, agents))
+  return { context: measure.contextOf(last), spent: measure.spentOf(measure.addTokens({ ...tokens }, agents)) }
 }
 
-export function measuredSpent(root: string, transcript: string): number {
-  return spentWithAgents(root, transcript, hookMeasure().readTranscript(root, transcript).tokens)
-}
-
-export function measuredSession(root: string, transcript: string): { context: number, spent: number } {
-  const measure = hookMeasure()
-  const parent = measure.readTranscript(root, transcript)
-  return { context: measure.contextOf(parent.last), spent: spentWithAgents(root, transcript, parent.tokens) }
+export function measuredSpent(root: string, transcript: string): Measured<number> {
+  return measuredSession(root, transcript).spent
 }
 
 export function clientHome(env: NodeJS.ProcessEnv): string {
-  return env[CONFIG_DIR_VARIABLE] || path.join(os.homedir(), '.claude')
+  return env[CONFIG_DIR_VARIABLE] || path.join(env.HOME || os.homedir(), '.claude')
 }
 
 function projectDirOf(claudeHome: string, worktree: string): string {
@@ -193,11 +205,6 @@ function projectDirOf(claudeHome: string, worktree: string): string {
 
 export function transcriptFile(claudeHome: string, worktree: string, session: string): string | null {
   return PLAIN_SESSION.test(session) ? path.join(projectDirOf(claudeHome, worktree), `${session}.jsonl`) : null
-}
-
-function reportedContextOf(usage: Record<string, unknown>): number | null {
-  const parts = [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens]
-  return parts.every(part => typeof part === 'number') ? (parts as number[]).reduce((sum, part) => sum + part, 0) : null
 }
 
 export interface StartContext {
@@ -211,9 +218,8 @@ function runsCommandWith(content: unknown, marker: string): boolean {
 }
 
 export function startContextOf(transcript: string, marker: string): StartContext {
-  const reported = entriesOf(transcript).filter(entry => entry.message?.role === 'assistant' && entry.message.usage != null)
-  const contextAt = (entry: TranscriptEntry | undefined): number | null => entry === undefined ? null : reportedContextOf(entry.message!.usage!)
-  return { firstTurn: contextAt(reported.at(0)), atMarker: contextAt(reported.find(entry => runsCommandWith(entry.message!.content, marker))) }
+  const reported = repliesWithUsage(entriesOf(transcript))
+  return { firstTurn: contextIn(reported.at(0)), atMarker: contextIn(reported.find(entry => runsCommandWith(entry.message!.content, marker))) }
 }
 
 function promptText(content: unknown): string {
@@ -231,16 +237,16 @@ export function lastSessionPrompted(env: NodeJS.ProcessEnv, worktree: string, pr
   const dir = projectDirOf(clientHome(env), worktree)
   if (!existsSync(dir))
     return null
-  const newestFirst = readdirSync(dir).filter(name => name.endsWith('.jsonl')).map(name => path.join(dir, name)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-  return newestFirst.find(file => firstPromptOf(readFileSync(file, 'utf8')).startsWith(promptStart)) ?? null
+  const recorded = newestFirst(readdirSync(dir).filter(name => name.endsWith('.jsonl')).map(name => path.join(dir, name)))
+  return recorded.find(file => firstPromptOf(readFileSync(file, 'utf8')).startsWith(promptStart)) ?? null
 }
 
 export function textOf(file: string | null): string | null {
   return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : null
 }
 
-export function clientTranscript(env: NodeJS.ProcessEnv, worktree: string, session: string): string | null {
-  return textOf(transcriptFile(clientHome(env), worktree, session))
+export function clientTranscript(place: TranscriptPlace): string | null {
+  return textOf(findTranscript(place))
 }
 
 export function carryTranscript(env: NodeJS.ProcessEnv, session: string, from: string, to: string): boolean {
@@ -254,8 +260,8 @@ export function carryTranscript(env: NodeJS.ProcessEnv, session: string, from: s
   return true
 }
 
-export function hasClientTranscript(env: NodeJS.ProcessEnv, worktree: string, session: string): boolean {
-  const file = transcriptFile(clientHome(env), worktree, session)
+export function hasClientTranscript({ env, cwd, session }: TranscriptPlace): boolean {
+  const file = transcriptFile(clientHome(env), cwd, session)
   return file !== null && existsSync(file)
 }
 
@@ -280,40 +286,13 @@ export function lastSteps(transcript: string): string[] {
   }).filter(step => step !== '').slice(-LAST_STEP_COUNT)
 }
 
-export function clientLastSteps(env: NodeJS.ProcessEnv, worktree: string, session: string): string[] | null {
-  const transcript = clientTranscript(env, worktree, session)
-  return transcript === null ? null : lastSteps(transcript)
-}
-
 function editsAFile(content: unknown): boolean {
   return Array.isArray(content) && (content as { type?: unknown, name?: unknown }[]).some(block => block?.type === 'tool_use' && EDITING_TOOLS.has(block.name))
 }
 
-function budgetOf(transcript: string): ReadBudget {
+export function budgetOf(transcript: string): { startContext: number | null, readBeforeEdit: number | null } {
   const reported = entriesOf(transcript).filter(entry => entry.message?.usage != null)
-  const contextAt = (entry: TranscriptEntry | undefined): number | null => entry === undefined ? null : reportedContextOf(entry.message!.usage!)
-  const startContext = contextAt(reported.at(0))
-  const editContext = contextAt(reported.find(entry => editsAFile(entry.message!.content)))
+  const startContext = contextIn(reported.at(0))
+  const editContext = contextIn(reported.find(entry => editsAFile(entry.message!.content)))
   return { startContext, readBeforeEdit: startContext === null || editContext === null ? null : editContext - startContext }
-}
-
-function reportedSpend(root: string, transcript: string | null, budget: ReadBudget): Pick<ReadBudget, 'spent'> {
-  if (transcript === null || budget.startContext === null)
-    return {}
-  try {
-    return { spent: measuredSpent(root, transcript) }
-  }
-  catch {
-    return {}
-  }
-}
-
-export function readBudget(place: BudgetPlace): ReadBudget {
-  const home = os.homedir()
-  const projects = path.join(home, '.claude', 'projects')
-  const transcript = existsSync(projects) ? findTranscript(home, place.session) : null
-  const text = textOf(transcript) ?? ''
-  const budget = budgetOf(text)
-  const model = transcriptModel(text)
-  return { ...budget, ...(model === null ? {} : { model }), ...reportedSpend(place.cwd, transcript, budget) }
 }

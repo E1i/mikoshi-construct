@@ -52,6 +52,8 @@ describe('the codex adapter reads the context and the spend of a window session 
       lastSteps: null,
       contextTokens: 13762,
       clientSession: THREAD,
+      resultText: null,
+      reportedUsage: null,
     })
   })
 

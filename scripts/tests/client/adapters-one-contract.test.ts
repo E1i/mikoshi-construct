@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
 import { clientHome, transcriptFile } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { isUnmeasured } from '../../ports/client/contract.js'
 import { isVariableOfAnyClient } from '../../ports/client/index.js'
 import { claudeClient } from './claude-client.js'
 
@@ -239,8 +240,8 @@ describe.each(ROWS.map(row => [row.adapter.id, row] as const))('the %s adapter p
 
   it('answers the rest of the contract in its shape', () => {
     const spot = aSpot()
-    const budget = adapter.readBudget({ session: SESSION, cwd: spot.tree, stdoutPath: null })
-    expect(budget).toEqual({ startContext: null, readBeforeEdit: null })
+    const { startContext, readBeforeEdit } = adapter.measure({ session: SESSION, cwd: spot.tree, env: process.env })
+    expect([startContext, readBeforeEdit].every(isUnmeasured)).toBe(true)
     const offers = adapter.models()
     for (const offer of offers ?? [])
       expect(offer).toEqual({ id: expect.any(String), efforts: expect.any(Array), contextWindow: offer.contextWindow, recommendedFor: expect.any(Array) })

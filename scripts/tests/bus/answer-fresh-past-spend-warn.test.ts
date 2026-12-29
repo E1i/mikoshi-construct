@@ -36,13 +36,21 @@ function usageLine(requestId: string, input: number): string {
   return JSON.stringify({ type: 'assistant', timestamp: '2026-11-28T00:00:00.000Z', requestId, message: { role: 'assistant', usage: { input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })
 }
 
-function transcriptIn(claudeHome: string, worktree: string, spent: number): void {
+function transcriptHolding(claudeHome: string, worktree: string, lines: string[]): void {
   const file = path.join(claudeHome, 'projects', worktree.replace(/[^a-z0-9]/gi, '-'), `${CARD_SESSION}.jsonl`)
   mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, `${[usageLine('r1', spent - SMALL_CONTEXT), usageLine('r2', SMALL_CONTEXT)].join('\n')}\n`)
+  writeFileSync(file, `${lines.join('\n')}\n`)
 }
 
-type Home = 'gauge-reads-the-transcript' | 'gauge-finds-no-transcript'
+function transcriptIn(claudeHome: string, worktree: string, spent: number): void {
+  transcriptHolding(claudeHome, worktree, [usageLine('r1', spent - SMALL_CONTEXT), usageLine('r2', SMALL_CONTEXT)])
+}
+
+function transcriptWithNoReply(claudeHome: string, worktree: string): void {
+  transcriptHolding(claudeHome, worktree, [JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' } })])
+}
+
+type Home = 'the-home-of-the-user' | 'the-directory-the-variable-names'
 
 function cardWithLastSession(spent: number, home: Home): AnswerRequest {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'answer-fresh-')))
@@ -52,7 +60,7 @@ function cardWithLastSession(spent: number, home: Home): AnswerRequest {
   const worktree = path.join(root, 'mc-2395')
   mkdirSync(worktree)
   writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: ['pnpm run gate-of-the-tree'] } })}\n`)
-  const clientHome = home === 'gauge-reads-the-transcript' ? path.join(root, '.claude') : path.join(root, 'client-config')
+  const clientHome = home === 'the-home-of-the-user' ? path.join(root, '.claude') : path.join(root, 'client-config')
   transcriptIn(clientHome, worktree, spent)
   vi.stubEnv('HOME', root)
   vi.stubEnv('CLAUDE_CONFIG_DIR', clientHome)
@@ -95,23 +103,25 @@ async function nextAnswerRound(request: AnswerRequest) {
 
 describe('an answer round never resumes a session past its spend warn', () => {
   it('a card whose last session is past the spend warn, read through the real session gauge, gets a fresh session', async () => {
-    const { answered, argv } = await nextAnswerRound(cardWithLastSession(SPEND_PAST_THE_WARN, 'gauge-reads-the-transcript'))
+    const { answered, argv } = await nextAnswerRound(cardWithLastSession(SPEND_PAST_THE_WARN, 'the-home-of-the-user'))
 
     expect(answered).toMatchObject({ session: NEW_SESSION, resumed: false })
     expect(argv).not.toContain('--resume')
     expect(argv).toContain(NEW_SESSION)
   })
 
-  it('a card whose spend the gauge cannot read gets a fresh session', async () => {
-    const { answered, argv } = await nextAnswerRound(cardWithLastSession(SPEND_PAST_THE_WARN, 'gauge-finds-no-transcript'))
+  it('a card whose spend the gauge cannot measure gets a fresh session', async () => {
+    const request = cardWithLastSession(SPEND_PAST_THE_WARN, 'the-home-of-the-user')
+    transcriptWithNoReply(path.join(path.dirname(request.card.worktree), '.claude'), request.card.worktree)
+    const { answered, argv } = await nextAnswerRound(request)
 
     expect(answered).toMatchObject({ session: NEW_SESSION, resumed: false })
     expect(argv).not.toContain('--resume')
     expect(argv).toContain(NEW_SESSION)
   })
 
-  it('a card whose last session reads below both lines resumes it', async () => {
-    const { answered, argv } = await nextAnswerRound(cardWithLastSession(SPEND_BELOW_THE_WARN, 'gauge-reads-the-transcript'))
+  it.each(['the-home-of-the-user', 'the-directory-the-variable-names'] as const)('a card whose last session reads below both lines resumes it: the gauge and the resume look the transcript up in one place, %s', async (home) => {
+    const { answered, argv } = await nextAnswerRound(cardWithLastSession(SPEND_BELOW_THE_WARN, home))
 
     expect(answered).toMatchObject({ session: CARD_SESSION, resumed: true })
     expect(argv).toEqual(expect.arrayContaining(['--resume', CARD_SESSION]))

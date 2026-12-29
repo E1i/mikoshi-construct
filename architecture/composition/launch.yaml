@@ -16,8 +16,10 @@ description: >-
   `scripts/nodes/launch/continuation.ts` (`reachedContextLine` and `stoppedOnSpend` on the Eddies journal of
   the session, `reportedQuestions` and `reportedStopReason` on its report, `builtHandoff` for the handoff the
   bus writes when the session wrote none, and the `MAX_RESTARTS` limit), `scripts/nodes/launch/report-collect.ts`
-  (a missing report, the usage-limit reset) and `scripts/nodes/launch/body-amend.ts` (a card body amended
-  since the start).
+  (a missing report, the reset of the usage limit the client port measured) and
+  `scripts/nodes/launch/body-amend.ts` (a card body amended since the start). The usage limit and the last
+  steps for the built handoff come from `measure` of the client adapter; a limit the client did not measure
+  counts as not reached, and the stop for a missing report names it.
   Each continuation goes through `continueSession`, which opens a fresh session of the same card in the same
   tree through the continuer's `continueFrom`, and stops the card once `MAX_RESTARTS` continuations are used
   or the continuer refuses: `continueAtContextLine` for a cheap session stopped at the context line,
@@ -89,7 +91,7 @@ nodes:
     path: scripts/nodes/launch/continuation.ts
     boundary: reads
   - id: reportcollect
-    label: report-collect · a missing report, the usage-limit reset
+    label: report-collect · a missing report, the reset of the usage limit the client measured
     path: scripts/nodes/launch/report-collect.ts
     boundary: reads
   - id: bodyamend

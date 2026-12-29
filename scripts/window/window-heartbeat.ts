@@ -1,10 +1,9 @@
 import type { OpenWindowPresence, ReadWindowPresence, WindowBeat, WindowPresenceRepository } from '../core/repositories/window-presence-repository.js'
-import type { ClientAdapter, Role, RoleStamp } from '../ports/client/contract.js'
+import type { ClientAdapter, Measured, Role, RoleStamp, WindowCrawler } from '../ports/client/contract.js'
 import type { WindowMode } from '../ports/session.js'
 import type { SessionMeasure } from '../supervisor/heartbeat.js'
 import type { BoardReads, BoardSliceRow } from './board.js'
-import type { BusActivity, SessionGauges } from './eddies-measure.js'
-import type { WindowCrawler } from './window-agents.js'
+import type { BusActivity, SessionGauges, SessionMeter } from './eddies-measure.js'
 import os from 'node:os'
 import process from 'node:process'
 import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events/events.js'
@@ -12,10 +11,9 @@ import { beatsLive } from '../core/session/cadence.js'
 import { isUnread } from '../ports/client/contract.js'
 import { windowModeOf } from '../ports/session.js'
 import { measureSession } from '../supervisor/heartbeat.js'
-import { agentsMarkOf } from './agents-journal.js'
+import { agentsFileText, agentsMarkOf, liveAgentStarts } from './agents-journal.js'
 import { scheduledBeat } from './beat-schedule.js'
-import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE } from './eddies-measure.js'
-import { windowPresenceOf } from './window-agents.js'
+import { envAt, LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE } from './eddies-measure.js'
 
 export { LOOP_PROCESS } from '../core/session/window-live.js'
 export { WINDOW_BEAT_MS } from './beat-schedule.js'
@@ -70,8 +68,8 @@ export interface WindowLook {
   role_version?: number
   instruction_sha?: string
   instruction_unread?: string
-  crawlers: WindowCrawler[]
-  skills: string[]
+  crawlers: Measured<WindowCrawler[]>
+  skills: Measured<string[]>
 }
 
 export type WindowBeatFields = SessionGauges & Partial<WindowLook> & { mode?: WindowMode, root?: string }
@@ -102,9 +100,11 @@ export function loadedRoleOf(env: NodeJS.ProcessEnv): RoleStamp | null {
   return typeof instruction_unread === 'string' ? { role, role_version, instruction_unread } : null
 }
 
-export function lookAtWindow(window: WindowSession, env: NodeJS.ProcessEnv, home: string = os.homedir()): WindowLook {
+export function lookAtWindow(client: SessionMeter, window: WindowSession, env: NodeJS.ProcessEnv, home: string = os.homedir()): WindowLook {
   const core = loadedCoreOf(env)
-  return { ...(core === null ? {} : { core }), ...loadedRoleOf(env), ...windowPresenceOf(home, window.root ?? process.cwd(), window.session) }
+  const cwd = window.root ?? process.cwd()
+  const { crawlers, skills } = client.measure({ session: window.session, cwd, env: envAt(home, env), agents: liveAgentStarts(agentsFileText(cwd), window.session) })
+  return { ...(core === null ? {} : { core }), ...loadedRoleOf(env), crawlers, skills }
 }
 
 export function recordWindowHeartbeat(presence: Pick<WindowPresenceRepository, 'append' | 'windowActor'>, ts: string, session: string, fields: WindowBeatFields = {}): boolean {
@@ -170,7 +170,7 @@ function markWindowAgents(window: WindowSession): string | null {
   return agentsMarkOf(window.root ?? process.cwd())
 }
 
-export function windowBeat(open: OpenWindowPresence, busPath: string, window: WindowSession | null, env: NodeJS.ProcessEnv, now: () => number, measure: SessionMeasure = session => measureSession(session, env), say: (line: string) => void = line => console.error(line), look: WindowLooker = seen => lookAtWindow(seen, env), marker: AgentsMarker = markWindowAgents): () => void {
+export function windowBeat(client: SessionMeter, open: OpenWindowPresence, busPath: string, window: WindowSession | null, env: NodeJS.ProcessEnv, now: () => number, measure: SessionMeasure = session => measureSession(client, session, env), say: (line: string) => void = line => console.error(line), look: WindowLooker = seen => lookAtWindow(client, seen, env), marker: AgentsMarker = markWindowAgents): () => void {
   if (window === null)
     return () => {}
   const named = new Set<string>()

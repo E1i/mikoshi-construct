@@ -1,4 +1,5 @@
-import type { ClientAdapter, ClientIdentity, Effort, Invocation, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
+import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
+import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -9,9 +10,12 @@ import { cardLineIn, jsonObjectIn } from '../../eddies-config.js'
 import { commandWords } from '../../isolation.js'
 import { promptTokens } from '../../prompt-size.js'
 import { reviewModelOf } from '../../session.js'
+import { isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
 import { roleCommandsOf } from '../role-policy.js'
-import { readingOf } from './session-journal.js'
-import { CONFIG_DIR_VARIABLE, firstPromptOf, readBudget, startContextOf, TASK_STOP } from './transcript.js'
+import { parseSessionJournal, readingOf } from './session-journal.js'
+import { budgetOf, carryTranscript, clientTranscript, CONFIG_DIR_VARIABLE, contextOfCounters, findTranscript, firstPromptOf, hasClientTranscript, lastSteps, measuredSpent, measuredSubagents, NO_REPLY, ownerMessagesOf, spendBasis, startContextOf, stoppedTasksOf, TASK_STOP, transcriptCounters, transcriptModel } from './transcript.js'
+import { usageLimitOf } from './usage-limit.js'
+import { skillsOf, windowCrawlersOf } from './window-presence.js'
 
 const CLAUDE_COMMAND = 'claude'
 const CLAUDE_PROCESS_NAMES = [CLAUDE_COMMAND, '/^[0-9]+[.][0-9]+[.][0-9]+$/']
@@ -87,11 +91,106 @@ export interface ShiftSettingsSource<Settings extends object> {
   settingsFlag: (settings: Settings) => string[]
 }
 
-export function startOverheadOf(transcript: string | null): number {
+export const CONTEXT_SOURCE = 'the transcript of the session'
+const NO_AGENTS_NAMED = 'the place names no started agents'
+const NO_EDIT_YET = 'the session edited no file yet'
+const NO_MODEL = 'no reply names its model'
+const NO_START = 'no line of the transcript carries its time'
+const NO_TURN = 'the transcript holds no turn'
+
+function measured<T>(read: () => Measured<T> | null, absent: string): Measured<T> {
+  try {
+    return read() ?? { unmeasured: absent }
+  }
+  catch (error) {
+    return { unmeasured: error instanceof Error ? error.message.split('\n')[0]! : String(error) }
+  }
+}
+
+function measuredIn<S, T>(source: Measured<S>, read: (source: S) => Measured<T> | null, absent: string): Measured<T> {
+  return isUnmeasured(source) ? source : measured(() => read(source), absent)
+}
+
+function once<T>(read: () => T): () => T {
+  let held: { value: T } | null = null
+  return () => (held ??= { value: read() }).value
+}
+
+export function measureOf(place: MeasurePlace): SessionMeasures {
+  const file = once(() => measured(() => findTranscript(place), NO_TRANSCRIPT))
+  const text = once(() => measuredIn(file(), found => readFileSync(found, 'utf8'), NO_TRANSCRIPT))
+  const counters = once(() => measuredIn(text(), transcriptCounters, NO_REPLY))
+  const budget = once(() => measuredIn(text(), budgetOf, NO_REPLY))
+  const context = (): Measured<number> => measuredIn(counters(), ({ end }) => end === null ? null : contextOfCounters(end), NO_REPLY)
+  return {
+    get startedAt() {
+      return measuredIn(counters(), ({ startedAt }) => startedAt, NO_START)
+    },
+    get firstReply() {
+      return measuredIn(counters(), ({ start }) => start, NO_REPLY)
+    },
+    get lastReply() {
+      return measuredIn(counters(), ({ end }) => end, NO_REPLY)
+    },
+    get context() {
+      return context()
+    },
+    get contextSource() {
+      return measuredIn(context(), () => CONTEXT_SOURCE, NO_REPLY)
+    },
+    get startContext() {
+      return measuredIn(budget(), ({ startContext }) => startContext, NO_REPLY)
+    },
+    get readBeforeEdit() {
+      return measuredIn(budget(), ({ readBeforeEdit }) => readBeforeEdit, NO_EDIT_YET)
+    },
+    get model() {
+      return measuredIn(text(), transcriptModel, NO_MODEL)
+    },
+    get spend() {
+      return measuredIn(file(), found => measuredSpent(place.cwd, found), NO_REPLY)
+    },
+    get spendBasis() {
+      return measured(spendBasis, NO_REPLY)
+    },
+    get subagents() {
+      return measuredIn(file(), found => measuredSubagents(place.cwd, found), NO_TRANSCRIPT)
+    },
+    get crawlers() {
+      const { agents, cwd } = place
+      return agents === undefined ? { unmeasured: NO_AGENTS_NAMED } : measuredIn(file(), found => measuredIn(text(), words => windowCrawlersOf(cwd, found, words, agents), NO_TRANSCRIPT), NO_TRANSCRIPT)
+    },
+    get skills() {
+      return measuredIn(text(), skillsOf, NO_TRANSCRIPT)
+    },
+    get stoppedTasks() {
+      return measuredIn(text(), stoppedTasksOf, NO_TRANSCRIPT)
+    },
+    get lastSteps() {
+      return measuredIn(text(), lastSteps, NO_TRANSCRIPT)
+    },
+    get usageLimit() {
+      return measuredIn(text(), usageLimitOf, NO_TURN)
+    },
+    get ownerMessages() {
+      return measuredIn(text(), ownerMessagesOf, NO_TRANSCRIPT)
+    },
+  }
+}
+
+export function startOverheadOf(transcript: string | null): Measured<number> {
   if (transcript === null)
-    return 0
+    return { unmeasured: NO_TRANSCRIPT }
   const first = startContextOf(transcript, '').firstTurn
-  return first === null ? 0 : Math.max(0, first - promptTokens(firstPromptOf(transcript)))
+  return first === null ? { unmeasured: NO_REPLY } : Math.max(0, first - promptTokens(firstPromptOf(transcript)))
+}
+
+const TRANSCRIPTS: ClientTranscripts = {
+  exists: hasClientTranscript,
+  text: clientTranscript,
+  carry: carryTranscript,
+  startOverhead: startOverheadOf,
+  journal: (text, cwd) => measured(() => parseSessionJournal(text, cwd), NO_TRANSCRIPT),
 }
 
 function compactWindowOf(value: unknown): number | null {
@@ -201,7 +300,8 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
     invocation: spec => sessionOf(settings, spec),
     window: () => ({ variable: WINDOW_COMMAND_VARIABLE, command: windowCommand }),
     reading: place => readingOf(place),
-    readBudget,
+    measure: measureOf,
+    transcripts: TRANSCRIPTS,
     models,
     modelFor,
     processes: {
