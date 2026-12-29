@@ -1,0 +1,107 @@
+[
+  {
+    "id": "8d1f50ee2d99b8869d3013eb922c59b086950792d19aa5193ac2351cdb39147d",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "  const STEPS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }",
+    "replacement": "  const STEPS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: 0 }"
+  },
+  {
+    "id": "493572977a251f743ff6438146f7ad27d09cbfa149624b1e3023c7f952e87b2d",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "    const target = next ? rows().find(row => row.getAttribute('aria-checked') === 'true') || rows()[0] : opener()",
+    "replacement": "    const target = next ? rows()[0] : opener()"
+  },
+  {
+    "id": "a13e62ab777135aae7ac2d313121abe923228d88f95edb6f933b05dbe62f3eaf",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "    if (!unfolded || event.metaKey || event.ctrlKey || event.altKey)",
+    "replacement": "    if (!unfolded || false)"
+  },
+  {
+    "id": "6e71a9d842d3fafbe938520795fc7bad907c7c92ea042ecc77a359bf4c07076f",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "    if (event.key === 'Escape' && (row || within(event, OPEN)))",
+    "replacement": "    if (event.key === 'Escape' && row)"
+  },
+  {
+    "id": "7f4e17b36736e09bcaa203ff66faba666f5eaaf01ef76800a0be85d71bc6fa76",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "    else if (row && (event.key === 'Enter' || event.key === ' '))",
+    "replacement": "    else if (row && (event.key === 'Enter'))"
+  },
+  {
+    "id": "252fc63eda1cfe505d55ebdc0768953b381daacf6f842ad0f7c19fe5eb25387c",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "    document.querySelectorAll('.subtitle').forEach(slot => new MutationObserver(stamp).observe(slot, { subtree: true, childList: true, characterData: true, attributes: true }))",
+    "replacement": "    document.querySelectorAll('.subtitle').forEach(slot => new MutationObserver(stamp).observe(slot, {}))"
+  },
+  {
+    "id": "3884eb2d37f6b06498478d67b796f52252278e8ec330c9430b920b818d13db95",
+    "file": "scripts/cli/board-page/bus-port.ts",
+    "operator": "code:condition-true",
+    "source": "    facts: (now, overhead) => boardFacts(overhead === undefined ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),",
+    "replacement": "    facts: (now, overhead) => boardFacts(true ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),"
+  },
+  {
+    "id": "584e367ba28d9066860a9b784b6ec7c33b8c7ecad684e3d91c2b459f914710f9",
+    "file": "scripts/cli/board-page/bus-port.ts",
+    "operator": "code:condition-false",
+    "source": "    facts: (now, overhead) => boardFacts(overhead === undefined ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),",
+    "replacement": "    facts: (now, overhead) => boardFacts(false ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),"
+  },
+  {
+    "id": "cd6c3e60db39950152d0fb94fc36e33310c024f47cf50d090a27bc54848f184d",
+    "file": "scripts/cli/board-page/bus-port.ts",
+    "operator": "code:===",
+    "source": "    facts: (now, overhead) => boardFacts(overhead === undefined ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),",
+    "replacement": "    facts: (now, overhead) => boardFacts(overhead !== undefined ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),"
+  },
+  {
+    "id": "22ba3b6d33caf42ee6436e0bb22030633f83fb9febb35b8eca3dce9aaf8776bd",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:drop-call",
+    "source": "  return entry.endsWith(EVERY_FILE_UNDER) ? entry.slice(0, 1 - EVERY_FILE_UNDER.length) : entry",
+    "replacement": "  return entry.endsWith(EVERY_FILE_UNDER) ? entry : entry"
+  },
+  {
+    "id": "2c2b54d49c415f347e48f3e365ac56a598483d9540e215564b1aaa85b24944d5",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:condition-false",
+    "source": "  return entry.endsWith(EVERY_FILE_UNDER) ? entry.slice(0, 1 - EVERY_FILE_UNDER.length) : entry",
+    "replacement": "  return false ? entry.slice(0, 1 - EVERY_FILE_UNDER.length) : entry"
+  },
+  {
+    "id": "68900e0b0a85644e4e31cdc19c902c308005a7b3dd36e15540c25fc96fa72207",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:number",
+    "source": "  return entry.endsWith(EVERY_FILE_UNDER) ? entry.slice(0, 1 - EVERY_FILE_UNDER.length) : entry",
+    "replacement": "  return entry.endsWith(EVERY_FILE_UNDER) ? entry.slice(0, 2 - EVERY_FILE_UNDER.length) : entry"
+  },
+  {
+    "id": "1c05842f83e271de0ac3911c0196efc12d9a053d3b32baa5246bff4419154953",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:condition-false",
+    "source": "  return entry.endsWith(EVERY_FILE_UNDER) ? entry.slice(0, -EVERY_FILE_UNDER.length) : path.posix.dirname(entry)",
+    "replacement": "  return false ? entry.slice(0, -EVERY_FILE_UNDER.length) : path.posix.dirname(entry)"
+  },
+  {
+    "id": "0f5407dd908bd3f3ad50cc4d12b3aa125b0f8b007d69fd867b6e0b52ea513418",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:number",
+    "source": "    files.set(name, (files.get(name) ?? 0) + 1)",
+    "replacement": "    files.set(name, (files.get(name) ?? 1) + 1)"
+  },
+  {
+    "id": "dc1e51b15634c8615b9de922736ddf7ab4f746f138a8af423dec0f45fba999e0",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:number",
+    "source": "    files.set(name, (files.get(name) ?? 0) + 1)",
+    "replacement": "    files.set(name, (files.get(name) ?? 0) + 2)"
+  }
+]
