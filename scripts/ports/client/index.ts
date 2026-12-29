@@ -15,6 +15,14 @@ export function sessionOfAnyClient(env: NodeJS.ProcessEnv): string | null {
   return knownClients().map(client => client.ownSession(env)).find(session => session !== null && session.trim() !== '') ?? null
 }
 
+export function projectRootOfAnyClient(env: NodeJS.ProcessEnv): string | null {
+  return knownClients().map(client => client.projectRoot(env)).find(root => root !== null) ?? null
+}
+
+export function isHeadlessInAnyClient(env: NodeJS.ProcessEnv): boolean {
+  return knownClients().some(client => client.isHeadless(env))
+}
+
 export function isVariableOfAnyClient(name: string): boolean {
   return knownClients().some(client => client.envPrefixes.some(prefix => name.startsWith(prefix.replace(PREFIX_JOINER, ''))))
 }
@@ -60,6 +68,9 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     invocation: spec => opened().invocation(spec),
     confinement: policy => opened().confinement(policy),
     window: () => opened().window(),
+    get wakeWords() {
+      return opened().wakeWords
+    },
     reading: place => opened().reading(place),
     get transcripts() {
       return opened().transcripts
@@ -68,6 +79,8 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     models: () => opened().models(),
     modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
     ownSession: env => opened().ownSession(env),
+    projectRoot: env => opened().projectRoot(env),
+    isHeadless: env => opened().isHeadless(env),
     compactionOverlay: (root, base, size) => opened().compactionOverlay(root, base, size),
     roleText: name => opened().roleText(name),
   }
@@ -114,9 +127,17 @@ export class ClientPort {
     return [...new Set(clients.flatMap(client => client.processes.processNames))]
   }
 
-  windowCommandIn(root: string): WindowCommand | Refusal {
+  windowAdapterIn(root: string): ClientAdapter | Refusal {
     const choice = this.clientForRoleIn(root, 'window')
-    return 'kind' in choice ? choice : choice.adapter.window()
+    if ('kind' in choice)
+      return choice
+    const window = choice.adapter.window()
+    return 'kind' in window ? { ...window, reason: `${window.reason}; ${this.windowCure()}` } : choice.adapter
+  }
+
+  windowCommandIn(root: string): WindowCommand | Refusal {
+    const adapter = this.windowAdapterIn(root)
+    return 'kind' in adapter ? adapter : adapter.window()
   }
 
   defaultWindowCommand(): WindowCommand {
@@ -128,6 +149,10 @@ export class ClientPort {
 
   private adapters(): readonly ClientAdapter[] {
     return [this.defaultAdapter, ...this.otherAdapters]
+  }
+
+  private windowCure(): string {
+    return `to open the window, record roles.window: ${this.defaultAdapter.id} in the client branch of construct.json`
   }
 
   private noAdapterFor(id: string): Refusal {

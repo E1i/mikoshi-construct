@@ -138,7 +138,7 @@ import { derivedQueues, dueAgainSource, restartSource, settleSource } from './de
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
-import { recordedAdapterOf, recordedClientOf, recordedProcessesOf, storedMachineIdentities } from './machine-table.js'
+import { recordedAdapterOf, recordedClientOf, recordedProcessesOf, recordedWindowAdapterOf, storedMachineIdentities } from './machine-table.js'
 import { mergeOnGitHub } from './merge-on-github.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
@@ -362,6 +362,7 @@ export function withSlots(kind: NodeKind, env: NodeJS.ProcessEnv, slots: number)
 }
 
 export const clientAdapterOfTheBus = (role: Role): ClientAdapter | Refusal => recordedAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
+export const windowClientOfTheBus = (): ClientAdapter | Refusal => recordedWindowAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
 export const recordedClientOfTheBus = (role: Role): ReturnType<typeof recordedClientOf> => recordedClientOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
 export const clientProcessesOfTheBus = (): ReturnType<typeof recordedProcessesOf> => recordedProcessesOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
 

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { repositoryRoot } from '../core/layout/built-entry.js'
 import { contextLimitsOf, positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE } from '../core/session/eddies.js'
 import { GAUGE_UNREAD, isUnmeasured, measuredOr, NO_TRANSCRIPT } from '../ports/client/contract.js'
+import { projectRootOfAnyClient } from '../ports/client/index.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn } from '../ports/eddies-config.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
 
@@ -15,7 +16,6 @@ export const THRESHOLDS = ['context', 'spend'] as const
 export type StopReason = typeof THRESHOLDS[number] | 'done' | 'core'
 
 export const SESSION_EXIT_EVENT = 'session-exit'
-export const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 export const LOADED_CORE_VARIABLE = 'MIKO_LOADED_CORE'
 export const LOADED_ROLE_VARIABLE = 'MIKO_LOADED_ROLE'
 const CORE_FILE = path.join('architecture', 'window-core.md')
@@ -204,8 +204,7 @@ export function realExitReadings(client: NoOwnSession | Pick<ClientAdapter, 'own
 }
 
 export function projectRoot(env: NodeJS.ProcessEnv): string {
-  const root = env[PROJECT_VARIABLE]
-  return root !== undefined && root !== '' ? root : REPO_ROOT
+  return projectRootOfAnyClient(env) ?? REPO_ROOT
 }
 
 export function appendExitLine(root: string, line: ExitLine): void {
