@@ -1028,6 +1028,7 @@
     "scripts/tests/client/models.test.ts",
     "scripts/tests/client/nodes-ask-the-recorded-client.test.ts",
     "scripts/tests/client/process.test.ts",
+    "scripts/tests/client/prompts-name-the-role-text.test.ts",
     "scripts/tests/client/reading.test.ts",
     "scripts/tests/client/seal.test.ts",
     "scripts/tests/client/spawn.test.ts",

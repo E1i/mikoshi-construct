@@ -1,6 +1,8 @@
+import type { RoleTexts } from '../../ports/client/contract.js'
 import type { Lease } from './depth-sources.js'
 import type { ReviewPlan, VisualReading } from './review-depth.js'
 import type { CardDecision, ProvenWitness } from './reviewer.js'
+import { roleTextPath } from '../../ports/client/contract.js'
 import { verdictFileLine } from './review-record.js'
 
 export const PREPARED_TREE_LINE = 'The worker prepared this tree before the session: its dependencies are in place, so run the harness there as it is. Read and run; leave the tree as the worker left it, because the worker compares it before and after the review and a moved HEAD or a changed or new file git does not ignore makes the verdict changes.'
@@ -131,10 +133,10 @@ function busFindingLines(plan: BusCheckedPlan): string[] {
   return [BUS_FINDINGS_LINE, ...marked('bus-findings', busFindings)]
 }
 
-export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdictPath: string, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): string {
+export function reviewPrompt(client: RoleTexts, lease: Lease, plan: ReviewPlan, tree: string, verdictPath: string, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): string {
   return [
     `[review:${lease.taskKey}]`,
-    `Act as the review role defined in .claude/agents/review.md. Pull request #${lease.pr} of card #${lease.cardId} is checked out at ${tree}, at its head ${lease.head}; read it there.`,
+    `Act as the review role defined in ${roleTextPath(client, 'review-agent')}. Pull request #${lease.pr} of card #${lease.cardId} is checked out at ${tree}, at its head ${lease.head}; read it there.`,
     PREPARED_TREE_LINE,
     ...cardLines(card),
     ...decisionLines(decisions),

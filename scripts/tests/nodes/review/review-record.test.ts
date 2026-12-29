@@ -5,6 +5,7 @@ import { fullReview } from '../../../nodes/review/review-depth.js'
 import { reviewPrompt } from '../../../nodes/review/review-prompt.js'
 import { reviewOf, verdictFileLine, verdictSchemaOf } from '../../../nodes/review/review-record.js'
 import { ROLE_CONTRACTS } from '../../../policy/role-contract.js'
+import { claudeClient } from '../../client/claude-client.js'
 
 const SESSION = 's-1'
 const VERDICT_PATH = '/tmp/v.json'
@@ -57,7 +58,7 @@ describe('the record a review returns', () => {
   })
 
   it('the review prompt asks for every field of the schema and no other', () => {
-    const line = reviewPrompt(LEASE, fullReview('a fixed plan'), '/tmp/t', VERDICT_PATH).split('\n').find(text => text.startsWith('Finish by writing'))!
+    const line = reviewPrompt(claudeClient, LEASE, fullReview('a fixed plan'), '/tmp/t', VERDICT_PATH).split('\n').find(text => text.startsWith('Finish by writing'))!
     expect(line).toBe(verdictFileLine(VERDICT_PATH))
     const [, form, optional] = line.split(/ as JSON: |\. Optional fields: /)
     const asked = JSON.parse(form!.replace('"pass" | "changes"', '"pass"')) as Record<string, unknown>

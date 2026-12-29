@@ -33,6 +33,7 @@ import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bu
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
 import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const REVIEW = { rejection: Rejection, bus: REVIEW_BUS, executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
@@ -363,7 +364,7 @@ describe('the plan and the prompt', () => {
   })
 
   it('ask for the marks and state the bar', () => {
-    const prompt = reviewPrompt(lease, planReview(lease, null, sourcesOf([TOUCHED, FREE])), '/tree', '/verdict.json')
+    const prompt = reviewPrompt(claudeClient, lease, planReview(lease, null, sourcesOf([TOUCHED, FREE])), '/tree', '/verdict.json')
     expect(prompt).toContain('"outsideTouches": [{"finding"')
     expect(prompt).toContain(`Note in the report, not as a finding and no reason for changes; the pull request names it: ${FREE} is outside the touches`)
     expect(prompt).toContain(REVIEW_BAR_LINE)

@@ -1,15 +1,16 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { ShiftGate } from '../../../src/manifest.js'
+import type { RoleTexts } from '../../ports/client/contract.js'
 import { CONTINUE_PROMPT, EDIT_MAP_HEADING, HANDOFF_FIELDS } from '../../core/session/handoff-fields.js'
+import { roleTextPath } from '../../ports/client/contract.js'
 
-const PROBE_SKILL = '.claude/skills/probe/SKILL.md'
-const PROBE_SKILL_LINE = `Прочитай ${PROBE_SKILL} целиком и работай по нему`
 const DECLARED_SECTION = /\{\{\?(\w+)\}\}\n([\s\S]*?)\{\{\/\1\}\}\n/g
 
 export interface PromptPlaces {
   worktree: string
   report: string
   gate: ShiftGate
+  client: RoleTexts
 }
 
 function backticked(entries: readonly string[]): string {
@@ -47,7 +48,7 @@ export function renderPrompt(header: string, task: ShiftTask, places: PromptPlac
       throw new Error(`header names an unknown variable {{${name}}}`)
     return value
   })
-  return `${rendered}${bodyOf(task)}\n`
+  return `${rendered}${bodyOf(task, places.client)}\n`
 }
 
 export function continuationBody(task: ShiftTask, places: PromptPlaces): string {
@@ -58,8 +59,9 @@ export function continuationBody(task: ShiftTask, places: PromptPlaces): string 
   ].join('\n')
 }
 
-function bodyOf(task: ShiftTask): string {
-  if (task.card.kind !== 'probe' || task.body.includes(PROBE_SKILL))
+function bodyOf(task: ShiftTask, client: RoleTexts): string {
+  if (task.card.kind !== 'probe')
     return task.body
-  return `${PROBE_SKILL_LINE}\n\n${task.body}`
+  const skill = roleTextPath(client, 'probe-skill')
+  return task.body.includes(skill) ? task.body : `Прочитай ${skill} целиком и работай по нему\n\n${task.body}`
 }

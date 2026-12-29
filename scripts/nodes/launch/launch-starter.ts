@@ -327,7 +327,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const { sandbox } = verdict
       const { worktree, base, body, resume } = treeOf(task)
       const session = resume ?? this.ports.uuid()
-      const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
+      const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree), client: this.ports.client }
       const ownerPatch = ownerPatchLine(sandbox.ownerPatch)
       const text = body(task, places)
       const prompt = this.ports.prompt({ ...task, body: ownerPatch === null ? text : `${text}\n\n${ownerPatch}` }, places)
