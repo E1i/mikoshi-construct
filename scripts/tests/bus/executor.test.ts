@@ -206,16 +206,18 @@ describe('the merge executor', () => {
   })
 
   it.each([
-    { recorded: 'behind', uncounted: true },
-    { recorded: 'blocked', uncounted: false },
-  ])('the merge executor reads the recorded $recorded state of the head for a not_mergeable failure while an update holds the head', ({ recorded, uncounted }) => {
+    { recorded: 'behind', on: 'the lease head', recordedHead: sha('a'), uncounted: true },
+    { recorded: 'behind', on: 'another head', recordedHead: sha('c'), uncounted: false },
+    { recorded: 'blocked', on: 'the lease head', recordedHead: sha('a'), uncounted: false },
+  ])('the merge executor reads the recorded $recorded state of the head for a not_mergeable failure while an update holds the head, recorded on $on', ({ recorded, recordedHead, uncounted }) => {
     const bench = liveBench()
-    bench.gitHub.open({ number: 992, review: 'success', mergeable_state: recorded })
+    bench.gitHub.open({ number: 992, head: recordedHead, review: 'success', mergeable_state: recorded })
     bench.tick()
     const ts = bench.clock.now().toISOString()
     queueTask(bench.db, ts, { queue: 'update', cardId: 1092, pr: 992, head: sha('a') })
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1092, pr: 992, head: sha('a'), prBody: prBodySha(cardBody(992)) })
-    bench.gitHub.open({ number: 992, review: 'success', mergeable_state: 'dirty' })
+    bench.gitHub.open({ number: 992, head: sha('a'), review: 'success', mergeable_state: 'dirty' })
+    expect(pullRequests(bench.db).find(pull => pull.pr === 992)).toMatchObject({ head: recordedHead, mergeable: recorded })
 
     expect(bench.merge(leaseQueued(bench.db, ts, merge(992), 'worker:merge:worker-1')!)).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'not_mergeable' } })
     expect(eventsOf(bench.db, 'task.failed').filter(event => event.task_key === merge(992))).toEqual([expect.objectContaining({ reason: 'not_mergeable', ...(uncounted ? { uncounted: true } : {}) })])
