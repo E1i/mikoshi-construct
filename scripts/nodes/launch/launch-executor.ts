@@ -199,7 +199,7 @@ export class LaunchExecutor {
       const clientRefusal = this.parts.clientRefusal?.(launchable.contour) ?? null
       if (clientRefusal !== null)
         return this.denied(lease, technical(CLIENT_REFUSED, `card #${lease.cardId} is not started: ${clientRefusal}`))
-      const isolation = this.parts.isolation()
+      const isolation = this.parts.isolation(launchable.contour === 'cheap' ? 'launch' : 'ladder')
       if (isolation.level === 'none')
         return this.denied(lease, technical(NO_ISOLATION, `card #${lease.cardId} is not started: ${isolation.why}`))
       const starter = this.starterOf(launchable.contour)

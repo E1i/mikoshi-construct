@@ -1,3 +1,4 @@
+import type { Confinement, Role } from './client/contract.js'
 import { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,6 +7,8 @@ import { unresolvedCommandWord } from './command-on-path.js'
 export const TECHNOLOGY_WORDS = ['bwrap', 'exec', 'socat'] as const
 
 export const NO_ISOLATION = 'no_isolation'
+
+export const FENCE_MECHANISM = 'construct-fence'
 
 export type SettingsLayer = Record<string, unknown> | null
 
@@ -23,10 +26,10 @@ export interface IsolationFacts {
 }
 
 export type Isolation
-  = | { level: 'full' | 'partial', mechanism: 'claude-code-sandbox', gaps: string[] }
+  = | { level: 'full' | 'partial', mechanism: 'claude-code-sandbox' | typeof FENCE_MECHANISM, gaps: string[] }
     | { level: 'none', why: string }
 
-export type IsolationReader = () => Isolation
+export type IsolationReader = (role?: Role) => Isolation
 
 type Fields = Record<string, unknown>
 
@@ -36,6 +39,11 @@ const MANAGED_SETTINGS: Record<string, string> = {
 }
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
 const OVERRIDE_WORDS = ['--settings', '--setting-sources', 'dangerously-skip-permissions', 'bypassPermissions']
+const OWN_SANDBOX_OFF = /^--(?:allow-)?dangerously-skip-permissions$|^--dangerously-bypass-approvals-and-sandbox$|^--yolo$|^(?:--permission-mode=)?bypassPermissions$|(?:^|^-s|[="'])danger-full-access["']?$/
+const FENCE_GAPS = [
+  `${FENCE_MECHANISM} holds the session; the client has no write confinement of its own`,
+  `${FENCE_MECHANISM} leaves localhost open; every service on this machine is reachable`,
+]
 const ENABLE_IT = 'enable sandbox.enabled in the user or managed settings'
 const TSX_PIPE_PATH = /^(?:\/private)?\/tmp\/claude-\d+\/tsx-\d+(?:\/\d+\.pipe)?$/
 
@@ -112,7 +120,21 @@ function gapsOf(sandboxes: Fields[], sockets: unknown[]): string[] {
   return gaps
 }
 
-export function runtimeIsolation(facts: IsolationFacts): Isolation {
+function fenceIsolation({ platform, sandboxExec }: IsolationFacts): Isolation {
+  if (platform !== 'darwin')
+    return { level: 'none', why: `the client has no write confinement of its own, and ${FENCE_MECHANISM} has no backend on ${platform}` }
+  if (!sandboxExec)
+    return { level: 'none', why: `the client has no write confinement of its own, and ${SANDBOX_EXEC} is missing; ${FENCE_MECHANISM} cannot start without it` }
+  return { level: 'partial', mechanism: FENCE_MECHANISM, gaps: [...FENCE_GAPS] }
+}
+
+export function wordsLiftingTheOwnSandbox(words: readonly string[]): string[] {
+  return words.filter(word => OWN_SANDBOX_OFF.test(word))
+}
+
+export function runtimeIsolation(facts: IsolationFacts, confinement: Confinement = 'own'): Isolation {
+  if (confinement === 'fence')
+    return fenceIsolation(facts)
   const sandboxes = sandboxLayers(facts)
   const causes = causesOf(facts, scalar(sandboxes, 'enabled'))
   if (causes.length > 0)
@@ -186,6 +208,6 @@ export function readIsolationFacts(env: NodeJS.ProcessEnv, cwd: string, command:
   }
 }
 
-export function realIsolationReader(env: NodeJS.ProcessEnv, cwd: string, command: string[], flag: SettingsLayer = null): IsolationReader {
-  return () => runtimeIsolation(readIsolationFacts(env, cwd, command, flag))
+export function realIsolationReader(env: NodeJS.ProcessEnv, cwd: string, command: string[], flag: SettingsLayer = null, confinement: Confinement = 'own'): IsolationReader {
+  return () => runtimeIsolation(readIsolationFacts(env, cwd, command, flag), confinement)
 }

@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Invocation, Measured, MeasurePlace, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
+import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Invocation, Measured, MeasurePlace, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -74,6 +74,10 @@ function invocationOf(spec: SessionSpec): Invocation | Refusal {
   if (spec.policy.writesTree)
     return refused(`${ONLY_READ_ONLY_REVIEW}: the session of the role ${spec.role} writes its tree`)
   return spec.kind === 'start' ? reviewInvocation(spec) : refused(NO_RESUME_OF_REVIEW)
+}
+
+function confinementOf({ writesTree, writePaths }: SessionPolicy): Confinement {
+  return writesTree || writePaths.length > 0 ? 'fence' : 'own'
 }
 
 function isObject(value: unknown): value is RawEntry {
@@ -268,6 +272,7 @@ export const codexAdapter: ClientAdapter = {
     guarantees: { ...GUARANTEES },
   },
   invocation: invocationOf,
+  confinement: confinementOf,
   window: () => refused(NO_WINDOW),
   reading: readingOf,
   measure: measureOf,

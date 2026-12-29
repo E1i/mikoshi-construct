@@ -1,5 +1,6 @@
 import type { ShiftGate } from '../../src/manifest.js'
 import type { FencePolicy, ProtectedPath } from './fence/policy.js'
+import type { SessionFence } from './session.js'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -204,7 +205,7 @@ function shiftFence(tree: string, gate: ShiftGate, writable: readonly string[], 
       reads: treeReads(tree),
       hosts,
       sockets: CARD_SESSION_SANDBOX.network.allowUnixSockets,
-      localConnections: false,
+      localConnections: true,
     },
     claudeOwn: {
       bashAllowlist: { gate: gate.prepush, daemons: daemonCommands },
@@ -219,6 +220,10 @@ function shiftFence(tree: string, gate: ShiftGate, writable: readonly string[], 
 
 export function shiftFencePolicy(tree: string, writable: readonly string[] = [], home: string = os.homedir(), card: number | null = cardOfTree(tree)): FencePolicy {
   return shiftFence(tree, { prepush: [], handoffWrite: null, codeMatrix: null }, writable, home, card).policy
+}
+
+export function sessionFence(start: Omit<SessionFence, 'policyOf'> = {}): SessionFence {
+  return { ...start, policyOf: (tree, files) => shiftFencePolicy(tree, files) }
 }
 
 function editRule({ path: file, kind }: ProtectedPath): string {

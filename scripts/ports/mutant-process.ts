@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { BuiltEntry } from '../core/layout/built-entry.js'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
+import { endGroup } from './session-liveness.js'
 
 export const TECHNOLOGY_WORDS = ['spawn', 'stderr'] as const
 
@@ -24,13 +25,6 @@ const NO_WARNING = '--disable-warning=ExperimentalWarning'
 
 function withoutTheOuterVitest(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith(OUTER_VITEST)))
-}
-
-export function endGroup(leader: number): void {
-  try {
-    process.kill(-leader, 'SIGKILL')
-  }
-  catch {}
 }
 
 export function endGroupWithTheParent(): void {

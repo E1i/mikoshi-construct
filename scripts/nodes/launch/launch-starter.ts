@@ -23,7 +23,7 @@ import { processGit } from '../../ports/git.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
-import { clientInvocation, withAccountToken } from '../../ports/session.js'
+import { clientInvocation, FENCE_STOP_SIGNAL, withAccountToken } from '../../ports/session.js'
 import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
@@ -41,15 +41,18 @@ export interface DetachedSpawn {
   ended?: ChildExit
 }
 
+type SessionFence = NonNullable<Parameters<typeof clientInvocation>[2]>['fence']
+
 export interface StarterPorts {
   client: ClientAdapter
+  fence?: SessionFence
   read: (cardId: number) => string | null
   cut: (task: ShiftTask) => string
   base: (worktree: string) => string
   spawnDetached: (spawn: DetachedSpawn) => number
   pgidOf: (pid: number) => number
   identityOf: (pid: number) => ProcessIdentity | null
-  kill: (target: number) => void
+  kill: (target: number, signal?: NodeJS.Signals) => void
   uuid: () => string
   envOf: (cardId: number, stamp?: RoleStamp) => NodeJS.ProcessEnv
   prompt: (task: ShiftTask, places: PromptPlaces) => string
@@ -80,16 +83,17 @@ export interface ChainedClient {
   input: string
 }
 
-const UNQUOTED_LEADING_WORDS = 2
-
 const LAUNCH_POSITIONAL_WORDS = 4
 
-export function chainedClient(client: ClientAdapter, spec: SessionSpec, positionalWords: number, binary?: string): ChainedClient {
-  const invocation = clientInvocation(client, spec)
-  const split = invocation.args.length - positionalWords
-  const unquoted = invocation.args.slice(0, UNQUOTED_LEADING_WORDS)
-  const quoted = invocation.args.slice(UNQUOTED_LEADING_WORDS, split).map(shellWord)
-  return { command: [binary ?? invocation.command, ...unquoted, ...quoted].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
+export function confinementIn(client: ClientAdapter, role: 'launch' | 'ladder'): ReturnType<ClientAdapter['confinement']> {
+  return client.confinement(policyOf(role))
+}
+
+export function chainedClient(client: ClientAdapter, spec: SessionSpec, positionalWords: number, binary?: string, fence?: SessionFence): ChainedClient {
+  const invocation = clientInvocation(client, spec, { fence, binary })
+  const split = Math.max(0, invocation.args.length - positionalWords)
+  const program = invocation.command === binary ? binary : shellWord(invocation.command)
+  return { command: [program, ...invocation.args.slice(0, split).map(shellWord)].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
 }
 
 export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string }, positional: readonly string[]): string[] {
@@ -332,7 +336,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.ports.fence)
       const stamp = roleStampOf('launch', factoryText)
       const pid = this.ports.spawnDetached({
         command: 'sh',
@@ -373,13 +377,22 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       return this.ports.pgidOf(pid)
     }
     catch (error) {
-      this.ports.kill(-pid)
+      this.ports.kill(-pid, this.stopSignal())
       throw error
     }
   }
 
   stop(card: StartedCard): void {
-    this.ports.kill(card.pgid === card.pid ? -card.pid : card.pid)
+    this.ports.kill(card.pgid === card.pid ? -card.pid : card.pid, this.stopSignal())
+  }
+
+  private stopSignal(): NodeJS.Signals {
+    try {
+      return confinementIn(this.ports.client, 'launch') === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
+    }
+    catch {
+      return 'SIGKILL'
+    }
   }
 }
 
@@ -440,9 +453,9 @@ export class SessionTaking implements CardStarter, SessionContinuer {
   }
 }
 
-export function killQuietly(target: number): void {
+export function killQuietly(target: number, signal: NodeJS.Signals = 'SIGKILL'): void {
   try {
-    process.kill(target, 'SIGKILL')
+    process.kill(target, signal)
   }
   catch {}
 }

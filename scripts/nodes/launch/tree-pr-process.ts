@@ -20,7 +20,8 @@ import { treeReportPath } from '../../core/session/places.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { processPrograms } from '../../ports/child-process.js'
-import { clientInvocation, sessionEnv, withAccountToken } from '../../ports/session.js'
+import { clientInvocation, FENCE_STOP_SIGNAL, sessionEnv, withAccountToken } from '../../ports/session.js'
+import { sessionFence } from '../../ports/shift-settings.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
 import { missingReportDetail, REPORT_MISSING } from './report-collect.js'
@@ -161,8 +162,9 @@ export function claudeResume(bus: TreePullRequests, client: ClientAdapter, busPa
     const { session, cardText } = bus.read<ReturnedSession>(busPath, NO_SESSION, repository => ({ session: cardSessionOf(repository.sessionReads(), cardId)?.session, cardText: cardTextOf(repository, cardId) }))
     if (session === undefined)
       return false
-    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) })
-    const { exitCode, startError, runError } = programs.runInTerminal(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal: 'SIGKILL' })
+    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs }), binary })
+    const endSignal = client.confinement(policyOf('launch')) === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
+    const { exitCode, startError, runError } = programs.runInTerminal(invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal })
     return startError === null && runError === null && exitCode === 0
   }
 }
