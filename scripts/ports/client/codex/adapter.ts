@@ -274,6 +274,7 @@ export const codexAdapter: ClientAdapter = {
   invocation: invocationOf,
   confinement: confinementOf,
   window: () => refused(NO_WINDOW),
+  wakeWords: null,
   reading: readingOf,
   measure: measureOf,
   transcripts: NO_TRANSCRIPTS,
@@ -287,6 +288,8 @@ export const codexAdapter: ClientAdapter = {
   },
   envPrefixes: ['CODEX_'],
   ownSession: env => env[THREAD_VARIABLE] || null,
+  projectRoot: () => null,
+  isHeadless: () => false,
   compactionOverlay: () => ({}),
   roleText: name => ROLE_TEXTS_BY_PATH[name],
 }

@@ -25,6 +25,10 @@ export function recordedAdapterOf(defaultClient: ClientAdapter, role: Role): Cli
   return 'kind' in choice ? choice : choice.adapter
 }
 
+export function recordedWindowAdapterOf(defaultClient: ClientAdapter): ClientAdapter | Refusal {
+  return clientPortOf(defaultClient).windowAdapterIn(mainCheckoutOf(process.cwd()))
+}
+
 export function recordedClientOf(defaultClient: ClientAdapter, role: Role): RecordedClient {
   return recordedClient(() => recordedAdapterOf(defaultClient, role))
 }

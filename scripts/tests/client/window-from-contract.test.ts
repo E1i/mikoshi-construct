@@ -1,17 +1,21 @@
 import type { ClientRecord } from '../../../src/client-record.js'
 import type { Invocation, Refusal, SessionSpec, WindowCommand } from '../../ports/client/contract.js'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { text } from 'node:stream/consumers'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MANIFEST_FILE, MANIFEST_VERSION } from '../../../src/manifest.js'
 import { policyOf } from '../../policy/role-contract.js'
-import { WINDOW_COMMAND_VARIABLE, windowCommand } from '../../ports/client/claude/adapter.js'
+import { PROJECT_VARIABLE, WINDOW_COMMAND_VARIABLE, windowCommand } from '../../ports/client/claude/adapter.js'
 import { codexAdapter, WINDOW_CENSUS_GAPS } from '../../ports/client/codex/adapter.js'
+import { wakeUpOf } from '../../window/compact-start.js'
 import { clientConfigIn, windowCommandIn } from '../../window/loop.js'
+import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
 import { claudeClient } from './claude-client.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from './claude-window.js'
 
@@ -23,6 +27,24 @@ const ADAPTER_BUILDER = 'claudeAdapterWith'
 const CENSUS_ROWS_THE_PROBE_FOUND_MISSING = [8, 9, 15, 16, 18]
 const CLIENT_INDEX_FILE = path.join(import.meta.dirname, '..', '..', 'ports', 'client', 'index.ts')
 const CHILD_LIMIT_MS = 60_000
+const WINDOW = path.join(import.meta.dirname, '..', '..', 'window')
+const WINDOW_CURE = 'roles.window: claude'
+
+interface WindowRoot {
+  file: string
+  args: string[]
+  exit: number
+}
+
+const WINDOW_ROOTS: readonly WindowRoot[] = [
+  { file: 'turn-watch-root.ts', args: [], exit: 0 },
+  { file: 'compact-start-root.ts', args: [], exit: 0 },
+  { file: 'pre-compact-root.ts', args: [], exit: 0 },
+  { file: 'watch-root.ts', args: ['--once'], exit: 1 },
+  { file: 'window-requests-root.ts', args: ['board'], exit: 1 },
+  { file: 'exit-root.ts', args: [], exit: 1 },
+  { file: 'handoff-write-root.ts', args: [], exit: 1 },
+]
 
 const roots: string[] = []
 
@@ -64,6 +86,14 @@ function windowInvocation(): Invocation {
   return result
 }
 
+async function runRoot({ file, args }: WindowRoot, client: ClientRecord): Promise<{ status: number | null, stdout: string, stderr: string }> {
+  const cwd = repositoryWith(client)
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', import.meta.resolve('tsx'), realpathSync(path.join(WINDOW, file)), ...args], { cwd, timeout: CHILD_LIMIT_MS, env: { ...process.env, HOME: cwd, CONSTRUCT_BUS_DB: path.join(cwd, 'bus.db'), CONSTRUCT_HANDOFF_DIR: cwd } })
+  child.stdin.end()
+  const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close') as Promise<[number | null]>])
+  return { status, stdout, stderr }
+}
+
 function loopEntryWithTheWindow(command: string, variable: string): { status: number | null, stderr: string } {
   const root = repositoryWith(null)
   const actual = pathToFileURL(CLIENT_INDEX_FILE).href
@@ -91,11 +121,39 @@ describe('the window takes its command from the client contract', () => {
     expect(importsOf(source)).toContain(CLIENT_INDEX)
     expect(namesImportedFrom(readFileSync(LOOP_ROOT, 'utf8'), ADAPTER_FILE)).toEqual([ADAPTER_BUILDER])
 
-    expect(windowCommandIn(claudeClient, repositoryWith({ roles: { window: codexAdapter.id } }))).toEqual(codexAdapter.window())
+    const noWindow = { kind: 'refused', reason: expect.stringContaining((codexAdapter.window() as Refusal).reason) }
+    expect(windowCommandIn(claudeClient, repositoryWith({ roles: { window: codexAdapter.id } }))).toEqual(noWindow)
     expect(opened(windowCommandIn(claudeClient, repositoryWith({ id: codexAdapter.id, roles: { window: claudeClient.id } }))).command).toBe(opened(claudeClient.window()).command)
-    expect(windowCommandIn(claudeClient, repositoryWith({ id: codexAdapter.id }))).toEqual(codexAdapter.window())
+    expect(windowCommandIn(claudeClient, repositoryWith({ id: codexAdapter.id }))).toEqual(noWindow)
     expect(opened(windowCommandIn(claudeClient, repositoryWith(null))).command).toBe(opened(claudeClient.window()).command)
     expect(windowCommandIn(claudeClient, repositoryWith({ roles: { window: 'no-such-client' } }))).toEqual({ kind: 'refused', reason: expect.stringContaining('no client adapter for id "no-such-client"') })
+  })
+
+  it('every window root asks the port for the role window', async () => {
+    const runs = await Promise.all(WINDOW_ROOTS.map(async root => ({ ...root, ...await runRoot(root, { id: claudeClient.id, roles: { window: codexAdapter.id } }) })))
+    for (const { file, exit, status, stdout, stderr } of runs) {
+      expect(namesImportedFrom(readFileSync(path.join(WINDOW, file), 'utf8'), ADAPTER_FILE), file).toEqual([])
+      expect(stderr, file).toContain(WINDOW_CURE)
+      expect([status, stdout], file).toEqual([exit, ''])
+    }
+  }, CHILD_LIMIT_MS)
+
+  it('a hook root goes on when the record moves only another role off the window client', async () => {
+    const hooks = WINDOW_ROOTS.filter(({ exit }) => exit === 0)
+    const runs = await Promise.all(hooks.map(async root => ({ ...root, ...await runRoot(root, { roles: { launch: codexAdapter.id } }) })))
+    for (const { file, status, stderr } of runs) {
+      expect(status, file).toBe(0)
+      expect(stderr, file).not.toContain(WINDOW_CURE)
+    }
+  }, CHILD_LIMIT_MS)
+
+  it('the project root, the headless mark and the wake words are what each adapter states', () => {
+    expect(claudeClient.projectRoot({ [PROJECT_VARIABLE]: '/repo' })).toBe('/repo')
+    expect([{}, { [PROJECT_VARIABLE]: '' }].map(env => claudeClient.projectRoot(env))).toEqual([null, null])
+    expect(claudeClient.isHeadless({ [ENTRYPOINT_VARIABLE]: HEADLESS_ENTRYPOINT })).toBe(true)
+    expect([{}, { [ENTRYPOINT_VARIABLE]: 'cli' }].map(env => claudeClient.isHeadless(env))).toEqual([false, false])
+    expect(wakeUpOf(claudeClient)).toContain('CronCreate on */15 * * * * with the prompt "D-275 pass", and Monitor on ')
+    expect([codexAdapter.projectRoot({ [PROJECT_VARIABLE]: '/repo' }), wakeUpOf(codexAdapter)]).toEqual([null, null])
   })
 
   it('the root reader hands the port the model construct.json records, and auto when it records none', () => {

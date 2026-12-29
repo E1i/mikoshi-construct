@@ -18,7 +18,6 @@ import { envAt, LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE } from './eddies-meas
 export { LOOP_PROCESS } from '../core/session/window-live.js'
 export { WINDOW_BEAT_MS } from './beat-schedule.js'
 
-const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 const SESSION_ID = /^[^:\s]+$/
 const SQLITE_BUSY = 5
 const PRIMARY_RESULT_CODE = 0xFF
@@ -36,12 +35,12 @@ export interface WindowSession {
   root?: string
 }
 
-export type SessionOwner = Pick<ClientAdapter, 'ownSession'>
+export type SessionOwner = Pick<ClientAdapter, 'ownSession' | 'projectRoot' | 'isHeadless'>
 
 export function windowOf(client: SessionOwner, env: NodeJS.ProcessEnv): WindowSession | null {
   const session = client.ownSession(env)?.trim()
   const mode = windowModeOf(env)
-  const root = env[PROJECT_VARIABLE]?.trim()
+  const root = client.projectRoot(env)?.trim()
   if (mode === null || session === undefined || !SESSION_ID.test(session))
     return null
   return root === undefined || root === '' ? { session, mode } : { session, mode, root }

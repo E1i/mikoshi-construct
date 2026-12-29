@@ -13,9 +13,7 @@ import { defaultHandoffDir } from '../core/layout/handoff-dir.js'
 import { machineDir, machineQuiet } from '../core/quality/machine-sessions.js'
 import { windowPresenceAt } from '../core/repositories/window-presence-repository.js'
 import { windowWatchRepositoryOf } from '../core/repositories/window-watch-repository.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { sessionBeatsOfTheBus, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
+import { sessionBeatsOfTheBus, WINDOW_SESSION_BUS, windowClientOfTheBus } from '../supervisor/composition.js'
 import { noWindowRefusal } from './tab.js'
 import { WatchCursorRefusal } from './watch-cursor-repository.js'
 import { holdsReadBy } from './watch-holds.js'
@@ -154,7 +152,11 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     console.error(USAGE)
     process.exit(2)
   }
-  const client = claudeAdapterWith({ shiftSettings, settingsFlag })
+  const client = windowClientOfTheBus()
+  if ('kind' in client) {
+    console.error(`miko:watch: ${client.reason}`)
+    process.exit(1)
+  }
   const refusal = noWindowRefusal(client, process.env)
   if (refusal !== null) {
     console.error(`miko:watch: ${refusal}`)

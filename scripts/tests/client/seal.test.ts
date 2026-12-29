@@ -91,8 +91,6 @@ const CARRIERS: readonly Carrier[] = [
   { path: 'scripts/tests/ghosts/watch-fixtures/world.sh', reason: 'the fake client a watch fixture runs in place of the binary' },
   { path: 'scripts/ports/shift-settings.ts', reason: 'the settings a card session runs under, with their flags; called by the adapter' },
   { path: 'scripts/ports/isolation.ts', reason: 'reads which settings the client would load, to refuse a card session without isolation' },
-  { path: 'scripts/window/eddies-measure.ts', reason: 'the window side of the hook that the client calls with its project variable' },
-  { path: 'scripts/window/window-heartbeat.ts', reason: 'the project variable the client gives its hooks' },
   { path: 'scripts/contract/json-samples.ts', reason: 'the variables that mark a run inside an agent runtime' },
   { path: 'scripts/policy/touch-scope.ts', reason: 'the .claude directory never follows a card, and the settings file is a path of the factory manifest' },
   { path: 'scripts/harness-command/render.ts', reason: 'renders the template group of the claude AI target, a template choice and not a session' },
