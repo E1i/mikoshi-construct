@@ -127,6 +127,7 @@ class PackBench {
       reads: { events: ({ keys }) => this.told.filter(({ dedupeKey }) => keys.includes(dedupeKey)).map(({ type, payload }) => ({ type, data: payload as Record<string, unknown> })) },
       append: event => this.told.push(event),
       mutations: {
+        gone: () => true,
         killed: (_ts: string, _actor: string, _head: string, id: string) => {
           this.killed.push(id)
           return true
@@ -143,7 +144,7 @@ class PackBench {
   }
 
   judge(outcomes: Partial<PackOutcomes>): this {
-    this.verdicts.judged(MERGED, RUN, { killed: [], survived: [], unchecked: [], ...outcomes })
+    this.verdicts.judged(MERGED, RUN, { killed: [], survived: [], gone: [], unchecked: [], ...outcomes })
     return this
   }
 

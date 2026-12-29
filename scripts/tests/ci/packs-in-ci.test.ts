@@ -1,6 +1,8 @@
 import type { PackHost } from '../../ci/mutants/packs.js'
 import type { ChildOrder } from '../../ci/mutants/run.js'
 import type { PackOutcomes } from '../../ci/mutants/survivors.js'
+import type { MutationIdentity } from '../../core/quality/mutation-record.js'
+import type { PackEdit } from '../../core/quality/pack-edits.js'
 import type { MutantProcess, MutantReply } from '../../ports/mutant-process.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,6 +16,7 @@ import { projectAt } from '../../ci/mutants/project.js'
 import { mutantChild } from '../../ci/mutants/run.js'
 import { survivorOf } from '../../ci/mutants/survivors.js'
 import { mutationIdOf } from '../../core/quality/mutation-record.js'
+import { EDITS_ARE_NO_LIST, ENTRY_OF_ANOTHER_SHAPE, NOT_ITS_ID, packEditsIn, packEditsText } from '../../core/quality/pack-edits.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const PACKS_DIR = 'scripts/tests/mutations'
@@ -132,9 +135,9 @@ describe('a pack test judged by a real child', { timeout: LOADED_MACHINE_MS }, (
       `it('M${largeId}', () => expect(${inAChild('large(20)')}).toBe('true'))`,
     ].join('\n'))
 
-    expect(artifact).toMatchObject({ contract: 3, survivors: [], packs: { killed: [sumId], survived: [largeId], unchecked: [] } })
+    expect(artifact).toMatchObject({ contract: 4, survivors: [], packs: { killed: [sumId], survived: [largeId], gone: [], unchecked: [] } })
     expect(readFileSync(path.join(root, CODE), 'utf8')).toBe(SOURCE)
-    expect(printed).toContain('the pack tests: 1 changed files, 1 mutations killed, 1 survived, 0 unchecked')
+    expect(printed).toContain('the pack tests: 1 changed files, 1 mutations killed, 1 survived, 0 gone, 0 unchecked')
   })
 
   it('a red anywhere but in the test of the id is no kill, and the named test still counts when another is red before it', async () => {
@@ -145,7 +148,7 @@ describe('a pack test judged by a real child', { timeout: LOADED_MACHINE_MS }, (
       `it('M${largeId}', () => expect(${inAChild('large(10)')}).toBe('false'))`,
     ].join('\n'))
 
-    expect(artifact.packs).toEqual({ killed: [largeId], survived: [], unchecked: [{ id: sumId, reason: 'the test of its id is not red, only this is: stands before' }] })
+    expect(artifact.packs).toEqual({ killed: [largeId], survived: [], gone: [], unchecked: [{ id: sumId, reason: 'the test of its id is not red, only this is: stands before' }] })
     expect(readFileSync(path.join(root, CODE), 'utf8')).toBe(SOURCE)
   })
 })
@@ -169,7 +172,7 @@ describe('the judge of the pack tests', () => {
       return seen.length === 1 ? KILLED : SURVIVED
     } })
 
-    expect(outcomes).toEqual({ killed: [sumId], survived: [largeId], unchecked: [] })
+    expect(outcomes).toEqual({ killed: [sumId], survived: [largeId], gone: [], unchecked: [] })
     expect(log).toEqual([`open ${PACK} true`, `M${sumId} in ${CODE}`, `M${largeId} in ${CODE}`, 'stop'])
     expect(seen).toEqual([SOURCE.replace('a + b', 'a - b'), SOURCE.replace('value > 10', 'value >= 10')])
     expect(textOf(CODE)).toBe(SOURCE)
@@ -179,7 +182,7 @@ describe('the judge of the pack tests', () => {
   it('looks past the module of the pack for an id it misses there, and an id no file makes is unchecked', async () => {
     const { outcomes, asked } = await judged({ files: { [PACK]: titled(elsewhereId, NEVER_MADE) } })
 
-    expect(outcomes).toEqual({ killed: [elsewhereId], survived: [], unchecked: [{ id: NEVER_MADE, reason: NO_FILE_MAKES_IT }] })
+    expect(outcomes).toEqual({ killed: [elsewhereId], survived: [], gone: [], unchecked: [{ id: NEVER_MADE, reason: NO_FILE_MAKES_IT }] })
     expect(asked).toEqual(['ls-files -z'])
   })
 
@@ -203,7 +206,7 @@ describe('the judge of the pack tests', () => {
   ])('a mutant that %s is unchecked with the reason, its file is restored and the next one is judged', async (_, reply, reason) => {
     const { outcomes, textOf } = await judged({ files: { [PACK]: titled(sumId, largeId) }, onMutant: ({ title }) => title === `M${sumId}` ? reply : KILLED, host: { leastDeadlineMs: 1000 } })
 
-    expect(outcomes).toEqual({ killed: [largeId], survived: [], unchecked: [{ id: sumId, reason }] })
+    expect(outcomes).toEqual({ killed: [largeId], survived: [], gone: [], unchecked: [{ id: sumId, reason }] })
     expect(textOf(CODE)).toBe(SOURCE)
   })
 
@@ -219,7 +222,7 @@ describe('the judge of the pack tests', () => {
   it('a pack test that is red on the unmutated code kills nothing', async () => {
     const { outcomes, log } = await judged({ files: { [PACK]: titled(sumId) }, opening: { kind: 'answer', answer: { outcome: 'killed', why: 'it is red', ms: 1 } } })
 
-    expect(outcomes).toEqual({ killed: [], survived: [], unchecked: [{ id: sumId, reason: 'its pack test is not green on the unmutated code: it is red' }] })
+    expect(outcomes).toEqual({ killed: [], survived: [], gone: [], unchecked: [{ id: sumId, reason: 'its pack test is not green on the unmutated code: it is red' }] })
     expect(log).toEqual([`open ${PACK} true`, 'stop'])
   })
 
@@ -228,6 +231,102 @@ describe('the judge of the pack tests', () => {
 
     expect(outcomes?.unchecked).toEqual([{ id: sumId, reason: TIME_RAN_OUT }])
     expect(log).toEqual([])
+  })
+})
+
+describe('the edits a pack carries beside its test', () => {
+  const EDITS = `${PACKS_DIR}/node-merge-9001.json`
+  const editOf = (over: Partial<MutationIdentity> = {}): PackEdit => {
+    const identity = { file: CODE, operator: 'review:prose', source: 'a + b', replacement: 'a * b', ...over }
+    return { id: mutationIdOf(identity), ...identity }
+  }
+  const packOf = (edits: readonly PackEdit[], ids = edits.map(({ id }) => id)): Record<string, string> => ({ [PACK]: titled(...ids), [EDITS]: packEditsText(edits) })
+
+  it('an edit the pack carries is judged when the generator makes no such id', async () => {
+    const byReview = editOf()
+    const seen: string[] = []
+    const { outcomes, textOf, asked } = await judged({ files: packOf([byReview]), onMutant: (_, text) => {
+      seen.push(text)
+      return KILLED
+    } })
+
+    expect(outcomes).toEqual({ killed: [byReview.id], survived: [], gone: [], unchecked: [] })
+    expect(seen).toEqual([SOURCE.replace('a + b', 'a * b')])
+    expect(textOf(CODE)).toBe(SOURCE)
+    expect(asked).toEqual([])
+    expect((await judged({ files: packOf([byReview]), onMutant: () => SURVIVED })).outcomes).toMatchObject({ killed: [], survived: [byReview.id] })
+  })
+
+  it('an edit whose text or file is gone is gone and starts nothing', async () => {
+    const [noText, noFile, noRegularFile] = [editOf({ source: 'a / b' }), editOf({ file: 'src/deleted.ts' }), editOf({ file: 'src' })]
+    const { outcomes, log } = await judged({ files: packOf([noText, noFile, noRegularFile]) })
+
+    expect(outcomes).toEqual({ killed: [], survived: [], gone: [noText.id, noFile.id, noRegularFile.id], unchecked: [] })
+    expect(log).toEqual([])
+  })
+
+  it('an entry whose fields do not hash to its id is unchecked, also where the generator makes that id', async () => {
+    const changed = { ...editOf(), replacement: 'a - b' }
+    const ofTheGenerator = { ...editOf(), id: sumId }
+    const { outcomes, log } = await judged({ files: packOf([changed, ofTheGenerator]) })
+
+    expect(outcomes).toEqual({ killed: [], survived: [], gone: [], unchecked: [changed, ofTheGenerator].map(({ id }) => ({ id, reason: NOT_ITS_ID })) })
+    expect(log).toEqual([])
+  })
+
+  it('an edit whose source stands in several places is killed only when every place is', async () => {
+    const twice = editOf({ source: ': number', replacement: ': string' })
+    const places = SOURCE.split(': number').length - 1
+    const seen = new Set<string>()
+    const onMutant = (_: unknown, text: string): MutantReply => {
+      seen.add(text)
+      return seen.size === places ? SURVIVED : KILLED
+    }
+
+    expect(places).toBeGreaterThan(2)
+    expect((await judged({ files: packOf([twice]) })).log.filter(line => line.startsWith('M'))).toHaveLength(places)
+    expect((await judged({ files: packOf([twice]), onMutant })).outcomes).toMatchObject({ killed: [], survived: [twice.id] })
+    expect(seen.size).toBe(places)
+  })
+
+  it('asks the generator before the edit, and only in the file the edit names', async () => {
+    const source = SOURCE.split('\n')[0]!
+    const made = { id: sumId, file: CODE, operator: '', source, replacement: source.replace('+', '-') }
+    const mutant = generator.mutantsOf(SOURCE, everyLine(SOURCE), CODE).find(({ was, text }) => was === '+' && text === '-')!
+    const scanned: string[] = []
+    const watching: PackHost['generator'] = { mutantsOf: (text, lines, file) => {
+      scanned.push(file!)
+      return generator.mutantsOf(text, lines, file)
+    } }
+    const { outcomes } = await judged({ files: packOf([{ ...made, operator: mutant.operator }, editOf({ file: ELSEWHERE, source: 'a < 1', replacement: 'a < 2' })]), host: { generator: watching } })
+
+    expect(outcomes?.killed).toHaveLength(2)
+    expect(scanned).toEqual([CODE, ELSEWHERE])
+  })
+
+  it('an edit with no time left is unchecked and never gone', async () => {
+    const { outcomes } = await judged({ files: packOf([editOf({ source: 'a / b' })]), host: { until: Date.now() } })
+
+    expect(outcomes).toMatchObject({ gone: [], unchecked: [{ reason: TIME_RAN_OUT }] })
+  })
+
+  it.each([
+    ['that is no JSON', '[', 'the edits file of its pack is not JSON'],
+    ['that is no list', '{}', EDITS_ARE_NO_LIST],
+    ['with an entry of another shape', JSON.stringify([null, { id: NEVER_MADE, file: CODE, operator: 'op', source: '', replacement: '' }]), ENTRY_OF_ANOTHER_SHAPE],
+    ['with no entry of the id', '[]', NO_FILE_MAKES_IT],
+  ])('an edits file %s leaves its mutation unchecked with the reason', async (_, text, reason) => {
+    const { outcomes } = await judged({ files: { [PACK]: titled(NEVER_MADE), [EDITS]: text } })
+
+    expect(outcomes?.unchecked).toEqual([{ id: NEVER_MADE, reason: expect.stringContaining(reason) }])
+  })
+
+  it('a wrong entry is refused wherever a right one of the same id stands', () => {
+    const right = editOf()
+    const wrong = { ...right, replacement: 'other' }
+
+    for (const edits of [[right, wrong], [wrong, right]])
+      expect(packEditsIn(packEditsText(edits))(right.id)).toEqual({ refused: NOT_ITS_ID })
   })
 })
 

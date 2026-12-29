@@ -27,7 +27,7 @@ const SAME = 'export const same = a === b\n'
 const SURVIVOR: SurvivingMutant = { file: FILE, line: 1, operator: 'code:===', source: 'export const same = a === b', replacement: 'export const same = a !== b' }
 const NO_TEST = 'no test loads its file'
 const PACK_ID = 'd'.repeat(64)
-const PACKS: PackOutcomes = { killed: [PACK_ID], survived: ['e'.repeat(64)], unchecked: [{ id: 'f'.repeat(64), reason: NO_TEST }] }
+const PACKS: PackOutcomes = { killed: [PACK_ID], survived: ['e'.repeat(64)], gone: ['c'.repeat(64)], unchecked: [{ id: 'f'.repeat(64), reason: NO_TEST }] }
 
 interface Step { 'uses'?: string, 'run'?: string, 'if'?: string, 'env'?: Record<string, string>, 'with'?: Record<string, unknown>, 'continue-on-error'?: boolean }
 interface Job { 'needs'?: string | string[], 'if'?: string, 'permissions'?: unknown, 'timeout-minutes'?: number, 'steps': Step[] }
@@ -178,10 +178,16 @@ describe('the artifact of the survivors', () => {
     expect(parseSurvivors(survivorsText(HEAD, [unchecked], [survivor]))).toEqual({ read: { head: HEAD, survivors: [survivor], unchecked: [unchecked], unnamed: 0 } })
   })
 
-  it('the outcomes of the pack tests travel in contract 3, and with none the artifact keeps contract 2', () => {
+  it('an artifact of contract 3 is read with nothing gone', () => {
+    const { gone: _, ...before } = PACKS
+
+    expect(parseSurvivors(JSON.stringify({ contract: 3, head: HEAD, unchecked: [], survivors: [], packs: before }))).toEqual({ read: { head: HEAD, survivors: [], unchecked: [], unnamed: 0, packs: { ...before, gone: [] } } })
+  })
+
+  it('the outcomes of the pack tests travel in contract 4, and with none the artifact keeps contract 2', () => {
     const withPacks = survivorsText(HEAD, [], [SURVIVOR], PACKS)
 
-    expect(JSON.parse(withPacks)).toMatchObject({ contract: 3, packs: PACKS })
+    expect(JSON.parse(withPacks)).toMatchObject({ contract: 4, packs: PACKS })
     expect(parseSurvivors(withPacks)).toEqual({ read: { head: HEAD, survivors: [SURVIVOR], unchecked: [], unnamed: 0, packs: PACKS } })
     expect(JSON.parse(survivorsText(HEAD, [], [SURVIVOR]))).toEqual({ contract: 2, head: HEAD, unchecked: [], survivors: [SURVIVOR] })
   })
@@ -211,13 +217,17 @@ describe('the artifact of the survivors', () => {
     ['no JSON', 'survived', 'it is not JSON'],
     ['no object', '[]', 'survivors is not an object'],
     ['null', 'null', 'survivors is not an object'],
-    ['another contract', { contract: 4 }, 'survivors.contract is missing or of another shape'],
+    ['another contract', { contract: 5 }, 'survivors.contract is missing or of another shape'],
     ['contract 3 with no packs', { contract: 3 }, 'survivors.packs is missing or of another shape'],
+    ['contract 4 with no packs', { contract: 4 }, 'survivors.packs is missing or of another shape'],
     ['the packs under contract 2', { packs: PACKS }, 'survivors.packs is an unknown key'],
-    ['packs that are no object', { contract: 3, packs: [] }, 'packs is not an object'],
-    ['a killed id that is no id', { contract: 3, packs: { ...PACKS, killed: [`M${PACK_ID}`] } }, 'packs.killed is missing or of another shape'],
-    ['a survived id that is no id', { contract: 3, packs: { ...PACKS, survived: [7] } }, 'packs.survived is missing or of another shape'],
-    ['an id unchecked with no reason', { contract: 3, packs: { ...PACKS, unchecked: [{ id: PACK_ID }] } }, 'packs.unchecked[0].reason is missing or of another shape'],
+    ['gone ids under contract 3', { contract: 3, packs: PACKS }, 'packs.gone is an unknown key'],
+    ['contract 4 with no gone ids', { contract: 4, packs: { killed: [], survived: [], unchecked: [] } }, 'packs.gone is missing or of another shape'],
+    ['packs that are no object', { contract: 4, packs: [] }, 'packs is not an object'],
+    ['a killed id that is no id', { contract: 4, packs: { ...PACKS, killed: [`M${PACK_ID}`] } }, 'packs.killed is missing or of another shape'],
+    ['a survived id that is no id', { contract: 4, packs: { ...PACKS, survived: [7] } }, 'packs.survived is missing or of another shape'],
+    ['a gone id that is no id', { contract: 4, packs: { ...PACKS, gone: [''] } }, 'packs.gone is missing or of another shape'],
+    ['an id unchecked with no reason', { contract: 4, packs: { ...PACKS, unchecked: [{ id: PACK_ID }] } }, 'packs.unchecked[0].reason is missing or of another shape'],
     ['a short head', { head: 'abc' }, 'survivors.head is missing or of another shape'],
     ['a number in place of the unchecked', { unchecked: 1 }, 'survivors.unchecked is missing or of another shape'],
     ['an unchecked mutant with no reason', { unchecked: [{ ...SURVIVOR, reason: NO_TEST }, SURVIVOR] }, 'unchecked[1].reason is missing or of another shape'],

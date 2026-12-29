@@ -8,7 +8,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MUTATIONS_JOB, SURVIVORS_FILE, survivorsOfRun, survivorsText } from '../../../ci/mutants/survivors.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, MUTATION_KILLED, MUTATION_SURVIVED } from '../../../core/events/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED } from '../../../core/events/events.js'
 import { Rejection } from '../../../core/events/stored-event.js'
 import { mutationIdOf } from '../../../core/quality/mutation-record.js'
 import { MUTATION_FOLDS, mutationRowsOf } from '../../../core/quality/mutation-rows.js'
@@ -238,6 +238,13 @@ describe('the verdict of a merged pack', () => {
   const OLDER_PACK: PackOnTheBus = { card: 6, mutations: [ONE, FOUR].map(mutationIdOf) }
   const NIGHT_RUN = RUN + 5
 
+  function downloaded(written: string): SurvivorsOfRun {
+    return survivorsOfRun((_run, { dir }) => {
+      writeFileSync(path.join(dir, SURVIVORS_FILE), written)
+      return { done: true }
+    }, RUN, HEAD)
+  }
+
   function packWorld(packs: PackOutcomes | undefined, over: Partial<World> = {}): Bench {
     const made = bench({ merged: [MERGED], runs: { [HEAD]: ENDED }, artifacts: { [HEAD]: { kind: 'read', survivors: [], unchecked: [], unnamed: 0, ...(packs === undefined ? {} : { packs }) } }, packs: [OLDER_PACK, PACK], ...over })
     for (const mutant of [ONE, TWO, THREE, FOUR])
@@ -255,7 +262,7 @@ describe('the verdict of a merged pack', () => {
   const judgedCards = ({ rowsOf }: Bench): unknown[] => rowsOf(COMMAND_EXECUTED).filter(({ payload }) => (payload as { command: string }).command === PACK_JUDGED_COMMAND).map(({ card_id }) => card_id)
 
   it('closes every killed id whichever pack it came from, tells the rest once with their reasons and is read once', () => {
-    const made = packWorld({ killed: [ONE, FOUR].map(mutationIdOf), survived: [mutationIdOf(TWO)], unchecked: [{ id: mutationIdOf(THREE), reason: 'its process ended' }] })
+    const made = packWorld({ killed: [ONE, FOUR].map(mutationIdOf), survived: [mutationIdOf(TWO)], gone: [], unchecked: [{ id: mutationIdOf(THREE), reason: 'its process ended' }] })
     expect(made.isJudged(PACK.card)).toBe(false)
     made.started().watch()
 
@@ -270,7 +277,7 @@ describe('the verdict of a merged pack', () => {
   })
 
   it('a pack that killed all of its own raises no alarm', () => {
-    const made = packWorld({ killed: [...PACK.mutations], survived: [], unchecked: [] })
+    const made = packWorld({ killed: [...PACK.mutations], survived: [], gone: [], unchecked: [] })
     made.started().watch()
 
     expect(standing(made)).toEqual(['killed', 'killed', 'killed', 'open'])
@@ -278,8 +285,35 @@ describe('the verdict of a merged pack', () => {
     expect(made.isJudged(PACK.card)).toBe(true)
   })
 
+  it('a mutation the pack found gone closes its record as gone', () => {
+    const made = packWorld({ killed: [ONE, TWO].map(mutationIdOf), survived: [], gone: [mutationIdOf(THREE)], unchecked: [] })
+    made.started().watch()
+
+    expect(standing(made)).toEqual(['killed', 'killed', 'gone', 'open'])
+    expect(made.rowsOf(MUTATION_GONE).map(({ actor, head, payload }) => [actor, head, payload])).toEqual([[MUTATION_SURVIVORS_ACTOR, HEAD, { id: mutationIdOf(THREE), run: NIGHT_RUN }]])
+    expect(alarmsOf(made)).toEqual([])
+
+    made.started().watch()
+    expect(made.rowsOf(MUTATION_GONE)).toHaveLength(1)
+  })
+
+  it('a gone id closes its record on a head that is no pack', () => {
+    const made = packWorld({ killed: [], survived: [], gone: [mutationIdOf(FOUR)], unchecked: [] }, { packs: [] })
+    made.started().watch()
+
+    expect(standing(made)).toEqual(['open', 'open', 'open', 'gone'])
+  })
+
+  it('an artifact of contract 3 still closes the records its pack killed', () => {
+    const written = JSON.stringify({ contract: 3, head: HEAD, unchecked: [], survivors: [], packs: { killed: PACK.mutations, survived: [], unchecked: [] } })
+    const made = packWorld(undefined, { artifacts: { [HEAD]: downloaded(written) } })
+    made.started().watch()
+
+    expect(standing(made)).toEqual(['killed', 'killed', 'killed', 'open'])
+  })
+
   it('a head that is no pack closes the ids its artifact names and records no verdict of a pack', () => {
-    const made = packWorld({ killed: [mutationIdOf(ONE)], survived: [mutationIdOf(TWO)], unchecked: [] }, { packs: [] })
+    const made = packWorld({ killed: [mutationIdOf(ONE)], survived: [mutationIdOf(TWO)], gone: [], unchecked: [] }, { packs: [] })
     made.started().watch()
 
     expect(standing(made)).toEqual(['killed', 'open', 'open', 'open'])
@@ -289,7 +323,7 @@ describe('the verdict of a merged pack', () => {
   it('in one turn the pack read later names neither the ids just closed nor those a later pack holds', () => {
     const older: MergedHead = { pr: 60, card: OLDER_PACK.card, head: NEXT_HEAD }
     const read = (packs?: PackOutcomes): SurvivorsOfRun => ({ kind: 'read', survivors: [], unchecked: [], unnamed: 0, ...(packs === undefined ? {} : { packs }) })
-    const made = packWorld(undefined, { merged: [older, MERGED], runs: { [HEAD]: ENDED, [NEXT_HEAD]: ENDED }, artifacts: { [HEAD]: read({ killed: [mutationIdOf(TWO)], survived: [], unchecked: [] }), [NEXT_HEAD]: read() } })
+    const made = packWorld(undefined, { merged: [older, MERGED], runs: { [HEAD]: ENDED, [NEXT_HEAD]: ENDED }, artifacts: { [HEAD]: read({ killed: [mutationIdOf(TWO)], survived: [], gone: [], unchecked: [] }), [NEXT_HEAD]: read() } })
     made.started().watch()
 
     expect(alarmsOf(made).map(({ ref, detail }) => [ref, detail.split(': ')[1]])).toEqual([
@@ -326,11 +360,7 @@ describe('the verdict of a merged pack', () => {
   })
 
   it('a head the build before refused for the contract alone is read again and closes its records, and any other refusal is final', () => {
-    const text = survivorsText(HEAD, [], [], { killed: [...PACK.mutations], survived: [], unchecked: [] })
-    const downloaded = (written: string): SurvivorsOfRun => survivorsOfRun((_run, { dir }) => {
-      writeFileSync(path.join(dir, SURVIVORS_FILE), written)
-      return { done: true }
-    }, RUN, HEAD)
+    const text = survivorsText(HEAD, [], [], { killed: [...PACK.mutations], survived: [], gone: [], unchecked: [] })
     const refusedAs = (written: string): string => {
       const refused = downloaded(written)
       return refused.kind === 'unread' ? refused.why : ''
@@ -338,7 +368,7 @@ describe('the verdict of a merged pack', () => {
     const toldBefore = (made: Bench, why: string): void => void made.store.append(unreadAlarm({ ref: `70:${HEAD}`, name: 'pull request #70 of card #7' }, why, TS))
 
     const again = packWorld(undefined, { artifacts: { [HEAD]: downloaded(text) } })
-    toldBefore(again, refusedAs(text.replace('"contract": 3', '"contract": 4')))
+    toldBefore(again, refusedAs(text.replace('"contract": 4', '"contract": 5')))
     expect(again.isJudged(PACK.card)).toBe(false)
     expect(again.started().watch()).toMatchObject([{ kind: 'recorded', pr: 70 }])
     expect(standing(again)).toEqual(['killed', 'killed', 'killed', 'open'])
