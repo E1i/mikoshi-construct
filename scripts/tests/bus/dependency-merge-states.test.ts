@@ -11,11 +11,12 @@ import { archivePathOf } from '../../core/layout/bus-path.js'
 import { cardsNobodyHoldsOn } from '../../core/pr/cards-nobody-holds.js'
 import { mergedCards, all as pullRequests } from '../../core/pr/pr-readings.js'
 import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
+import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { answerCandidatesOf, answerPartsOf } from './answer-detection.js'
 import { busOnFakeStore, deadEndEventsOnFakeStore, FAILURES_TO_STOP, FakeArchiveStore, mergeReadsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, STOPPED, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { journalOf, mergeCandidatesOf, RULES } from './merge-detection.js'
 import { decisionsInForceAt } from './rules-on.js'
 import { detectUpdate, updateCandidatesOf, updateExecutorOf } from './update-detection.js'
@@ -27,7 +28,7 @@ const ARCHIVING_RULES = { ...RULES, mergedCards: mergedOrArchived }
 const MERGE_RULES = { ...ARCHIVING_RULES, bus: mergeReadsOnFakeStore(Rejection, journalOf, ARCHIVING_RULES) }
 const ANSWER = answerPartsOf(ARCHIVING_RULES)
 const DEAD_END_PRODUCT = { roundsOf: roundRepositoryOf, cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards: mergedOrArchived, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
-const { appendEvent, completeTask, dependencyUpdateDueOn, failTask, leaseNext, leaseQueued, queueTask, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection, { archivedMerged: db => archivedInState(db, 'merged') })
+const { appendEvent, completeTask, dependencyUpdateDueOn, failTask, leaseNext, leaseQueued, queueTask, reduce, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection, { archivedMerged: db => archivedInState(db, 'merged') })
 
 const DEPENDENCY_PR = 1756
 const DEPENDENCY = DEPENDENCY_PR + 100
@@ -204,6 +205,24 @@ describe('a dependency merged by pr.closed alone', () => {
 
     expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([DEPENDENCY])
     expect(answersWithNoMergedCardsRead(bench)).toEqual([])
+  })
+})
+
+describe('a dependency merged by its prs row alone', () => {
+  it('a pr.closed that names no card merges the prs row and lifts the hold of the answer sources', () => {
+    const bench = openDependent([DEPENDENCY], { mergeable_state: 'dirty' })
+    const sources = new AnswerSources({ answers: cardTransitionsOnTheFake().bus.answers(bench.db), clock: bench.clock.now })
+    const lease = { taskKey: taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: OLD_HEAD }), queue: 'answer' as const, cardId: CARD, pr: PR, head: OLD_HEAD, leaseGen: 1, actor: 'worker:answer:worker-1' }
+    expect(sources.heldByADependency(lease)).toBe(true)
+    expect(sources.dirtyOnHead(lease)).toBe(false)
+
+    appendEvent(bench.db, { ts: now(bench), type: PR_CLOSED, actor: 'netwatch', cardId: null, pr: DEPENDENCY_PR, head: null, dedupeKey: `${PR_CLOSED}:${DEPENDENCY_PR}:no-card`, payload: { merged: true }, legacy: false })
+    reduce(bench.db, 'pending', projectionsOnTheFake())
+
+    expect(mergedCards(bench.db)).toEqual([DEPENDENCY])
+    expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([DEPENDENCY])
+    expect(sources.heldByADependency(lease)).toBe(false)
+    expect(sources.dirtyOnHead(lease)).toBe(true)
   })
 })
 

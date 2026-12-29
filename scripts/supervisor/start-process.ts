@@ -53,9 +53,9 @@ export function recordOn(open: OpenSupervisor, busDb: string): ModeParts['record
   }
 }
 
-export function bootTime(now: () => number): Date | null {
+export function bootTime(nowMs: () => number, uptimeSeconds: () => number = () => os.uptime()): Date | null {
   try {
-    return new Date(now() - os.uptime() * 1000)
+    return new Date(nowMs() - uptimeSeconds() * 1000)
   }
   catch {
     return null
