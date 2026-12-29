@@ -1,0 +1,10 @@
+Serve five tools to an MCP client over stdio: take a card, read its rules, run the check, hand in the evidence, ask a question; served by construct-intake mcp in a checkout of the factory, refused where no bus port is wired in (construct mcp v<version>)
+
+USAGE construct mcp [OPTIONS] 
+
+OPTIONS
+
+   --plain    No colors, no lore (CI-friendly) (Default: false)
+  --johnny    Wake up, Netrunner. (Default: false)             
+
+

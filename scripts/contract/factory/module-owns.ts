@@ -77,6 +77,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   ],
   'cli': [
     `${FACTORY_ROOT}/cli/card.ts`,
+    `${FACTORY_ROOT}/cli/mcp-ports.ts`,
     `${FACTORY_ROOT}/cli/mutate.ts`,
     'src/commands/attach/carriers.ts',
     'src/commands/attach/constructed.ts',
@@ -101,6 +102,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/commands/graph.ts',
     'src/commands/init.ts',
     'src/commands/limit.ts',
+    'src/commands/mcp/**',
     'src/commands/soulkill.ts',
     'src/commands/mutate/index.ts',
     'src/failure.ts',
@@ -423,6 +425,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'cli': [
     `${FACTORY_ROOT}/cli/card.ts`,
+    `${FACTORY_ROOT}/cli/mcp-ports.ts`,
     `${FACTORY_ROOT}/cli/mutate.ts`,
     'src/commands/attach/index.ts',
     'src/commands/detach/index.ts',
@@ -430,6 +433,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     'src/commands/graph.ts',
     'src/commands/init.ts',
     'src/commands/limit.ts',
+    'src/commands/mcp/index.ts',
     'src/commands/mutate/index.ts',
     'src/commands/soulkill.ts',
     'src/commands/sync/index.ts',
@@ -575,6 +579,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/prompt.ts`,
     `${FACTORY_ROOT}/nodes/launch/report-collect.ts`,
     `${FACTORY_ROOT}/nodes/launch/session-journal.ts`,
+    `${FACTORY_ROOT}/nodes/launch/tree-pr-process.ts`,
     `${FACTORY_ROOT}/ladder/ladder-starter.ts`,
   ],
   'node-merge': [

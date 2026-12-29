@@ -185,6 +185,10 @@ describe.concurrent('every command exits with the code it exits with today, as a
     expect(await record('{"undeclared":true}')).toBe(2)
   })
 
+  it('mcp: refused without ports 2', async () => {
+    expect((await runCli(['mcp'], world().home)).status).toBe(2)
+  })
+
   it('soulkill and its aliases: 0, with and without --json', async () => {
     const w = (await initialised())
     for (const command of ['soulkill', 'inspect', 'capture'])

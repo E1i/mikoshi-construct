@@ -15,9 +15,9 @@ whoever changes the thing they describe.
 `mikoshi-construct` is a CLI (`construct`, `miko`, `npx mikoshi-construct`) that materializes a
 construct — architecture policy, an optional OpenAPI contract, a quality harness and agent
 instructions — into a new or existing repository, hands the repository to the agent for discovery,
-and afterwards reads back what that repository has become. Its commands:
+then reads back what that repository has become. Commands:
 `init`, `attach` (alias `jack-in`), `detach` (alias `jack-out`), `soulkill` (aliases `inspect`,
-`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`. Pitch and lifecycle:
+`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`, `mcp`. Pitch and lifecycle:
 [README.md § What it does](README.md#what-it-does); every command, its flags and its output:
 [docs/cli.md](docs/cli.md).
 
@@ -103,7 +103,7 @@ here. Before proposing an architecture, answer the questions and name the catego
   <!-- construct:discover:composition-roots -->
   `program` binds the bus; `src/command-tree.ts` wires each command — `init`, `attach`/`jack-in`,
   `detach`/`jack-out`, `soulkill`/`inspect`/`capture`, `doctor`, `sync`, `cost`, `board`, `graph`,
-  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
+  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`, `mcp` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
   clack `Prompter`, and is the only place that reads `process.stdout` / `process.stdin` for a TTY or
   picks `stderrWriter` over `stdoutWriter` so a `--json` run keeps stdout machine-readable.
 

@@ -4,6 +4,7 @@
   "paths": [
     "scripts/cli/card-root.ts",
     "scripts/cli/card.ts",
+    "scripts/cli/mcp-ports.ts",
     "scripts/cli/mutate-root.ts",
     "scripts/cli/mutate.ts",
     "src/commands/attach/carriers.ts",
@@ -29,6 +30,7 @@
     "src/commands/graph.ts",
     "src/commands/init.ts",
     "src/commands/limit.ts",
+    "src/commands/mcp/",
     "src/commands/soulkill.ts",
     "src/commands/mutate/index.ts",
     "src/failure.ts",
@@ -39,6 +41,7 @@
   "shared": [],
   "contract": [
     "scripts/cli/card.ts",
+    "scripts/cli/mcp-ports.ts",
     "scripts/cli/mutate.ts",
     "src/commands/attach/index.ts",
     "src/commands/detach/index.ts",
@@ -46,6 +49,7 @@
     "src/commands/graph.ts",
     "src/commands/init.ts",
     "src/commands/limit.ts",
+    "src/commands/mcp/index.ts",
     "src/commands/mutate/index.ts",
     "src/commands/soulkill.ts",
     "src/commands/sync/index.ts",

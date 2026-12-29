@@ -1,7 +1,6 @@
 import type { BusPorts } from '../../src/command-tree.js'
 import type { IntakeRepository, IntakeWrites } from '../intake/intake-repository.js'
 import type { LimitEvent } from '../window/requests/limit.js'
-import type { SessionOwner } from '../window/window-heartbeat.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { runMain } from 'citty'
@@ -16,6 +15,7 @@ import { cardBodyText } from '../core/card/card-bodies.js'
 import { asksForHelp } from '../core/command-registry/consumer-commands.js'
 import { constructCommand } from '../core/command-registry/owner-commands.js'
 import { unendedWindowShardRows } from '../core/events-query.js'
+import { builtEntry } from '../core/layout/built-entry.js'
 import { BUS_DB_VARIABLE, defaultBusPath, ForeignBusRefused } from '../core/layout/bus-path.js'
 import * as prs from '../core/pr/pr-readings.js'
 import { machineDir } from '../core/quality/machine-sessions.js'
@@ -39,6 +39,8 @@ import { BOARD_BUS, launchesOf } from './board-page/board-bus.js'
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
 const LIMIT_SUBCOMMAND = 'limit'
+const MCP_SUBCOMMAND = 'mcp'
+const OWN_SUBCOMMANDS: readonly (string | undefined)[] = [RUN_RECORD_SUBCOMMAND, LIMIT_SUBCOMMAND, MCP_SUBCOMMAND]
 const LIMIT_ACTOR = `${INTAKE_ACTOR_PREFIX}${LIMIT_SUBCOMMAND}`
 const EXPORT_FLAG = '--export'
 const PLAIN_FLAG = '--plain'
@@ -58,7 +60,7 @@ export function busIntakePorts(db: BusConnection, session?: string, release?: st
   return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(launchesOf(db), Date.now), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
-export function windowShardOfRun(client: SessionOwner, db: BusConnection, env: NodeJS.ProcessEnv, now: Date): string | null {
+export function windowShardOfRun(client: Parameters<typeof windowSessionOf>[0], db: BusConnection, env: NodeJS.ProcessEnv, now: Date): string | null {
   return run.windowShardOfRun(windowShardRulesOf(db, { unendedWindowShardRows }), client, env, now)
 }
 
@@ -135,9 +137,25 @@ async function runLimit(argv: readonly string[]): Promise<void> {
   }
 }
 
+interface McpRoot {
+  mcpPortsAt: (checkout: string, busPath: string, client: ReturnType<typeof claudeAdapterWith>) => BusPorts['mcp'] | null
+}
+
+async function runMcp(argv: readonly string[]): Promise<void> {
+  const busPath = intakeBusPath()
+  if (busPath === null)
+    return
+  const { mcpPortsAt } = await import(builtEntry(new URL('../supervisor/mcp-root.ts', import.meta.url), import.meta.url).url.href) as McpRoot
+  const mcp = mcpPortsAt(process.cwd(), busPath, claudeAdapterWith({ shiftSettings, settingsFlag }))
+  if (mcp === null) {
+    refused(`Refused: ${process.cwd()} is not a checkout of the factory, and the check and the pull request of a card start from one; run construct-intake ${MCP_SUBCOMMAND} in the root of that checkout. Nothing was served.`)
+    return
+  }
+  await runMain(createMain(() => BOARD_BUS, { mcp }), { rawArgs: [...argv] })
+}
+
 async function printHelp(argv: readonly string[]): Promise<void> {
-  const ownSubcommand = argv[0] === RUN_RECORD_SUBCOMMAND || argv[0] === LIMIT_SUBCOMMAND
-  await runMain(createMain(() => BOARD_BUS), { rawArgs: ownSubcommand ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })
+  await runMain(createMain(() => BOARD_BUS), { rawArgs: OWN_SUBCOMMANDS.includes(argv[0]) ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })
 }
 
 export async function intakeMain(argv: readonly string[]): Promise<void> {
@@ -151,6 +169,10 @@ export async function intakeMain(argv: readonly string[]): Promise<void> {
   }
   if (argv[0] === LIMIT_SUBCOMMAND) {
     await runLimit(argv)
+    return
+  }
+  if (argv[0] === MCP_SUBCOMMAND) {
+    await runMcp(argv)
     return
   }
   const busPath = intakeBusPath()

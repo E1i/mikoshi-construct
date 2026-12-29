@@ -9,7 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { ATLAS_EXIT } from '../../src/atlas/index.js'
-import { SAY_EXIT } from '../../src/command-tree.js'
+import { MCP_EXIT, SAY_EXIT } from '../../src/command-tree.js'
 import { ATTACH_EXIT, SETTINGS_FILE } from '../../src/commands/attach/index.js'
 import { BOARD_EXIT } from '../../src/commands/board/index.js'
 import { COST_EXIT } from '../../src/commands/cost/index.js'
@@ -80,6 +80,7 @@ export const CONTRACT_COMMANDS = [
   'init',
   'intake',
   'limit',
+  'mcp',
   'mutate apply',
   'mutate judge',
   'run-record',
@@ -180,6 +181,7 @@ export function exitTables(): Record<ContractCommand | typeof SYNC_APPLY_FORM, R
     'say': withFailed(SAY_EXIT),
     'limit': withFailed(LIMIT_EXIT),
     'run-record': withFailed(RUN_RECORD_EXIT),
+    'mcp': withFailed(MCP_EXIT),
   }
 }
 

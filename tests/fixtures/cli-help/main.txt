@@ -1,6 +1,6 @@
 mikoshi-construct — bootstrap for AI-native software projects (construct v<version>)
 
-USAGE construct init|attach|jack-in|detach|jack-out|soulkill|inspect|capture|doctor|sync|cost|board|graph|atlas|intake|mutate|say|limit|run-record
+USAGE construct init|attach|jack-in|detach|jack-out|soulkill|inspect|capture|doctor|sync|cost|board|graph|atlas|intake|mutate|say|limit|run-record|mcp
 
 COMMANDS
 
@@ -23,6 +23,7 @@ COMMANDS
          say    Write the owner's words, with the time, as one unused answer in the owner channel of this repository's bus (~/.construct-owner/answers for the machine bus, ~/.construct-owner/answers/<repo-id> for a repository bus), the channel an owner decision is accepted from                                                                                                                                                                                                                                                       
        limit    Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory: --quiet on|off, and --sessions, --workers, --load-per-core and --review-model, each change an event on the bus                                                                                                                                                                                                                                                                                                         
   run-record    Record one /implement ladder run: one line in .construct/runs.jsonl where no bus is wired, a bus ladder event through construct-intake run-record where one is; the record is the JSON argument, or stdin with -                                                                                                                                                                                                                                                                                                             
+         mcp    Serve five tools to an MCP client over stdio: take a card, read its rules, run the check, hand in the evidence, ask a question; served by construct-intake mcp in a checkout of the factory, refused where no bus port is wired in                                                                                                                                                                                                                                                                                           
 
 Use construct <command> --help for more information about a command.
 

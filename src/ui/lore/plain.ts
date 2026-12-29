@@ -50,6 +50,7 @@ export const PLAIN_LORE: Lore = {
   sayNeedsWords: `No words given: run ${constructCommand('say')} "<your words>"; nothing was written.`,
   ownerSaid: (file: string) => `Said into the owner channel: ${file}`,
   ...PLAIN_LIMIT_LORE,
+  mcpNeedsPorts: 'MCP server not started: the published CLI does not write to a bus; run construct-intake mcp in a checkout of the factory. Nothing was served.',
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `Run recorded as one ladder.run event in ${detail}.`, file: `Run recorded as one line in ${detail}; no bus is wired here.`, present: `Run already recorded: ${detail} holds this exact ladder.run event; nothing new was written.`, refused: `Run not recorded (${detail}): a run record is one JSON object with only the fields step 4 of /implement names; nothing was written.`, needsBus: `Run not recorded: a bus is wired at ${detail}, and the published CLI does not write to a bus; run construct-intake run-record with the same record. Nothing was written.` })[outcome],
   unknownFlag: (flags: string[]) => `Unknown ${flags.length === 1 ? 'flag' : 'flags'}: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not part of this command; nothing was written.`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `Refused: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written.`,
