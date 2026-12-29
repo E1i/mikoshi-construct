@@ -26,7 +26,7 @@ const FILES_AT_THE_LINE: ImportCounts = {
   'scripts/nodes/answer/answer-executor.ts': 40,
   'scripts/nodes/answer/answer-root.ts': 38,
   'scripts/nodes/launch/launch-holds.ts': 32,
-  'scripts/nodes/launch/launch-root.ts': 58,
+  'scripts/nodes/launch/launch-root.ts': 57,
   'scripts/nodes/merge/merge-executor.ts': 33,
   'scripts/nodes/merge/merge-root.ts': 38,
   'scripts/nodes/review/review-executor.ts': 33,

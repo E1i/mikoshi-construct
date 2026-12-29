@@ -19,6 +19,8 @@
     "scripts/nodes/witness/witness-root.ts",
     "scripts/nodes/review/review-planner-worker.ts",
     "scripts/nodes/launch/tree-pr-cli.ts",
+    "scripts/supervisor/client-root.ts",
+    "scripts/contract/update.ts",
     "scripts/window/window-door.ts",
     "scripts/owner/inbox-root.ts",
     "scripts/supervisor/heartbeat-root.ts",

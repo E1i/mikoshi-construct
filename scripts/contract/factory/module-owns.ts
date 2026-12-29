@@ -77,6 +77,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   ],
   'cli': [
     `${FACTORY_ROOT}/cli/card.ts`,
+    `${FACTORY_ROOT}/cli/default-client.ts`,
     `${FACTORY_ROOT}/cli/mcp-ports.ts`,
     `${FACTORY_ROOT}/cli/mutate.ts`,
     'src/commands/attach/carriers.ts',
@@ -427,6 +428,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'cli': [
     `${FACTORY_ROOT}/cli/card.ts`,
+    `${FACTORY_ROOT}/cli/default-client.ts`,
     `${FACTORY_ROOT}/cli/mcp-ports.ts`,
     `${FACTORY_ROOT}/cli/mutate.ts`,
     'src/commands/attach/index.ts',

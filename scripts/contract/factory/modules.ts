@@ -77,13 +77,15 @@ const COMMAND_ROOTS = within(factory('cli'), 'board-root.ts', 'board-server-root
 
 const MCP_ROOT = factory('supervisor/mcp-root.ts')
 
+const CLIENT_ROOT = factory('supervisor/client-root.ts')
+
 const SCRATCH_ROOT = factory('scratch/run-root.ts')
 
 const BACKFILL_ROOT = factory('intake/witness-fields-backfill-root.ts')
 
 const TAILS_ROOT = factory('intake/tails-to-records-root.ts')
 
-export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start-root.ts'), factory('supervisor/run.ts'), factory('supervisor/run-root.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/review-bg-root.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/supervisor-root.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/reducer-thread-root.ts'), factory('supervisor/launchd/install-root.ts'), factory('supervisor/environment-root.ts'), factory('supervisor/machine-table.ts'), factory('supervisor/netwatch-root.ts'), factory('supervisor/heartbeat-root.ts'), factory('supervisor/reduce-root.ts'), factory('supervisor/report-root.ts'), factory('supervisor/slot-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ladder/task-start.ts'), factory('ci/prepush-entry.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), MCP_ROOT, factory('cli/decisions-add-root.ts'), factory('cli/decisions-drop-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), factory('owner/inbox-root.ts'), SCRATCH_ROOT, BACKFILL_ROOT, TAILS_ROOT, ...COMMAND_ROOTS, ...NODE_ROOTS, COMPOSITION_MODULE, ...NODE_COMPOSITIONS, WINDOW_DOOR, ...WINDOW_ROOTS]
+export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start-root.ts'), factory('supervisor/run.ts'), factory('supervisor/run-root.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/review-bg-root.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/supervisor-root.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/reducer-thread-root.ts'), factory('supervisor/launchd/install-root.ts'), factory('supervisor/environment-root.ts'), factory('supervisor/machine-table.ts'), factory('supervisor/netwatch-root.ts'), factory('supervisor/heartbeat-root.ts'), factory('supervisor/reduce-root.ts'), factory('supervisor/report-root.ts'), factory('supervisor/slot-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ladder/task-start.ts'), factory('ci/prepush-entry.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), MCP_ROOT, CLIENT_ROOT, factory('cli/decisions-add-root.ts'), factory('cli/decisions-drop-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), factory('owner/inbox-root.ts'), SCRATCH_ROOT, BACKFILL_ROOT, TAILS_ROOT, ...COMMAND_ROOTS, ...NODE_ROOTS, COMPOSITION_MODULE, ...NODE_COMPOSITIONS, WINDOW_DOOR, ...WINDOW_ROOTS]
 
 export const OWNS_ARE_THE_CONTRACT = 'owns'
 
@@ -313,7 +315,7 @@ export function renderModuleOwns({ owns, contracts }: ModuleRecords): string {
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
 const SESSION_ENTRIES = [...supervisor('heartbeat-root', 'slot-root', 'report-root'), BACKFILL_ROOT, TAILS_ROOT, MCP_ROOT, ...WINDOW_ROOTS]
-const PROCESS_ROOTS = [...supervisor('start-root', 'run', 'run-root', 'supervisor', 'review-bg', 'review-bg-root', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
+const PROCESS_ROOTS = [...supervisor('start-root', 'run', 'run-root', 'supervisor', 'review-bg', 'review-bg-root', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), CLIENT_ROOT, factory('contract/update.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/board-server-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/decisions-drop-root.ts'), factory('owner/answer.ts')] }
 

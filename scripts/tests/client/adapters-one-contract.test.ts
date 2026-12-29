@@ -10,6 +10,7 @@ import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { isUnmeasured } from '../../ports/client/contract.js'
 import { isVariableOfAnyClient } from '../../ports/client/index.js'
 import { claudeClient } from './claude-client.js'
+import { fakeClient, fakeStream } from './fake-client.js'
 
 const SESSION = 'sess-1642'
 const PROMPT = 'Review this change.'
@@ -44,9 +45,16 @@ function claudeCompletedStream(spot: Spot): string {
   return file
 }
 
+function fakeCompletedStream(spot: Spot): string {
+  const file = path.join(spot.root, 'fake-out.jsonl')
+  writeFileSync(file, fakeStream(SESSION))
+  return file
+}
+
 const ROWS: Row[] = [
   { adapter: claudeClient, completedStream: claudeCompletedStream },
   { adapter: codexAdapter, completedStream: () => CODEX_W1 },
+  { adapter: fakeClient, completedStream: fakeCompletedStream },
 ]
 
 const REPORTED_FIELD: Record<keyof Capabilities['reports'], (reading: SessionReading) => unknown> = {
@@ -149,8 +157,8 @@ function expectReportsAsDeclared(adapter: ClientAdapter, reading: SessionReading
   }
 }
 
-it('the table holds both adapters, the selected one and codex, each once', () => {
-  expect(ROWS.map(row => row.adapter)).toEqual([claudeClient, codexAdapter])
+it('the table holds both adapters, the selected one and codex, and the fake of the admission-to-merge run, each once', () => {
+  expect(ROWS.map(row => row.adapter)).toEqual([claudeClient, codexAdapter, fakeClient])
   expect(new Set(ROWS.map(row => row.adapter.id)).size).toBe(ROWS.length)
 })
 
