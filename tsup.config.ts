@@ -180,9 +180,9 @@ export const factoryBuild = {
   esbuildOptions(options) {
     options.outbase = '.'
   },
-  async onSuccess() {
-    copyFactoryAssets(OUT_DIR)
-    await build({ ...checkoutBuild(), config: false, silent: true })
+  async onSuccess(this: { outDir: string }) {
+    copyFactoryAssets(this.outDir)
+    await build({ ...checkoutBuild(this.outDir), config: false, silent: true })
   },
 } satisfies Options
 
