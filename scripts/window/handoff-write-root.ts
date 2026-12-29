@@ -15,7 +15,7 @@ import { windowPresenceReadAt } from '../core/repositories/window-presence-repos
 import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
-import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, RULE_READS, SESSION_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../supervisor/composition.js'
+import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, pullRequests, RULE_READS, SESSION_BUS, WINDOW_SESSION_BUS, windowClientOfTheBus, windowRequestBus } from '../supervisor/composition.js'
 import { readBoard } from './board.js'
 import { projectRoot, realExitReadings } from './eddies-measure.js'
 import { stopReasonOf } from './exit.js'
@@ -129,7 +129,7 @@ export function ghPrState(pr: number): PrState {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const client = clientAdapterOfTheBus('window')
+  const client = windowClientOfTheBus()
   if ('kind' in client) {
     console.error(`${PREFIX}${client.reason}`)
     process.exit(1)

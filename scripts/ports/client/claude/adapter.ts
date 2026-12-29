@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
+import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool, WakeWords } from '../contract.js'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,6 +25,10 @@ const SESSION_ID_FLAG = '--session-id'
 const ARGV_HEAD_NAMING_THE_PROGRAM = 2
 const HEADLESS_OUTPUT = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none'] as const
 export const SESSION_VARIABLE = 'CLAUDE_CODE_SESSION_ID'
+export const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
+const ENTRYPOINT_VARIABLE = 'CLAUDE_CODE_ENTRYPOINT'
+const HEADLESS_ENTRYPOINT = 'sdk-cli'
+const WAKE_WORDS: WakeWords = { schedule: 'CronCreate', watch: 'Monitor' }
 export const USER_SETTINGS = '~/.claude/settings.json'
 const SESSION_ENV: NodeJS.ProcessEnv = { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' }
 const WINDOW_ENV: NodeJS.ProcessEnv = {}
@@ -35,6 +39,8 @@ export const claudeIdentity: ClientIdentity = {
   id: CLAUDE_COMMAND,
   envPrefixes: ['CLAUDE_', 'ANTHROPIC_'],
   ownSession: env => env[SESSION_VARIABLE] || null,
+  projectRoot: env => env[PROJECT_VARIABLE] || null,
+  isHeadless: env => env[ENTRYPOINT_VARIABLE] === HEADLESS_ENTRYPOINT,
 }
 const ROLE_TEXTS: Readonly<Record<RoleTextName, string>> = {
   'probe-skill': '.claude/skills/probe/SKILL.md',
@@ -46,7 +52,7 @@ const ROLE_TEXTS: Readonly<Record<RoleTextName, string>> = {
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..', '..', '..')
 export const WINDOW_MCP_CONFIG = path.join(REPO_ROOT, FACTORY_RUNTIME.windowMcpConfig)
 export const WINDOW_UNUSED_TOOLS = ['Artifact', 'Workflow', 'AskUserQuestion', 'ScheduleWakeup', 'ReportFindings'] as const
-export const WINDOW_KEPT_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'CronCreate', 'CronDelete', 'CronList', 'Monitor', 'Agent', 'ListAgents', 'Skill', 'ToolSearch', 'SendMessage', TASK_STOP] as const
+export const WINDOW_KEPT_TOOLS = ['Bash', 'Read', 'Edit', 'Write', WAKE_WORDS.schedule, 'CronDelete', 'CronList', WAKE_WORDS.watch, 'Agent', 'ListAgents', 'Skill', 'ToolSearch', 'SendMessage', TASK_STOP] as const
 const WINDOW_SOURCES = ['--setting-sources', 'project,local'] as const
 const WINDOW_DIET = ['--mcp-config', WINDOW_MCP_CONFIG, '--disallowedTools', WINDOW_UNUSED_TOOLS.join(','), ...CARD_PERMISSION] as const
 
@@ -300,6 +306,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
     invocation: spec => sessionOf(settings, spec),
     confinement: () => 'own',
     window: () => ({ variable: WINDOW_COMMAND_VARIABLE, command: windowCommand }),
+    wakeWords: WAKE_WORDS,
     reading: place => readingOf(place),
     measure: measureOf,
     transcripts: TRANSCRIPTS,

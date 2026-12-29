@@ -2014,7 +2014,9 @@
       "entries": [
         "scripts/window/window-requests-root.ts"
       ],
-      "exits": [],
+      "exits": [
+        1
+      ],
       "flags": [
         "answer",
         "auto-confirm",
@@ -2700,7 +2702,9 @@
       "entries": [
         "scripts/window/exit-root.ts"
       ],
-      "exits": [],
+      "exits": [
+        1
+      ],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"

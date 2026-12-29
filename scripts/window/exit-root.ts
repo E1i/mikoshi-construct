@@ -10,11 +10,9 @@ import { defaultHandoffDir } from '../core/layout/handoff-dir.js'
 import { windowPresenceAt, windowPresenceReadAt, windowRolesAt } from '../core/repositories/window-presence-repository.js'
 import { statusOfFile } from '../core/session/handoff-status.js'
 import { raisedByTheBus } from '../core/session/roles.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { measuredOr } from '../ports/client/contract.js'
 import { OsProcessTable } from '../ports/process-table.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
+import { ROLE_BUS, WINDOW_SESSION_BUS, windowClientOfTheBus } from '../supervisor/composition.js'
 import { appendExitLine, realExitReadings, UNKNOWN } from './eddies-measure.js'
 import { chainRowsOf, endSession, exitRootOf, loopRequestOf, mtimeOf, runMikoExit, sessionClaudeOf } from './exit.js'
 import { mikoHandoff, PREFIX } from './loop.js'
@@ -58,5 +56,11 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
   }
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runMikoExit(realMikoExitDeps(claudeAdapterWith({ shiftSettings, settingsFlag }), mikoHandoff(defaultHandoffDir())))
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const client = windowClientOfTheBus()
+  if ('kind' in client) {
+    console.error(`${PREFIX}${client.reason}`)
+    process.exit(1)
+  }
+  process.exitCode = runMikoExit(realMikoExitDeps(client, mikoHandoff(defaultHandoffDir())))
+}

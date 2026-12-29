@@ -56,6 +56,9 @@ window build `claude` argv at several points, and the same flags are written in 
     Eddies hook, and only the Claude adapter loads it. `contextSource` is a label the adapter gives, not a path.
 16. Codex measures its context from the rollout. Its spend has no basis in the Eddies arithmetic, and its usage limit
     waits for the Codex card, so both are unmeasured with that reason.
+17. What the window reads of its client comes from the adapter: `projectRoot(env)`, `isHeadless(env)`, the mark that
+    a session is no tab window, and `wakeWords`, the tools a window sets its own wake-up with. A client that states
+    none returns `null` or `false`. A question with no client at hand asks every known adapter, as in point 10.
 
 ## Selection of the client and the model
 
@@ -88,6 +91,9 @@ their client only from `scripts/supervisor/composition.ts`, which reads the reco
   as absent.
 - Close and the tick have no role. They look for the processes of the default client and of every client the
   record names, and of every known client when the record is refused.
+- The window stays on Claude. Its roots ask `ClientPort` for the role `window`, and a client with no window is
+  refused with the cure, `roles.window: claude`. A root that is a hook prints the refusal and exits 0; every other
+  window root exits 1.
 - The ladder stays on Claude: a client whose `capabilities.ladder` is false is refused for it.
 - The `model` key switches nothing yet. The builders of intake, task start, task close and the ladder's own
   entries still build Claude.
