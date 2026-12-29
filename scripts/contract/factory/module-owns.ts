@@ -645,6 +645,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ports/client/claude/transcript.ts`,
     `${FACTORY_ROOT}/ports/client/index.ts`,
     `${FACTORY_ROOT}/ports/diff.ts`,
+    `${FACTORY_ROOT}/ports/fence/policy.ts`,
     `${FACTORY_ROOT}/ports/eddies-config.ts`,
     `${FACTORY_ROOT}/ports/gh.ts`,
     `${FACTORY_ROOT}/ports/github-status.ts`,

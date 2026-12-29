@@ -1,4 +1,5 @@
 import type { ShiftGate } from '../../src/manifest.js'
+import type { FencePolicy, ProtectedPath } from './fence/policy.js'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -29,7 +30,13 @@ const GITDIR_POINTER = /^gitdir:[ \t]*(\S.*)$/m
 
 const TREE_PACKAGES = 'node_modules'
 
-const PACKAGE_STORE_FILES: ReadonlySet<string> = new Set(['.modules.yaml'])
+const PACKAGE_STORE_RECORD = '.modules.yaml'
+
+const PACKAGE_STORE_FILES: ReadonlySet<string> = new Set([PACKAGE_STORE_RECORD])
+
+const STORE_DIRECTORY = /^\s*"?storeDir"?:\s*"?([^"\r\n]+)/m
+
+const SHARED_GIT_READS = ['HEAD', 'config', 'packed-refs', 'info', 'hooks'] as const
 
 const PACKAGE_STORE_RECORDS = ['.pnpm', ...PACKAGE_STORE_FILES]
 
@@ -40,6 +47,15 @@ export interface ShiftSettings {
   permissions: { allow: string[], deny?: string[] }
   env: typeof SESSION_BASH_CAP
   hooks: typeof WIDE_VITEST_HOOKS
+}
+
+export interface ClaudeOwnFields {
+  bashAllowlist: { gate: readonly string[], daemons: readonly string[] }
+  grantedRules: readonly string[]
+  commandsOutsideTheSandbox: readonly string[]
+  commandTimeCap: typeof SESSION_BASH_CAP
+  writesOfTheEditToolOnly: readonly string[]
+  namesDomains: boolean
 }
 
 function excludes(file: string, entry: string): boolean {
@@ -103,8 +119,11 @@ function installedDaemonCommands(tree: string, home: string = os.homedir()): Ins
   })
 }
 
-function protectedPaths(tree: string, daemon: InstalledDaemon): { copy: string, installed: string } {
-  return { copy: path.join(tree, DAEMON_SOURCE_DIRECTORY, path.basename(daemon.program)), installed: path.dirname(path.dirname(daemon.program)) }
+function protectedByDaemon(tree: string, daemon: InstalledDaemon): ProtectedPath[] {
+  return [
+    { path: path.join(tree, DAEMON_SOURCE_DIRECTORY, path.basename(daemon.program)), kind: 'file' },
+    { path: path.dirname(path.dirname(daemon.program)), kind: 'folder' },
+  ]
 }
 
 function realPathOf(file: string): string | null {
@@ -143,24 +162,88 @@ function isPackageFile(entry: string): boolean {
   }
 }
 
-function treePackagesEdits(tree: string): string[] {
-  return treePackagesOf(tree).map(entry => isPackageFile(entry) ? `Edit(/${entry})` : `Edit(/${entry}/**)`)
+function protectedPackages(tree: string): ProtectedPath[] {
+  return treePackagesOf(tree).map(entry => ({ path: entry, kind: isPackageFile(entry) ? 'file' : 'folder' }))
 }
 
-function allowedDomainsOf(tree: string, granted: readonly string[] | null): string[] | null {
-  const listed = sessionHostsOnMain(tree)
-  const hosts = listed.kind === 'read' ? listed.hosts : []
-  return granted === null && hosts.length === 0 ? null : unionOf(granted ?? [], hosts)
+function packageStoreOf(packages: string): string[] {
+  try {
+    const store = STORE_DIRECTORY.exec(readFileSync(path.join(packages, PACKAGE_STORE_RECORD), 'utf8'))?.[1]
+    return store === undefined || !path.isAbsolute(store) ? [] : [store]
+  }
+  catch {
+    return []
+  }
 }
 
-function grantedSandbox(card: number | null, home: string, tree: string): ShiftSettings['sandbox'] {
+function treeReads(tree: string): string[] {
+  const gitDir = gitDirOfLinkedTree(tree)
+  const common = gitDir === null ? null : commonDirOf(gitDir)
+  const sharedGit = common === null ? [] : SHARED_GIT_READS.map(entry => path.join(common, entry))
+  const packages = treePackagesRoots(tree).filter(existsSync)
+  return unionOf(sharedGit, packages, ...packages.map(packageStoreOf))
+}
+
+interface ShiftFence {
+  policy: FencePolicy
+  claudeOwn: ClaudeOwnFields
+}
+
+function shiftFence(tree: string, gate: ShiftGate, writable: readonly string[], home: string, card: number | null): ShiftFence {
+  const installed = installedDaemonCommands(tree, home)
+  const daemonCommands = installed.map(daemon => daemon.command)
   const grant = grantOf(card)
-  const allowWrite = [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree)]
-  const allowedDomains = allowedDomainsOf(tree, grant?.domains ?? null)
-  const networked = allowedDomains === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains } }
-  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]) }
-  const denyWrite = treePackagesOf(tree)
-  return { ...sandbox, filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } }
+  const listed = sessionHostsOnMain(tree)
+  const hosts = unionOf(grant?.domains ?? [], listed.kind === 'read' ? listed.hosts : [])
+  return {
+    policy: {
+      tree,
+      treeWritable: true,
+      writes: [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree), ...writable],
+      protectedPaths: [...protectedPackages(tree), ...installed.flatMap(daemon => protectedByDaemon(tree, daemon))],
+      reads: treeReads(tree),
+      hosts,
+      sockets: CARD_SESSION_SANDBOX.network.allowUnixSockets,
+      localConnections: false,
+    },
+    claudeOwn: {
+      bashAllowlist: { gate: gate.prepush, daemons: daemonCommands },
+      grantedRules: grant?.allow ?? [],
+      commandsOutsideTheSandbox: unionOf(daemonCommands, grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]),
+      commandTimeCap: SESSION_BASH_CAP,
+      writesOfTheEditToolOnly: writable,
+      namesDomains: grant !== null || hosts.length > 0,
+    },
+  }
+}
+
+export function shiftFencePolicy(tree: string, writable: readonly string[] = [], home: string = os.homedir(), card: number | null = cardOfTree(tree)): FencePolicy {
+  return shiftFence(tree, { prepush: [], handoffWrite: null, codeMatrix: null }, writable, home, card).policy
+}
+
+function editRule({ path: file, kind }: ProtectedPath): string {
+  return kind === 'file' ? `Edit(/${file})` : `Edit(/${file}/**)`
+}
+
+function claudeSettings({ policy, claudeOwn }: ShiftFence): ShiftSettings {
+  const allowWrite = policy.writes.filter(file => !claudeOwn.writesOfTheEditToolOnly.includes(file))
+  const denyWrite = unionOf(policy.protectedPaths.map(entry => entry.path))
+  const network = { ...CARD_SESSION_SANDBOX.network, ...(claudeOwn.namesDomains ? { allowedDomains: [...policy.hosts] } : {}) }
+  return {
+    sandbox: { ...CARD_SESSION_SANDBOX, network, excludedCommands: [...claudeOwn.commandsOutsideTheSandbox], filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } },
+    permissions: {
+      allow: [
+        ...claudeOwn.bashAllowlist.gate.map(command => `Bash(${command})`),
+        ...(policy.treeWritable ? [editRule({ path: policy.tree, kind: 'folder' })] : []),
+        ...claudeOwn.bashAllowlist.daemons.map(allowRule),
+        ...claudeOwn.writesOfTheEditToolOnly.map(file => editRule({ path: file, kind: 'file' })),
+        ...claudeOwn.grantedRules,
+      ],
+      deny: policy.protectedPaths.map(editRule),
+    },
+    env: claudeOwn.commandTimeCap,
+    hooks: WIDE_VITEST_HOOKS,
+  }
 }
 
 function unionOf(...lists: readonly (readonly string[])[]): string[] {
@@ -168,25 +251,7 @@ function unionOf(...lists: readonly (readonly string[])[]): string[] {
 }
 
 export function shiftSettings(tree: string, gate: ShiftGate, writable: string[] = [], home: string = os.homedir(), card: number | null = cardOfTree(tree)): ShiftSettings {
-  const installed = installedDaemonCommands(tree, home)
-  const allow = [
-    ...gate.prepush.map(command => `Bash(${command})`),
-    `Edit(/${tree}/**)`,
-    ...installed.map(daemon => allowRule(daemon.command)),
-    ...writable.map(file => `Edit(/${file})`),
-    ...grantOf(card)?.allow ?? [],
-  ]
-  const sandbox = grantedSandbox(card, home, tree)
-  const packagesDeny = treePackagesEdits(tree)
-  if (installed.length === 0)
-    return { sandbox, permissions: { allow, deny: packagesDeny }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
-  const guarded = installed.map(daemon => protectedPaths(tree, daemon))
-  return {
-    sandbox: { ...sandbox, excludedCommands: unionOf(installed.map(daemon => daemon.command), sandbox.excludedCommands ?? []), filesystem: { ...sandbox.filesystem, denyWrite: unionOf(sandbox.filesystem?.denyWrite ?? [], guarded.flatMap(paths => [paths.copy, paths.installed])) } },
-    permissions: { allow, deny: [...packagesDeny, ...guarded.flatMap(paths => [`Edit(/${paths.copy})`, `Edit(/${paths.installed}/**)`])] },
-    env: SESSION_BASH_CAP,
-    hooks: WIDE_VITEST_HOOKS,
-  }
+  return claudeSettings(shiftFence(tree, gate, writable, home, card))
 }
 
 export function settingsFlag(settings: ShiftSettings): string[] {
