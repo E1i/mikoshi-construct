@@ -1110,11 +1110,8 @@
           "scripts/policy/round-limit-decision.ts",
           "scripts/policy/shard.ts",
           "scripts/policy/shards.ts",
-          "scripts/policy/shredder/authority.ts",
           "scripts/policy/shredder/glob.ts",
           "scripts/policy/shredder/reader.ts",
-          "scripts/policy/shredder/row.ts",
-          "scripts/policy/shredder/vocabulary.ts",
           "scripts/policy/widening.ts"
         ]
       },
