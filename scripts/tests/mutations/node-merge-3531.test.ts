@@ -21,6 +21,7 @@ it('M2a6b146d9c931d0aaedc18b3dabf27af07c89cf2840dbf7487705de65c2b8050', () => {
     reads: { events: () => [] },
     append: () => undefined,
     mutations: {
+      gone: notReached,
       killed: (_ts: string, _actor: string, _head: string, id: string) => {
         closed.push(id)
         return true
@@ -31,7 +32,7 @@ it('M2a6b146d9c931d0aaedc18b3dabf27af07c89cf2840dbf7487705de65c2b8050', () => {
     together: work => work(),
     clock: () => new Date(0),
   })
-  const judge = (): void => verdicts.judged(MERGED, RUN, { killed: [MUTATION], survived: [], unchecked: [] })
+  const judge = (): void => verdicts.judged(MERGED, RUN, { killed: [MUTATION], survived: [], gone: [], unchecked: [] })
 
   judge()
   judge()
