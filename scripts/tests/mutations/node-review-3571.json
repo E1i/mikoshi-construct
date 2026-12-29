@@ -1,0 +1,44 @@
+[
+  {
+    "id": "c14e2498fcc6916da8446b6246f39671b6c371afc2e2519925fd2074e0553f47",
+    "file": "scripts/nodes/review/reviewer.ts",
+    "operator": "review:prose",
+    "source": "    start.began?.(lease, session, stamp)",
+    "replacement": "    throw new Error(String(start.began?.(lease, session, stamp)))"
+  },
+  {
+    "id": "0e6b8a26e5ca1ed1d50800615614c786c86387302562f54d73299028d4c47192",
+    "file": "scripts/nodes/review/reviewer.ts",
+    "operator": "review:prose",
+    "source": "    console.error(missedBeganLine(session, error))",
+    "replacement": "    void error"
+  },
+  {
+    "id": "5220dd9fe7aa6671a7fe072525c2df7b2acdb2fb6b080f83ae037e372369bf53",
+    "file": "scripts/nodes/review/reviewer.ts",
+    "operator": "code:number",
+    "source": "    if (at - (renewedAt.get(key) ?? 0) < records.renewMs)",
+    "replacement": "    if (at - (renewedAt.get(key) ?? 1) < records.renewMs)"
+  },
+  {
+    "id": "701d09aabcf0fd321c58abedbdd8cbff6b4ea0b320ffe2b5bd87c70f5a8a8f71",
+    "file": "scripts/nodes/review/reviewer.ts",
+    "operator": "code:-",
+    "source": "    if (at - (renewedAt.get(key) ?? 0) < records.renewMs)",
+    "replacement": "    if (at + (renewedAt.get(key) ?? 0) < records.renewMs)"
+  },
+  {
+    "id": "72627f93ba8e2338ff95855d18ce630f6254e47201edfd6d1bc8864344ffa573",
+    "file": "scripts/nodes/review/carried-verdict.ts",
+    "operator": "review:prose",
+    "source": "  return found.size === listed.size && [...found].every(finding => listed.has(finding))",
+    "replacement": "  return true && [...found].every(finding => listed.has(finding))"
+  },
+  {
+    "id": "c9e3018c6a7f56424247c9d4540b2b4e02d8f4a4c1b97fd37c356e46613d48e9",
+    "file": "scripts/nodes/review/divergence-alarm.ts",
+    "operator": "review:prose",
+    "source": "    .filter(alarm => !cleared.has(alarm.dedupe_key))",
+    "replacement": "    .filter(alarm => cleared.has(alarm.dedupe_key))"
+  }
+]

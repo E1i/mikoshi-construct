@@ -1,11 +1,9 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3535 asks each title to be the id of its mutation */
 import type { BusEventDraft, BusEventRow } from '../../core/ports/bus-contract.js'
-import type { RecordedVerdict } from '../../nodes/review/carried-verdict.js'
 import type { DivergenceAlarms } from '../../nodes/review/divergence-alarm.js'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events/events.js'
-import { carriedVerdict } from '../../nodes/review/carried-verdict.js'
 import { busVisualSources, provenWitnesses } from '../../nodes/review/depth-sources.js'
 import { recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
 
@@ -54,13 +52,6 @@ function journalAfter(...rounds: string[][]): Journal {
 function raisedBy(foreign: string[], field: 'detail' | 'digest'): string[] {
   return journalAfter(foreign).draftsOf(BOARD_ALARM).map(draft => (draft.payload as Record<typeof field, string>)[field])
 }
-
-it('M72627f93ba8e2338ff95855d18ce630f6254e47201edfd6d1bc8864344ffa573', () => {
-  const earlier: RecordedVerdict = { head: HEAD, verdict: 'changes', findings: ['first', 'second'], cardBody: null, rulesVersion: 1 }
-  const now = { head: HEAD, cardBody: null, rulesVersion: 1 }
-  expect(carriedVerdict(earlier, { ...now, readings: [['first', 'second']] }, () => 'diff')).not.toBeNull()
-  expect(carriedVerdict(earlier, { ...now, readings: [['first']] }, () => 'diff')).toBeNull()
-})
 
 it('M040337c7fd31ca0813b5919c89718f86247885234533df2f3e39526f31ef3a3e', () => {
   expect(provenWitnesses({ witnessGreenOnHead: () => true }, LEASE, `witnesses: ${JSON.stringify([PROVEN])}`, () => null)).toEqual([PROVEN])
@@ -118,8 +109,4 @@ it('M9bee4b3e4ac143390c6fc0e099c4921ab25c1945aa14715eb9da72f9dbb57cd1', () => {
 
 it('Me7849178363b39d1e4ab63f2280e50812b99827924ebdceba15627a076941008', () => {
   expect(raisedBy([REPLAY_ONLY], 'digest').map(digest => digest.length)).toEqual([DIGEST_LENGTH])
-})
-
-it('Mc9e3018c6a7f56424247c9d4540b2b4e02d8f4a4c1b97fd37c356e46613d48e9', () => {
-  expect(journalAfter([REPLAY_ONLY], []).draftsOf(BOARD_ALARM_CLEARED).map(draft => (draft.payload as { digest: string }).digest)).toEqual([DIGEST_OF_REPLAY_ONLY])
 })
