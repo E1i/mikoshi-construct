@@ -19,6 +19,7 @@ import { pullRequestRepositoryOf } from '../../core/repositories/pull-request-re
 import { reviewReaderAt, reviewRepositoryOf, reviewStartRecordsAt } from '../../core/repositories/review-repository.js'
 import { pushPolicyOf } from '../../core/rules/push-policy.js'
 import { shadowReading } from '../../core/session/report.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -289,7 +290,10 @@ export function reviewRunOfTheBus(busPath: string, cwd: string, argv: string[]):
     pause: sleep,
     clearLeftovers: () => trees.clearLeftovers(),
     notePr: ghNotePr(cwd, PROCESS_GH_PORT, () => pushPolicyOf(readThroughPort, cwd)),
-    isolation: () => realIsolationReader(process.env, cwd, reviewIsolationCommand(reviewClient.opened()))(),
+    isolation: () => {
+      const client = reviewClient.opened()
+      return realIsolationReader(process.env, cwd, reviewIsolationCommand(client), null, client.confinement(policyOf('review')))()
+    },
     clientRefusal: reviewClient.refusal,
     keepDryRun: keepDryRun(trees.dir),
     recut: db => new RoundLimitRecutter({ repository: pullRequestRepositoryOf(db, REVIEW_BUS), gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), pushPolicy: () => pushPolicyOf(readThroughPort, cwd) }),

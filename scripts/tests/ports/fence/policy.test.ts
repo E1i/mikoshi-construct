@@ -73,9 +73,11 @@ describe('one neutral policy behind both renderings', () => {
     expect(shiftFencePolicy(tree, [], home, null).reads).toEqual([])
   })
 
-  it('keeps local connections closed and names no host for a card without a grant', () => {
-    const { localConnections, hosts, treeWritable } = shiftFencePolicy(tree, [], home, null)
-    expect({ localConnections, hosts, treeWritable }).toEqual({ localConnections: false, hosts: [], treeWritable: true })
+  it('opens local connections, as the owner decided (Q1522), and names no host for a card without a grant', () => {
+    const policy = shiftFencePolicy(tree, [], home, null)
+    const { localConnections, hosts, treeWritable } = policy
+    expect({ localConnections, hosts, treeWritable }).toEqual({ localConnections: true, hosts: [], treeWritable: true })
+    expect(renderProfile(policy, { home, clientHome: path.join(home, 'client'), temporary: path.join(root, 'tmp'), tools: [], proxyPort: 1 }).text).toContain('(allow network-outbound (remote ip "localhost:*"))')
     expect(shiftSettings(tree, GATE, [], home, null).sandbox.network).not.toHaveProperty('allowedDomains')
   })
 

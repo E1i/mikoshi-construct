@@ -235,6 +235,9 @@ export class AnswerExecutor {
       const clientRefusal = this.parts.clientRefusal?.() ?? null
       if (clientRefusal !== null)
         return this.outcomes.clientRefused(lease, clientRefusal)
+      const isolation = this.parts.isolation?.('answer')
+      if (isolation?.level === 'none')
+        return this.outcomes.notIsolated(lease, isolation.why)
       if (source !== null)
         this.mainMergedBeforeTheSession(lease, card)
       const merge = source === null ? (this.parts.treeMerge ?? treeMergeOf)(card) : null

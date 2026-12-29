@@ -15,6 +15,7 @@ import { measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, withAccountToken } from '../../ports/session.js'
+import { sessionFence } from '../../ports/shift-settings.js'
 import { roleStampEnv } from '../../supervisor/heartbeat.js'
 import { projectRoot } from '../../window/eddies-measure.js'
 import { freshBaseProblem, freshBaseTask } from '../launch/tree-pr.js'
@@ -223,7 +224,7 @@ class AnswerRound {
 
   private invocationOf(kind: 'start' | 'resume', prompt: string): Invocation {
     const { request, session, gate, ownerQuestion, prove, proofs, cardBody } = this.plan
-    return clientInvocation(this.tools.client, { kind, role: 'answer', session, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) })
+    return clientInvocation(this.tools.client, { kind, role: 'answer', session, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence() })
   }
 
   private beat(): void {

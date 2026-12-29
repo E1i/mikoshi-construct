@@ -3,7 +3,7 @@ import type { BusLease } from '../../core/ports/bus-contract.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { Programs } from '../../ports/child-process.js'
-import type { ClientAdapter, SessionMeasures } from '../../ports/client/contract.js'
+import type { ClientAdapter, Role, SessionMeasures } from '../../ports/client/contract.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { LauncherWaits } from '../../ports/tree-publish.js'
@@ -37,6 +37,7 @@ import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/sessio
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionLines } from '../../policy/shards.js'
 import { outputOf, processPrograms } from '../../ports/child-process.js'
 import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
@@ -486,8 +487,15 @@ export function launchIsolationCommand(claude: string): string[] {
 const launchClient = recordedClientOfTheBus('launch')
 const ladderClient = recordedClientOfTheBus('ladder')
 
-function clientThatStarts(): ClientAdapter {
-  return launchClient.refusal() === null ? launchClient.opened() : ladderClient.opened()
+function clientThatStarts(role: Role | undefined): ClientAdapter {
+  return role === 'ladder' || (role === undefined && launchClient.refusal() !== null) ? ladderClient.opened() : launchClient.opened()
+}
+
+function launchIsolation(env: NodeJS.ProcessEnv, repo: string): IsolationReader {
+  return (role) => {
+    const client = clientThatStarts(role)
+    return realIsolationReader(env, repo, launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }, client.confinement(policyOf(role ?? 'launch')))()
+  }
 }
 
 export function launchClientRefusal(contour: StartedCard['contour']): string | null {
@@ -496,8 +504,10 @@ export function launchClientRefusal(contour: StartedCard['contour']): string | n
   const refusal = ladderClient.refusal()
   if (refusal !== null)
     return refusal
-  const { id, capabilities } = ladderClient.opened()
-  return capabilities.ladder ? null : `the client ${id} does not run the ladder (capabilities.ladder)`
+  const { id, capabilities, confinement } = ladderClient.opened()
+  if (!capabilities.ladder)
+    return `the client ${id} does not run the ladder (capabilities.ladder)`
+  return confinement(policyOf('ladder')) === 'own' ? null : `the client ${id} has no write confinement of its own, and the ladder starts no client inside the fence`
 }
 
 export function launchRunOfTheBus(busPath: string, repo: string): LaunchRun {
@@ -508,8 +518,7 @@ export function launchRunOfTheBus(busPath: string, repo: string): LaunchRun {
   const portsOf = (client: ClientAdapter): StarterPorts => busStarterPorts(client, busPath, repo, env, header, randomUUID, origins)
   const starter = new ShiftCardStarter(places, portsOf(launchClient.atEachUse), env)
   const ladder = new LadderCardStarter({ ...places, repo }, portsOf(ladderClient.atEachUse), repoLadderSteps(repo, env, busPath))
-  const isolation: IsolationReader = () => realIsolationReader(env, repo, launchIsolationCommand(clientCommand(clientThatStarts())), { sandbox: CARD_SESSION_SANDBOX })()
-  return shiftLaunchRun(starter, { busPath, client: launchClient.atEachUse, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, filler: mutationFiller(ghApi(repo), repo), isolation, clientRefusal: launchClientRefusal })
+  return shiftLaunchRun(starter, { busPath, client: launchClient.atEachUse, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, filler: mutationFiller(ghApi(repo), repo), isolation: launchIsolation(env, repo), clientRefusal: launchClientRefusal })
 }
 
 async function main(): Promise<number> {

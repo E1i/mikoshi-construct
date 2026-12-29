@@ -19,6 +19,7 @@ import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/co
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { sessionSpawner, streamReading } from '../../ports/session.js'
+import { sessionFence } from '../../ports/shift-settings.js'
 import { joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
 import { pidAlive } from '../../quality/pid-alive.js'
 import { reviewOf } from './review-record.js'
@@ -259,7 +260,8 @@ export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, start:
 function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (params: SpawnSessionParams) => Promise<number>, pulse: SessionPulse, beatMs: number, prBodyOf: PrBodyOf, start: ReviewStart): Reviewer {
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
-    const { tree, verdictPath, ...params } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
+    const { tree, verdictPath, ...asked } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
+    const params: SpawnSessionParams = client.confinement(asked.policy) === 'fence' ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) } : asked
     const stamp = roleStampOf('review', factoryText)
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)

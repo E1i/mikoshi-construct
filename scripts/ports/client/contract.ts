@@ -34,6 +34,7 @@ export interface ClientIdentity {
 export interface ClientAdapter extends ClientIdentity {
   readonly capabilities: Capabilities
   invocation: (spec: SessionSpec) => Invocation | Refusal
+  confinement: (policy: SessionPolicy) => Confinement
   window: () => WindowCommand | Refusal
   reading: (place: SessionPlace) => SessionReading
   measure: (place: MeasurePlace) => SessionMeasures
@@ -84,11 +85,19 @@ export interface SessionSpec {
   policy: SessionPolicy
 }
 
+export type Confinement = 'own' | 'fence'
+
+export interface FenceNeeds {
+  home: string
+  hosts: readonly string[]
+}
+
 export interface Invocation {
   command: string
   args: string[]
   env: NodeJS.ProcessEnv
   stdin: string | null
+  fenceNeeds?: FenceNeeds
 }
 
 export interface SessionPlace {

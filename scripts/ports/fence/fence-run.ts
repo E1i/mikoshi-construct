@@ -3,9 +3,11 @@ import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace, FenceProfile } from './profile.js'
 import type { FenceProxy } from './proxy.js'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import { builtEntry } from '../../core/layout/built-entry.js'
 import { processPrograms } from '../child-process.js'
 import { endGroup } from '../mutant-process.js'
@@ -238,9 +240,13 @@ export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts
   }
 }
 
+function loaderOfThisInstall([flag, loader]: readonly string[]): string[] {
+  return flag === undefined || loader === undefined ? [] : [flag, pathToFileURL(createRequire(import.meta.url).resolve(loader)).href]
+}
+
 export function fenceInvocation(spec: FenceSpec): { command: string, args: string[] } {
   const entry = builtEntry(new URL('./fence-run.ts', import.meta.url), import.meta.url)
-  return { command: process.execPath, args: [...entry.loader, entry.file, JSON.stringify(spec)] }
+  return { command: process.execPath, args: [...loaderOfThisInstall(entry.loader), entry.file, JSON.stringify(spec)] }
 }
 
 async function main(text: string | undefined): Promise<number> {
