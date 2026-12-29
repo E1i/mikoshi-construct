@@ -1593,6 +1593,8 @@
     "scripts/tests/mutations/rules-3565.test.ts",
     "scripts/tests/mutations/rules-3566.json",
     "scripts/tests/mutations/rules-3566.test.ts",
+    "scripts/tests/mutations/rules-3567.json",
+    "scripts/tests/mutations/rules-3567.test.ts",
     "scripts/tests/nodes/a-node-widens-every-path-not-reserved.test.ts",
     "scripts/tests/nodes/a-question-about-a-free-path-is-widened.test.ts",
     "scripts/tests/nodes/an-answered-cause-starts-no-session.test.ts",
