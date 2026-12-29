@@ -129,7 +129,11 @@ export function ghPrState(pr: number): PrState {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const client = clientAdapterOfTheBus()
+  const client = clientAdapterOfTheBus('window')
+  if ('kind' in client) {
+    console.error(`${PREFIX}${client.reason}`)
+    process.exit(1)
+  }
   const refusal = noWindowRefusal(client, process.env)
   if (refusal !== null) {
     console.error(`${PREFIX}${refusal}`)

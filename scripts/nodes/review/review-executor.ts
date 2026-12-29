@@ -27,7 +27,7 @@ import { storedInput } from '../../ports/prompt-store.js'
 import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
 import { gitCardDiff, gitChangedFiles, gitTestSource, provenWitnesses, widenedByTheReview } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
-import { freshDenial, recordVerdict } from './record-verdict.js'
+import { CLIENT_REFUSED, freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
 import { REVIEW_BAR_LINE, withBusFindings } from './review-prompt.js'
 import { PREFIX, REVIEW_CEILING_MINUTES } from './review-session.js'
@@ -134,6 +134,7 @@ export interface ExecutorParts {
   clearLeftovers?: () => LeftoverTree[]
   notePr?: (pr: number, line: string) => void
   isolation: IsolationReader | typeof SPAWNS_NO_SESSION
+  clientRefusal?: () => string | null
   requiredCheck: () => string
   recut?: RoundLimitRecut
   dripSources?: DripSources
@@ -158,7 +159,7 @@ function isolationFields(isolation: Held | null): EventPayload<typeof REVIEW_REC
   return isolation === null ? {} : { isolation: isolation.level, isolationGaps: isolation.gaps }
 }
 
-const RELEASE_REASONS: ReadonlySet<string> = new Set([NO_ISOLATION])
+const RELEASE_REASONS: ReadonlySet<string> = new Set([NO_ISOLATION, CLIENT_REFUSED])
 
 interface Attempt {
   outcome: Reviewed | ReviewDenial
@@ -388,6 +389,9 @@ export class ReviewExecutor {
       return this.waiting(lease, stale.detail)
     if (stale !== null)
       return this.denied(lease, stale)
+    const clientRefusal = this.parts.clientRefusal?.() ?? null
+    if (clientRefusal !== null)
+      return this.denied(lease, { kind: 'technical', reason: CLIENT_REFUSED, detail: `PR #${lease.pr} is not reviewed: ${clientRefusal}` })
     const isolation = this.parts.isolation === SPAWNS_NO_SESSION ? null : this.parts.isolation()
     if (isolation?.level === 'none')
       return this.denied(lease, { kind: 'technical', reason: NO_ISOLATION, detail: `PR #${lease.pr} is not reviewed: ${isolation.why}` })

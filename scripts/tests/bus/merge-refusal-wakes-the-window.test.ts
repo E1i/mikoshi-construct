@@ -1,9 +1,11 @@
-import type { LaunchTechnicalReason } from '../../nodes/launch/launch-executor.js'
+import type { CardStarter, LaunchParts, LaunchTechnicalReason } from '../../nodes/launch/launch-executor.js'
 import type { MergePartition } from '../../nodes/merge/merge-candidates.js'
+import type { Refusal } from '../../ports/client/contract.js'
+import type { IsolationReader } from '../../ports/isolation.js'
 import type { FakeWaitLiftProduct } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card/card-hold.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SCOPE_WIDENED } from '../../core/events/events.js'
@@ -15,10 +17,12 @@ import { HELD_TREE_CHANGED, LAUNCH_REFUSAL_LIFTS_ITSELF, LaunchExecutor } from '
 import { SANDBOX_UNMET } from '../../nodes/launch/sandbox-contract.js'
 import { MERGE_REFUSAL_LIFTS, READY_UNMERGED, READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
+import { CLIENT_REFUSED, ClientPort } from '../../ports/client/index.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { AlarmClears, LAUNCH_REFUSAL_ALARMS, OUTSIDE_TOUCHES_CAUSE, READY_UNMERGED_ALARM } from '../../supervisor/alarm-clears.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { WAIT_LIFT_ACTOR } from '../../supervisor/wait-lifts.js'
+import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, waitLiftPartsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from './merge-bench.js'
@@ -105,7 +109,11 @@ function swept(made: MergeBench): string[] {
   return new AlarmClears(waits, WAIT_LIFT_ACTOR).step(made.clock.now().toISOString())
 }
 
-function refusedLaunch(reason: LaunchTechnicalReason, paths?: string[]): MergeBench {
+function refusingStarter(reason: LaunchTechnicalReason, paths?: string[]): CardStarter {
+  return { start: () => ({ kind: 'refused', denial: { kind: 'technical', reason, detail: `the start of ${CARD} is refused`, ...(paths === undefined ? {} : { paths }) } }), stop: () => {} }
+}
+
+function refusedLaunch(reason: LaunchTechnicalReason, paths?: string[], parts: Partial<LaunchParts> = {}): MergeBench {
   const made = liveBench()
   benches.push(made)
   admit(made, [TOUCHED])
@@ -115,10 +123,11 @@ function refusedLaunch(reason: LaunchTechnicalReason, paths?: string[]): MergeBe
     env: {},
     cards: cardTransitionsOnTheFake(),
     silentMs: SILENT_MS,
-    starter: { start: () => ({ kind: 'refused', denial: { kind: 'technical', reason, detail: `the start of ${CARD} is refused`, ...(paths === undefined ? {} : { paths }) } }), stop: () => {} },
+    starter: refusingStarter(reason, paths),
     clock: made.clock.now,
     disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }),
     isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }),
+    ...parts,
   })
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')
   expect(executor.launch(lease!)).toMatchObject({ kind: 'denied', denial: { reason } })
@@ -287,17 +296,33 @@ describe('a launch refusal that does not lift itself wakes the window', () => {
     expect(alarmsOf(made)).toEqual([{ card_id: CARD, pr: null, head: null, dedupe_key: `${BOARD_ALARM}:${SANDBOX_UNMET}:${taskKey}`, payload: { task_key: taskKey, reason: SANDBOX_UNMET, detail: `the start of ${CARD} is refused`, paths: [SKILL] } }])
   })
 
+  it('a launch refused for its client stops the card with its reason', () => {
+    const unknown = new ClientPort(claudeClient, () => ({ id: 'no-such-client', model: 'auto' })).clientForRoleIn('/a-repository', 'launch') as Refusal
+    const start = vi.fn<CardStarter['start']>()
+    const isolation = vi.fn<IsolationReader>()
+    const made = refusedLaunch(CLIENT_REFUSED, undefined, { starter: { start, stop: () => {} }, isolation, clientRefusal: () => unknown.reason })
+    const detail = `card #${CARD} is not started: ${unknown.reason}`
+
+    expect(unknown.reason).toContain('no client adapter for id "no-such-client"')
+    expect(start).not.toHaveBeenCalled()
+    expect(isolation).not.toHaveBeenCalled()
+    expect(eventsOf(made.db, POLICY_DENIED)).toEqual([{ command: 'launch', kind: 'technical', reason: CLIENT_REFUSED, detail }])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'fault', detail: `${CLIENT_REFUSED}: ${detail}`, paths: [] }])
+    expect(alarmsOf(made)).toMatchObject([{ card_id: CARD, payload: { reason: CLIENT_REFUSED, detail } }])
+    expect(eventsOf(made.db, CARD_STARTED)).toEqual([])
+  })
+
   it('every launch reason that lifts itself stops no card and raises no alarm', () => {
     const standing = Object.entries(LAUNCH_REFUSAL_LIFTS_ITSELF).filter(([, itself]) => !itself).map(([reason]) => reason)
-    expect(standing).toEqual([HELD_TREE_CHANGED, SANDBOX_UNMET])
+    expect(standing).toEqual([HELD_TREE_CHANGED, SANDBOX_UNMET, CLIENT_REFUSED])
     for (const reason of Object.keys(LAUNCH_REFUSAL_LIFTS_ITSELF) as LaunchTechnicalReason[]) {
       const made = refusedLaunch(reason)
       expect([eventsOf(made.db, CARD_STOPPED).length, alarmsOf(made).length], reason).toEqual(standing.includes(reason) ? [1, 1] : [0, 0])
     }
   })
 
-  it('an amend or a start of the card clears the alarm of either launch refusal', () => {
-    for (const reason of [HELD_TREE_CHANGED, SANDBOX_UNMET] as const) {
+  it('an amend or a start of the card clears the alarm of each launch refusal', () => {
+    for (const reason of [HELD_TREE_CHANGED, SANDBOX_UNMET, CLIENT_REFUSED] as const) {
       const amended = refusedLaunch(reason, [SKILL])
       admit(amended, [TOUCHED], OTHER_CARD)
       expect(swept(amended), reason).toEqual([])
@@ -311,6 +336,6 @@ describe('a launch refusal that does not lift itself wakes the window', () => {
   })
 
   it('the reasons the sweep clears are the ones the two nodes write', () => {
-    expect([READY_UNMERGED_ALARM, OUTSIDE_TOUCHES_CAUSE, LAUNCH_REFUSAL_ALARMS]).toEqual([READY_UNMERGED, HEAD_OUTSIDE_TOUCHES, [HELD_TREE_CHANGED, SANDBOX_UNMET]])
+    expect([READY_UNMERGED_ALARM, OUTSIDE_TOUCHES_CAUSE, LAUNCH_REFUSAL_ALARMS]).toEqual([READY_UNMERGED, HEAD_OUTSIDE_TOUCHES, [HELD_TREE_CHANGED, SANDBOX_UNMET, CLIENT_REFUSED]])
   })
 })

@@ -48,6 +48,7 @@ export interface AnswerParts extends CarriedTreeParts {
   shardDecider?: ShardDecider
   treeMerge?: (card: CardSession) => TreeMerge
   isolation?: IsolationReader
+  clientRefusal?: () => string | null
   prompts?: string
   dirty?: (card: CardSession) => boolean
   prepare?: TreePreparer
@@ -231,6 +232,9 @@ export class AnswerExecutor {
       const live = this.parts.liveSession(card)
       if (live !== null)
         return this.outcomes.waitingForTheSupersededSession(lease) ?? this.waitingForTheLiveSession(lease, live)
+      const clientRefusal = this.parts.clientRefusal?.() ?? null
+      if (clientRefusal !== null)
+        return this.outcomes.clientRefused(lease, clientRefusal)
       if (source !== null)
         this.mainMergedBeforeTheSession(lease, card)
       const merge = source === null ? (this.parts.treeMerge ?? treeMergeOf)(card) : null
