@@ -41,6 +41,10 @@ export function tokensOf(usage: Usage | null): number | null {
 
 export const ANSWER_CHILD = 'answer'
 
+export function answerConfinement(client: ClientAdapter): ReturnType<ClientAdapter['confinement']> {
+  return client.confinement(policyOf('answer'))
+}
+
 export function missedAnswerBeatLine(session: string, error: unknown): string {
   return `${PREFIX}the heartbeat of answer session ${session} was not recorded, the answer goes on: ${error instanceof Error ? error.message : String(error)}`
 }

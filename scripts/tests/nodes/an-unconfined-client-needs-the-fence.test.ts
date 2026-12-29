@@ -37,6 +37,7 @@ import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { FENCE_MECHANISM, runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation, spawnSession } from '../../ports/session.js'
+import { sessionFence } from '../../ports/shift-settings.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { shellWord } from '../../ports/tree-publish.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -197,6 +198,7 @@ function starterOver(client: ClientAdapter, spawned: DetachedSpawn[], killed: un
   const text = parkingFileText({ card: `#${CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/a-card', touches: ['scripts/x.ts'], continue: 'stop', who: 'shift', body: 'unused' })
   const ports: Partial<StarterPorts> = {
     client,
+    fence: sessionFence(),
     read: () => text,
     cut: () => tree,
     base: () => sha('b'),

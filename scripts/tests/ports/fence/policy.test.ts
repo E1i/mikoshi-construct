@@ -89,6 +89,6 @@ describe('one neutral policy behind both renderings', () => {
 
   it('the fence imports only itself, the layout and the ports, and never the settings', () => {
     const imported = readdirSync(FENCE).flatMap(file => [...readFileSync(path.join(FENCE, file), 'utf8').matchAll(IMPORTED)].map(([, specifier]) => specifier!))
-    expect([...new Set(imported)].sort()).toEqual(['../../core/layout/built-entry.js', '../child-process.js', '../mutant-process.js', './policy.js', './profile.js', './proxy.js'])
+    expect([...new Set(imported)].sort()).toEqual(['../../core/layout/built-entry.js', '../child-process.js', './policy.js', './profile.js', './proxy.js'])
   })
 })

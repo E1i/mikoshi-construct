@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import process from 'node:process'
 import { SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/quality/machine-sessions.js'
-import { roleStampOf } from '../../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
@@ -176,6 +176,10 @@ function announceBegan(start: ReviewStart, lease: Lease, session: string, stamp:
 export const VERDICT_POLL_MS = 1_000
 export const REVIEW_CHILD = 'review'
 
+export function reviewConfinement(client: ClientAdapter): ReturnType<ClientAdapter['confinement']> {
+  return client.confinement(policyOf('review'))
+}
+
 function writtenVerdict(verdictPath: string, session: string): Review | null {
   try {
     return reviewOf(readFileSync(verdictPath, 'utf8'), session)
@@ -261,7 +265,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
     const { tree, verdictPath, ...asked } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
-    const params: SpawnSessionParams = client.confinement(asked.policy) === 'fence' ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) } : asked
+    const params: SpawnSessionParams = reviewConfinement(client) === 'fence' ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) } : asked
     const stamp = roleStampOf('review', factoryText)
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)

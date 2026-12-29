@@ -37,7 +37,6 @@ import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/sessio
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
-import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionLines } from '../../policy/shards.js'
 import { outputOf, processPrograms } from '../../ports/child-process.js'
 import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
@@ -50,7 +49,7 @@ import { prepareTree, readyForSession } from '../../ports/prepare-tree.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { cardSessionOverlay, cardSizeIn, clientCommand, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
-import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
+import { CARD_SESSION_SANDBOX, sessionFence } from '../../ports/shift-settings.js'
 import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, openNotedLauncherWait, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
 import { treeOriginIn } from '../../ports/worktree.js'
 import { BUILD_DIR, BUILT_MODULE, builtEntryOf, installedPackage } from '../../supervisor/bg.js'
@@ -59,7 +58,7 @@ import { stampLogOutput } from '../../supervisor/stamp.js'
 import { LAUNCH_NODE } from '../node-rows.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
 import { LAUNCH_LOG_PREFIX } from './lane-assign.js'
-import { gitChangedPaths, killQuietly, psIdentity, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
+import { confinementIn, gitChangedPaths, killQuietly, psIdentity, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
 import { LEGACY_REASON, WITHDRAW_LEGACY_FLAG, withdrawLegacyLaunchTasks } from './launch-withdraw.js'
 import { LaunchDuty } from './launch-worker.js'
 import { renderPrompt } from './prompt.js'
@@ -366,6 +365,7 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
   const table = new StoredProcessTable(machineProcesses())
   return {
     client,
+    fence: sessionFence(),
     read: bodyOf,
     cut: (task) => {
       const output = outputOf(taskStart.file, [...taskStart.args, task.branch, '--card', task.card.line], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' } }, programs)
@@ -494,7 +494,7 @@ function clientThatStarts(role: Role | undefined): ClientAdapter {
 function launchIsolation(env: NodeJS.ProcessEnv, repo: string): IsolationReader {
   return (role) => {
     const client = clientThatStarts(role)
-    return realIsolationReader(env, repo, launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }, client.confinement(policyOf(role ?? 'launch')))()
+    return realIsolationReader(env, repo, launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }, confinementIn(client, role === 'ladder' ? 'ladder' : 'launch'))()
   }
 }
 
@@ -504,10 +504,11 @@ export function launchClientRefusal(contour: StartedCard['contour']): string | n
   const refusal = ladderClient.refusal()
   if (refusal !== null)
     return refusal
-  const { id, capabilities, confinement } = ladderClient.opened()
+  const client = ladderClient.opened()
+  const { id, capabilities } = client
   if (!capabilities.ladder)
     return `the client ${id} does not run the ladder (capabilities.ladder)`
-  return confinement(policyOf('ladder')) === 'own' ? null : `the client ${id} has no write confinement of its own, and the ladder starts no client inside the fence`
+  return confinementIn(client, 'ladder') === 'own' ? null : `the client ${id} has no write confinement of its own, and the ladder starts no client inside the fence`
 }
 
 export function launchRunOfTheBus(busPath: string, repo: string): LaunchRun {

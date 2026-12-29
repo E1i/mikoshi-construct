@@ -55,6 +55,7 @@ import { processGit } from '../../../ports/git.js'
 import { fixedThermal } from '../../../ports/host-thermal.js'
 import { readyForSession } from '../../../ports/prepare-tree.js'
 import { cardSessionOverlay, cardSizeIn, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../../ports/session.js'
+import { shiftFencePolicy } from '../../../ports/shift-settings.js'
 import { HTTPS_ORIGIN_ENV, launchDirOf } from '../../../ports/tree-publish.js'
 import { WORKTREE_HOME_VARIABLE } from '../../../ports/worktree-home.js'
 import { builtEntryOf } from '../../../supervisor/bg.js'
@@ -244,6 +245,7 @@ export function launchCases(): void {
       const portsOn = (programs: InMemoryPrograms): StarterPorts => realStarterPorts(claudeClient, root, { KEPT: 'yes' }, '', () => 'u', undefined, undefined, null, path.join(root, 'bus.db'), () => {}, undefined, undefined, programs)
       const programs = new InMemoryPrograms()
       const ports = portsOn(programs)
+      expect(ports.fence?.policyOf).toBe(shiftFencePolicy)
       ports.cut(task)
       expect(ports.spawnDetached({ command: 'true', args: [], cwd: root, env: {}, input: '', log: path.join(root, 'log-7.txt') })).toBe(2)
       expect(programs.calls).toMatchObject([

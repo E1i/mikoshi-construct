@@ -2,7 +2,6 @@ import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter, Measured, RoleStamp, SessionJournal, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
-import type { SessionFence } from '../../ports/session.js'
 import type { FreshTree, UnfinishedMerge } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
@@ -25,7 +24,6 @@ import { spawnedIdentity } from '../../ports/process-table.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { clientInvocation, FENCE_STOP_SIGNAL, withAccountToken } from '../../ports/session.js'
-import { sessionFence } from '../../ports/shift-settings.js'
 import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
@@ -43,8 +41,11 @@ export interface DetachedSpawn {
   ended?: ChildExit
 }
 
+type SessionFence = NonNullable<Parameters<typeof clientInvocation>[2]>['fence']
+
 export interface StarterPorts {
   client: ClientAdapter
+  fence?: SessionFence
   read: (cardId: number) => string | null
   cut: (task: ShiftTask) => string
   base: (worktree: string) => string
@@ -83,6 +84,10 @@ export interface ChainedClient {
 }
 
 const LAUNCH_POSITIONAL_WORDS = 4
+
+export function confinementIn(client: ClientAdapter, role: 'launch' | 'ladder'): ReturnType<ClientAdapter['confinement']> {
+  return client.confinement(policyOf(role))
+}
 
 export function chainedClient(client: ClientAdapter, spec: SessionSpec, positionalWords: number, binary?: string, fence?: SessionFence): ChainedClient {
   const invocation = clientInvocation(client, spec, { fence, binary })
@@ -331,7 +336,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, sessionFence())
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.ports.fence)
       const stamp = roleStampOf('launch', factoryText)
       const pid = this.ports.spawnDetached({
         command: 'sh',
@@ -383,7 +388,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
 
   private stopSignal(): NodeJS.Signals {
     try {
-      return this.ports.client.confinement(policyOf('launch')) === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
+      return confinementIn(this.ports.client, 'launch') === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
     }
     catch {
       return 'SIGKILL'

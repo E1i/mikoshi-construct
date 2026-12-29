@@ -19,7 +19,6 @@ import { pullRequestRepositoryOf } from '../../core/repositories/pull-request-re
 import { reviewReaderAt, reviewRepositoryOf, reviewStartRecordsAt } from '../../core/repositories/review-repository.js'
 import { pushPolicyOf } from '../../core/rules/push-policy.js'
 import { shadowReading } from '../../core/session/report.js'
-import { policyOf } from '../../policy/role-contract.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -42,7 +41,7 @@ import { planned, recordLeftovers, ReviewExecutor } from './review-executor.js'
 import { PREFIX } from './review-session.js'
 import { GIT_TREE_TOOLS, ReviewTrees } from './review-trees.js'
 import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, dryRunTarget, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
-import { claudeReviewer, realReviewStart, REVIEW_BEAT_MS, ReviewFailed } from './reviewer.js'
+import { claudeReviewer, realReviewStart, REVIEW_BEAT_MS, reviewConfinement, ReviewFailed } from './reviewer.js'
 
 const WORKER_SCRIPT = fileURLToPath(import.meta.url)
 const BUS_DIR = defaultBusDir()
@@ -292,7 +291,7 @@ export function reviewRunOfTheBus(busPath: string, cwd: string, argv: string[]):
     notePr: ghNotePr(cwd, PROCESS_GH_PORT, () => pushPolicyOf(readThroughPort, cwd)),
     isolation: () => {
       const client = reviewClient.opened()
-      return realIsolationReader(process.env, cwd, reviewIsolationCommand(client), null, client.confinement(policyOf('review')))()
+      return realIsolationReader(process.env, cwd, reviewIsolationCommand(client), null, reviewConfinement(client))()
     },
     clientRefusal: reviewClient.refusal,
     keepDryRun: keepDryRun(trees.dir),

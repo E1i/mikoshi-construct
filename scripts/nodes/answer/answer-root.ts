@@ -24,7 +24,6 @@ import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js
 import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
-import { policyOf } from '../../policy/role-contract.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
@@ -42,7 +41,7 @@ import { answerSourceOf } from './answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, inAnswerScope, STALE_ANSWER_HEAD, treePublishing, VERDICT_NOT_RECORDED } from './answer-worker.js'
 import { PREFIX } from './answerer-contract.js'
 import { realAnswererTools } from './answerer-tools.js'
-import { claudeAnswerer } from './answerer.js'
+import { answerConfinement, claudeAnswerer } from './answerer.js'
 import { realCardTrees } from './card-tree.js'
 
 const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
@@ -214,8 +213,8 @@ export function answerRunOfTheBus(busPath: string, cwd: string): AnswerRun {
     session: randomUUID(),
     pause: sleep,
     isolation: () => {
-      const { processes, confinement } = answerClient.opened()
-      return realIsolationReader(process.env, cwd, processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }, confinement(policyOf('answer')))()
+      const client = answerClient.opened()
+      return realIsolationReader(process.env, cwd, client.processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }, answerConfinement(client))()
     },
     clientRefusal: answerClient.refusal,
     publishing: waits => treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env, waits),
