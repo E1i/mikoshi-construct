@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import YAML from 'yaml'
-import { mergeBaseWithMain } from '../../ci/select.js'
+import { CI_BASE, mergeBaseWithMain } from '../../ci/select.js'
 import { BaseMissing, GIT_NETWORK_TIMEOUT_MS, GIT_TIMEOUT_MS, GitTimedOut, processGit, requireBase } from '../../ports/git.js'
 
 const seen = vi.hoisted(() => [] as { args: readonly string[], timeout: unknown }[])
@@ -54,14 +54,35 @@ function repoWithTwoCommits(root: string): string {
 const COMMAND_POSITION = /(?:^|[|;&{(]|\bthen\b|\belse\b|\bdo\b)\s*((?:timeout\s+\d+\s+)?)git\s/gm
 const SPAWNED_GIT = /(?:execFileSync|execFile|spawnSync|spawn)\(\s*["']git["'][^\n]*/g
 
+function shellLimitOf(prefix: string): number {
+  return Number(/\d+/.exec(prefix)?.[0] ?? 0)
+}
+
+function spawnLimitOf(call: string, run: string): number {
+  const value = /\btimeout\s*:\s*(\w+)/.exec(call)?.[1] ?? '0'
+  const literal = /^\d/.test(value) ? value : new RegExp(`\\bconst ${value}\\s*=\\s*(\\d\\w*)`).exec(run)?.[1] ?? '0'
+  return Number(literal.replaceAll('_', ''))
+}
+
 function unboundedGit(run: string): string[] {
-  const shell = [...run.matchAll(COMMAND_POSITION)].filter(match => match[1] === '').map(match => match[0].trim())
-  const spawned = [...run.matchAll(SPAWNED_GIT)].filter(match => !/\btimeout\s*:/.test(match[0])).map(match => match[0])
+  const shell = [...run.matchAll(COMMAND_POSITION)].filter(match => shellLimitOf(match[1]!) === 0).map(match => match[0].trim())
+  const spawned = [...run.matchAll(SPAWNED_GIT)].map(match => match[0]).filter(call => !(spawnLimitOf(call, run) > 0))
   return [...shell, ...spawned]
 }
 
 function gitCallsIn(run: string): number {
   return [...run.matchAll(COMMAND_POSITION)].length + [...run.matchAll(SPAWNED_GIT)].length
+}
+
+interface Step { id?: string, shell?: string, run?: string }
+
+function ciSteps(): Step[] {
+  const workflow = YAML.parse(readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')) as { jobs: Record<string, { steps?: Step[] }> }
+  return Object.values(workflow.jobs).flatMap(job => job.steps ?? [])
+}
+
+function ciStepsNamed(id: string): Step[] {
+  return ciSteps().filter(step => step.id === id)
 }
 
 describe('every git call is bounded', () => {
@@ -103,8 +124,7 @@ describe('every git call is bounded', () => {
   })
 
   it('ci.yml runs no git outside a timeout', () => {
-    const workflow = YAML.parse(readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')) as { jobs: Record<string, { steps?: { run?: string }[] }> }
-    const runs = Object.values(workflow.jobs).flatMap(job => job.steps ?? []).map(step => step.run ?? '')
+    const runs = ciSteps().map(step => step.run ?? '')
 
     expect(runs.reduce((sum, run) => sum + gitCallsIn(run), 0)).toBeGreaterThan(3)
     expect(runs.flatMap(unboundedGit)).toEqual([])
@@ -116,5 +136,37 @@ describe('every git call is bounded', () => {
     expect(unboundedGit('const git = (...a) => execFileSync("git", a, { encoding: "utf8" })')).toHaveLength(1)
     expect(unboundedGit('execFileSync("git", a, { encoding: "utf8", timeout: 60000 })')).toEqual([])
     expect(unboundedGit('echo "or git did not answer"')).toEqual([])
+  })
+
+  it('an inline git of ci.yml with a zero timeout counts as unbounded', () => {
+    const inline = ciSteps().map(step => step.run ?? '').filter(run => run.search(SPAWNED_GIT) !== -1)
+    expect(inline).toHaveLength(1)
+    const run = inline[0]!
+    const zeroAtTheCall = run.replace('timeout: GIT_MS', 'timeout: 0')
+    const zeroInTheConstant = run.replace(/const GIT_MS = \d+/, 'const GIT_MS = 0')
+
+    expect(unboundedGit(run)).toEqual([])
+    for (const zeroed of [zeroAtTheCall, zeroInTheConstant]) {
+      expect(zeroed).not.toBe(run)
+      expect(unboundedGit(zeroed)).toHaveLength(1)
+    }
+    expect(unboundedGit('execFileSync("git", a, { timeout: UNDECLARED })')).toHaveLength(1)
+    expect(unboundedGit('execFileSync("git", a, { timeout: 60_000 })')).toEqual([])
+    expect(unboundedGit('timeout 0 git diff HEAD^1 HEAD | x')).toHaveLength(1)
+  })
+
+  it('the select and classify steps of ci.yml run under bash and guard their base', () => {
+    const select = ciStepsNamed('select')
+    const classify = ciStepsNamed('classify')
+    expect(select.map(step => step.shell)).toEqual(['bash'])
+    expect(classify.map(step => step.shell)).toEqual(['bash'])
+
+    const lines = classify[0]!.run!.split('\n').map(line => line.trim())
+    const guard = lines.findIndex(line => line.startsWith(`timeout 60 git rev-parse --verify --quiet '${CI_BASE}^{commit}' > /dev/null || {`) && line.endsWith('exit 1; }'))
+    const diff = lines.findIndex(line => line.includes(`git diff --name-only --no-renames -z ${CI_BASE} HEAD |`))
+    expect(guard).toBeGreaterThanOrEqual(0)
+    expect(diff).toBeGreaterThan(guard)
+
+    expect(select[0]!.run).toContain(`-z ${CI_BASE} HEAD | pnpm exec tsx scripts/ci/select.ts --stdin`)
   })
 })
