@@ -18,6 +18,7 @@ export interface CollisionFlags {
   harness?: string
   requiredCheck?: string
   yes: boolean
+  mcp?: boolean
 }
 
 export interface CollisionReading {
@@ -67,7 +68,7 @@ export function classifyCollisions(root: string, paths: string[]): Array<Earlier
 }
 
 function rerunCommand(root: string, flags: CollisionFlags): string {
-  const base = npxConstructCommand('attach', '--dir', shellWord(root))
+  const base = npxConstructCommand('attach', '--dir', shellWord(root), ...(flags.mcp === true ? ['--mcp'] : []))
   if (flags.harness == null)
     return base
   const requiredCheck = flags.requiredCheck == null ? '' : ` --required-check ${shellWord(flags.requiredCheck)}`

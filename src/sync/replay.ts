@@ -30,7 +30,7 @@ export interface ReplayReport {
 }
 
 function replayedGroups(manifest: Manifest, facts: Record<string, string>): TemplateGroup[] {
-  return groupsFor(getPreset(manifest.preset), manifest.ai, manifest.review?.provider ?? 'none', facts.webPackages != null, mutationsOf(manifest).run)
+  return groupsFor(getPreset(manifest.preset), manifest.ai, manifest.review?.provider ?? 'none', facts.webPackages != null, mutationsOf(manifest).run, manifest.mcp)
 }
 
 function varsRecordingMisses(manifest: Manifest, version: string, facts: Record<string, string>, missed: Set<string>): TemplateVars {

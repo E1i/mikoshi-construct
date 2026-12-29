@@ -1,4 +1,5 @@
 import type { CollisionReading } from './earlier.js'
+import type { McpRefusalReason } from './mcp.js'
 import { existsSync, lstatSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { isEmptyDir } from '../../detect/layout.js'
@@ -6,11 +7,12 @@ import { readTrackedPaths } from '../detach/index-reader.js'
 import { ATTACH_WRITES } from './carriers.js'
 import { collisionReading } from './earlier.js'
 import { unresolvedCommandWord } from './harness.js'
+import { MCP_FILE, mcpRefusal } from './mcp.js'
 import { originalCopyPath } from './original.js'
 import { ATTACH_LEDGER_DIR, ATTACH_RECORD_FILE } from './record.js'
 import { carriesGuardEntry, readSettings, SETTINGS_FILE, settingsExist } from './settings.js'
 
-export type AttachRefusalReason = 'no-git' | 'linked-git' | 'attached' | 'nothing-to-attach' | 'collision' | 'settings-index' | 'settings-tracked' | 'settings-unreadable' | 'settings-guarded' | 'settings-original' | 'original-pending' | 'cursor' | 'not-a-command' | 'required-check-unresolvable'
+export type AttachRefusalReason = 'no-git' | 'linked-git' | 'attached' | 'nothing-to-attach' | 'collision' | 'settings-index' | 'settings-tracked' | 'settings-unreadable' | 'settings-guarded' | 'settings-original' | 'original-pending' | 'cursor' | 'not-a-command' | 'required-check-unresolvable' | McpRefusalReason | 'mcp-unwritable'
 
 export interface AttachRefusal {
   reason: AttachRefusalReason
@@ -24,6 +26,7 @@ export interface AttachFlags {
   harness?: string
   ai?: string
   yes: boolean
+  mcp?: boolean
 }
 
 const AI_OUT_OF_SCOPE = ['cursor', 'both']
@@ -81,7 +84,8 @@ export function refusalFor(root: string, flags: AttachFlags, carriedByItsConstru
     return settings
   if (flags.ai != null && AI_OUT_OF_SCOPE.includes(flags.ai))
     return refusal('cursor')
-  return null
+  const mcp = flags.mcp === true ? mcpRefusal(root) : null
+  return mcp == null ? null : refusal(mcp, [MCP_FILE])
 }
 
 export function unresolvableCheckRefusal(): AttachRefusal {

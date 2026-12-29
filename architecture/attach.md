@@ -29,6 +29,7 @@ flowchart LR
     strategies["appendBlock, gitignore markers"]
     apply["writeCarriersExclusively (wx)"]
     settings["commit guard entry · .claude/settings.local.json: read, append, write by rename"]
+    mcp["only with --mcp · .mcp.json: the server construct added, a server of that name already there kept"]
     record[".construct/attach.json"]
     rollback["rollbackAttach · own files by sha, exclude restored byte for byte"]
   end
@@ -48,7 +49,10 @@ flowchart LR
   carriers -->|"twelve targets and the settings file, after confirm"| exclude
   exclude -.-> strategies
   exclude -->|"block written"| apply
-  apply -->|"carriers and guard written"| settings
+  refusals -.->|"with --mcp: tracked, unreadable, unreadable index"| mcp
+  apply -->|"carriers and guard written"| mcp
+  mcp -->|"entry written or not asked for"| settings
+  mcp -->|"unwritable → refused"| rollback
   settings -->|"created flags; sha256 of each file"| record
   settings -->|"unreadable or guarded at write → refused"| rollback
   apply -->|"EEXIST → refused COLLISION"| rollback

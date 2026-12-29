@@ -1,12 +1,14 @@
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
+import type { McpRemoval } from '../attach/mcp.js'
 import type { IndexUnreadable } from './index-reader.js'
 import type { DetachPreview } from './preview.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { isBlockSeparator } from '../../materialize/strategies.js'
 import { planExcludeRemoval, readExcludeBlockPaths } from '../attach/exclude.js'
+import { isMcpRecord, MCP_FILE, planMcpRemoval, takeOutMcpEntry } from '../attach/mcp.js'
 import { dropOriginal } from '../attach/original.js'
 import { ATTACH_RECORD_FILE, ATTACH_RECORD_VERSION, readAttachRecord } from '../attach/record.js'
 import { classifyEntry, isSettingsHook, SETTINGS_FILE } from '../attach/settings.js'
@@ -29,7 +31,7 @@ export interface AskedDetachOptions extends DetachOptions {
   yes: boolean
 }
 
-export type DetachRefusalReason = 'orphan-block' | 'record-version' | 'record-ahead' | 'hook-record' | 'separator' | 'separator-mismatch' | 'changed' | 'settings-unreadable' | 'original-copy' | 'factory-kept-alive' | 'beside-unremovable' | IndexUnreadable
+export type DetachRefusalReason = 'orphan-block' | 'record-version' | 'record-ahead' | 'hook-record' | 'mcp-record' | 'separator' | 'separator-mismatch' | 'changed' | 'settings-unreadable' | 'original-copy' | 'factory-kept-alive' | 'beside-unremovable' | IndexUnreadable
 
 export interface DetachResult {
   status: 'done' | 'nothing-attached' | 'refused' | 'aborted'
@@ -54,6 +56,7 @@ const REFUSAL_LINE: Record<DetachRefusalReason, (lore: Lore, paths: string[]) =>
   'record-version': lore => lore.detachRefusedRecordVersion,
   'record-ahead': (lore, found) => lore.recordAhead(ATTACH_RECORD_FILE, 'recordVersion', Number(found[0]), ATTACH_RECORD_VERSION),
   'hook-record': lore => lore.detachRefusedHookRecord,
+  'mcp-record': lore => lore.detachRefusedMcpRecord,
   'settings-unreadable': lore => lore.detachRefusedSettingsUnreadable,
   'original-copy': lore => lore.detachRefusedOriginalCopy,
   'factory-kept-alive': lore => lore.detachRefusedFactoryKeptAlive,
@@ -65,6 +68,13 @@ const REFUSAL_LINE: Record<DetachRefusalReason, (lore: Lore, paths: string[]) =>
   'split-index': lore => lore.detachRefusedSplitIndex,
   'sparse-index': lore => lore.detachRefusedSparseIndex,
   'object-format': lore => lore.detachRefusedObjectFormat,
+}
+
+const MCP_LINE: Record<Exclude<McpRemoval, 'delete'>, (lore: Lore) => string> = {
+  cut: lore => lore.detachMcpRemoved(MCP_FILE),
+  adopted: lore => lore.detachAdopted(lore.detachMcpEntry),
+  absent: lore => lore.detachAlreadyAbsent(lore.detachMcpEntry),
+  edited: lore => lore.detachEditedStays(lore.detachMcpEntry),
 }
 
 function refused(ui: Ui, reason: DetachRefusalReason, lines: string[] = []): DetachResult {
@@ -120,6 +130,9 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
   const hook: unknown = record.settingsHook
   if (version >= 2 && !isSettingsHook(hook))
     return refused(ui, 'hook-record')
+  const mcp: unknown = record.mcp
+  if (mcp !== undefined && !isMcpRecord(mcp))
+    return refused(ui, 'mcp-record')
   const separator = record.excludeSeparator
   if (!isBlockSeparator(separator))
     return refused(ui, 'separator', [String(separator)])
@@ -147,7 +160,8 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
   if (keptAlive.length > 0)
     return refused(ui, 'factory-kept-alive', keptAlive.map(({ plist, unreadable }) => unreadable ? ui.lore.detachFactoryKeepAliveUnreadable(plist) : ui.lore.detachFactoryKeepAlive(plist)))
   const runtime = classifyRuntime(record, reading.tracked, readRuntimeListing(root))
-  const preview = previewDetach(root, ofKind(classified, 'remove').length, runtime, record.factoryBeside)
+  const mcpFileGoes = isMcpRecord(mcp) && planMcpRemoval(root, mcp, reading.tracked) === 'delete'
+  const preview = previewDetach(root, ofKind(classified, 'remove').length + (mcpFileGoes ? 1 : 0), runtime, record.factoryBeside)
 
   const apply = (): DetachResult => {
     const beside = removeBeside(root, record.factoryBeside)
@@ -158,11 +172,12 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
     const { settingsDeleted, entryCutOut, bytesRestored } = entry === 'remove' && isSettingsHook(hook)
       ? takeOutGuardEntry(root, hook, kept)
       : { settingsDeleted: false, entryCutOut: false, bytesRestored: false }
+    const mcpRemoval = isMcpRecord(mcp) ? takeOutMcpEntry(root, mcp, reading.tracked) : null
     const removal = removeAttached(root, record, ofKind(classified, 'remove'), runtime)
     if (original != null)
       dropOriginal(original.copy)
     closeRecord(root, record, exclude)
-    const removed = [...(settingsDeleted ? [SETTINGS_FILE] : []), ...removal.removed, ...beside.removed]
+    const removed = [...(settingsDeleted ? [SETTINGS_FILE] : []), ...(mcpRemoval === 'delete' ? [MCP_FILE] : []), ...removal.removed, ...beside.removed]
     const leftBehind = [...removal.leftBehind, ...beside.leftBehind]
     for (const target of removed)
       ui.line(`  ${ui.theme.dim('-')} ${target}`)
@@ -170,6 +185,8 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
       ui.line(`  ${ui.lore.detachEntryRemoved(SETTINGS_FILE)}`)
     if (bytesRestored)
       ui.line(`  ${ui.lore.detachOriginalRestored(SETTINGS_FILE)}`)
+    if (mcpRemoval != null && mcpRemoval !== 'delete')
+      ui.line(`  ${MCP_LINE[mcpRemoval](ui.lore)}`)
     for (const target of ofKind(classified, 'adopted'))
       ui.line(`  ${ui.lore.detachAdopted(target)}`)
     if (entry === 'adopted')

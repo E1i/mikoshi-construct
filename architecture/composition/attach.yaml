@@ -72,6 +72,10 @@ nodes:
     label: 'commit guard entry · .claude/settings.local.json: read, append, write by rename'
     path: src/commands/attach/settings.ts
     boundary: materialize
+  - id: mcp
+    label: 'only with --mcp · .mcp.json: the server construct added, a server of that name already there kept'
+    path: src/commands/attach/mcp.ts
+    boundary: materialize
   - id: record
     label: .construct/attach.json
     path: src/commands/attach/record.ts
@@ -96,7 +100,10 @@ edges:
   - {from: carriers, to: exclude, kind: sequence, label: 'twelve targets and the settings file, after confirm'}
   - {from: exclude, to: strategies, kind: wires}
   - {from: exclude, to: apply, kind: sequence, label: block written}
-  - {from: apply, to: settings, kind: sequence, label: carriers and guard written}
+  - {from: refusals, to: mcp, kind: wires, label: 'with --mcp: tracked, unreadable, unreadable index'}
+  - {from: apply, to: mcp, kind: sequence, label: carriers and guard written}
+  - {from: mcp, to: settings, kind: sequence, label: entry written or not asked for}
+  - {from: mcp, to: rollback, kind: sequence, label: unwritable → refused}
   - {from: settings, to: record, kind: sequence, label: created flags; sha256 of each file}
   - {from: settings, to: rollback, kind: sequence, label: unreadable or guarded at write → refused}
   - {from: apply, to: rollback, kind: sequence, label: EEXIST → refused COLLISION}

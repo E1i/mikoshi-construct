@@ -7,6 +7,13 @@ const APPEND_BLOCK = new Set(['.gitignore', 'CLAUDE.md', 'AGENTS.md'])
 const MERGE_HOOKS = new Set(['.claude/settings.json'])
 const READ_ONLY_ALLOW_RULES = new Set<unknown>(['WebFetch', 'WebSearch', 'mcp__context7'])
 
+export const MCP_SERVERS_KEY = 'mcpServers'
+const MCP_FILES = new Set(['.mcp.json', '.cursor/mcp.json'])
+
+export function isMcpFile(target: string): boolean {
+  return MCP_FILES.has(target)
+}
+
 export const BLOCK_BEGIN = '<!-- construct:begin -->'
 export const BLOCK_END = '<!-- construct:end -->'
 const GITIGNORE_BEGIN = '# construct:begin'
@@ -16,7 +23,7 @@ export function strategyFor(target: string): Strategy {
   if (MERGE_HOOKS.has(target))
     return 'merge-hooks'
   const basename = target.split('/').at(-1) ?? target
-  if (MERGE_JSON.has(basename))
+  if (MERGE_JSON.has(basename) || isMcpFile(target))
     return 'merge-json'
   if (APPEND_BLOCK.has(basename))
     return 'append-block'
@@ -67,6 +74,39 @@ function parsedOrNull(text: string): unknown {
   catch {
     return null
   }
+}
+
+export interface McpSettings {
+  settings: JsonObject
+  servers: JsonObject
+}
+
+export function mcpSettingsIn(text: string): McpSettings | null {
+  const settings = parsedOrNull(text)
+  if (!isJsonObject(settings))
+    return null
+  const servers = MCP_SERVERS_KEY in settings ? settings[MCP_SERVERS_KEY] : {}
+  return isJsonObject(servers) ? { settings, servers } : null
+}
+
+export type McpMerge
+  = | { kind: 'merged', content: string }
+    | { kind: 'held', keys: string[] }
+    | { kind: 'unreadable' }
+
+export function mergeMcpServers(existing: string, incoming: string): McpMerge {
+  const present = mcpSettingsIn(existing)
+  const produced = mcpSettingsIn(incoming)
+  if (present === null || produced === null)
+    return { kind: 'unreadable' }
+  const names = Object.keys(produced.servers)
+  const held = names.filter(name => name in present.servers && !isDeepStrictEqual(present.servers[name], produced.servers[name]))
+  if (held.length > 0)
+    return { kind: 'held', keys: held.map(name => `${MCP_SERVERS_KEY}.${name}`) }
+  if (names.every(name => name in present.servers))
+    return { kind: 'merged', content: existing }
+  const merged = { ...present.settings, [MCP_SERVERS_KEY]: { ...present.servers, ...produced.servers } }
+  return { kind: 'merged', content: `${JSON.stringify(merged, null, 2)}\n` }
 }
 
 function excludedCommandsOf(settings: JsonObject): unknown[] | null {

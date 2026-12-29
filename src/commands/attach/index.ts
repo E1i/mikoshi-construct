@@ -8,31 +8,31 @@ import type { AttachRefusal, AttachRefusalReason } from './refusals.js'
 import type { Rollback } from './rollback.js'
 import type { LocalExclusion, RoleEnvironment, SettingsHook } from './settings.js'
 import type { WorkflowObstacle } from './write.js'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { CONSTRUCT_HOME_DIR, isOwnerCheckout, repoIdOf, repositoryRoot } from '../../../scripts/core/layout/bus-path.js'
-import { DECISIONS_FILE } from '../../../scripts/policy/decisions/decisions.js'
+import { CONSTRUCT_HOME_DIR, isOwnerCheckout, repoIdOf } from '../../../scripts/core/layout/bus-path.js'
 import { CODEX_READ_ONLY_WRAPPER } from '../../client-record.js'
 import { DEFAULT_LANES, isMutationMinutes, isMutationsRun, mutationsOf, sha256 } from '../../manifest.js'
 import { AI_TARGETS } from '../../presets/index.js'
 import { parseLaneCount } from '../../ui/prompts.js'
 import { VERSION } from '../../version.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
-import { deployFactoryBeside, factoryHomeFor } from './beside.js'
+import { deployFactoryBeside } from './beside.js'
 import { browserEntriesHeldAtAttach, directoriesToCreate, planCarriers, runtimeHeldAtAttach } from './carriers.js'
 import { carriersItsConstructTracks } from './constructed.js'
 import { LEDGER_DIR, readExcludeBlockPaths, writeExcludeBlock } from './exclude.js'
 import { hostWithoutFactory } from './forge.js'
 import { fileEditingMarks, harnessCandidates, jobRunning, throughPackageRunners } from './harness.js'
+import { MCP_FILE, planMcp, takeOutMcpEntry, writeMcpEntry } from './mcp.js'
 import { dropOriginal, keepOriginal } from './original.js'
 import { ATTACH_LEDGER_DIR, ATTACH_RECORD_FILE, ATTACH_RECORD_VERSION, attachedVersionOf, carriersReading, DEFAULT_ATTACH_MUTATIONS_RUN, DEFAULT_PUSH_POLICY, MUTATIONS_WORKFLOW_FILE, NO_HARNESS, readAttachRecord, serveFromFlags, writeAttachRecord } from './record.js'
 import { harnessRefusal, refusalFor, unresolvableCheckRefusal } from './refusals.js'
 import { rollbackAttach } from './rollback.js'
 import { browserLabExcludedCommand, excludedBrowserLabLocally, HOME_PREFIX, installHookEntries, isSettingsHook, PROJECT_SETTINGS_FILE, readSettings, roleEnvironmentAt, SETTINGS_FILE, settledSettingsText, withExclusionRecorded, wroteLocally } from './settings.js'
 import { shellWord } from './shell-word.js'
-import { mutationsWorkflowObstacle, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow } from './write.js'
+import { mutationsWorkflowObstacle, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow, writeOwnerDecisionsBeside } from './write.js'
 
 export { planCarriers } from './carriers.js'
 export { printEntryProtocol } from './earlier.js'
@@ -44,6 +44,7 @@ export type { AttachRefusalReason } from './refusals.js'
 export { removeEmptyDirectories } from './rollback.js'
 export { SETTINGS_FILE } from './settings.js'
 export type { SettingsHook } from './settings.js'
+export { OWNER_DECISIONS_HEADER, writeOwnerDecisionsBeside } from './write.js'
 
 export interface AttachOptions {
   dir: string
@@ -55,6 +56,7 @@ export interface AttachOptions {
   serveUrl?: string
   mutations?: string
   mutationMinutes?: string
+  mcp?: boolean
   yes: boolean
   env?: NodeJS.ProcessEnv
 }
@@ -98,24 +100,12 @@ const REFUSAL_LINE: Record<AttachRefusalReason, (lore: Lore, refusal: AttachRefu
   'settings-original': lore => lore.attachRefusedSettingsOriginal,
   'original-pending': lore => lore.attachRefusedOriginalPending,
   'cursor': lore => lore.attachRefusedCursor,
+  'mcp-index': lore => lore.attachRefusedMcpIndex,
+  'mcp-tracked': lore => lore.attachRefusedMcpTracked,
+  'mcp-unreadable': lore => lore.attachRefusedMcpUnreadable,
+  'mcp-unwritable': lore => lore.attachRefusedMcpUnwritable,
   'required-check-unresolvable': lore => lore.attachRefusedRequiredCheck,
   'not-a-command': (lore, { harness = { command: '', word: '' } }) => lore.attachRefusedNotACommand(harness.word, throughPackageRunners(harness.command, harness.word).map(shellWord)),
-}
-
-export const OWNER_DECISIONS_HEADER = '# Owner decisions\n\nAppend-only. One dated line per decision; a later line may supersede an earlier one by naming it, never by editing it.\n'
-
-export function writeOwnerDecisionsBeside(root: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string | undefined {
-  if (repositoryRoot(root) == null)
-    return undefined
-  const factoryHome = factoryHomeFor(root, env, home)
-  if (factoryHome == null)
-    return undefined
-  const file = path.join(factoryHome, DECISIONS_FILE)
-  if (existsSync(file))
-    return undefined
-  mkdirSync(factoryHome, { recursive: true })
-  writeFileSync(file, OWNER_DECISIONS_HEADER, { flag: 'wx' })
-  return file
 }
 
 function explained(ui: Ui, notice: Notice): void {
@@ -283,6 +273,9 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   if (workflow != null && mutationsWorkflowObstacle(root) == null)
     ui.line(`  ${ui.theme.ok('+')} ${workflow.target}`)
   ui.line(`  ${ui.lore.attachSettingsPlan(readSettings(root).kind === 'absent')}`)
+  const mcpPlan = options.mcp === true ? planMcp(root) : null
+  if (mcpPlan != null)
+    ui.line(`  ${mcpPlan === 'held' ? ui.lore.attachMcpHeld : ui.lore.attachMcpPlan(mcpPlan === 'create')}`)
   if (carriedByItsConstruct.length > 0)
     ui.line(`  ${ui.lore.attachItsConstructCarries(carriedByItsConstruct.length)}`)
   ui.line()
@@ -293,7 +286,8 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   const ledgerCreated = !existsSync(path.join(root, ATTACH_LEDGER_DIR))
   const ledgerHeld = runtimeHeldAtAttach(root)
   const browserHeld = browserEntriesHeldAtAttach(root)
-  const exclude = writeExcludeBlock(root, [...targets, SETTINGS_FILE])
+  const writesMcp = mcpPlan != null && mcpPlan !== 'held'
+  const exclude = writeExcludeBlock(root, [...targets, SETTINGS_FILE, ...(writesMcp ? [MCP_FILE] : [])])
   const directories = directoriesToCreate(root, targets).filter(directory => directory !== ATTACH_LEDGER_DIR)
   const carrierRollbackDirectories = ledgerCreated ? [ATTACH_LEDGER_DIR, ...directories] : directories
   const write = writeCarriersExclusively(root, ops)
@@ -309,15 +303,23 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
   const workflowDirectories = workflowWrite?.kind === 'written' ? workflowWrite.directories : []
   const written = workflow != null && workflowWrite?.kind === 'written' ? [...write.written, workflow] : write.written
   const rollbackDirectories = [...carrierRollbackDirectories, ...workflowDirectories]
+  const mcp = writesMcp ? writeMcpEntry(root) : null
+  const rollbackAll = (): Rollback => {
+    if (mcp != null)
+      takeOutMcpEntry(root, mcp)
+    return rollbackAttach(root, { written, directories: rollbackDirectories, separator: exclude.separator })
+  }
+  if (writesMcp && mcp == null)
+    return refused(ui, { reason: 'mcp-unwritable', paths: [MCP_FILE], rolledBack: true }, rollbackAll())
   const reading = readSettings(root)
   const kept = reading.kind === 'read' ? keepOriginal(root, reading.bytes) : null
   if (kept?.kind === 'failed') {
-    const rollback = rollbackAttach(root, { written, directories: rollbackDirectories, separator: exclude.separator })
+    const rollback = rollbackAll()
     return refused(ui, { reason: 'settings-original', paths: [kept.copy], rolledBack: true }, rollback)
   }
   const installed = installHookEntries(root, reading)
   if (installed.kind !== 'installed') {
-    const rollback = rollbackAttach(root, { written, directories: rollbackDirectories, separator: exclude.separator })
+    const rollback = rollbackAll()
     if (kept != null)
       dropOriginal(kept.copy)
     const reason = installed.kind === 'guarded' ? 'collision' : 'settings-unreadable'
@@ -345,6 +347,7 @@ export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Promp
     push: DEFAULT_PUSH_POLICY,
     serve,
     mutations: workflowWrite?.kind === 'written' ? mutations : { ...mutations, run: 'off' },
+    ...(mcp == null ? {} : { mcp }),
   })
 
   ui.ok(ui.lore.attached)
@@ -370,7 +373,7 @@ function refusedUpgrade(ui: Ui, reason: AttachUpgradeRefusalReason, line: string
 }
 
 function flagsTheRecordHolds(options: AttachOptions): string[] {
-  const given: Array<[string, string | undefined]> = [['--harness', options.harness], ['--required-check', options.requiredCheck], ['--ai', options.ai], ['--lanes', options.lanes], ['--serve', options.serve], ['--serve-url', options.serveUrl], ['--mutations', options.mutations], ['--mutation-minutes', options.mutationMinutes]]
+  const given: Array<[string, string | undefined]> = [['--harness', options.harness], ['--required-check', options.requiredCheck], ['--ai', options.ai], ['--lanes', options.lanes], ['--serve', options.serve], ['--serve-url', options.serveUrl], ['--mutations', options.mutations], ['--mutation-minutes', options.mutationMinutes], ['--mcp', options.mcp === true ? 'on' : undefined]]
   return given.filter(([, value]) => value != null).map(([flag]) => flag)
 }
 
