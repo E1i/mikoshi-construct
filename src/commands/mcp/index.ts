@@ -43,7 +43,7 @@ function cardTool(name: string, description: string, call: (ports: McpPorts, car
 }
 
 const TOOLS: readonly McpTool[] = [
-  cardTool('take_card', 'Take a card: cuts its tree and branch and records the start on the bus. Refuses a card the bus itself could launch', (ports, card) => ports.takeCard(card)),
+  cardTool('take_card', 'Take a card: cuts its tree and branch and records the start on the bus. Installs the packages only when that tree holds pnpm-lock.yaml. Refuses a card the bus itself could launch', (ports, card) => ports.takeCard(card)),
   cardTool('card_rules', 'Read the contract of a card as JSON: what it touches and creates, its risk and its witnesses', (ports, card) => ports.cardRules(card)),
   cardTool('run_check', 'Run the check of this repository in the tree of a card; it can take many minutes', (ports, card) => ports.runCheck(card)),
   cardTool('hand_in_evidence', 'Hand in the work of a card: commits and pushes its tree and opens the pull request', (ports, card) => ports.handInEvidence(card)),

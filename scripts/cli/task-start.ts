@@ -3,6 +3,7 @@ import type { TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
 import type { TaskStartResult } from '../ladder/task-start.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { existsSync } from 'node:fs'
+import path from 'node:path'
 import process from 'node:process'
 import { terminalStyle } from '../../src/ui/signal.js'
 import { busAdmittedBodies } from '../core/card/card-bodies.js'
@@ -20,7 +21,13 @@ export interface TaskStartBus extends TaskStartPort {
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
 }
 
+const PNPM_LOCKFILE = 'pnpm-lock.yaml'
 const CARD_ID = /^#(\d+)\s/
+
+function installFromThePnpmLockfile(tree: string, args: string[]): void {
+  if (existsSync(path.join(tree, PNPM_LOCKFILE)))
+    pnpmInstall(tree, args)
+}
 
 export function realDeps(bus: TaskStartBus, flags: TaskStartFlags, client: ClientAdapter): TaskStartDeps {
   const cwds = clientCwdsOf(client.processes)
@@ -29,7 +36,7 @@ export function realDeps(bus: TaskStartBus, flags: TaskStartFlags, client: Clien
     flags,
     cwd: process.cwd(),
     git: gitIn,
-    install: pnpmInstall,
+    install: installFromThePnpmLockfile,
     exists: existsSync,
     bus: defaultBusPath(),
     now: () => new Date(),

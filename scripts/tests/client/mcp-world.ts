@@ -24,6 +24,7 @@ export const BRANCH = `feat/task-${CARD}`
 export const QUESTION = 'Which of the two names stays?'
 const SESSION = '0d538601-aaaa-4bbb-8ccc-1234567890ab'
 const BODY = `card: ${LINE}\nbranch: ${BRANCH}\ntouches: docs/x.md, src/x.ts\ncontinue: stop\nwho: window\n\nDo x.\nPath (D-76): cheap, a fixture card\n`
+const MANIFEST = JSON.stringify({ name: 'world', type: 'module', files: ['src'] })
 export const RUN_TIMEOUT = 120_000
 
 export interface World {
@@ -34,6 +35,7 @@ export interface World {
   seededTo: number
   tree: string
   clientRan: string
+  pnpmRan: string
   env: NodeJS.ProcessEnv
 }
 
@@ -54,12 +56,12 @@ function program(file: string, text: string): void {
   chmodSync(put(file, `#!/bin/sh\n${text}\n`), 0o755)
 }
 
-export function newWorld(tracked: Readonly<Record<string, string>>): World {
+export function newWorld(tracked: Readonly<Record<string, string | null>>): World {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mcp-root-')))
   roots.push(root)
-  const [repo, origin, bus, bin, clientRan] = ['main-tree', 'origin.git', 'bus/bus.db', 'bin', 'client-ran'].map(name => path.join(root, name)) as [string, string, string, string, string]
+  const [repo, origin, bus, bin, clientRan, pnpmRan] = ['main-tree', 'origin.git', 'bus/bus.db', 'bin', 'client-ran', 'pnpm-ran'].map(name => path.join(root, name)) as [string, string, string, string, string, string]
   program(path.join(bin, 'gh'), `case "$1 $2" in 'pr list') echo '[]';; 'pr create') echo https://github.com/o/r/pull/${PR};; *) exit 1;; esac`)
-  program(path.join(bin, 'pnpm'), 'exit 0')
+  program(path.join(bin, 'pnpm'), `echo "$PWD $*" >> '${pnpmRan}'\ntest -f package.json && touch pnpm-lock.yaml`)
   program(path.join(bin, claudeClient.processes.isolationCommand()[0]!), `touch '${clientRan}'`)
   const identity = { GIT_AUTHOR_NAME: 'world', GIT_AUTHOR_EMAIL: 'world@example.invalid', GIT_COMMITTER_NAME: 'world', GIT_COMMITTER_EMAIL: 'world@example.invalid' }
   const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: path.join(root, 'home'), TMPDIR: process.env.TMPDIR, NO_COLOR: '1', [SESSION_VARIABLE]: SESSION, [BUS_DB_VARIABLE]: bus, ...identity }
@@ -67,9 +69,10 @@ export function newWorld(tracked: Readonly<Record<string, string>>): World {
   mkdirSync(env.HOME)
   git(root, 'init', '-q', '--bare', '-b', 'main', origin)
   git(root, 'init', '-q', '-b', 'main', repo)
-  put(path.join(repo, 'package.json'), JSON.stringify({ name: 'world', type: 'module', files: ['src'] }))
-  for (const [file, text] of Object.entries(tracked))
-    put(path.join(repo, file), text)
+  for (const [file, text] of Object.entries({ 'package.json': MANIFEST, ...tracked })) {
+    if (text !== null)
+      put(path.join(repo, file), text)
+  }
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'world')
   git(repo, 'remote', 'add', 'origin', origin)
@@ -79,7 +82,7 @@ export function newWorld(tracked: Readonly<Record<string, string>>): World {
   reduce(db, 'pending', projectionsOnTheFake())
   const seededTo = Number(db.prepare('SELECT max(id) AS id FROM events').get()!.id)
   db.close()
-  return { root, repo, origin, bus, seededTo, tree: path.join(path.dirname(bus), 'bus', 'worktrees', String(CARD)), clientRan, env }
+  return { root, repo, origin, bus, seededTo, tree: path.join(path.dirname(bus), 'bus', 'worktrees', String(CARD)), clientRan, pnpmRan, env }
 }
 
 export function run(world: World, script: string, args: readonly string[], input = ''): { status: number | null, stdout: string, stderr: string } {

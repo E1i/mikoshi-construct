@@ -1142,7 +1142,7 @@ each one is a call the factory already has:
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `take_card` | `card` | Cuts the tree and the branch of the card, installs its packages with pnpm and records its start on the bus. It refuses a card of the shift that nobody holds, because the bus could launch it too. |
+| `take_card` | `card` | Cuts the tree and the branch of the card, and records its start on the bus. Its packages are installed only when that tree holds `pnpm-lock.yaml`; otherwise nothing is installed and the agent prepares the tree itself. It refuses a card of the shift that nobody holds, because the bus could launch it too. |
 | `card_rules` | `card` | Returns the contract of the card as JSON: what it touches and creates, its risk, its witnesses. |
 | `run_check` | `card` | Runs the check of the repository in the tree of the card: the harness command recorded for it. It can take many minutes, and the server answers nothing else until it ends. A check that is cut short says why. |
 | `hand_in_evidence` | `card` | Commits and pushes the tree of the card and opens its pull request. Under push policy `none`, the default of `attach`, it leaves the tree as it is and says so. |

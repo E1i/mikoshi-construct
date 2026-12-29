@@ -450,7 +450,7 @@ export { MCP_EXIT }
 
 function mcpCommand(ports: BusPorts['mcp']) {
   return withKnownFlags(defineCommand({
-    meta: { name: 'mcp', description: 'Serve five tools to an MCP client over stdio: take a card, read its rules, run the check, hand in the evidence, ask a question; served by construct-intake mcp in a checkout of the factory, refused where no bus port is wired in' },
+    meta: { name: 'mcp', description: 'Serve five tools to an MCP client over stdio: take a card, read its rules, run the check, hand in the evidence, ask a question; served by construct-intake mcp in any repository that has a bus, refused where no bus port is wired in' },
     args: {
       plain: commonArgs.plain,
       johnny: commonArgs.johnny,
