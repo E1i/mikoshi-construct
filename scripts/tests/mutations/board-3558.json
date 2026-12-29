@@ -1,0 +1,107 @@
+[
+  {
+    "id": "59c789e6afe9adc5999e6512a72e06b010ccda4cc298822b2cc961308cb6d7db",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:===",
+    "source": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })",
+    "replacement": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: facts.services.length !== 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })"
+  },
+  {
+    "id": "a2fbd19cee8fddebc3b09670d642e3f69e3859e98958b15e6e72758757a8206d",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:condition-false",
+    "source": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })",
+    "replacement": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: false ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })"
+  },
+  {
+    "id": "ac2d7ba173b338d8f32316f7e90721aa3e2dc700b1cbf00dd241e5647db3da19",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:number",
+    "source": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })",
+    "replacement": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: facts.services.length === 1 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })"
+  },
+  {
+    "id": "c011fc0f3f54bbc099008d1f9071f7bf97a19ac3b25c236625618f5b88da5740",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:condition-true",
+    "source": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })",
+    "replacement": "  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role=\"button\"`, hint: OPEN_HINT, idle: true ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, page.config), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })"
+  },
+  {
+    "id": "2cb166ad1a2445778ea012514f58cc2293216ca587c728381b86ca2b1bfa03ef",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "review:prose",
+    "source": "  const all = board.withArchivedCards(overheadBusFacts(board, overhead, now))",
+    "replacement": "  const all = board.withArchivedCards(board.facts(now))"
+  },
+  {
+    "id": "689399a4ccc5f710452d0fe71be1fc2bb99ac479a90114068b7cd76cadb3690a",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "review:prose",
+    "source": "    buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), board.glance),",
+    "replacement": "    buses: busChoiceOf(busPath, 0, now.getTime(), board.glance),"
+  },
+  {
+    "id": "083226a38dd5510da9cbbb76fcabcb875fe4fb6c9ab6fa962875226d2a4ee15b",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "review:prose",
+    "source": "      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(overheadBusFacts(board, memory.overheadOf(board), now), PLAIN_LORE, false, ownerHoldsOf(board), questionLines).join('\\n')}\\n`",
+    "replacement": "      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(board.facts(now), PLAIN_LORE, false, ownerHoldsOf(board), questionLines).join('\\n')}\\n`"
+  },
+  {
+    "id": "0305f512eb7664c724d1d7b0bb55cac101aa017ede3e81362de41b05543a66eb",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "review:prose",
+    "source": "          if (plan.kind === 'full' && whole.moved(JSON.stringify({ sections: Object.keys(hashes), marks, gaps, filters: data.filters, alarms: data.alarms })))",
+    "replacement": "          if (plan.kind === 'full' && whole.moved(JSON.stringify({ sections: Object.keys(hashes), gaps, filters: data.filters, alarms: data.alarms })))"
+  },
+  {
+    "id": "079cf61c963cad27e9a57c192152724b9dfbf2b8d57ab5663ff107a8bf9cfbe0",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:drop-call",
+    "source": "  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\\n`",
+    "replacement": "  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\\n`"
+  },
+  {
+    "id": "af78e2aa232a1e47763c8923d9aabf8e4483296dcef82688818fa8cd150c5a8a",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:condition-false",
+    "source": "  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\\n`",
+    "replacement": "  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (false ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\\n`"
+  },
+  {
+    "id": "d78b7fed09344e9c337d05e7c9faae5f2dd067924b34cb9d925daea68b9afee2",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:drop-call",
+    "source": "  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\\n`",
+    "replacement": "  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\\n`"
+  },
+  {
+    "id": "3b4064b2f03f7b9764caabba6a89bede0359c08f6e7676a9320908d3e58b6353",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:drop-statement",
+    "source": "    board.close()",
+    "replacement": "    ;"
+  },
+  {
+    "id": "8e99ad6392cd3030b96f6fd80ad4a8503ac68616e897064de49bce136ff2b6ad",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:boolean",
+    "source": "      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(overheadBusFacts(board, memory.overheadOf(board), now), PLAIN_LORE, false, ownerHoldsOf(board), questionLines).join('\\n')}\\n`",
+    "replacement": "      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(overheadBusFacts(board, memory.overheadOf(board), now), PLAIN_LORE, true, ownerHoldsOf(board), questionLines).join('\\n')}\\n`"
+  },
+  {
+    "id": "b90b50a0b361fdd54de838d8e530cbf9b0a90b69edd26d9b9c7453001d59e597",
+    "file": "scripts/cli/board-page.ts",
+    "operator": "code:boolean",
+    "source": "export function printBoard(bus: BoardPageFile, memory: BoardMemory, busPath: string, now: Date, write: (text: string) => void, handoffFile: string = HANDOFF_FILE, format: BoardFormat = 'text', eddiesFile: string = EDDIES_FILE, liveOnly = false): number {",
+    "replacement": "export function printBoard(bus: BoardPageFile, memory: BoardMemory, busPath: string, now: Date, write: (text: string) => void, handoffFile: string = HANDOFF_FILE, format: BoardFormat = 'text', eddiesFile: string = EDDIES_FILE, liveOnly = true): number {"
+  },
+  {
+    "id": "c3e09248ba8ee538938efa579a3b460e1e4cd4af5995395da65349c74445e7f0",
+    "file": "scripts/cli/board-page/bench.ts",
+    "operator": "review:prose",
+    "source": "  return sorted[Math.max(0, Math.ceil(rank * sorted.length) - 1)] ?? 0",
+    "replacement": "  return sorted[Math.max(0, Math.floor(rank * sorted.length) - 1)] ?? 0"
+  }
+]
