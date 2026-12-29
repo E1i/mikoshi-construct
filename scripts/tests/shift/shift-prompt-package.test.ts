@@ -10,6 +10,7 @@ import { createUi, silentWriter } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { treeReportPath } from '../../core/session/places.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../../..')
 const HEADER = readFileSync(path.join(PACKAGE_ROOT, 'scripts/nodes/launch/header.md'), 'utf8')
@@ -42,7 +43,7 @@ describe('the shift prompt built for a repository after construct init --preset 
     const parsed = implementTask()
     if (parsed.kind === 'refused')
       throw new Error(parsed.reason)
-    prompt = renderPrompt(HEADER, parsed.task, { worktree: dir, report: treeReportPath(dir), gate: readShiftGate(dir) })
+    prompt = renderPrompt(HEADER, parsed.task, { worktree: dir, report: treeReportPath(dir), gate: readShiftGate(dir), client: claudeClient })
   })
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }))

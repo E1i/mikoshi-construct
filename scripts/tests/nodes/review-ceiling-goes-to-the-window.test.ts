@@ -165,7 +165,7 @@ describe('a review ended at its ceiling goes to the window', () => {
 
   it('the review prompt names the card witnesses, no mutation, and forbids directory runs and polling loops', () => {
     const lease = { taskKey: `review:${CARD}:${PR}:${HEAD}`, queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }
-    const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText())
+    const prompt = reviewPrompt(claudeClient, lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText())
 
     expect(prompt).toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain(VERDICT_ENDS_LINE)

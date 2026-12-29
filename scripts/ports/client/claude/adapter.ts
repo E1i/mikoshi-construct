@@ -1,4 +1,4 @@
-import type { ClientAdapter, Effort, Invocation, ModelChoice, ModelOffer, ModelPick, Refusal, Role, SessionForm, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
+import type { ClientAdapter, Effort, Invocation, ModelChoice, ModelOffer, ModelPick, Refusal, Role, RoleTextName, SessionForm, SessionPolicy, SessionSpec, SessionTool } from '../contract.js'
 import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
@@ -28,6 +28,12 @@ const CARD_SESSION_TOOLS = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob']
 const TOOLS_OF_WORD: Record<SessionTool, string[]> = { web: ['WebFetch', 'WebSearch'], skills: ['Skill'], agents: ['Agent'] }
 const SLASH_COMMANDS_OFF_FLAG = '--disable-slash-commands'
 export const CLIENT_ENV_PREFIXES = ['CLAUDE_', 'ANTHROPIC_']
+const ROLE_TEXTS: Readonly<Record<RoleTextName, string>> = {
+  'probe-skill': '.claude/skills/probe/SKILL.md',
+  'brief-agent': '.claude/agents/brief.md',
+  'scan-agent': '.claude/agents/scan.md',
+  'review-agent': '.claude/agents/review.md',
+}
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..', '..', '..')
 export const WINDOW_MCP_CONFIG = path.join(REPO_ROOT, FACTORY_RUNTIME.windowMcpConfig)
@@ -264,6 +270,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
       isolationCommand: () => [CLAUDE_COMMAND, ...HEADLESS_OUTPUT, MCP_OFF_FLAG, SESSION_ID_FLAG],
     },
     ownSession: env => env[SESSION_VARIABLE] || null,
+    roleText: name => ROLE_TEXTS[name],
   }
 }
 

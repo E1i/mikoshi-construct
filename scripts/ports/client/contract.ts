@@ -23,6 +23,8 @@ export interface WindowCommand {
   command: (env: NodeJS.ProcessEnv) => string
 }
 
+export type RoleTextName = 'probe-skill' | 'brief-agent' | 'scan-agent' | 'review-agent'
+
 export interface ClientAdapter {
   readonly id: string
   readonly capabilities: Capabilities
@@ -34,6 +36,16 @@ export interface ClientAdapter {
   modelFor: (role: Role, effort: Effort | null, wanted: ModelChoice) => ModelPick | Refusal
   processes: ClientProcesses
   ownSession: (env: NodeJS.ProcessEnv) => string | null
+  roleText: (name: RoleTextName) => string | Refusal
+}
+
+export type RoleTexts = Pick<ClientAdapter, 'roleText'>
+
+export function roleTextPath(client: RoleTexts, name: RoleTextName): string {
+  const place = client.roleText(name)
+  if (typeof place !== 'string')
+    throw new Error(place.reason)
+  return place
 }
 
 export type SessionForm = 'card' | 'headless' | 'window'

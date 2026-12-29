@@ -237,7 +237,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     const { db, file } = bus()
     const lease = reviewLease(db)
     const plan: ReviewPlan = { depth: 'diff', round: 'first', why: 'a fixed plan', since: HEAD, touchFindings: [], touchNotes: [] }
-    const session = reviewSession(REPO_ROOT, tmpdir(), 'reviewer-1', lease, plan, { [CARD_VARIABLE]: '1146' })
+    const session = reviewSession(claudeClient, REPO_ROOT, tmpdir(), 'reviewer-1', lease, plan, { [CARD_VARIABLE]: '1146' })
     expect(session.env).not.toHaveProperty(CARD_VARIABLE)
 
     const lines: string[] = []

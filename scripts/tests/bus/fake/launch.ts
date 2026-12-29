@@ -383,9 +383,9 @@ export function handoffLadderStepsOnFakeStore(files: FakeLadderBodies): (handoff
     ...handoffFilesOf(files, handoffDir, repo),
     tree: ladderTreeOnFakeStore(files.exists, env, busPath),
     stepOf: ({ card }) => files.step({ journal: files.ghostLinesText(busPath), brief: files.read(files.briefPathOf(handoffDir, card)) }, card),
-    body: ({ card, touches }, step) => {
+    body: ({ card, touches }, step, client) => {
       const brief = files.briefPathOf(handoffDir, card)
-      return step === 'brief' ? files.briefBody(card, brief) : files.reviewBody(card, brief, files.reviewOf(touches))
+      return step === 'brief' ? files.briefBody(client, card, brief) : files.reviewBody(client, card, brief, files.reviewOf(touches))
     },
   })
 }

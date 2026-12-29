@@ -465,9 +465,9 @@ export function handoffLadderSteps(handoffDir: string, repo: string, env: NodeJS
       writeFileSync(file, text)
       return file
     },
-    body: (task, step) => {
+    body: (task, step, client) => {
       const brief = briefPathOf(handoffDir, task.card)
-      return step === 'brief' ? briefBody(task.card, brief) : reviewBody(task.card, brief, reviewOf(task.touches))
+      return step === 'brief' ? briefBody(client, task.card, brief) : reviewBody(client, task.card, brief, reviewOf(task.touches))
     },
   }
 }

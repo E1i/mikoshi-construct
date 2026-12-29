@@ -12,6 +12,7 @@ import { REVIEW_DEPTHS, reviewDepth, reviewOf } from '../../ladder/verdict.js'
 import { REVIEW_DEPTHS as BUS_REVIEW_DEPTHS, FULL_DEPTH_RULE, planReview } from '../../nodes/review/review-depth.js'
 import { classify } from '../../policy/morse/rules.js'
 import { COMPOSITION_ROOT } from '../../policy/touch-scope.js'
+import { claudeClient } from '../client/claude-client.js'
 
 function cardOf(line: string): Card {
   const parsed = parseCard(line)
@@ -39,7 +40,7 @@ describe('review depth follows risk', () => {
   it.each(BY_RISK)('a ladder card touching $touches is $risk and its review step runs depth $depth', ({ touches, risk, depth, step }) => {
     expect(isLadder(LADDER_CARD)).toBe(true)
     expect(reviewOf(touches)).toEqual({ risk, depth })
-    const body = reviewBody(LADDER_CARD, BRIEF, reviewOf(touches))
+    const body = reviewBody(claudeClient, LADDER_CARD, BRIEF, reviewOf(touches))
     expect(body).toContain(`Review depth ${depth}, from risk ${risk}.`)
     expect(body).toContain(step)
     expect(body.includes('ghosts:verdict')).toBe(depth !== 'none')
