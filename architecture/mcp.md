@@ -9,7 +9,8 @@ What the level leaves out:
 - A guest has no session the bus knows, so a pull request returned to its session is refused, not
   resumed.
 - The bus launches the queued cards of the shift. A guest that took one would work beside the bus, so
-  `take_card` refuses a card of the shift until someone holds it.
+  `take_card`, `run_check` and `hand_in_evidence` refuse a card of the shift until someone holds it.
+  The hold has to stay until the evidence is handed in.
 - One request is answered at a time. The check can take many minutes, and until it ends the server
   answers nothing else, a `ping` included.
 
@@ -17,7 +18,7 @@ The flow below is rendered from [composition/mcp.yaml](composition/mcp.yaml). Ed
 `pnpm composition:render`; `pnpm composition:check` fails when the diagram and the model drift apart.
 
 <!-- composition:mcp -->
-`runMcp(ui, ports, version, streams)` in `src/commands/mcp/index.ts` serves five tools to one MCP client over stdio, and each tool is one call the factory already had. The published CLI holds no port to a bus, so with no `ports` it refuses, names `construct-intake mcp` and exits 2. That bin resolves the bus, loads `scripts/supervisor/mcp-root.ts` and refuses in a directory without `scripts/ci/prepush-entry.ts`, because the check and the pull request of a card start from a checkout. `replyTo` in `src/commands/mcp/protocol.ts` answers one JSON-RPC line at a time. While it serves, stdout carries the protocol only: whatever a port writes there goes to stderr. `mcpPortsOf` in `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes a card that is held or is not the shift's, since the bus could launch any other. The server keeps no state and writes nothing of its own; every event comes from the call behind the tool.
+`runMcp(ui, ports, version, streams)` in `src/commands/mcp/index.ts` serves five tools to one MCP client over stdio, and each tool is one call the factory already had. The published CLI holds no port to a bus, so with no `ports` it refuses, names `construct-intake mcp` and exits 2. That bin resolves the bus, loads `scripts/supervisor/mcp-root.ts` and refuses in a directory without `scripts/ci/prepush-entry.ts`, because the check and the pull request of a card start from a checkout. `replyTo` in `src/commands/mcp/protocol.ts` answers one JSON-RPC line at a time. While it serves, stdout carries the protocol only: whatever a port writes there goes to stderr. `mcpPortsOf` in `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes, checks and hands in only a card that is held or is not the shift's, since the bus could launch or be running any other. The server keeps no state and writes nothing of its own; every event comes from the call behind the tool.
 
 ```mermaid
 flowchart LR
@@ -32,7 +33,7 @@ flowchart LR
   end
   subgraph b_ports["Ports · one tool, one existing call"]
     root["mcpPortsAt · the real calls of this checkout"]
-    guest["mcpPortsOf · a guest takes only a card that is held or not the shift's"]
+    guest["mcpPortsOf · a guest works only a card that is held or not the shift's"]
   end
   subgraph b_bus["What each call writes"]
     take["take_card · startTask, card.started"]

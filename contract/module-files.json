@@ -1025,6 +1025,7 @@
     "scripts/tests/client/fixtures/codex-w6.jsonl",
     "scripts/tests/client/guarantees.test.ts",
     "scripts/tests/client/identity.test.ts",
+    "scripts/tests/client/mcp-root.test.ts",
     "scripts/tests/client/mcp-walk.test.ts",
     "scripts/tests/client/models.test.ts",
     "scripts/tests/client/nodes-ask-the-recorded-client.test.ts",

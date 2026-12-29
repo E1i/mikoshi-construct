@@ -1,5 +1,7 @@
+import type { ParkedTask } from '../../src/card/parking.js'
 import type { McpPorts } from '../../src/commands/mcp/index.js'
 import type { McpAnswer } from '../../src/commands/mcp/protocol.js'
+import type { ProgramEnd, ProgramResult } from '../ports/child-process.js'
 import { cardLine } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 
@@ -14,7 +16,7 @@ export interface McpCalls {
   cardContract: (card: number, say: (text: string) => void) => number
   treeOf: (card: number) => string
   hasCheck: (tree: string) => boolean
-  check: (tree: string) => { exitCode: number | null, output: string, errors: string }
+  check: (tree: string) => ProgramResult
   treePr: (card: number, tree: string, say: (line: string) => void) => number
   ownerWait: (question: string, card: number | null) => number
 }
@@ -29,29 +31,43 @@ function collected(run: (say: (text: string) => void) => number): McpAnswer {
   return { done, text: said.join('\n') }
 }
 
+function whyCutShort({ exitCode, signal, startError, runError }: ProgramEnd): string | null {
+  if (startError !== null)
+    return `the check did not start: ${startError.message}`
+  if (runError !== null)
+    return `the check was cut short: ${runError.message}`
+  if (signal !== null)
+    return `the check was ended by ${signal}`
+  return exitCode === 0 ? null : `the check ended with exit code ${exitCode}`
+}
+
 export function mcpPortsOf(calls: McpCalls): McpPorts {
-  const inItsTree = (card: number, run: (tree: string) => McpAnswer): McpAnswer => {
-    const tree = calls.treeOf(card)
-    return calls.hasCheck(tree) ? run(tree) : refused(`card #${card} has no tree with ${CHECK_ENTRY} at ${tree}: take the card first; nothing was run`)
+  const forTheGuest = (card: number, run: (task: ParkedTask['task']) => McpAnswer): McpAnswer => {
+    const text = calls.cardText(card)
+    if (text === null)
+      return refused(`card #${card} has no admitted text in the bus; nothing was done`)
+    const parsed = parseParkingFile(`${card}.md`, text)
+    if (parsed.kind === 'refused')
+      return refused(`the admitted text of card #${card} is refused by the card grammar: ${parsed.reason}; nothing was done`)
+    const { who, task } = parsed.parked
+    return who === SHIFT && calls.holdOf(card) === null
+      ? refused(`card #${card} is the shift's and nobody holds it, so the bus may launch it or run it now: a guest works only a card that is held or is not the shift's; nothing was done`)
+      : run(task)
   }
+  const inItsTree = (card: number, run: (tree: string) => McpAnswer): McpAnswer => forTheGuest(card, () => {
+    const tree = calls.treeOf(card)
+    return calls.hasCheck(tree) ? run(tree) : refused(`card #${card} has no tree with ${CHECK_ENTRY} at ${tree}: take the card first; nothing was done`)
+  })
   return {
-    takeCard: (card) => {
-      const text = calls.cardText(card)
-      if (text === null)
-        return refused(`card #${card} has no admitted text in the bus; nothing written`)
-      const parsed = parseParkingFile(`${card}.md`, text)
-      if (parsed.kind === 'refused')
-        return refused(`the admitted text of card #${card} is refused by the card grammar: ${parsed.reason}; nothing written`)
-      const { who, task } = parsed.parked
-      if (who === SHIFT && calls.holdOf(card) === null)
-        return refused(`card #${card} is the shift's and nobody holds it, so the bus could launch it too: a guest takes only a card that is held or is not the shift's; nothing written`)
+    takeCard: card => forTheGuest(card, (task) => {
       const { stdout, stderr, exitCode } = calls.startTask(task.branch, cardLine(task.card))
       return { done: exitCode === 0, text: [...stdout, ...stderr].join('\n') }
-    },
+    }),
     cardRules: card => collected(say => calls.cardContract(card, say)),
     runCheck: card => inItsTree(card, (tree) => {
-      const { exitCode, output, errors } = calls.check(tree)
-      return { done: exitCode === 0, text: `${output}${errors}`.trimEnd() }
+      const ended = calls.check(tree)
+      const why = whyCutShort(ended)
+      return { done: why === null, text: [`${ended.output}${ended.errors}`.trimEnd(), why ?? ''].filter(part => part !== '').join('\n') }
     }),
     handInEvidence: card => inItsTree(card, tree => collected(say => calls.treePr(card, tree, say))),
     askQuestion: (question, card) => ({ done: true, text: `the question is window request ${calls.ownerWait(question, card)}; the bus answers it on its next tick` }),

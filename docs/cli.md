@@ -1144,9 +1144,12 @@ each one is a call the factory already has:
 |---|---|---|
 | `take_card` | `card` | Cuts the tree and the branch of the card and records its start on the bus. It refuses a card of the shift that nobody holds, because the bus could launch it too. |
 | `card_rules` | `card` | Returns the contract of the card as JSON: what it touches and creates, its risk, its witnesses. |
-| `run_check` | `card` | Runs the pre-push check in the tree of the card; the check records its outcome on the bus. It can take many minutes, and the server answers nothing else until it ends. |
+| `run_check` | `card` | Runs the pre-push check in the tree of the card; the check records its outcome on the bus. It can take many minutes, and the server answers nothing else until it ends. A check that is cut short says why. |
 | `hand_in_evidence` | `card` | Commits and pushes the tree of the card and opens its pull request. |
 | `ask_question` | `question`, `card` (optional) | Asks the owner a question through the bus, which takes it on its next tick. |
+
+`run_check` and `hand_in_evidence` refuse a card of the shift that nobody holds too, because a session of the
+bus may be at work in its tree. Keep the hold until the evidence is handed in.
 
 **The server serves a checkout of the factory.** The check and the pull request start from the scripts
 of a checkout, not from the installed package, so start it as `construct-intake mcp` in the root of that

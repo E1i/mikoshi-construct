@@ -1,5 +1,6 @@
 import type { McpCalls } from '../../cli/mcp-ports.js'
 import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
+import type { ProgramResult } from '../../ports/child-process.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -39,11 +40,14 @@ const SESSION = 'guest-1'
 const QUESTION = 'Which of the two names stays?'
 const WITNESS = { id: 'W1', run: 'pnpm exec vitest run tests/a.test.ts', test: null, head: 'pass', base: 'fail', proves: 'a holds' } as const
 
+const GREEN: ProgramResult = { exitCode: 0, signal: null, startError: null, runError: null, output: 'gate green\n', errors: '' }
+
 interface World {
   root: string
   repo: string
   bus: string
   checkedIn: string[]
+  checkEnds: Partial<ProgramResult>
 }
 
 const roots: string[] = []
@@ -82,7 +86,7 @@ function newWorld(): World {
   git(repo, 'push', '-q', 'origin', 'main')
   for (const card of [WINDOW_CARD, SHIFT_CARD])
     append(bus, CARD_ADMITTED, card, { lane: 'lane-1', depends: [], decision: null, contour: null, admission: `intake:${card}` })
-  return { root, repo, bus, checkedIn: [] }
+  return { root, repo, bus, checkedIn: [], checkEnds: {} }
 }
 
 function onTheBus<Answer>(world: World, run: (db: DatabaseSync) => Answer): Answer {
@@ -130,7 +134,7 @@ function callsOf(world: World): McpCalls {
     hasCheck: tree => existsSync(path.join(tree, CHECK_ENTRY)),
     check: (tree) => {
       world.checkedIn.push(tree)
-      return { exitCode: 0, output: 'gate green\n', errors: '' }
+      return { ...GREEN, ...world.checkEnds }
     },
     treePr: (card, tree, say) => runTreePr([String(card), tree], openedOnGitHub(world), say),
     ownerWait: (question, card) => onTheBus(world, db => requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), SESSION, { kind: 'owner.wait', need: 'decision', text: question, ...(card === null ? {} : { card }) })),
@@ -225,13 +229,45 @@ describe('a guest walks a card over MCP', () => {
     await client.end()
   })
 
+  it('the tree of a shift card the bus launched is neither checked nor handed in until the card is held', async () => {
+    const world = newWorld()
+    const tree = path.join(world.root, `mc-${SHIFT_CARD}`)
+    git(world.repo, 'worktree', 'add', '-q', '-b', `feat/task-${SHIFT_CARD}`, tree)
+    const client = new PlainMcpClient(world)
+
+    for (const tool of ['run_check', 'hand_in_evidence'])
+      expect(await client.tool(tool, { card: SHIFT_CARD }), tool).toEqual({ isError: true, text: expect.stringContaining(`card #${SHIFT_CARD} is the shift's and nobody holds it`) })
+    expect({ events: eventsWritten(world), checkedIn: world.checkedIn }).toEqual({ events: [], checkedIn: [] })
+
+    append(world.bus, CARD_HELD, SHIFT_CARD, { request: 1, reason: 'a guest takes it' })
+    expect(await client.tool('run_check', { card: SHIFT_CARD })).toEqual({ isError: false, text: 'gate green' })
+    expect(await client.tool('hand_in_evidence', { card: SHIFT_CARD })).toMatchObject({ isError: false })
+    expect(eventsWritten(world).map(event => event.type)).toEqual([PR_OPENED])
+    await client.end()
+  })
+
+  it.each([
+    ['does not start', { exitCode: null, startError: { code: 'ENOENT', message: 'spawnSync node ENOENT' }, output: '' }, 'the check did not start: spawnSync node ENOENT'],
+    ['outgrows its output', { exitCode: null, signal: 'SIGTERM', runError: { code: 'ENOBUFS', message: 'spawnSync node ENOBUFS' }, output: 'half\n' }, 'half\nthe check was cut short: spawnSync node ENOBUFS'],
+    ['is killed', { exitCode: null, signal: 'SIGKILL', output: 'half\n' }, 'half\nthe check was ended by SIGKILL'],
+    ['is red', { exitCode: 1, output: 'one test is red\n' }, 'one test is red\nthe check ended with exit code 1'],
+  ])('a check that %s is an error result with its reason', async (_name, checkEnds, text) => {
+    const world = newWorld()
+    world.checkEnds = checkEnds
+    const client = new PlainMcpClient(world)
+    await client.tool('take_card', { card: WINDOW_CARD })
+
+    expect(await client.tool('run_check', { card: WINDOW_CARD })).toEqual({ isError: true, text })
+    await client.end()
+  })
+
   it('a card the bus does not know, and a check or evidence with no tree, are refused with the reason', async () => {
     const world = newWorld()
     const client = new PlainMcpClient(world)
 
-    expect(await client.tool('take_card', { card: 77 })).toEqual({ isError: true, text: 'card #77 has no admitted text in the bus; nothing written' })
+    expect(await client.tool('take_card', { card: 77 })).toEqual({ isError: true, text: 'card #77 has no admitted text in the bus; nothing was done' })
     for (const tool of ['run_check', 'hand_in_evidence'])
-      expect(await client.tool(tool, { card: WINDOW_CARD }), tool).toEqual({ isError: true, text: expect.stringContaining('take the card first; nothing was run') })
+      expect(await client.tool(tool, { card: WINDOW_CARD }), tool).toEqual({ isError: true, text: expect.stringContaining('take the card first; nothing was done') })
     expect({ events: eventsWritten(world), checkedIn: world.checkedIn }).toEqual({ events: [], checkedIn: [] })
     await client.end()
   })

@@ -8,9 +8,9 @@ description: >-
   `scripts/ci/prepush-entry.ts`, because the check and the pull request of a card start from a checkout.
   `replyTo` in `src/commands/mcp/protocol.ts` answers one JSON-RPC line at a time. While it serves, stdout
   carries the protocol only: whatever a port writes there goes to stderr. `mcpPortsOf` in
-  `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes a card that is held or is not the
-  shift's, since the bus could launch any other. The server keeps no state and writes nothing of its own;
-  every event comes from the call behind the tool.
+  `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes, checks and hands in only a card that
+  is held or is not the shift's, since the bus could launch or be running any other. The server keeps no
+  state and writes nothing of its own; every event comes from the call behind the tool.
 doc: architecture/mcp.md
 boundaries:
   - id: entry
@@ -47,7 +47,7 @@ nodes:
     path: scripts/supervisor/mcp-root.ts
     boundary: ports
   - id: guest
-    label: mcpPortsOf · a guest takes only a card that is held or not the shift's
+    label: mcpPortsOf · a guest works only a card that is held or not the shift's
     path: scripts/cli/mcp-ports.ts
     boundary: ports
   - id: take
