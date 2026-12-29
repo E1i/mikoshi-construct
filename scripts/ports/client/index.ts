@@ -1,4 +1,5 @@
 import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, Refusal, Role, WindowCommand } from './contract.js'
+import { DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
 import { claudeIdentity } from './claude/adapter.js'
 import { codexAdapter } from './codex/adapter.js'
 
@@ -77,7 +78,10 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     },
     measure: place => opened().measure(place),
     models: () => opened().models(),
-    modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
+    modelFor: ask => opened().modelFor(ask),
+    get recordedModel() {
+      return opened().recordedModel
+    },
     ownSession: env => opened().ownSession(env),
     projectRoot: env => opened().projectRoot(env),
     isHeadless: env => opened().isHeadless(env),
@@ -112,7 +116,9 @@ export class ClientPort {
 
   clientFor({ id, model }: ClientConfig): ClientChoice | Refusal {
     const adapter = id == null ? this.defaultAdapter : this.clientAdapterById(id)
-    return 'kind' in adapter ? adapter : { adapter, model }
+    if ('kind' in adapter)
+      return adapter
+    return { adapter: model === DEFAULT_CLIENT_MODEL ? adapter : { ...adapter, recordedModel: model }, model }
   }
 
   clientForRoleIn(root: string, role: Role): ClientChoice | Refusal {

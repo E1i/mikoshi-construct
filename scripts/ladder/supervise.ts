@@ -15,7 +15,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { CARD_FELL } from '../core/events/events.js'
 import { builtEntry } from '../core/layout/built-entry.js'
-import { policyOf, roleStampOf } from '../policy/role-contract.js'
+import { pickedStartOf, policyOf, roleStampOf } from '../policy/role-contract.js'
 import { processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { factoryText } from '../ports/repository-text.js'
@@ -70,6 +70,7 @@ export const FALL_KINDS = ['base-red', 'ladder-not-done', 'review-hole', 'handof
 export type FallKind = typeof FALL_KINDS[number]
 
 export function sessionParams(client: ClientAdapter, task: PreparedTask, stamp: RoleStamp): SpawnSessionParams {
+  const { pick, stamp: sessionStamp } = pickedStartOf(client, stamp)
   return {
     role: 'ghost',
     policy: policyOf('ghost'),
@@ -78,7 +79,9 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask, stamp: 
     prompt: task.approvedText,
     stdoutPath: task.reportPath,
     stderrPath: task.stderrPath,
-    env: { ...sessionEnv(client, process.env, task.card.id), ...roleStampEnv(stamp) },
+    model: pick.model ?? undefined,
+    effort: pick.effort ?? undefined,
+    env: { ...sessionEnv(client, process.env, task.card.id), ...roleStampEnv(sessionStamp) },
   }
 }
 

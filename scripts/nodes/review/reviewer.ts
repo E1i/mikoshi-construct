@@ -1,6 +1,6 @@
 import type { MachineGate } from '../../core/quality/machine-sessions.js'
 import type { ReviewChildLog, ReviewReadings, ReviewStartRecords } from '../../core/repositories/review-repository.js'
-import type { ClientAdapter, ReportedGauges, RoleStamp, SessionReading } from '../../ports/client/contract.js'
+import type { ClientAdapter, ReportedGauges, SessionReading, SessionStamp } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import process from 'node:process'
 import { SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/quality/machine-sessions.js'
+import { askedModelOf } from '../../policy/model-policy.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
@@ -91,7 +92,7 @@ export interface LeftoverTree {
 
 export const REVIEW_BEAT_MS = 60_000
 
-export type SessionPulse = (lease: Lease, session: string, stamp: RoleStamp) => void
+export type SessionPulse = (lease: Lease, session: string, stamp: SessionStamp) => void
 
 function sizeOf(file: string): number {
   return existsSync(file) ? statSync(file).size : 0
@@ -146,7 +147,7 @@ export interface ReviewStart {
   verdictPollMs?: number
   children?: ReviewChildLog
   atCeiling?: (lease: Lease, session: string) => void
-  began?: (lease: Lease, session: string, stamp: RoleStamp) => void
+  began?: (lease: Lease, session: string, stamp: SessionStamp) => void
   ceilingMs?: number
 }
 
@@ -156,7 +157,7 @@ export function missedBeganLine(session: string, error: unknown): string {
   return `${PREFIX}the start of review session ${session} was not recorded on its lease, the review goes on: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export function recordReviewSessionBegan(append: ReviewReadings['append'], ts: string, lease: Lease, session: string, gauges: ReportedGauges, stamp: RoleStamp): boolean {
+export function recordReviewSessionBegan(append: ReviewReadings['append'], ts: string, lease: Lease, session: string, gauges: ReportedGauges, stamp: SessionStamp): boolean {
   return append({ ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })
 }
 
@@ -164,7 +165,7 @@ export function reviewSessionGauges(client: Pick<ClientAdapter, 'measure'> | nul
   return client === null ? { ...UNREAD_GAUGES } : readGauges(() => client.measure({ session, cwd, env }))
 }
 
-function announceBegan(start: ReviewStart, lease: Lease, session: string, stamp: RoleStamp): void {
+function announceBegan(start: ReviewStart, lease: Lease, session: string, stamp: SessionStamp): void {
   try {
     start.began?.(lease, session, stamp)
   }
@@ -266,7 +267,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
     const session = randomUUID()
     const { tree, verdictPath, ...asked } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
     const params: SpawnSessionParams = reviewConfinement(client) === 'fence' ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) } : asked
-    const stamp = roleStampOf('review', factoryText)
+    const stamp = { ...roleStampOf('review', factoryText), ...askedModelOf(params) }
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)
     const held: HeldTree = { path: tree, release: () => trees.release(tree) }

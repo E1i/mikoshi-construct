@@ -467,7 +467,8 @@ describe('the PostToolUse hook starts the heartbeat CLI only in a session of a c
   })
 })
 
-const STAMP_KEYS = ['role', 'role_version', 'instruction_sha', 'instruction_unread']
+const STAMP_KEYS = ['role', 'role_version', 'instruction_sha', 'instruction_unread', 'asked_model', 'asked_effort']
+const NONE_ASKED = { asked_model: 'client-default', asked_effort: 'client-default' }
 
 function stampIn(payload: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(payload).filter(([key]) => STAMP_KEYS.includes(key)))
@@ -493,6 +494,13 @@ describe('a session beat names its role contract', () => {
     const unread: RoleStamp = { role: 'ladder', role_version: 901, instruction_unread: 'the file is missing' }
     expect(beatOf(heartbeatEnv(LAUNCH, read))).toEqual(read)
     expect(beatOf(heartbeatEnv(LAUNCH, unread))).toEqual(unread)
+  })
+
+  it('a beat carries the asked model and effort the session was started with, and names none for a session started before them', () => {
+    const stamp: RoleStamp = { role: 'launch', role_version: 900, instruction_sha: 'd'.repeat(64) }
+    const asked = { asked_model: 'opus', asked_effort: 'high' }
+    expect(beatOf(heartbeatEnv(LAUNCH, { ...stamp, ...asked }))).toEqual({ ...stamp, ...asked })
+    expect(beatOf(heartbeatEnv(LAUNCH, stamp))).not.toHaveProperty('asked_model')
   })
 
   it('an environment with no stamp, or one that is no stamp, gives a beat with no stamp', () => {
@@ -552,7 +560,8 @@ describe('a session beat names its role contract', () => {
     expect(stampsOf(reviewed.session).length).toBeGreaterThanOrEqual(3)
     expect(new Set(stampsOf(reviewed.session).map(stamp => JSON.stringify(stamp)))).toEqual(new Set([JSON.stringify(reviewed.input?.stamp)]))
     expect(answered.input?.stamp).toMatchObject({ role: 'answer', instruction_sha: 'read-2' })
-    expect(stampsOf('answer-1')).toEqual([answered.input?.stamp, answered.input?.stamp, answered.input?.stamp])
+    expect(answered.input?.stamp).not.toHaveProperty('asked_model')
+    expect(stampsOf('answer-1')).toEqual(Array.from({ length: 3 }, () => ({ ...answered.input?.stamp, ...NONE_ASKED })))
   })
 
   it('one session id beaten under two tasks carries the stamp of each', () => {

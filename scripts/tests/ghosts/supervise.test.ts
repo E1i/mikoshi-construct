@@ -15,6 +15,8 @@ import { factoryText } from '../../ports/repository-text.js'
 import { heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 
+const NONE_ASKED = { asked_model: 'client-default', asked_effort: 'client-default' }
+
 afterEach(() => {
   vi.unstubAllEnvs()
 })
@@ -40,7 +42,7 @@ describe('sessionParams', () => {
   it('a Ghost session beats under its own role, not under the role of the ladder that launched it', () => {
     vi.stubEnv(ROLE_STAMP_VARIABLE, JSON.stringify(roleStampOf('ladder', factoryText)))
     const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never, roleStampOf('ghost', factoryText))
-    expect(heartbeatOf(params.env!, 's')?.stamp).toEqual(roleStampOf('ghost', factoryText))
+    expect(heartbeatOf(params.env!, 's')?.stamp).toEqual({ ...roleStampOf('ghost', factoryText), ...NONE_ASKED })
   })
 })
 
@@ -181,7 +183,7 @@ describe('the line of a supervised Ghost', () => {
     const stamp = roleStampOf('ghost', factoryText)
     expect(stamp).toHaveProperty('instruction_sha')
     expect(line).toMatchObject({ exit: 0, ...stamp })
-    expect(sessionStamp).toEqual(stamp)
+    expect(sessionStamp).toEqual({ ...stamp, ...NONE_ASKED })
   })
 
   it('a task that started no session has no role stamp', async () => {

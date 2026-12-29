@@ -70,9 +70,24 @@ is out.
 - The record is a `client` branch in `construct.json`: `{ id, model, roles: { launch, answer, review, window } }`,
   a branch beside `sync` that `sync` does not overwrite. A session reads it at its start. No record means Claude
   and `auto`.
-- `auto` is the existing mechanism and nothing new: the path comes from MORSE, the effort from the brief and the
-  agents' frontmatter, and the review model from `CONSTRUCT_REVIEW_MODEL`. For Claude, `auto` is an empty pick, so
-  no `--model` flag. There is no second model-selection mechanism.
+- `auto` configures nothing: the role keeps what the model policy asks for. For Claude that is an empty pick today,
+  so no `--model` flag.
+- There is one model selection, in two halves. The core asks: `scripts/policy/model-policy.ts` holds, for each role,
+  a strength on a closed scale (`client-default`, `light`, `standard`, `strong`) and an effort or none. The adapter
+  answers: `modelFor(ask)` turns the ask into a model and an effort of its client, or refuses. The caller carries the
+  ask from one to the other, and no adapter imports `scripts/policy`. Every role a process starts asks for
+  `client-default` with no effort. The subagent rows repeat the frontmatter of `.claude/agents/*.md`, which stays
+  what the client reads, and `inherit` is a word of those rows only.
+- Configuration stands before the strength. For review the order is `CONSTRUCT_REVIEW_MODEL`, then `reviewModel` of
+  `limit.json`, then the `model` of the client record; for every other role it is the `model` of the client record.
+  A review setting outside the offers passes, and a recorded model outside them is refused.
+- An asked strength or effort the adapter cannot carry is a refusal, never dropped. Claude documents `--effort` with
+  the levels of the contract, so it carries one. `codex exec` documents no effort option and its adapter knows no
+  model of a strength, so it refuses both.
+- `card.started`, `card.continued`, `session.heartbeat` and `review.recorded` carry `asked_model` and `asked_effort`
+  beside the role stamp, `client-default` where none was asked. The measured `model` stays a key of its own.
+- `DEFAULT_REVIEW_MODEL` in `src/presets` fills the review workflow of a generated project. It does not choose the
+  factory's review model and is no source of the policy.
 - The model catalogue and real availability belong to the adapter, through `models()` and `modelFor()`. A list is
   not availability: `gpt-6-astra` was listed by a client and refused at launch. So a refusal is explicit, at
   `modelFor` where the adapter can tell and at the session's start where only the client can, and a card with an
@@ -95,8 +110,10 @@ their client only from `scripts/supervisor/composition.ts`, which reads the reco
   refused with the cure, `roles.window: claude`. A root that is a hook prints the refusal and exits 0; every other
   window root exits 1.
 - The ladder stays on Claude: a client whose `capabilities.ladder` is false is refused for it.
-- The `model` key switches nothing yet. The builders of intake, task start, task close and the ladder's own
-  entries still build Claude.
+- The `model` key now reaches launch, answer, review, the ladder's starter and the return of a card to its session:
+  `ClientPort` hands it on as `recordedModel` of the adapter it picks. The window starts by its own command and takes
+  no model from it. The builders of intake, task start, task close and the ladder's own entries still build Claude
+  without the record, so a Ghost does not read the key yet.
 
 ## The existing `ai` field
 
@@ -137,5 +154,7 @@ each prompt on a client that keeps its role texts elsewhere. `scripts/tests/clie
 starts each owner door inside a session of either client and compares the environments of both.
 `scripts/tests/client/one-measure-on-the-port.test.ts` holds each value of both adapters to a reading or a named
 unmeasured, and `scripts/tests/contract/no-second-transcript-reader.test.ts` holds the closed list of files outside
-the Claude adapter that read a transcript. L1 review for the rest of the selection design. The rule that a
+the Claude adapter that read a transcript. `scripts/tests/policy/model-policy.test.ts` holds the model of each role
+and compares the subagent rows with their files, and `scripts/tests/client/models.test.ts` holds the refusals of both
+adapters. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.
