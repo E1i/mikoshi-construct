@@ -153,6 +153,7 @@ const MERGE_TECHNICAL_REASONS: Record<MergeTechnicalReason, boolean> = {
   ci_red: true,
   review_failed: true,
   no_isolation: true,
+  client_refused: true,
   wrong_base: true,
   not_mine: true,
   witness: true,

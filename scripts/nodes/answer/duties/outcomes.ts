@@ -11,13 +11,14 @@ import { QUEUED } from '../../../core/events/stored-event.js'
 import { stoppedCardQuestion } from '../../../core/ports/bus-questions.js'
 import { TICK_MS } from '../../../core/session/cadence.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
+import { CLIENT_REFUSED } from '../../../ports/client/index.js'
 import { askedText, wideningAsked } from '../answer-questions.js'
 import { admittedScopeOf } from '../answer-source.js'
 import { namesAnOwnerPath } from './stale-question.js'
 
 export type SupersededReason = 'old_card_body' | 'answered_cause'
 
-export type AnswerTechnicalReason = 'nothing_to_answer' | 'no_card_tree' | 'card_tree_gone' | 'answer_failed' | 'left_nothing' | 'held_for_owner' | 'outside_touches' | 'repeated_stop' | 'closed_wait' | SupersededReason | DowngradeWaitOpen
+export type AnswerTechnicalReason = 'nothing_to_answer' | 'no_card_tree' | 'card_tree_gone' | 'answer_failed' | 'left_nothing' | 'held_for_owner' | 'outside_touches' | 'repeated_stop' | 'closed_wait' | typeof CLIENT_REFUSED | SupersededReason | DowngradeWaitOpen
 
 export interface AnswerDenial {
   kind: 'technical'
@@ -125,6 +126,12 @@ export class AnswerOutcomes {
     }
     const next = this.answers.failTask(this.ts(), lease, { reason: denial.reason, withdraw: denial.reason === this.answers.downgradeWaitOpen || WITHDRAWN_REASONS.has(denial.reason) }, this.parts.silentMs, [this.denialEvent(lease, denial)])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
+  }
+
+  clientRefused(lease: Lease, why: string): AnswerOutcome {
+    const denial: AnswerDenial = { kind: 'technical', reason: CLIENT_REFUSED, detail: `card #${lease.cardId} is not answered: ${why}` }
+    this.answers.releaseTask(this.ts(), lease, CLIENT_REFUSED, [this.denialEvent(lease, denial)])
+    return { kind: 'denied', taskKey: lease.taskKey, denial, next: QUEUED }
   }
 
   superseded(lease: Lease, reason: SupersededReason, detail: string): AnswerOutcome {

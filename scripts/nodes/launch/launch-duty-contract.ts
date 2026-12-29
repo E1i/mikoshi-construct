@@ -7,7 +7,7 @@ import type { PidAlive } from '../../quality/pid-alive.js'
 import type { ProcessControl } from '../restart/chain-process.js'
 import type { SlotFiller } from './filler.js'
 import type { LaunchHost } from './host-gate.js'
-import type { CardStarter, LaunchOutcome, Lease, StartedCard } from './launch-executor.js'
+import type { CardStarter, LaunchClientRefusal, LaunchOutcome, Lease, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
 import type { SessionStart } from './session-continuation.js'
 import { objectOrEmpty } from '../../core/events/stored-event.js'
@@ -48,6 +48,7 @@ export interface LaunchDutyParts {
   committed?: (card: StartedCard) => boolean
   continuer?: SessionContinuer
   isolation: IsolationReader
+  clientRefusal?: LaunchClientRefusal
   prompts?: string
   lanes?: () => number
   machine?: MachineSessions

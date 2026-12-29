@@ -1,3 +1,4 @@
+import type { ClientRecord } from '../../src/client-record.js'
 import type { OpenWindowPresence, WindowPresenceRepository } from '../core/repositories/window-presence-repository.js'
 import type { Status } from '../core/session/handoff-status.js'
 import type { Programs } from '../ports/child-process.js'
@@ -12,7 +13,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CLIENT_ROLES, clientIdFor, clientModelOf } from '../../src/client-record.js'
-import { readManifest } from '../../src/manifest.js'
+import { MANIFEST_FILE, readManifest } from '../../src/manifest.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMMAND } from '../core/command-registry/owner-commands.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events/events.js'
 import { isOwnerCheckout } from '../core/layout/bus-path.js'
@@ -30,8 +31,43 @@ import { LOOP_PROCESS } from './window-heartbeat.js'
 export const PREFIX = '[miko] '
 export const HANDOFF_VARIABLE = 'CONSTRUCT_HANDOFF'
 
+const CLIENT_RECORD_TEXTS: readonly string[] = ['id', 'model']
+const CLIENT_RECORD_ROLES = 'roles'
+
+function fieldsOf(value: unknown, name: string): [string, unknown][] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new Error(`${name} is not an object`)
+  return Object.entries(value)
+}
+
+function assertNamedTexts(fields: readonly [string, unknown][], known: readonly string[], name: string): void {
+  for (const [field, value] of fields) {
+    if (!known.includes(field))
+      throw new Error(`${name}.${field} is not a field of the record; known: ${known.join(', ')}`)
+    if (typeof value !== 'string' || value.trim() === '')
+      throw new Error(`${name}.${field} is not a non-empty text`)
+  }
+}
+
+function assertClientBranch(branch: unknown): void {
+  const fields = fieldsOf(branch, 'client')
+  assertNamedTexts(fields.filter(([field]) => field !== CLIENT_RECORD_ROLES), CLIENT_RECORD_TEXTS, 'client')
+  for (const [, roles] of fields.filter(([field]) => field === CLIENT_RECORD_ROLES))
+    assertNamedTexts(fieldsOf(roles, 'client.roles'), CLIENT_ROLES, 'client.roles')
+}
+
+function clientRecordIn(root: string): ClientRecord | undefined {
+  const manifest = readManifest(root)
+  if (manifest === null)
+    return undefined
+  const written = JSON.parse(readFileSync(path.join(root, MANIFEST_FILE), 'utf8')) as { client?: unknown }
+  if (written.client !== undefined)
+    assertClientBranch(written.client)
+  return manifest.client
+}
+
 export function clientConfigIn(root: string, role: Role): ClientConfig {
-  const record = readManifest(root)?.client
+  const record = clientRecordIn(root)
   const recordedRole = CLIENT_ROLES.find(clientRole => clientRole === role)
   return { id: recordedRole === undefined ? record?.id ?? null : clientIdFor(record, recordedRole), model: clientModelOf(record) }
 }
