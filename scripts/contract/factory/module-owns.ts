@@ -766,7 +766,6 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ci/mutants/import-graph.ts`,
     `${FACTORY_ROOT}/ci/mutants/night-backlog.ts`,
     `${FACTORY_ROOT}/ci/mutants/night-run.ts`,
-    `${FACTORY_ROOT}/ci/mutants/packs.ts`,
     `${FACTORY_ROOT}/ci/mutants/project.ts`,
     `${FACTORY_ROOT}/ci/mutants/run.ts`,
     `${FACTORY_ROOT}/ci/mutants/survivors.ts`,

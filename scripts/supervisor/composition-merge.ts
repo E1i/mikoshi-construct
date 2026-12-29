@@ -3,7 +3,7 @@ import type { MergeBusReads } from '../core/repositories/merge-repository.js'
 import type { CardsSelected } from '../core/repositories/queue-repository.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'
-import type { ModuleRegistry, OwnerOfPull } from '../nodes/merge/mutation-survivors.js'
+import type { ModuleRegistry, OwnerOfPull, PackVerdictReader } from '../nodes/merge/mutation-survivors.js'
 import type { GitHub } from '../ports/github.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -30,11 +30,9 @@ import * as tasks from '../core/tasks-query.js'
 import { INTAKE_BUS } from '../intake/intake-ports.js'
 import { intakeRepositoryOf } from '../intake/intake-repository.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
-import { packsIn } from '../nodes/launch/filler-card.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
 import { finishedNights, MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, NIGHT_READ_COMMAND, nightReadDraft, refsToldForGood, unreadAlarm } from '../nodes/merge/mutation-survivors.js'
-import { PackVerdicts } from '../nodes/merge/pack-verdicts.js'
 import { RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { launchDirOf } from '../ports/tree-publish.js'
@@ -89,22 +87,11 @@ export function ownerOfPull(db: Parameters<typeof ofPr>[0], pr: number): OwnerOf
   return ownerInRowsOf(db, pr) ?? fromArchivedCardRows(db, archive => ownerInRowsOf(archive, pr), null)
 }
 
-function packVerdictsOf(db: Parameters<typeof events>[0], clock: () => Date): PackVerdicts {
-  return new PackVerdicts({
-    packs: () => packsIn({ events: query => events(db, query) }),
-    reads: { events: query => events(db, query) },
-    append: event => appendEvent(db, event as Parameters<typeof appendEvent>[1]),
-    mutations: mutationRepositoryOf(db, { appendEvent, rows: mutationRowsOf }),
-    together: work => BUS_CONTRACT.inTransaction(db, work),
-    clock,
-  })
-}
-
-export function mutationSurvivorsWatch(root: string): Required<MergeRun>['survivors'] {
+export function mutationSurvivorsWatch(root: string, packVerdictsOf: (db: Parameters<typeof events>[0]) => PackVerdictReader): Required<MergeRun>['survivors'] {
   const ci = new GhCiRuns()
   const clock = (): Date => new Date()
   return db => new MutationSurvivorsWatch({
-    packs: packVerdictsOf(db, clock),
+    packs: packVerdictsOf(db),
     on: () => mutationsAreOnAt(root),
     merged: () => pullRequests(db).flatMap(({ pr, card_id: card, head, state }) => state === 'merged' && card !== null && head !== null ? [{ pr, card, head }] : []),
     runOn: head => mutationsRunOn(ci, head),
