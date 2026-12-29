@@ -1,5 +1,0 @@
----
-'mikoshi-construct': patch
----
-
-Factory: an owner decision lives as long as its card or its release. When every card it is bound to has ended, the plan of its release is closed, or its term has passed, the bus writes `decision.expired` with the reason and deletes the row on its next tick; a superseding decision deletes the rows it supersedes. The archive of decisions is no longer written or read: rows an earlier version archived leave once, when the bus is opened, and a number already given is never given again. `pnpm decisions:add --release <plan id>` binds a decision to an open release. A decision with no card, release or term is refused, with the ready command, unless `--standing` marks it as a standing rule; `construct-answer decide` follows the same rule, and an answer to a wait that names no card closes the wait and records no decision. `owner-decisions.md` holds exactly the rows in force, its numbers only have to rise, and a rebuild it refuses is named in the log. `task:close --shared-by` takes a decision in force.
