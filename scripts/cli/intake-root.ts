@@ -1,5 +1,6 @@
 import type { BusPorts } from '../../src/command-tree.js'
 import type { IntakeRepository, IntakeWrites } from '../intake/intake-repository.js'
+import type { ClientAdapter } from '../ports/client/contract.js'
 import type { LimitEvent } from '../window/requests/limit.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -27,14 +28,13 @@ import { intakeOpenedBy, intakeRepositoryOf, intakeWritesOf } from '../intake/in
 import * as run from '../intake/intake.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { cardHeadOf } from '../ports/witnesses.js'
 import { signal } from '../supervisor/signal-sent.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
 import { BOARD_BUS, launchesOf } from './board-page/board-bus.js'
+import { defaultClient } from './default-client.js'
 
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
@@ -118,7 +118,7 @@ function limitEventOn(intake: IntakeWrites): (event: LimitEvent) => void {
 }
 
 export async function runLimitOn(intake: IntakeWrites, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  const client = claudeAdapterWith({ shiftSettings, settingsFlag })
+  const client = await defaultClient()
   const inSession = windowSessionOf(client, env) !== null || tabWindowOf(client, env) !== null
   const machineLimit = limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(intake) })
   await runMain(createMain(() => BOARD_BUS, { machineLimit }), { rawArgs: [...argv] })
@@ -138,7 +138,7 @@ async function runLimit(argv: readonly string[]): Promise<void> {
 }
 
 interface McpRoot {
-  mcpPortsAt: (busPath: string, client: ReturnType<typeof claudeAdapterWith>) => BusPorts['mcp']
+  mcpPortsAt: (busPath: string, client: ClientAdapter) => BusPorts['mcp']
 }
 
 async function runMcp(argv: readonly string[]): Promise<void> {
@@ -146,7 +146,7 @@ async function runMcp(argv: readonly string[]): Promise<void> {
   if (busPath === null)
     return
   const { mcpPortsAt } = await import(builtEntry(new URL('../supervisor/mcp-root.ts', import.meta.url), import.meta.url).url.href) as McpRoot
-  const mcp = mcpPortsAt(busPath, claudeAdapterWith({ shiftSettings, settingsFlag }))
+  const mcp = mcpPortsAt(busPath, await defaultClient())
   await runMain(createMain(() => BOARD_BUS, { mcp }), { rawArgs: [...argv] })
 }
 
@@ -175,7 +175,7 @@ export async function intakeMain(argv: readonly string[]): Promise<void> {
   if (busPath === null)
     return
   const db = BUS_CONTRACT.open(busPath)
-  const client = claudeAdapterWith({ shiftSettings, settingsFlag })
+  const client = await defaultClient()
   try {
     const shard = windowShardOfRun(client, db, process.env, new Date())
     if (shard !== null)

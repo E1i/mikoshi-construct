@@ -39,7 +39,6 @@ import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksF
 import { reviewOf } from '../../ladder/verdict.js'
 import { cardDecisionLines } from '../../policy/shards.js'
 import { outputOf, processPrograms } from '../../ports/child-process.js'
-import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { measuredOr } from '../../ports/client/contract.js'
 import { loadedCodeSha, processGit } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
@@ -48,7 +47,7 @@ import { realIsolationReader } from '../../ports/isolation.js'
 import { prepareTree, readyForSession } from '../../ports/prepare-tree.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
-import { cardSessionOverlay, cardSizeIn, clientCommand, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
+import { cardSessionOverlay, cardSizeIn, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX, sessionFence } from '../../ports/shift-settings.js'
 import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, openNotedLauncherWait, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
 import { treeOriginIn } from '../../ports/worktree.js'
@@ -480,10 +479,6 @@ export function handoffLadderSteps(handoffDir: string, repo: string, env: NodeJS
   }
 }
 
-export function launchIsolationCommand(claude: string): string[] {
-  return cardIsolationCommand(claude)
-}
-
 const launchClient = recordedClientOfTheBus('launch')
 const ladderClient = recordedClientOfTheBus('ladder')
 
@@ -494,7 +489,7 @@ function clientThatStarts(role: Role | undefined): ClientAdapter {
 function launchIsolation(env: NodeJS.ProcessEnv, repo: string): IsolationReader {
   return (role) => {
     const client = clientThatStarts(role)
-    return realIsolationReader(env, repo, launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }, confinementIn(client, role === 'ladder' ? 'ladder' : 'launch'))()
+    return realIsolationReader(env, repo, client.processes.cardIsolationCommand(), { sandbox: CARD_SESSION_SANDBOX }, confinementIn(client, role === 'ladder' ? 'ladder' : 'launch'))()
   }
 }
 

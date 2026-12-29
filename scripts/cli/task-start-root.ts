@@ -4,9 +4,8 @@ import type { TaskStartBus } from './task-start.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { cardTree } from '../ports/worktree-home.js'
+import { defaultClient } from './default-client.js'
 import * as taskStart from './task-start.js'
 
 export const TASK_START_FLAGS: TaskStartFlags = { card: '--card', adopt: '--adopt', withoutIntake: '--without-intake' }
@@ -18,7 +17,7 @@ export function realDeps(client: ClientAdapter): TaskStartDeps {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
-  const result = taskStart.startTask(TASK_START_BUS, TASK_START_FLAGS, claudeAdapterWith({ shiftSettings, settingsFlag }), process.argv.slice(2))
+  const result = taskStart.startTask(TASK_START_BUS, TASK_START_FLAGS, await defaultClient(), process.argv.slice(2))
   for (const line of result.stdout)
     console.log(line)
   for (const line of result.stderr)

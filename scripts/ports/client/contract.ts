@@ -354,4 +354,5 @@ export interface ClientProcesses {
   sessionMarker: (session: string) => string | null
   processNames: readonly string[]
   isolationCommand: () => string[]
+  cardIsolationCommand: () => string[]
 }

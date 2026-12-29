@@ -20,9 +20,8 @@ import { ghInRepositoryOf } from '../core/session/places.js'
 import { openIssueOf, prBodyOf, prCardOf, realpathOrSelf, runTaskClose } from '../nodes/close/task-close.js'
 import { defaultDecisionsFile } from '../policy/decisions/read.js'
 import { closeWitnessDenial } from '../policy/witness-denial.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { execGh } from '../ports/gh.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { defaultClient } from './default-client.js'
 
 const CLOSE_COST_BUS: CostBus = {
   readOnly: readOnlyBus,
@@ -57,7 +56,7 @@ function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
-  const result = runTaskClose(process.argv.slice(2), realDeps(claudeAdapterWith({ shiftSettings, settingsFlag })))
+  const result = runTaskClose(process.argv.slice(2), realDeps(await defaultClient()))
   for (const line of result.stdout)
     console.log(line)
   for (const line of result.stderr)

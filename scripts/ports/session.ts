@@ -121,10 +121,6 @@ function withNoSession(adapter: ClientAdapter): Invocation {
   return askedInvocation(adapter, NO_SESSION)
 }
 
-export function clientCommand(adapter: ClientAdapter): string {
-  return withNoSession(adapter).command
-}
-
 export function streamReading(adapter: ClientAdapter, stdoutPath: string): SessionReading {
   return adapter.reading({ session: '', cwd: '', stdoutPath, stderrPath: null, exitCode: null })
 }

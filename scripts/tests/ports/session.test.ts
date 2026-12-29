@@ -9,7 +9,7 @@ import { GH_ACCOUNT_VARIABLE } from '../../core/layout/bus-path.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/quality/machine-sessions.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
-import { clientCommand, clientInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withAccountToken, withoutCard } from '../../ports/session.js'
+import { clientInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withAccountToken, withoutCard } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config', '--session-id']
@@ -211,7 +211,7 @@ describe('a session takes its role and its policy from its caller', () => {
     expect(specs.map(({ role, policy }) => ({ role, policy }))).toEqual([{ role: 'review', policy }, GHOST])
   })
 
-  it('the command and the environment of a client are read with no session and ask for no right', () => {
+  it('the environment of a client is read with no session and asks for no right', () => {
     const asked: SessionSpec[] = []
     const reading: ClientAdapter = {
       ...claudeClient,
@@ -221,16 +221,15 @@ describe('a session takes its role and its policy from its caller', () => {
       },
     }
 
-    expect(clientCommand(reading)).toBe('claude')
     expect(sessionEnv(reading, {})).toHaveProperty('CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS', '0')
 
-    expect(asked.map(spec => spec.session)).toEqual(['', ''])
+    expect(asked.map(spec => spec.session)).toEqual([''])
     for (const spec of asked)
       expect(spec.policy).toEqual({ form: 'headless', profile: 'client-default', writesTree: false, gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false })
   })
 
-  it('a client that runs only a read-only review names its command too', () => {
-    expect(clientCommand(codexAdapter)).toBe('codex')
+  it('the environment of a client that runs only a read-only review is read too', () => {
+    expect(sessionEnv(codexAdapter, { PATH: '/bin' })).toEqual({ PATH: '/bin', NO_COLOR: '1' })
   })
 })
 
