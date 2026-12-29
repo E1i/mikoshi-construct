@@ -111,6 +111,29 @@ describe('the window takes its command from the client contract', () => {
     expect(windowCommandIn(claudeClient, root)).toEqual({ kind: 'refused', reason: expect.stringContaining(`the client record of ${root} is unreadable: `) })
   })
 
+  it('a client branch that is present but malformed refuses and names its field, while an empty one names no client', () => {
+    const malformed: [unknown, string][] = [
+      [null, 'client is not an object'],
+      [codexAdapter.id, 'client is not an object'],
+      [[codexAdapter.id], 'client is not an object'],
+      [{ id: 7 }, 'client.id is not a non-empty text'],
+      [{ id: ' ' }, 'client.id is not a non-empty text'],
+      [{ model: false }, 'client.model is not a non-empty text'],
+      [{ clientId: codexAdapter.id }, 'client.clientId is not a field of the record'],
+      [{ roles: codexAdapter.id }, 'client.roles is not an object'],
+      [{ roles: { launch: null } }, 'client.roles.launch is not a non-empty text'],
+      [{ roles: { lunch: codexAdapter.id } }, 'client.roles.lunch is not a field of the record'],
+    ]
+    for (const [branch, reason] of malformed) {
+      const root = repositoryWith(branch === null ? null : branch as ClientRecord)
+      if (branch === null)
+        writeFileSync(path.join(root, MANIFEST_FILE), JSON.stringify({ manifestVersion: MANIFEST_VERSION, client: null }))
+      expect(() => clientConfigIn(root, 'launch'), reason).toThrow(reason)
+      expect(windowCommandIn(claudeClient, root), reason).toEqual({ kind: 'refused', reason: expect.stringContaining(reason) })
+    }
+    expect(clientConfigIn(repositoryWith({}), 'launch')).toEqual({ id: null, model: 'auto' })
+  })
+
   it('the loop entrypoint refuses a compound window command under the variable its client names, not the claude default', () => {
     const secondClientVariable = 'THE_SECOND_CLIENT_WINDOW'
     expect(secondClientVariable).not.toBe(CLAUDE_VARIABLE)

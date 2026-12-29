@@ -345,6 +345,20 @@ describe('an answer on an amended card body', () => {
     expect(taskState(made.db, key(NEW_BODY)).state).toBe('queued')
   })
 
+  it('an answer whose client is refused runs no session, and its task is released with no failure counted', async () => {
+    const made = bench()
+    const { key, lease, trees } = questionOnTheOldBody(made)
+    const answerer = vi.fn<Answerer>()
+    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, clientRefusal: () => 'no client adapter for id "x"' })
+
+    const outcome = await executor.answer(lease())
+
+    expect(outcome).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'client_refused', detail: expect.stringContaining('no client adapter for id "x"') as unknown }, next: 'queued' })
+    expect(answerer).not.toHaveBeenCalled()
+    expect(eventsOf(made.db, POLICY_DENIED)).toMatchObject([{ command: 'answer', reason: 'client_refused' }])
+    expect(taskState(made.db, key(OLD_BODY))).toMatchObject({ state: 'queued' })
+  })
+
   it('an amend while the session runs writes no owner question from the old body', async () => {
     const made = bench()
     const { key, lease, trees } = questionOnTheOldBody(made)

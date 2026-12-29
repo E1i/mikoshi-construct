@@ -32,7 +32,7 @@ import { promptsDirOf } from '../../ports/prompt-store.js'
 import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
-import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, rulesOf, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientProcessesOfTheBus, composeBus, nodeLiveness, nodeSupply, recordedClientOfTheBus, rulesOf, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { ANSWER_NODE } from '../node-rows.js'
 import { answerCandidates } from './answer-candidates.js'
@@ -184,37 +184,42 @@ export class AnswerNode extends Node<AnswerStep> {
 
 export function answerNodeOf(run: AnswerRun, bus: Connection, mode: DetectionMode, repository: NodeRepository): AnswerNode {
   const db = composeBus(bus)
-  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, prompts: promptsDirOf(run.busPath), publishing: run.publishing?.(ask => void ANSWER_BUS.openOwnerWait(db, closedWaitIds(db), new Date().toISOString(), `worker:answer:${run.session}`, { ...ask, lift: ask.lift })), pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus }, repository)
+  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, clientRefusal: run.clientRefusal, prompts: promptsDirOf(run.busPath), publishing: run.publishing?.(ask => void ANSWER_BUS.openOwnerWait(db, closedWaitIds(db), new Date().toISOString(), `worker:answer:${run.session}`, { ...ask, lift: ask.lift })), pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus }, repository)
 }
 
 export async function runAnswerWorker(argv: string[], run: AnswerRun): Promise<number> {
   return ANSWER_BUS.runNode(argv, 'answer', run.busPath, (db, mode, repository) => answerNodeOf(run, db, mode, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
-async function main(): Promise<number> {
-  const cwd = process.cwd()
-  const busPath = defaultBusPath()
-  const client = clientAdapterOfTheBus()
+const answerClient = recordedClientOfTheBus('answer')
+
+export function answerRunOfTheBus(busPath: string, cwd: string): AnswerRun {
   const cardText = cardBodiesAt(busPath)
-  const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText, process.env, new StoredProcessTable(machineProcesses()), () => new Date())
-  const cwds = clientCwdsOf(client.processes)
+  const tools = realAnswererTools(ANSWER_BUS, answerClient.atEachUse, busPath, cardText, process.env, new StoredProcessTable(machineProcesses()), () => new Date())
+  const cwds = clientCwdsOf(clientProcessesOfTheBus())
   const catalogs = checkCatalogsOf(ANSWER_BUS)
-  return runAnswerWorker(process.argv.slice(2), {
+  return {
     busPath,
-    answerer: claudeAnswerer(ANSWERS_DIR, {
+    answerer: async request => claudeAnswerer(ANSWERS_DIR, {
       ...tools,
+      client: answerClient.opened(),
       greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, catalogs, busPath),
       catalog: () => busCheckCatalog(catalogs, busPath),
-    }),
+    })(request),
     pushPolicy: tools.pushPolicy,
     liveSession: card => liveSessionIn(card, cwds),
     ownerMerges: () => readFileSync(path.join(cwd, OWNER_MERGES), 'utf8'),
     cardText,
     session: randomUUID(),
     pause: sleep,
-    isolation: realIsolationReader(process.env, cwd, client.processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }),
+    isolation: () => realIsolationReader(process.env, cwd, answerClient.opened().processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX })(),
+    clientRefusal: answerClient.refusal,
     publishing: waits => treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env, waits),
-  })
+  }
+}
+
+async function main(): Promise<number> {
+  return runAnswerWorker(process.argv.slice(2), answerRunOfTheBus(defaultBusPath(), process.cwd()))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

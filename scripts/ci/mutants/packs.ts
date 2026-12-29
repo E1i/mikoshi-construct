@@ -1,14 +1,16 @@
+import type { EditOf, PackEdit } from '../../core/quality/pack-edits.js'
 import type { MutantProcess } from '../../ports/mutant-process.js'
 import type { Git } from '../select.js'
 import type { Mutant, MutantGenerator } from './generate.js'
 import type { MutatedProject } from './project.js'
 import type { ChildAnswer, ChildOrder } from './run.js'
 import type { PackOutcomes } from './survivors.js'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { MODULE_FILES } from '../../core/layout/declarations.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { mutationIdOf } from '../../core/quality/mutation-record.js'
+import { editedTexts, editsFileOf, packEditsIn } from '../../core/quality/pack-edits.js'
 import { TIME_RAN_OUT } from '../gate-mutations.js'
 import { applied, everyLine } from './generate.js'
 import { CLOSE_MS, HANGS_AFTER_CLEAN_RUNS } from './run.js'
@@ -35,6 +37,7 @@ export interface PackTest {
   file: string
   module: string
   ids: string[]
+  editOf: EditOf
 }
 
 interface Place {
@@ -47,9 +50,10 @@ interface OpenPack {
   deadlineMs: number
 }
 
-type Verdict = { outcome: 'killed' | 'survived' } | { outcome: 'unchecked', reason: string }
+type Verdict = { outcome: 'killed' | 'survived' | 'gone' } | { outcome: 'unchecked', reason: string }
 
 const KILLED: Verdict = { outcome: 'killed' }
+const GONE: Verdict = { outcome: 'gone' }
 
 function unchecked(reason: string): Verdict {
   return { outcome: 'unchecked', reason }
@@ -59,37 +63,57 @@ export function mutationIdsIn(text: string): string[] {
   return [...new Set([...text.matchAll(TITLE_OF_AN_ID)].map(([, , , id]) => id!))]
 }
 
+function textIn(root: string, file: string): string | null {
+  const at = path.join(root, file)
+  return statSync(at, { throwIfNoEntry: false })?.isFile() === true ? readFileSync(at, 'utf8') : null
+}
+
 export function packTestsIn(root: string, changed: readonly string[]): PackTest[] {
   return changed.flatMap((file) => {
     const module = PACK_TEST.exec(file)?.[1]
-    const at = path.join(root, file)
-    return module === undefined || !existsSync(at) ? [] : [{ file, module, ids: mutationIdsIn(readFileSync(at, 'utf8')) }]
+    const text = module === undefined ? null : textIn(root, file)
+    return module === undefined || text === null ? [] : [{ file, module, ids: mutationIdsIn(text), editOf: packEditsIn(textIn(root, editsFileOf(file))) }]
   })
+}
+
+function fileByIdOfAnEdit(packs: readonly PackTest[]): Map<string, string> {
+  return new Map(packs.flatMap(({ ids, editOf }) => ids.flatMap((id) => {
+    const read = editOf(id)
+    return read !== null && 'edit' in read ? [[id, read.edit.file] as const] : []
+  })))
+}
+
+function placesOfEdit(root: string, edit: PackEdit): Place[] {
+  const text = textIn(root, edit.file)
+  return text === null ? [] : editedTexts(edit, text).map(code => ({ file: edit.file, code }))
 }
 
 class MutantsById {
   private readonly places = new Map<string, Place[]>()
   private readonly scanned = new Set<string>()
+  private readonly sought: Set<string>
 
-  constructor(private readonly host: PackHost, private readonly wanted: ReadonlySet<string>) {}
+  constructor(private readonly host: PackHost, private readonly wanted: ReadonlySet<string>) {
+    this.sought = new Set(wanted)
+  }
 
   find(packs: readonly PackTest[]): ReadonlyMap<string, readonly Place[]> {
     const { read, project: { root } } = this.host
+    const onlyHome = fileByIdOfAnEdit(packs)
+    this.scan([...onlyHome.values()])
+    for (const id of onlyHome.keys())
+      this.sought.delete(id)
     const registry = path.join(root, MODULE_FILES)
     const modules = existsSync(registry) ? JSON.parse(readFileSync(registry, 'utf8')) as Record<string, string[]> : {}
     this.scan(packs.flatMap(({ module }) => modules[module] ?? []))
-    if (!this.foundAll())
+    if (this.sought.size > 0)
       this.scan(read(['ls-files', '-z']).split('\0'))
     return this.places
   }
 
-  private foundAll(): boolean {
-    return this.places.size === this.wanted.size
-  }
-
   private scan(files: readonly string[]): void {
     for (const file of files) {
-      if (this.foundAll() || Date.now() >= this.host.until)
+      if (this.sought.size === 0 || Date.now() >= this.host.until)
         return
       if (!this.scanned.has(file) && this.host.project.isMutated(file))
         this.scanOne(file)
@@ -108,8 +132,10 @@ class MutantsById {
 
   private keep(file: string, text: string, mutant: Mutant): void {
     const id = mutationIdOf(survivorOf(file, text, mutant))
-    if (this.wanted.has(id))
-      this.places.set(id, [...this.places.get(id) ?? [], { file, code: applied(text, mutant) }])
+    if (!this.wanted.has(id))
+      return
+    this.places.set(id, [...this.places.get(id) ?? [], { file, code: applied(text, mutant) }])
+    this.sought.delete(id)
   }
 }
 
@@ -187,7 +213,7 @@ class PackJudge {
 }
 
 function sortedOut(verdicts: ReadonlyMap<string, Verdict>): PackOutcomes {
-  const outcomes: PackOutcomes = { killed: [], survived: [], unchecked: [] }
+  const outcomes: PackOutcomes = { killed: [], survived: [], gone: [], unchecked: [] }
   for (const [id, verdict] of verdicts) {
     if (verdict.outcome === 'unchecked')
       outcomes.unchecked.push({ id, reason: verdict.reason })
@@ -197,12 +223,27 @@ function sortedOut(verdicts: ReadonlyMap<string, Verdict>): PackOutcomes {
   return outcomes
 }
 
-function linesOf({ killed, survived, unchecked: left }: PackOutcomes, tests: number): string[] {
+function linesOf({ killed, survived, gone, unchecked: left }: PackOutcomes, tests: number): string[] {
   return [
-    `the pack tests: ${tests} changed files, ${killed.length} mutations killed, ${survived.length} survived, ${left.length} unchecked`,
+    `the pack tests: ${tests} changed files, ${killed.length} mutations killed, ${survived.length} survived, ${gone.length} gone, ${left.length} unchecked`,
     ...survived.map(id => `survived its pack test: ${TITLE}${id}`),
+    ...gone.map(id => `gone, for its text left its file: ${TITLE}${id}`),
     ...left.map(({ id, reason }) => `unchecked by its pack test: ${TITLE}${id} — ${reason}`),
   ]
+}
+
+async function verdictIn({ editOf }: PackTest, id: string, made: readonly Place[] | undefined, judge: PackJudge, { until, project }: PackHost): Promise<Verdict> {
+  const read = editOf(id)
+  if (read !== null && 'refused' in read)
+    return unchecked(read.refused)
+  if (made !== undefined)
+    return judge.verdictOf(id, made)
+  if (until <= Date.now())
+    return unchecked(TIME_RAN_OUT)
+  if (read === null)
+    return unchecked(NO_FILE_MAKES_IT)
+  const places = placesOfEdit(project.root, read.edit)
+  return places.length === 0 ? GONE : judge.verdictOf(id, places)
 }
 
 export async function judgePacks(changed: readonly string[], host: PackHost): Promise<PackOutcomes | null> {
@@ -211,12 +252,10 @@ export async function judgePacks(changed: readonly string[], host: PackHost): Pr
     return null
   const places = new MutantsById(host, new Set(packs.flatMap(({ ids }) => ids))).find(packs)
   const verdicts = new Map<string, Verdict>()
-  for (const { file, ids } of packs) {
-    const judge = new PackJudge(host, file)
-    for (const id of ids.filter(each => verdicts.get(each)?.outcome !== 'killed')) {
-      const found = places.get(id)
-      verdicts.set(id, found === undefined ? unchecked(host.until <= Date.now() ? TIME_RAN_OUT : NO_FILE_MAKES_IT) : await judge.verdictOf(id, found))
-    }
+  for (const pack of packs) {
+    const judge = new PackJudge(host, pack.file)
+    for (const id of pack.ids.filter(each => verdicts.get(each)?.outcome !== 'killed'))
+      verdicts.set(id, await verdictIn(pack, id, places.get(id), judge, host))
     await judge.close()
   }
   const outcomes = sortedOut(verdicts)

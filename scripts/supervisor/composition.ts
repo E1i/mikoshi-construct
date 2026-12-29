@@ -31,7 +31,7 @@ import type { DriftWatch } from '../nodes/merge/weights-drift.js'
 import type { UpdateSourceParts } from '../nodes/update/update-candidates.js'
 import type { DerivedHolds, ThresholdSet } from '../nodes/update/update-executor.js'
 import type { WitnessParts } from '../nodes/witness/witness-candidates.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ClientAdapter, Refusal, Role } from '../ports/client/contract.js'
 import type { GhCaller } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
 import type { NetWatchBus } from '../ports/netwatch.js'
@@ -138,7 +138,7 @@ import { derivedQueues, dueAgainSource, restartSource, settleSource } from './de
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
-import { storedMachineIdentities } from './machine-table.js'
+import { recordedAdapterOf, recordedClientOf, recordedProcessesOf, storedMachineIdentities } from './machine-table.js'
 import { mergeOnGitHub } from './merge-on-github.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
@@ -359,9 +359,9 @@ export function withSlots(kind: NodeKind, env: NodeJS.ProcessEnv, slots: number)
   return { ...env, [slotsVariable(kind)]: String(slots) }
 }
 
-export function clientAdapterOfTheBus(): ClientAdapter {
-  return claudeAdapterWith({ shiftSettings, settingsFlag })
-}
+export const clientAdapterOfTheBus = (role: Role): ClientAdapter | Refusal => recordedAdapterOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
+export const recordedClientOfTheBus = (role: Role): ReturnType<typeof recordedClientOf> => recordedClientOf(claudeAdapterWith({ shiftSettings, settingsFlag }), role)
+export const clientProcessesOfTheBus = (): ReturnType<typeof recordedProcessesOf> => recordedProcessesOf(claudeAdapterWith({ shiftSettings, settingsFlag }))
 
 export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {
   return busSessionPulseOn(sessionBeatsAt(SESSION_BUS), busPath, clock, measure)
