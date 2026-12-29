@@ -1,0 +1,107 @@
+[
+  {
+    "id": "e2a99c64fc1e83781baaefa1958add6691b9151c1baf329be8e4831e72870530",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-true",
+    "source": "    const line = expressions === null ? linesTo(lineAt(end)) : held",
+    "replacement": "    const line = true ? linesTo(lineAt(end)) : held"
+  },
+  {
+    "id": "14e2866b4c416a40a56e6fb6fde585e3a7601af6470b0a3d66652f7e269b2dc7",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:drop-not",
+    "source": "    const pairedBy = expressions ?? (!inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])",
+    "replacement": "    const pairedBy = expressions ?? (inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])"
+  },
+  {
+    "id": "80a50206ae2ca1536b5e5ab9239a20b728c9718f0230bf11e6a5f92c43d62d9b",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-false",
+    "source": "    const pairedBy = expressions ?? (!inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])",
+    "replacement": "    const pairedBy = expressions ?? (false ? [held] : [`unread on ${side}`])"
+  },
+  {
+    "id": "96a3eeca670c37db64f93a4259ec756908f83511f70f99937f0aff77f2285bde",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:condition-true",
+    "source": "    const pairedBy = expressions ?? (!inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])",
+    "replacement": "    const pairedBy = expressions ?? (true ? [held] : [`unread on ${side}`])"
+  },
+  {
+    "id": "9f61507851f1f621c7cfdfef97c83bd13d5abbb80c87937f2ec830ad785d0de0",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:&&",
+    "source": "    const pairedBy = expressions ?? (!inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])",
+    "replacement": "    const pairedBy = expressions ?? (!inCode || opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])"
+  },
+  {
+    "id": "6dbe8f037d88bf73c64ccc26e54a485530ac5c6b38c183bd8549c8f629023d59",
+    "file": "scripts/policy/role-contract.ts",
+    "operator": "review:prose",
+    "source": "    rights: { form: 'headless', profile: 'client-default', mcpOff: true, narrowedTools: false, userInstructions: true, resumable: true, secondClientProbe: false, writes: ['tree'] },",
+    "replacement": "    rights: { form: 'headless', profile: 'client-default', mcpOff: true, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false, writes: ['tree'] },"
+  },
+  {
+    "id": "4db3ef8224ffe02b871a47a23b4cc0d6d11ebb37835fab12a7323fd8fc573358",
+    "file": "scripts/policy/role-contract.ts",
+    "operator": "review:prose",
+    "source": "    writesTree: writes.includes('tree'),",
+    "replacement": "    writesTree: writes.length > 0,"
+  },
+  {
+    "id": "a94fed72de78788f76e27ed52a9207dcb342ced9e1349b7845b9762d2e9127ed",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:drop-call",
+    "source": "  return reads.ofPr(pr, { types: [UPDATE_DONE] })\n    .filter(row => JSON_TRUE.includes(row.data?.clean))",
+    "replacement": "  return reads.ofPr(pr, { types: [UPDATE_DONE] })"
+  },
+  {
+    "id": "5dc7f16b3ddca6e5031e665f0e2e01624a978ea36d9f9ad1408926d58583f632",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-true",
+    "source": "  const slices = places === null ? sliceOrder(complexitySlicesOf(text)) : null",
+    "replacement": "  const slices = true ? sliceOrder(complexitySlicesOf(text)) : null"
+  },
+  {
+    "id": "5f10911ee7e35ceedb66bf38ef4f465951adeb0b8e3c10f57defb778b43be198",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:!==",
+    "source": "    return head !== null && typeof from === 'string' ? [{ from, to: head }] : []",
+    "replacement": "    return head === null && typeof from === 'string' ? [{ from, to: head }] : []"
+  },
+  {
+    "id": "c0dea369e2175830df291665e3c1d22455b5af7a06aaf4041e89bc88ae1c2b3a",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-false",
+    "source": "    return head !== null && typeof from === 'string' ? [{ from, to: head }] : []",
+    "replacement": "    return false ? [{ from, to: head }] : []"
+  },
+  {
+    "id": "9ae01cf5b3f3aa7fba7760e3338a140faaee703a4800a9f6b08f71b3997d456d",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:&&",
+    "source": "  return reads.ofPr(pr, { types: [REVIEW_ROUNDS_SPENT] }).some(row => row.head === head && row.data?.state === REPEAT_FINDINGS)",
+    "replacement": "  return reads.ofPr(pr, { types: [REVIEW_ROUNDS_SPENT] }).some(row => row.head === head || row.data?.state === REPEAT_FINDINGS)"
+  },
+  {
+    "id": "d237f8f191fd9740c4f6569aec6bad4a474d0b14f8694fd75d671bd0c44d5685",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:condition-false",
+    "source": "  return reads.ofPr(pr, { types: [ROUND_MUTATIONS_PARKED] }).flatMap(row => row.head === null ? [] : [{ id: row.id, head: row.head }])",
+    "replacement": "  return reads.ofPr(pr, { types: [ROUND_MUTATIONS_PARKED] }).flatMap(row => false ? [] : [{ id: row.id, head: row.head }])"
+  },
+  {
+    "id": "5e06b7c61b07e0a7d822ae767dde1c89ed39e9751f67b30d0846bbcfeb8ae44c",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:||",
+    "source": "  if (pr === null || head === null || !outOfRounds(reads, 'merge', pr))",
+    "replacement": "  if (pr === null && head === null || !outOfRounds(reads, 'merge', pr))"
+  },
+  {
+    "id": "fab04e760e160654355cad7a8b88c5f0d4e1fd3a9fc970b6acafc1b9a7db608a",
+    "file": "scripts/policy/round-limit-decision.ts",
+    "operator": "code:drop-call",
+    "source": "  return new Set(headsOf(reads.ofPr(pr, { types: [REVIEW_RECORDED] }).filter(row => row.data?.verdict === 'changes')))",
+    "replacement": "  return new Set(headsOf(reads.ofPr(pr, { types: [REVIEW_RECORDED] })))"
+  }
+]
