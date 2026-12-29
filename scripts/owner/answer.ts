@@ -1,14 +1,14 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { optionSaid, OWNER_SHELL_PORTS, requestFromWindow, SESSION_VARIABLE } from '../window/window-door.js'
+import { optionSaid, OWNER_SHELL_PORTS, requestFromWindow, sessionOfAnyClient } from '../window/window-door.js'
 import { ownerAnswerProcess } from './answer-process.js'
 import { invokerOf } from './say.js'
 import { withOwnerShellBus } from './shell-bus.js'
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = ownerAnswerProcess(process.argv.slice(2), {
-    invoker: invokerOf(process.env, process.env[SESSION_VARIABLE]),
+    invoker: invokerOf(process.env, sessionOfAnyClient(process.env)),
     withBus: run => withOwnerShellBus(OWNER_SHELL_PORTS, ({ answers, requests }, channel) => run({
       answers,
       toWindow: (ts, session, request) => requestFromWindow(requests, ts, session, request),

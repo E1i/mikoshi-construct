@@ -63,7 +63,7 @@ describe('task:start prints the entry card and writes it into the start', () => 
   it('names a forecast no source holds, and a missing session, in the card', () => {
     const rows = runTaskStart(['feat/entry', '--card', CARD], world(undefined).deps).stdout
     expect(rows[2]).toContain('expect not recorded on the start line')
-    expect(rows[3]).toContain('CLAUDE_CODE_SESSION_ID is not set')
+    expect(rows[3]).toContain('the client names no session of its own')
   })
 
   it('the start records the printed forecast as a value', () => {

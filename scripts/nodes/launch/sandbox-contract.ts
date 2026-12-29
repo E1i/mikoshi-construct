@@ -1,11 +1,11 @@
 import path from 'node:path'
 import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { createdPaths, entryUnder, PREFIX_SUFFIX, reaches } from '../../policy/touch-scope.js'
-import { EDDIES_CONFIG_FILE } from '../../ports/client/claude/adapter.js'
+import { EDDIES_CONFIG_FILE } from '../../ports/eddies-config.js'
 
 export const SANDBOX_UNMET = 'sandbox_unmet'
 
-export const CLIENT_DIR = path.posix.dirname(EDDIES_CONFIG_FILE.split(path.sep).join('/'))
+export const CLIENT_DIR = path.posix.dirname(EDDIES_CONFIG_FILE)
 
 export const OWNER_PATCHED = `${CLIENT_DIR}/hooks`
 

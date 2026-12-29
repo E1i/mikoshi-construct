@@ -18,7 +18,6 @@ import { isBackfill } from '../core/card/backfill-source.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/command-registry/owner-commands.js'
 import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/events/entry-line.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../core/events/events.js'
-import { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
 import { adoptTree, cutTree, treeOriginLine } from '../ports/worktree.js'
 import { slotsVariable } from '../supervisor/scheduler.js'
@@ -235,7 +234,7 @@ function editedPastAdmission(admitted: Exclude<Admission, { kind: 'refused' }>, 
 }
 
 function manualContract(card: Card, cardFile: CardFile): Contract | string {
-  const expect = `expect not recorded on the start line: its session is the window's ${SESSION_VARIABLE}, shared by every task the window runs, so no session is this task's alone`
+  const expect = `expect not recorded on the start line: its session is the window's own, shared by every task the window runs, so no session is this task's alone`
   const contractOf = (touches: string) => ({ CONTRACT: `${cardTerms(card)} · touches ${touches} · law not recorded on the card`, EXPECT: expect })
   switch (cardFile.kind) {
     case 'missing':
@@ -313,7 +312,7 @@ export function runTaskStart(argv: string[], deps: TaskStartDeps, handed?: Hande
   const { worktree } = ready
   const at = deps.now().toISOString()
   const start = { path: card.contour, started: at, ...(deps.session === undefined ? {} : { session: deps.session }), ...(deps.shift === undefined ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(ready.origin === undefined ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }
-  const unsessioned = deps.session === undefined ? `; ${SESSION_VARIABLE} is not set, the board will show WINDOW UNKNOWN (no session)` : ''
+  const unsessioned = deps.session === undefined ? `; the client names no session of its own, the board will show WINDOW UNKNOWN (no session)` : ''
   const entry = { ...contract, ACTION: `task:start ${branch} #${id}: ${ready.how}; ${CARD_STARTED} written to ${deps.bus}${unsessioned}`, RESULT: ENTRY_RESULT }
   const event: BusEvent = { ts: at, type: CARD_STARTED, actor: `${STARTER_ACTOR}${deps.session ?? STARTER_SESSION_BY_HAND}`, cardId: card.id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}:${branch}:${at}`, payload: { ...start, entry: { schema: ENTRY_SCHEMA, ...entry } }, legacy: false }
   let written: StartWrite

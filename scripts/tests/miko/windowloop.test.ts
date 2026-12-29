@@ -12,7 +12,6 @@ import { doneWaitsForTheOwner, ownerMessagesOf, runMikoExit } from '../../window
 import { TAB_MODE } from '../../window/loop.js'
 import { AGENTS_FILE, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn, stoppedTasksOf } from '../../window/window-agents.js'
 import { WINDOW_BEAT_MS, windowOf } from '../../window/window-heartbeat.js'
-import { SESSION_VARIABLE } from '../../window/window-requests.js'
 import { windowBeat } from '../bus/bound-window.js'
 import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -90,11 +89,10 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const transcript = sessionTranscriptOf(home, SESSION)
     expect(transcript).toBe(path.join(project, `${SESSION}.jsonl`))
     expect(stoppedTasksOf(taskStop('a1'))).toEqual(new Set(['a1']))
-    const env = { [SESSION_VARIABLE]: SESSION }
-    expect(liveAgentsOf(root, env)).toEqual(['implementer', 'implementer'])
-    expect(liveAgentsOf(root, env, stoppedTasksIn(transcript))).toEqual(['implementer'])
+    expect(liveAgentsOf(root, SESSION)).toEqual(['implementer', 'implementer'])
+    expect(liveAgentsOf(root, SESSION, stoppedTasksIn(transcript))).toEqual(['implementer'])
     writeFileSync(path.join(project, `${SESSION}.jsonl`), [taskStop('a1'), taskStop('a2')].join('\n'))
-    expect(liveAgentsOf(root, env, stoppedTasksIn(transcript))).toEqual([])
+    expect(liveAgentsOf(root, SESSION, stoppedTasksIn(transcript))).toEqual([])
     expect(stoppedTasksIn(null)).toEqual(new Set())
     expect(sessionTranscriptOf(home, '../escape')).toBeNull()
   })

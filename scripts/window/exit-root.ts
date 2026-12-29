@@ -22,11 +22,11 @@ import { windowEndObserver } from './role-end.js'
 import { tabWindowOf } from './tab.js'
 import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
 import { busActivitySince } from './window-heartbeat.js'
-import { SESSION_VARIABLE } from './window-requests.js'
 
 export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoExitDeps {
   const root = exitRootOf(process.env, process.cwd())
-  const transcript = (): string | null => sessionTranscriptOf(os.homedir(), process.env[SESSION_VARIABLE])
+  const session = client.ownSession(process.env)
+  const transcript = (): string | null => sessionTranscriptOf(os.homedir(), session ?? undefined)
   const roles = windowRolesAt(ROLE_BUS)
   const table = (): ProcessRow[] => chainRowsOf(new OsProcessTable())
   return {
@@ -50,7 +50,7 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
     observeStop: realRoleStopObserver(roles, () => new Date(), line => console.error(`${PREFIX}${line}`)),
     endWindow: windowEndObserver({ open: roles, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
-    liveAgents: () => liveAgentsOf(root, process.env, stoppedTasksIn(transcript())),
+    liveAgents: () => liveAgentsOf(root, session, stoppedTasksIn(transcript())),
     dirtyTrees: () => dirtyOpenCardTrees({ open: windowPresenceAt(WINDOW_SESSION_BUS), treeOf: WINDOW_SESSION_BUS.cardTree }, process.env, defaultBusPath()),
     ownerMessages: () => ownerMessagesIn(transcript()),
   }

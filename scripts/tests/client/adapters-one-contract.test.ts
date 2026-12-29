@@ -5,9 +5,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
-import { CLIENT_ENV_PREFIXES } from '../../ports/client/claude/adapter.js'
 import { clientHome, transcriptFile } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { isVariableOfAnyClient } from '../../ports/client/index.js'
 import { claudeClient } from './claude-client.js'
 
 const SESSION = 'sess-1642'
@@ -84,7 +84,7 @@ const spots: string[] = []
 beforeEach(() => {
   const root = mkdtempSync(path.join(tmpdir(), 'adapters-one-contract-'))
   spots.push(root)
-  for (const variable of Object.keys(process.env).filter(name => CLIENT_ENV_PREFIXES.some(prefix => name.startsWith(prefix))))
+  for (const variable of Object.keys(process.env).filter(isVariableOfAnyClient))
     vi.stubEnv(variable, undefined)
   vi.stubEnv('HOME', path.join(root, 'home'))
 })
@@ -250,5 +250,8 @@ describe.each(ROWS.map(row => [row.adapter.id, row] as const))('the %s adapter p
     const marker = adapter.processes.sessionMarker(SESSION)
     expect(marker === null || marker.includes(SESSION)).toBe(true)
     expect(adapter.ownSession({})).toBeNull()
+    expect(adapter.envPrefixes.length).toBeGreaterThan(0)
+    expect(adapter.envPrefixes.every(prefix => /^[A-Z]+_$/.test(prefix))).toBe(true)
+    expect(adapter.compactionOverlay(spot.tree, {}, 'L')).toEqual({})
   })
 })

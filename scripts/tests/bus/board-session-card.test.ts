@@ -15,7 +15,7 @@ import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events/events.js'
-import { promptTokens } from '../../ports/client/claude/adapter.js'
+import { promptTokens } from '../../ports/prompt-size.js'
 import { printBoardOnTheFake } from './board-on-fake.js'
 import { busVersionOfTheContract } from './bus-fake.js'
 

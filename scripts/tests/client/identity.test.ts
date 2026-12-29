@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
@@ -41,6 +41,13 @@ it('the session variable name stands only in the adapter among the identity file
     expect(sourceOf(file), file).toContain('ownSession(')
     expect(sourceOf(file), file).not.toMatch(ENV_READ_OF_THE_NAME)
   }
+})
+
+it('no file outside the Claude adapter names its session variable', () => {
+  const named = new RegExp(`\\b(?:SESSION_VARIABLE|${SESSION_NAME})\\b`)
+  const files = readdirSync(SCRIPTS, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts') && !file.startsWith(`tests${path.sep}`))
+  expect(files.length).toBeGreaterThan(0)
+  expect(files.filter(file => named.test(sourceOf(file)))).toEqual([path.join('ports', 'client', 'claude', 'adapter.ts')])
 })
 
 it('watch names the settings path the adapter owns and does not spell it', () => {
