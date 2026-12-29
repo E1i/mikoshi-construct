@@ -143,7 +143,8 @@ export class AnswerSources {
   }
 
   sourceOf(lease: Lease): Answering | null {
-    const source = answerSourceOf(this.parts.answers, lease, this.parts.clock())
+    const found = answerSourceOf(this.parts.answers, lease, this.parts.clock())
+    const source = found?.kind === 'ci' && this.failsOnlyWithMain(lease) ? null : found
     if (this.heldByADependency(lease))
       return source?.kind === 'ci' ? source : null
     if (this.readyToMerge(lease)) {
@@ -168,6 +169,14 @@ export class AnswerSources {
     if (witness === null)
       return source
     return source === null ? witness : { ...witness, failedChecks: source.failedChecks }
+  }
+
+  private failsOnlyWithMain(lease: Lease): boolean {
+    return lease.pr !== null && lease.head !== null && this.parts.answers.failsOnlyWithMain(lease.pr, lease.head)
+  }
+
+  waitsForMain(lease: Lease): boolean {
+    return this.failsOnlyWithMain(lease) && this.awaitedStop(lease) === null
   }
 
   boundDecisions(lease: Lease): string[] {

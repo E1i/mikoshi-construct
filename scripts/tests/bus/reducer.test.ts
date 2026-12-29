@@ -7,7 +7,7 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card/card-automaton.js'
 import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
-import { BOARD_ALARM, CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events/events.js'
+import { BOARD_ALARM, CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_SETTLED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events/events.js'
 import { RED_CI } from '../../core/order/turn.js'
 import { linkRefusalOn } from '../../core/pr/pr-folds.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
@@ -922,7 +922,7 @@ describe('the reducer of the owner_waits projection', () => {
 
   it('every producer of an owner wait names an owner action the reducer accepts', () => {
     const redRelease = event(RELEASE_RUN, { payload: { run_id: 41, sha: MAIN, conclusion: 'failure', failed_step: 'publish', verdict: RED_RELEASE, steps: [] } })
-    const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), dependent(2449, 2450), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
+    const db = busWith(redRelease, event(MAIN_SETTLED, { payload: { sha: MAIN, ci: RED_CI, failures: [] } }), dependent(2449, 2450), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
     const ts = '2026-10-09T12:00:00.000Z'
     const released = [...openReleaseWaits(releaseWaitsOfTheBus(db), ts), ...openRedMainWaits(releaseWaitsOfTheBus(db), ts)].map(line => line.slice(0, line.indexOf(':')))
     launchPass(db)

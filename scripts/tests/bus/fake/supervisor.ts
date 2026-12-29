@@ -137,6 +137,7 @@ export interface NetWatchBusOnFakeStore extends PullRequestObservationPort {
   open: (busPath: string) => DatabaseSync
   appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
   pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => { paths: string[], pathsTruncated: boolean } | null
+  failuresOfTheLastObservation: (previous: PreviousObservation | null, head: string, failedChecks: readonly string[]) => string[] | null
   prClosed: (ts: string, closed: ClosedPrOnTheBus, reopening?: number | null) => BusEvent
   heartbeats: BeatWrites
 }
@@ -162,6 +163,11 @@ export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: Rejec
       const seen = previous?.event
       const { paths, pathsTruncated } = (seen?.type === PR_OBSERVED && seen.head === head ? dataOf(seen.payload) : null) ?? {}
       return Array.isArray(paths) && paths.every(each => typeof each === 'string') ? { paths, pathsTruncated: pathsTruncated === true } : null
+    },
+    failuresOfTheLastObservation: (previous, head, failedChecks) => {
+      const seen = previous?.event
+      const { failed_checks: checks, failures } = (seen?.type === PR_OBSERVED && seen.head === head ? dataOf(seen.payload) : null) ?? {}
+      return Array.isArray(failures) && String(checks ?? []) === String(failedChecks) ? failures.map(String) : null
     },
   }
 }

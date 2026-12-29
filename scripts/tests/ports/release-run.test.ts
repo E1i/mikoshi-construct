@@ -6,7 +6,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../../core/events/events.js'
+import { MAIN_SETTLED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
 import { GREEN_CI, RED_CI } from '../../core/order/turn.js'
 import { all as pullRequests } from '../../core/pr/pr-readings.js'
@@ -36,8 +36,8 @@ afterEach(() => {
   roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
 })
 
-function advanceMain(db: DatabaseSync, sha: string, ci: string, key = 'first'): void {
-  appendEvent(db, { ts: '2026-11-27T04:40:00.000Z', type: MAIN_ADVANCED, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `main.advanced:${sha}:${ci}:${key}`, payload: { sha, ci, paths: [], pathsTruncated: false, touches_mechanics: false }, legacy: false })
+function settleMain(db: DatabaseSync, sha: string, ci: string, key = 'first'): void {
+  appendEvent(db, { ts: '2026-11-27T04:40:00.000Z', type: MAIN_SETTLED, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `main.settled:${sha}:${ci}:${key}`, payload: { sha, ci, failures: [] }, legacy: false })
 }
 
 function step(name: string, conclusion: string): NonNullable<RunJob['steps']>[number] {
@@ -178,10 +178,10 @@ describe('the bus observes the Release run of each main sha', () => {
     expect(releaseRunOf(runs.slice(0, 2))).toBeNull()
   })
 
-  it('a red main opens one owner wait per sha', () => {
+  it('a red main opens one owner wait for one red stretch', () => {
     const made = bench({ databaseId: RUN_ID, status: 'completed', conclusion: 'success' }, [releaseJob('success')])
-    advanceMain(made.db, RED_MAIN, RED_CI)
-    advanceMain(made.db, RED_MAIN, RED_CI, 'again')
+    settleMain(made.db, RED_MAIN, RED_CI)
+    settleMain(made.db, 'f'.repeat(40), RED_CI, 'again')
     made.tick()
     made.tick()
 
@@ -194,7 +194,7 @@ describe('the bus observes the Release run of each main sha', () => {
 
   it('a green main opens no owner wait', () => {
     const made = bench({ databaseId: RUN_ID, status: 'completed', conclusion: 'success' }, [releaseJob('success')])
-    advanceMain(made.db, RED_MAIN, GREEN_CI)
+    settleMain(made.db, RED_MAIN, GREEN_CI)
     made.tick()
     made.tick()
 

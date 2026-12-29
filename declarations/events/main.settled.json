@@ -1,0 +1,9 @@
+{
+  "event": "main.settled",
+  "constant": "MAIN_SETTLED",
+  "payload": [
+    "ci",
+    "failures",
+    "sha"
+  ]
+}
