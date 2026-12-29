@@ -1590,6 +1590,8 @@
     "scripts/tests/mutations/node-review-3560.test.ts",
     "scripts/tests/mutations/node-review-3561.json",
     "scripts/tests/mutations/node-review-3561.test.ts",
+    "scripts/tests/mutations/node-review-3571.json",
+    "scripts/tests/mutations/node-review-3571.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
     "scripts/tests/mutations/node-witness-3533.test.ts",
     "scripts/tests/mutations/node-witness-3557.json",
