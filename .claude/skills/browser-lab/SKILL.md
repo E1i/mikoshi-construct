@@ -59,6 +59,14 @@ arguments go after `--`, and `snapshot` with element refs, `click` and `fill` co
 Playwright, so a second Chromium build is installed beside the lab's. The session stays open between calls: end it
 with `hands … -- close` before any other command uses the same profile.
 
+`hands … --evidence <dir> --digest <selector>` (repeatable) prints a digest in place of the raw output: the node count
+and value of each selector, the console lines with a count of repeats, the dialogs, and the requests to the host of the
+opened page. The raw output stays in a file in `<dir>`; open it only when the digest does not answer.
+
+With `--evidence <dir>` the lab also keeps the requests of the session across page loads and writes them to
+`<dir>/network.json` at `close`. It records no headers and no cookies, and it replaces each value in a body or a query
+with its length. `--test-data <text>` shows the values that contain this text; never pass a secret in it.
+
 The lab takes both tools only from its own npm cache under the construct directory in the home directory, filled from
 the public registry whatever the repository's `.npmrc` says; never from the repository, `npx` or `PATH`. A tool
 missing there ends in 127, and the line names the command that fills it.

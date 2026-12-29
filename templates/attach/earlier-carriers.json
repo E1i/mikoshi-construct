@@ -938,5 +938,15 @@
     "target": "scripts/construct/daemon-run.mjs",
     "sha256": "336078029dbec75a09f044d27d188beb8dc187d9b6209419b810b3a450197ae9",
     "date": "2026-12-28"
+  },
+  {
+    "target": ".claude/skills/browser-lab/SKILL.md",
+    "sha256": "c7ba2816f6ac20d7240e60ee0530b2f54ce9de5010d0afa016ea83017ca1763c",
+    "date": "2026-12-29"
+  },
+  {
+    "target": ".claude/skills/daemon/SKILL.md",
+    "sha256": "46754033d9fae5f8fa89e6a894cec4a568a0dff95e88f597f4344862b2d4577a",
+    "date": "2026-12-29"
   }
 ]

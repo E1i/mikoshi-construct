@@ -2,15 +2,18 @@ import type { BusFacts } from '../../src/commands/board/bus.js'
 import type { HoldReads, StopRow } from '../core/card/card-hold.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
+import type { SessionHosts } from '../ports/session-hosts.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
 import type { WindowOverhead } from '../window/board.js'
 import type { BoardPageRepository } from './board-page/bus-port.js'
 import { outsideTouchesStopsOn } from '../core/card/card-hold.js'
+import { SESSION_HOSTS_FILE } from '../core/layout/factory-paths.js'
 import { holdReason, questionReleasedLine, unexplainedStall } from '../nodes/launch/launch-holds.js'
 import { ownerWaitingLine } from '../nodes/launch/owner-waiting-pr.js'
 import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
 import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
+import { sessionHostsOnMain } from '../ports/session-hosts.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
 import { holdsReadBy } from '../window/watch-holds.js'
@@ -80,6 +83,13 @@ export function stalePassText(count: number): string {
 
 function stalePassWarning(count: number | undefined): BoardWarning[] {
   return count === undefined || count === 0 ? [] : [{ level: 'amber', text: stalePassText(count) }]
+}
+
+export function sessionHostsWarnings(root: string, read: (root: string) => SessionHosts = sessionHostsOnMain): BoardWarning[] {
+  const listed = read(root)
+  if (listed.kind === 'unread')
+    return [{ level: 'red', text: listed.reason }]
+  return listed.kind === 'absent' || listed.hosts.length === 0 ? [] : [{ level: 'amber', text: `card sessions may also reach ${listed.hosts.join(', ')} (${SESSION_HOSTS_FILE} on main)` }]
 }
 
 function underOlderRules(verdict: RecordedVerdict | null): boolean {
