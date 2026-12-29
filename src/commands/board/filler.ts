@@ -13,7 +13,7 @@ export type { MutationsRun }
 export const FILLER_CARD_SOURCE = 'filler'
 export const ENDED_PACK_STATES: readonly string[] = ['merged', 'closed', 'dropped']
 const WEEK_MS = 7 * 24 * 60 * 60_000
-const MODULE_OF_THE_PACK = /^creates: scripts\/tests\/mutations\/(.+)-\d+\.test\.ts$/m
+const MODULE_OF_THE_PACK = /^creates: scripts\/tests\/mutations\/([^,\n]+)-\d+\.test\.ts(?:,|$)/m
 const MUTATION_EVENTS = [MUTATION_SURVIVED, MUTATION_UNCHECKED, MUTATION_KILLED, MUTATION_GONE]
 const CLOSING_EVENTS: readonly string[] = [MUTATION_KILLED, MUTATION_GONE]
 const RUN_BEFORE_EVERY_OTHER = 0

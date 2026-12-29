@@ -1,5 +1,5 @@
 import type { CardEvent } from '../../../src/card/grammar.js'
-import type { MutationRecord } from '../../core/quality/mutation-record.js'
+import type { PackEdit } from '../../core/quality/pack-edits.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -9,6 +9,7 @@ import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card/card-aut
 import { pnpmCommand } from '../../core/command-registry/owner-commands.js'
 import { CARD_ADMITTED } from '../../core/events/events.js'
 import { MODULE_FILES } from '../../core/layout/declarations.js'
+import { editsFileOf, packEditsText, startsOf } from '../../core/quality/pack-edits.js'
 
 export const FILLER_SOURCE = 'filler'
 export const FILLER_ACTOR = `worker:intake:${FILLER_SOURCE}`
@@ -19,11 +20,11 @@ const TESTS_OF_THE_PACKS = 'scripts/tests/mutations'
 const LINES_FILE = `${MUTATIONS_DIR}/pack.md`
 const LINE_BREAK = '\n'
 const MUTATION_LINE = /^M([0-9a-f]{64}) \| /gm
-const MODULE_IN_THE_TEXT = /^creates: scripts\/tests\/mutations\/(.+)-\d+\.test\.ts$/m
+const MODULE_IN_THE_TEXT = /^creates: scripts\/tests\/mutations\/([^,\n]+)-\d+\.test\.ts(?:,|$)/m
+const CREATES_IN_THE_TEXT = /^creates: (.+)$/m
 
 export interface PackedMutation {
-  id: string
-  file: string
+  edit: PackEdit
   find: string
   replacement: string
 }
@@ -33,27 +34,23 @@ export interface Pack {
   event: number
   mutations: string[]
   testFile: string
+  editsFile: string | null
 }
 
 export interface EarlierTest {
   id: string
   testFile: string
+  editsFile: string | null
 }
 
 export type PackReads = Pick<LaunchRepository, 'archivedInState' | 'cards' | 'events' | 'mergedCards'>
-
-function startsOf(text: string, wanted: string): number[] {
-  const starts: number[] = []
-  for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, at + 1))
-    starts.push(at)
-  return starts
-}
 
 function lineAt(text: string, at: number): number {
   return text.slice(0, at).split(LINE_BREAK).length
 }
 
-export function packedMutationOf(id: string, { file, line, source, replacement }: Pick<MutationRecord, 'file' | 'line' | 'source' | 'replacement'>, text: string): PackedMutation | null {
+export function packedMutationOf(edit: PackEdit, line: number, text: string): PackedMutation | null {
+  const { source, replacement } = edit
   const nearest = startsOf(text, source).sort((a, b) => Math.abs(lineAt(text, a) - line) - Math.abs(lineAt(text, b) - line))[0]
   if (nearest === undefined)
     return null
@@ -64,14 +61,14 @@ export function packedMutationOf(id: string, { file, line, source, replacement }
     from = from === 0 ? 0 : text.lastIndexOf(LINE_BREAK, from - 2) + 1
     to = lineEnd === -1 ? text.length : lineEnd
   }
-  return { id, file, find: text.slice(from, to), replacement: text.slice(from, nearest) + replacement + text.slice(nearest + source.length, to) }
+  return { edit, find: text.slice(from, to), replacement: text.slice(from, nearest) + replacement + text.slice(nearest + source.length, to) }
 }
 
 function testFileOf(module: string | null, card: number): string {
   return `${TESTS_OF_THE_PACKS}/${module ?? NO_MODULE}-${card}.test.ts`
 }
 
-function mutationLine({ id, file, find, replacement }: PackedMutation, testFile: string): string {
+function mutationLine({ edit: { id, file }, find, replacement }: PackedMutation, testFile: string): string {
   const title = `${MUTATION_TITLE}${id}`
   return `${title} | ${file} | find: ${JSON.stringify(find)} → ${JSON.stringify(replacement)} | red: ${testFile} › ${title}`
 }
@@ -80,16 +77,17 @@ function earlierTestsText(earlier: readonly EarlierTest[]): string[] {
   if (earlier.length === 0)
     return []
   return [
-    'An earlier pack killed some of these mutations, and they survived again since. One test per id stays, the one in the new file. Remove the old test of each id below, with the helpers no other test uses, and delete a file left with no test:',
+    'An earlier pack killed some of these mutations, and they survived again since. One test per id stays, the one in the new file. Remove the old test of each id below, with the helpers no other test uses, and delete a file left with no test. Where an old edits file is named too, take the entry of the id out of it, and delete it together with its test file:',
     '',
-    ...earlier.map(({ id, testFile }) => `- ${MUTATION_TITLE}${id} in ${testFile}`),
+    ...earlier.map(({ id, testFile, editsFile }) => `- ${MUTATION_TITLE}${id} in ${testFile}${editsFile === null ? '' : ` and ${editsFile}`}`),
     '',
   ]
 }
 
 export function fillerCardText(card: number, module: string | null, mutations: readonly PackedMutation[], earlier: readonly EarlierTest[] = []): string {
   const testFile = testFileOf(module, card)
-  const earlierFiles = [...new Set(earlier.map(each => each.testFile))]
+  const editsFile = editsFileOf(testFile)
+  const earlierFiles = [...new Set(earlier.flatMap(each => each.editsFile === null ? [each.testFile] : [each.testFile, each.editsFile]))]
   const name = `kill-mutations-${module ?? NO_MODULE}-${card}`
   const run = pnpmCommand('exec', 'vitest', 'run', testFile)
   const apply = pnpmCommand('mutate', 'apply')
@@ -97,22 +95,28 @@ export function fillerCardText(card: number, module: string | null, mutations: r
   return parkingFileText({
     card: `#${card} ${name} [implement/${FILLER_MILESTONE}/M/cheap/auto] · depends — · blocks —`,
     branch: `feat/${name}`,
-    touches: [testFile, ...earlierFiles, MODULE_FILES],
-    creates: [testFile],
+    touches: [testFile, editsFile, ...earlierFiles, MODULE_FILES],
+    creates: [testFile, editsFile],
     continue: 'auto',
     who: 'shift',
     priority: 'p2',
     body: [
       `A pack of ${mutations.length} surviving mutations of the module ${module ?? NO_MODULE}, admitted by the bus into a free slot under D-1199. Kill each one with a test in ${testFile}.`,
       '',
-      `Only tests change: this card writes that one test file${earlierFiles.length === 0 ? '' : ' and takes the old tests named below out of theirs'}, and ${MODULE_FILES} is rebuilt with \`${pnpmCommand('declarations:update')}\`. A mutation that shows a defect of the code is reported in the pull request and not repaired here.`,
+      `Only tests change: this card writes that one test file and its edits file ${editsFile}${earlierFiles.length === 0 ? '' : ' and takes the old tests named below out of theirs'}, and ${MODULE_FILES} is rebuilt with \`${pnpmCommand('declarations:update')}\`. A mutation that shows a defect of the code is reported in the pull request and not repaired here.`,
       '',
-      `Each test stands at the top level of the file, and its title is the id of its mutation, such as ${MUTATION_TITLE}${mutations[0]?.id ?? ''}. The mutations, one per line in the format of \`${apply}\`:`,
+      `Each test stands at the top level of the file, and its title is the id of its mutation, such as ${MUTATION_TITLE}${mutations[0]?.edit.id ?? ''}. The mutations, one per line in the format of \`${apply}\`:`,
       '',
       ...mutations.map(mutation => mutationLine(mutation, testFile)),
       '',
+      `The edits file ${editsFile} holds the same mutations as the bus records them. Write it with exactly this content, every character as it stands: CI hashes each entry, and an entry that does not give its id is not judged.`,
+      '',
+      '```json',
+      packEditsText(mutations.map(({ edit }) => edit)).trimEnd(),
+      '```',
+      '',
       ...earlierTestsText(earlier),
-      `CI judges the pack after the push: its job ${MUTATIONS_JOB} applies each mutation and runs this test file. A mutation is killed only when the test titled with its id fails, and not when another test or a hook does. Where the mutated line stands in several places of its file, that test must fail for each of them. The bus reads that verdict after the merge and closes the records of the killed ones; one that is left open raises an alarm and enters no later pack by itself. Nothing is recorded by hand.`,
+      `CI judges the pack after the push: its job ${MUTATIONS_JOB} applies each mutation and runs this test file. A mutation is killed only when the test titled with its id fails, and not when another test or a hook does. Where the mutated line stands in several places of its file, that test must fail for each of them. The bus reads that verdict after the merge and closes the records of the killed ones and of those whose text left its file; one that is left open raises an alarm and enters no later pack by itself. Nothing is recorded by hand.`,
       '',
       `A mutation may be tried here, one at a time and never two at once: copy its line word for word into ${LINES_FILE}, run \`${apply} --from ${LINES_FILE} --id <id>\`, or make that one replacement by hand where the command refuses, and then \`${run}\`, which must be red in the test of that id. Put the file back at once with \`git restore -- <file>\`. End the session with \`git status --short\`: it names no file outside the touches, for a mutation left applied stops the card.`,
       '',
@@ -155,8 +159,18 @@ function admissionsBy(launches: Pick<LaunchRepository, 'events'>, actor: string)
     .map(row => ({ card: row.card_id!, event: row.id, text: String(row.data?.text ?? '') }))
 }
 
+function editsFileNamedIn(text: string, testFile: string): string | null {
+  const editsFile = editsFileOf(testFile)
+  return CREATES_IN_THE_TEXT.exec(text)?.[1]?.split(', ').includes(editsFile) === true ? editsFile : null
+}
+
+function packAdmittedBy({ card, event, text }: Admission): Pack {
+  const testFile = testFileOf(modulePackedIn(text), card)
+  return { card, event, mutations: mutationsPackedIn(text), testFile, editsFile: editsFileNamedIn(text, testFile) }
+}
+
 export function packsIn(launches: Pick<LaunchRepository, 'events'>): Pack[] {
-  return admissionsBy(launches, FILLER_ACTOR).map(({ card, event, text }) => ({ card, event, mutations: mutationsPackedIn(text), testFile: testFileOf(modulePackedIn(text), card) }))
+  return admissionsBy(launches, FILLER_ACTOR).map(packAdmittedBy)
 }
 
 export function mergedAmong(launches: Omit<PackReads, 'events'>, packs: readonly Pack[]): Pack[] {
