@@ -1561,6 +1561,8 @@
     "scripts/tests/mutations/node-merge-3524.test.ts",
     "scripts/tests/mutations/node-merge-3530.test.ts",
     "scripts/tests/mutations/node-merge-3531.test.ts",
+    "scripts/tests/mutations/node-merge-3555.json",
+    "scripts/tests/mutations/node-merge-3555.test.ts",
     "scripts/tests/mutations/node-review-3535.test.ts",
     "scripts/tests/mutations/node-review-3537.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
