@@ -2984,6 +2984,7 @@
     "tests/eslint-nested-worktrees.test.ts",
     "tests/every-source-has-a-reader.test.ts",
     "tests/expected-claims.test.ts",
+    "tests/factory-build-on-success.test.ts",
     "tests/factory-liveness.test.ts",
     "tests/factory-manifest.test.ts",
     "tests/factory-off-owner-machine.test.ts",
