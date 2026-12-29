@@ -1,0 +1,9 @@
+[
+  {
+    "id": "1f61bab6980fd7fdc384cdbb90bfe575ba4b2fb168109cec3c217123f27d1af7",
+    "file": "scripts/nodes/review/review-session.ts",
+    "operator": "code:??",
+    "source": "    effort: pick.effort ?? undefined,",
+    "replacement": "    effort: pick.effort && undefined,"
+  }
+]
