@@ -1,0 +1,107 @@
+[
+  {
+    "id": "2fe0e008f5dad16327d83efee11cb5cfda1abfe64c342d1bba3dd20ac21d6c17",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:number",
+    "source": "  return [...files].sort(([left, more], [right, less]) => less - more || (left < right ? -1 : 1)).map(([name]) => name)",
+    "replacement": "  return [...files].sort(([left, more], [right, less]) => less - more || (left < right ? -1 : 2)).map(([name]) => name)"
+  },
+  {
+    "id": "b1e11d775a9511abc1c96b33e9ee31fc567cf807df5cf5b140694a206063af7c",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:number",
+    "source": "  return [...files].sort(([left, more], [right, less]) => less - more || (left < right ? -1 : 1)).map(([name]) => name)",
+    "replacement": "  return [...files].sort(([left, more], [right, less]) => less - more || (left < right ? -2 : 1)).map(([name]) => name)"
+  },
+  {
+    "id": "eb1ac225f00abeb65b0f288d308c9b3023f3fdf0fddfc3b55726e4794902cf5d",
+    "file": "scripts/cli/board-page/card-contour.ts",
+    "operator": "code:<",
+    "source": "  return [...files].sort(([left, more], [right, less]) => less - more || (left < right ? -1 : 1)).map(([name]) => name)",
+    "replacement": "  return [...files].sort(([left, more], [right, less]) => less - more || (left <= right ? -1 : 1)).map(([name]) => name)"
+  },
+  {
+    "id": "3fcacbce77b267d6685aa251c48898db574eeb59a1966d1ec2ed9666ff1a7115",
+    "file": "scripts/cli/board-page/config-tree.ts",
+    "operator": "code:drop-call",
+    "source": "    return new Map(readdirSync(dir).filter(name => CLAIM_FILE.test(name)).flatMap((name) => {",
+    "replacement": "    return new Map(readdirSync(dir).flatMap((name) => {"
+  },
+  {
+    "id": "d584caa04bd37feecc26ee94b352a423cdf7d7663f8af4a05a019e0b9b98cb55",
+    "file": "scripts/cli/board-page/config-tree.ts",
+    "operator": "code:condition-false",
+    "source": "      return claim === null ? [] : [[claimantKey(claim), path.join(dir, name)] as const]",
+    "replacement": "      return false ? [] : [[claimantKey(claim), path.join(dir, name)] as const]"
+  },
+  {
+    "id": "31964141f3969a339ade878833eb737536e06cb46e3081c503d49f3a67fdd81f",
+    "file": "scripts/cli/board-page/constants.ts",
+    "operator": "code:boolean",
+    "source": "    card: { by: 'number', stay: true },",
+    "replacement": "    card: { by: 'number', stay: false },"
+  },
+  {
+    "id": "f566b21cee516f6df7bd01ce34a8fdb79391d8bed8e660846276592ae7a29a97",
+    "file": "scripts/cli/board-page/constants.ts",
+    "operator": "code:boolean",
+    "source": "    contour: { by: 'text', stay: true },",
+    "replacement": "    contour: { by: 'text', stay: false },"
+  },
+  {
+    "id": "b632f56e10d29127e61543fe5cb6c7788484bfa9284d6c9921abd26dec63811f",
+    "file": "scripts/cli/board-page/constants.ts",
+    "operator": "code:boolean",
+    "source": "    open: { by: 'number', stay: true },",
+    "replacement": "    open: { by: 'number', stay: false },"
+  },
+  {
+    "id": "d62a7888919cb0c55328faba3c0b8d944c5c7cc78834c5a966381d268d76bd02",
+    "file": "scripts/cli/board-page/constants.ts",
+    "operator": "code:boolean",
+    "source": "    pack: { by: 'number', stay: true },",
+    "replacement": "    pack: { by: 'number', stay: false },"
+  },
+  {
+    "id": "025a355c81ab55b2c35d3a90928a85d6c2676f5ebd24cf1dc57b2a59a692c88e",
+    "file": "scripts/cli/board-page/constants.ts",
+    "operator": "code:boolean",
+    "source": "    unchecked: { by: 'number', stay: true },",
+    "replacement": "    unchecked: { by: 'number', stay: false },"
+  },
+  {
+    "id": "d5ef5123ea2ec18c6102df34131d1a0fff3e21451b21fedfa58961c7a22a7ad1",
+    "file": "scripts/cli/board-page/constants.ts",
+    "operator": "code:boolean",
+    "source": "    closed: { by: 'number', stay: true },",
+    "replacement": "    closed: { by: 'number', stay: false },"
+  },
+  {
+    "id": "ca29de9f9c144a5c62dfa4ad182c1b265d97d8a7aebc8849f551214ed69cf5a6",
+    "file": "scripts/cli/board-page/ledger.ts",
+    "operator": "review:prose",
+    "source": "      idleMs: medianOf(idleMsOf),",
+    "replacement": "      idleMs: Math.max(0, medianOf(card => card.factMs) - medianOf(card => card.workMs) - medianOf(card => card.waitMs)),"
+  },
+  {
+    "id": "db9e4b5b6a36ac9d7d77b28d5289d9833ec6b7494eb340ac9ff2eccbc012f5df",
+    "file": "scripts/cli/board-page/ledger.ts",
+    "operator": "review:prose",
+    "source": "  const overruns = rows.flatMap(row => row.planMs === null || row.withoutWaitMs <= row.planMs ? [] : [{ size: row.size, by: share(row.withoutWaitMs - row.planMs, row.planMs) }])",
+    "replacement": "  const overruns = rows.flatMap(row => row.planMs === null || row.factMs <= row.planMs ? [] : [{ size: row.size, by: share(row.withoutWaitMs - row.planMs, row.planMs) }])"
+  },
+  {
+    "id": "b92bcf769564ca56c3a4fec78b3a085a30832e8973c4c9d8d2c6169c919b1831",
+    "file": "scripts/cli/board-page/miko-panel.ts",
+    "operator": "review:prose",
+    "source": "    const row = (event.key === 'Enter' || event.key === ' ') && event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')",
+    "replacement": "    const row = (event.key === 'Enter') && event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')"
+  },
+  {
+    "id": "c8b650d98a86b0839e89b16b6b59ea5bb365020face4226e6edfddfb8303f15f",
+    "file": "scripts/cli/board-page/miko-panel.ts",
+    "operator": "review:prose",
+    "source": "    event.preventDefault()",
+    "replacement": "    void 0"
+  }
+]
