@@ -129,6 +129,14 @@ describe('the window takes its command from the client contract', () => {
     expect(windowCommandIn(claudeClient, repositoryWith({ roles: { window: 'no-such-client' } }))).toEqual({ kind: 'refused', reason: expect.stringContaining('no client adapter for id "no-such-client"') })
   })
 
+  it('the window opens with the model the record names, and a recorded model that is not offered refuses it', () => {
+    const recorded = opened(windowCommandIn(claudeClient, repositoryWith({ model: 'opus' })))
+    expect(recorded.command({})).toBe(`${DEFAULT_CLAUDE} --model opus`)
+    expect(recorded.command({ [CLAUDE_VARIABLE]: '/opt/the-owners-client' })).toBe('/opt/the-owners-client')
+    expect(opened(claudeClient.window({ model: null, effort: 'high' })).command({})).toBe(`${DEFAULT_CLAUDE} --effort high`)
+    expect(windowCommandIn(claudeClient, repositoryWith({ model: 'no-such-model' }))).toEqual({ kind: 'refused', reason: expect.stringContaining('the model no-such-model is not offered') })
+  })
+
   it('every window root asks the port for the role window', async () => {
     const runs = await Promise.all(WINDOW_ROOTS.map(async root => ({ ...root, ...await runRoot(root, { id: claudeClient.id, roles: { window: codexAdapter.id } }) })))
     for (const { file, exit, status, stdout, stderr } of runs) {

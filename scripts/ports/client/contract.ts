@@ -8,6 +8,28 @@ export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export type ModelChoice = 'auto' | string
 
+export const CLIENT_DEFAULT = 'client-default'
+
+export type Strength = typeof CLIENT_DEFAULT | 'light' | 'standard' | 'strong'
+
+export interface ConfiguredModel {
+  name: string
+  from: 'review-setting' | 'client-record'
+}
+
+export interface ModelAsk {
+  strength: Strength
+  effort: Effort | null
+  configured: ConfiguredModel | null
+}
+
+export interface AskedModel {
+  asked_model: string
+  asked_effort: string
+}
+
+export type SessionStamp = RoleStamp & Partial<AskedModel>
+
 export interface ModelPick {
   model: string | null
   effort: Effort | null
@@ -42,13 +64,14 @@ export interface ClientAdapter extends ClientIdentity {
   readonly capabilities: Capabilities
   invocation: (spec: SessionSpec) => Invocation | Refusal
   confinement: (policy: SessionPolicy) => Confinement
-  window: () => WindowCommand | Refusal
+  window: (pick?: ModelPick) => WindowCommand | Refusal
   readonly wakeWords: WakeWords | null
   reading: (place: SessionPlace) => SessionReading
   measure: (place: MeasurePlace) => SessionMeasures
   transcripts: ClientTranscripts
   models: () => ModelOffer[] | null
-  modelFor: (role: Role, effort: Effort | null, wanted: ModelChoice) => ModelPick | Refusal
+  modelFor: (ask: ModelAsk) => ModelPick | Refusal
+  readonly recordedModel?: ModelChoice
   processes: ClientProcesses
   compactionOverlay: (root: string, base: NodeJS.ProcessEnv, size: string | null) => NodeJS.ProcessEnv
   roleText: (name: RoleTextName) => string | Refusal

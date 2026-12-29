@@ -151,9 +151,13 @@ describe('the models', () => {
     expect(codexAdapter.models()).toBeNull()
   })
 
-  it('passes a named model through and leaves auto to the client', () => {
-    expect(codexAdapter.modelFor('review', null, 'no-such-model-x')).toEqual({ model: 'no-such-model-x', effort: null })
-    expect(codexAdapter.modelFor('review', 'high', 'auto')).toEqual({ model: null, effort: null })
+  it('passes a named model through, whoever configured it', () => {
+    for (const from of ['review-setting', 'client-record'] as const)
+      expect(codexAdapter.modelFor({ strength: 'client-default', effort: null, configured: { name: 'no-such-model-x', from } })).toEqual({ model: 'no-such-model-x', effort: null })
+  })
+
+  it('refuses a session whose pick carries an effort, instead of dropping it', () => {
+    expect(codexAdapter.invocation(aSpec({ pick: { model: null, effort: 'high' } }))).toEqual({ kind: 'refused', reason: expect.stringContaining('the effort high is not carried') })
   })
 })
 

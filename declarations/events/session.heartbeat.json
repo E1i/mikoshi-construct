@@ -2,6 +2,8 @@
   "event": "session.heartbeat",
   "constant": "SESSION_HEARTBEAT",
   "payload": [
+    "asked_effort",
+    "asked_model",
     "context",
     "error",
     "instruction_sha",

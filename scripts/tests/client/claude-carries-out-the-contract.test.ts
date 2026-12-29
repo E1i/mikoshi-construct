@@ -12,7 +12,6 @@ const ADAPTER = path.join(import.meta.dirname, '..', '..', 'ports', 'client', 'c
 const ROLES = Object.keys(ROLE_CONTRACTS) as Role[]
 const FORMS: readonly string[] = ['card', 'headless', 'window'] satisfies SessionRights['form'][]
 const SESSION = 'sess-3124'
-const MODEL_PICK = 'autoPick'
 
 function specOf(role: Role, policy: SessionPolicy, kind: SessionSpec['kind'] = 'start'): SessionSpec {
   return { kind, role, session: SESSION, cwd: '/tree', prompt: 'the prompt', addDirs: ['/more'], pick: { model: null }, policy }
@@ -51,10 +50,6 @@ function enclosingFunction(node: ts.Node): string {
   return 'the module'
 }
 
-function handsTheRoleOn(node: ts.Identifier): boolean {
-  return ts.isParameter(node.parent) || (ts.isCallExpression(node.parent) && node.parent.expression.getText() === MODEL_PICK)
-}
-
 function namesAMessageField(node: ts.Identifier): boolean {
   return ts.isPropertySignature(node.parent) || (ts.isPropertyAccessExpression(node.parent) && /\bmessage$/.test(node.parent.expression.getText()))
 }
@@ -69,7 +64,7 @@ function readsOfTheRole(source: string): string[] {
   const visit = (node: ts.Node): void => {
     if (declaresCapabilities(node))
       return
-    const readsIt = ts.isIdentifier(node) && node.text === 'role' && !handsTheRoleOn(node) && !namesAMessageField(node)
+    const readsIt = ts.isIdentifier(node) && node.text === 'role' && !namesAMessageField(node)
     const namesOne = (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && roleNames.includes(node.text)
     if (readsIt || namesOne)
       readers.add(enclosingFunction(node))
@@ -93,13 +88,13 @@ describe('the Claude adapter carries out the role contract', () => {
     expect(new Set(lines).size).toBe(ROLES.length)
   })
 
-  it('the Claude adapter reads the role only to pick a model', () => {
+  it('the Claude adapter reads the role nowhere, not even to pick a model', () => {
     const source = readFileSync(ADAPTER, 'utf8')
-    expect(readsOfTheRole(source)).toEqual([MODEL_PICK])
-    expect(readsOfTheRole(`${source}\nfunction planted(spec: SessionSpec): boolean { return spec.role === 'window' }\n`)).toEqual([MODEL_PICK, 'planted'])
-    expect(readsOfTheRole(`${source}\nfunction planted({ role }: SessionSpec): Role { return role }\n`)).toEqual([MODEL_PICK, 'planted'])
-    expect(readsOfTheRole(`${source}\nconst PLANTED = new Set(['launch'])\n`)).toEqual([MODEL_PICK, 'the module'])
-    expect(readsOfTheRole(`${source}\nconst PLANTED = { ghost: true }\n`)).toEqual([MODEL_PICK, 'the module'])
+    expect(readsOfTheRole(source)).toEqual([])
+    expect(readsOfTheRole(`${source}\nfunction planted(spec: SessionSpec): boolean { return spec.role === 'window' }\n`)).toEqual(['planted'])
+    expect(readsOfTheRole(`${source}\nfunction planted({ role }: SessionSpec): Role { return role }\n`)).toEqual(['planted'])
+    expect(readsOfTheRole(`${source}\nconst PLANTED = new Set(['launch'])\n`)).toEqual(['the module'])
+    expect(readsOfTheRole(`${source}\nconst PLANTED = { ghost: true }\n`)).toEqual(['the module'])
   })
 
   it('a policy that allows no resume is refused one whatever the role', () => {

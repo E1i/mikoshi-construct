@@ -254,7 +254,7 @@ describe.each(ROWS.map(row => [row.adapter.id, row] as const))('the %s adapter p
     const offers = adapter.models()
     for (const offer of offers ?? [])
       expect(offer).toEqual({ id: expect.any(String), efforts: expect.any(Array), contextWindow: offer.contextWindow, recommendedFor: expect.any(Array) })
-    const pick = adapter.modelFor('review', null, 'auto')
+    const pick = adapter.modelFor({ strength: 'client-default', effort: null, configured: null })
     expect(isRefusal(pick)).toBe(false)
     expect(pick).toEqual({ model: expect.toSatisfy((model: unknown) => model === null || typeof model === 'string'), effort: null })
     const marker = adapter.processes.sessionMarker(SESSION)

@@ -82,18 +82,18 @@ describe('the guarantees of the client', () => {
 })
 
 describe('the pick of the client', () => {
-  it('carries effort null whatever effort was asked', () => {
-    for (const effort of [null, 'low', 'max'] as const) {
-      expect(claudeAdapter.modelFor('launch', effort, 'auto')).toMatchObject({ effort: null })
-      expect(claudeAdapter.modelFor('review', effort, 'opus')).toMatchObject({ effort: null })
-    }
-  })
-
-  it('leaves the argv as it was, with or without a model', () => {
-    const named = claudeAdapter.modelFor('review', 'max', 'opus') as ModelPick
+  it('leaves the argv as it was with no effort asked, with or without a model', () => {
+    const named = claudeAdapter.modelFor({ strength: 'client-default', effort: null, configured: { name: 'opus', from: 'client-record' } }) as ModelPick
     expect(argvOf(named)).toEqual(argvOf({ model: 'opus' }))
     expect(argvOf({ model: null, effort: null })).toEqual(argvOf({ model: null }))
-    expect(argvOf(named).join(' ')).not.toContain('effort')
+    expect(argvOf(named)).not.toContain('--effort')
+  })
+
+  it('carries an asked effort to the effort flag of the client', () => {
+    const asked = claudeAdapter.modelFor({ strength: 'client-default', effort: 'max', configured: null }) as ModelPick
+    const argv = argvOf(asked)
+    expect(argv[argv.indexOf('--effort') + 1]).toBe('max')
+    expect(argv.filter(word => word !== '--effort' && word !== 'max')).toEqual(argvOf({ model: null }))
   })
 
   it('offers a list, never the null of a client without one', () => {

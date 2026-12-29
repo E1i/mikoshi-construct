@@ -228,8 +228,9 @@ describe('the launch queue', () => {
     const start = starter.start({ cardId: 905, lane: 'lane-x' })
     expect(start.kind).toBe('started')
     expect(piped).toContain('card #905')
-    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp: roleStampOf('launch', factoryText) })
-    expect(heartbeatOf(env, 'session-905')?.stamp).toEqual(roleStampOf('launch', factoryText))
+    const stamp = { ...roleStampOf('launch', factoryText), asked_model: 'client-default', asked_effort: 'client-default' }
+    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp })
+    expect(heartbeatOf(env, 'session-905')?.stamp).toEqual(stamp)
   })
 
   it('card.started names the version of the launch contract and the hash of its instruction', () => {
@@ -801,7 +802,7 @@ describe('the launch queue', () => {
     expect(psPgid(card.pid, table)).toBe(card.pid)
     expect(card.pgid).toBe(card.pid)
     expect(psPgid(card.pid, table)).not.toBe(psPgid(process.pid, table))
-    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch', factoryText) }])
+    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch', factoryText), asked_model: 'client-default', asked_effort: 'client-default' }])
     expect(taskState(bench.db, launch(920))).toMatchObject({ state: 'completed' })
     bench.tick()
     expect(bench.leaseLaunch()).toBeNull()
