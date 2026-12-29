@@ -1,3 +1,4 @@
+import type { PackOutcomes, SurvivorsOfRun } from '../../../ci/mutants/survivors.js'
 import type { Survivor } from '../../../core/repositories/mutation-repository.js'
 import type { SlotFiller } from '../../../nodes/launch/filler.js'
 import type { CardStart, CardStarter, QueuedCard } from '../../../nodes/launch/launch-executor.js'
@@ -10,15 +11,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { parseMutationLine } from '../../../../src/commands/mutate/lines.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_PLANNED, CARD_STARTED, GHOST_LINE, MUTATION_GONE, MUTATION_KILLED, PLAN_OPENED } from '../../../core/events/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_PLANNED, CARD_STARTED, MUTATION_GONE, MUTATION_KILLED, PLAN_OPENED } from '../../../core/events/events.js'
 import { Rejection } from '../../../core/events/stored-event.js'
 import { idleLoad, MachineSessions, setMachineLimit } from '../../../core/quality/machine-sessions.js'
 import { mutationIdOf } from '../../../core/quality/mutation-record.js'
 import { mutationRowsOf } from '../../../core/quality/mutation-rows.js'
 import { mutationRepositoryOf } from '../../../core/repositories/mutation-repository.js'
-import { FILLER_ACTOR, FILLER_SOURCE, fillerAdmission, fillerCardText, modulePackedIn, mutationsPackedIn, packedMutationOf } from '../../../nodes/launch/filler-card.js'
+import { FILLER_ACTOR, FILLER_SOURCE, fillerAdmission, fillerCardText, modulePackedIn, mutationsPackedIn, packedMutationOf, packsIn } from '../../../nodes/launch/filler-card.js'
 import { FILLER_FAILED, MutationFiller, PACK_SIZE } from '../../../nodes/launch/filler.js'
 import { LaunchDuty } from '../../../nodes/launch/launch-worker.js'
+import { MUTATION_SURVIVORS_ACTOR, MutationSurvivorsWatch } from '../../../nodes/merge/mutation-survivors.js'
+import { PACK_LEFT_OPEN, packIsJudged, PackVerdicts, STAYS_GREEN } from '../../../nodes/merge/pack-verdicts.js'
 import { DISK_FLOOR_BYTES } from '../../../ports/disk.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../../bus/bus-fake.js'
@@ -33,6 +36,7 @@ const MAIN_HEAD = 'e'.repeat(40)
 const PACK_HEAD = 'c'.repeat(40)
 const PACK_PR = 4000
 const NIGHT_RUN = 77
+const UNREADABLE = 'the artifact was not downloaded'
 const RELEASE = 'factory-filler'
 const NIGHT = 'worker:merge:night'
 
@@ -69,12 +73,29 @@ class World {
     launches: this.launches,
     mutations: this.mutations,
     archivedPacks: () => [],
+    isJudged: card => packIsJudged(this.launches, card),
     main: { modules: head => head === MAIN_HEAD ? this.modules : {}, head: () => MAIN_HEAD, textAt: (head, file) => head === MAIN_HEAD ? this.code.get(file) ?? null : null },
     admit: (textOf, after) => {
       const card = FIRST_PACK + this.packs().length
       INTAKE_ON_THE_FAKE.repositoryOf(this.made.db).appendCard(FILLER_ACTOR, fillerAdmission(card, textOf(card), after, this.made.clock.now(), textSha))
       return card
     },
+    clock: this.made.clock.now,
+  })
+
+  private readonly artifacts = new Map<number, SurvivorsOfRun>()
+  private readonly watch = new MutationSurvivorsWatch({
+    packs: new PackVerdicts({ packs: () => packsIn(this.launches), reads: this.launches, append: event => this.launches.append(event), mutations: this.mutations, together: work => this.launches.inTransaction(work), clock: this.made.clock.now }),
+    on: () => true,
+    merged: () => this.launches.pullRequests().flatMap(({ pr, card_id: card, head, state }) => state === 'merged' && card !== null && head !== null ? [{ pr, card, head }] : []),
+    runOn: () => ({ kind: 'ended', run: this.launches.pullRequests().at(-1)!.pr }),
+    artifactOf: run => this.artifacts.get(run)!,
+    mutations: this.mutations,
+    together: work => this.launches.inTransaction(work),
+    releaseOf: () => null,
+    modules: () => this.modules,
+    alarms: { told: () => new Set(), tell: () => {} },
+    nights: { finished: () => ({ kind: 'read', value: [] }), reportOf: () => ({ kind: 'later', why: 'no night here' }), read: () => new Set(), markRead: () => {}, ownerOf: () => null },
     clock: this.made.clock.now,
   })
 
@@ -106,11 +127,12 @@ class World {
     return eventsOf(this.made.db, CARD_ADMITTED).filter(({ source }) => source === FILLER_SOURCE).map(({ text }) => ({ text: String(text), module: modulePackedIn(String(text)), ids: mutationsPackedIn(String(text)) }))
   }
 
-  judge(card: number, id: string, outcome: string): void {
-    this.append(GHOST_LINE, card, { event: 'mutation-judged', card: String(card), id: `M${id}`, outcome, matched: outcome === 'named-red' }, 'worker:mutate:1')
+  readTheVerdicts(): void {
+    this.watch.watch()
   }
 
-  mergeThePack(card: number): void {
+  mergeThePack(card: number, outcomes: Partial<PackOutcomes> | null = {}): void {
+    this.artifacts.set(PACK_PR + card, outcomes === null ? { kind: 'unread', why: UNREADABLE } : { kind: 'read', survivors: [], unchecked: [], unnamed: 0, packs: { killed: [], survived: [], unchecked: [], ...outcomes } })
     this.made.gitHub.open({ number: PACK_PR + card, head: PACK_HEAD, ref: `feat/pack-${card}`, body: `#${card} a-pack [implement/construct/M/cheap/auto] · depends — · blocks —` })
     this.made.tick()
     this.made.gitHub.close(PACK_PR + card, true)
@@ -221,19 +243,15 @@ describe('tails fill an empty slot (D-1199)', () => {
     expect(world.packs()).toHaveLength(1)
   })
 
-  it('with no slot left by the thermal rule no pack is made, and a merged pack is still settled', async () => {
+  it('with no slot left by the thermal rule no pack is made', async () => {
     const world = new World()
     world.survive(survivorOf('node-merge', 1))
     world.made.tick()
-    const settle = vi.spyOn(world.filler, 'settle')
     await once(nodeOver(world, world.filler, 'moderate').node)
     expect(world.packs()).toEqual([])
-    expect(settle).toHaveBeenCalled()
 
-    settle.mockClear()
     await once(nodeOver(world, world.filler, 'heavy').node)
     expect(world.packs()).toEqual([])
-    expect(settle).toHaveBeenCalled()
 
     await once(nodeOver(world, world.filler).node)
     expect(world.packs()).toHaveLength(1)
@@ -243,16 +261,13 @@ describe('tails fill an empty slot (D-1199)', () => {
     const world = new World()
     world.made.tick()
     const failing: SlotFiller = {
-      settle: () => {
-        throw new Error('settle broke')
-      },
       fill: () => {
         throw new Error('fill broke')
       },
     }
     const { node, starter } = nodeOver(world, failing)
     await once(node)
-    expect(eventsOf(world.made.db, BOARD_ALARM).map(({ reason, cause }) => [reason, cause])).toEqual([[FILLER_FAILED, 'settle'], [FILLER_FAILED, 'fill']])
+    expect(eventsOf(world.made.db, BOARD_ALARM).map(({ reason, cause }) => [reason, cause])).toEqual([[FILLER_FAILED, 'fill']])
 
     world.admitCard(3100, 'src/a.ts')
     world.made.tick()
@@ -264,7 +279,7 @@ describe('tails fill an empty slot (D-1199)', () => {
     const world = new World()
     world.made.tick()
     const calls: string[] = []
-    const { node } = nodeOver(world, { settle: () => calls.push('settle'), fill: () => calls.push('fill') })
+    const { node } = nodeOver(world, { fill: () => calls.push('fill') })
     expect(node.derived()).toEqual([])
     expect(calls).toEqual([])
   })
@@ -288,10 +303,10 @@ describe('tails fill an empty slot (D-1199)', () => {
       const pack = world.packs().at(-1)!
       taken.push(pack.module)
       world.made.tick()
-      pack.ids.forEach(id => world.judge(card, id, 'named-red'))
-      world.mergeThePack(card)
-      expect(world.filler.settle()).toBe(pack.ids.length)
+      world.mergeThePack(card, { killed: pack.ids })
+      world.readTheVerdicts()
       world.made.tick()
+      expect(pack.ids.map(id => world.stateOf(id))).toEqual(pack.ids.map(() => 'killed'))
     }
     expect(taken).toEqual(['node-merge', 'node-review', 'rules', 'quality', 'zebra', 'no-module'])
     expect(world.packs()[0]!.ids).toContain(ofAFile)
@@ -316,42 +331,102 @@ describe('tails fill an empty slot (D-1199)', () => {
     expect(world.made.db.prepare('SELECT DISTINCT head FROM events WHERE type = ?').all(MUTATION_GONE).map(({ head }) => head)).toEqual([MAIN_HEAD])
   })
 
-  it('a merged pack closes as killed only the records judged named-red', () => {
+  it('a merged pack closes as killed only the records CI judged killed', () => {
     const world = new World()
     const [red, green, unjudged, closedByTheNight] = [1, 2, 3, 4].map(line => world.survive(survivorOf('node-merge', line), NIGHT_RUN)) as [string, string, string, string]
     world.made.tick()
     const card = world.filler.fill()!
     world.made.tick()
-    world.judge(card, red, 'named-red')
-    world.judge(card, green, 'green')
-    world.judge(card, closedByTheNight, 'named-red')
-    world.judge(3999, unjudged, 'named-red')
     world.mutations.killed(world.made.clock.now().toISOString(), NIGHT, 'd'.repeat(40), closedByTheNight, NIGHT_RUN + 1)
     world.made.tick()
-    expect(world.filler.settle()).toBe(0)
 
-    world.mergeThePack(card)
+    world.mergeThePack(card, { killed: [red, closedByTheNight], survived: [green] })
     expect(world.filler.fill()).toBeNull()
-    expect(world.filler.settle()).toBe(1)
+    world.readTheVerdicts()
     world.made.tick()
     expect([red, green, unjudged, closedByTheNight].map(id => world.stateOf(id))).toEqual(['killed', 'open', 'open', 'killed'])
-    expect(world.made.db.prepare('SELECT head, payload FROM events WHERE type = ? AND actor = ?').all(MUTATION_KILLED, FILLER_ACTOR).map(({ head, payload }) => [head, JSON.parse(String(payload)) as unknown])).toEqual([[PACK_HEAD, { id: red, run: NIGHT_RUN }]])
-    expect(world.filler.settle()).toBe(0)
+    const killedByTheMerge = (): unknown[] => world.made.db.prepare('SELECT head, payload FROM events WHERE type = ? AND actor = ?').all(MUTATION_KILLED, MUTATION_SURVIVORS_ACTOR).map(({ head, payload }) => [head, JSON.parse(String(payload)) as unknown])
+    expect(killedByTheMerge()).toEqual([[PACK_HEAD, { id: red, run: PACK_PR + card }]])
+    world.readTheVerdicts()
+    expect(killedByTheMerge()).toHaveLength(1)
 
     const late = world.survive(survivorOf('node-merge', 5), NIGHT_RUN)
     world.made.tick()
     expect(world.filler.fill()).toBe(card + 1)
-    expect(world.packs().at(-1)!.ids).toEqual([late, green, unjudged])
+    expect(world.packs().at(-1)!.ids).toEqual([late])
   })
 
-  it('the turn that settles a pack packs none of the records it just closed, with no fold in between', () => {
+  it('a record a merged pack left open raises an alarm and enters no later pack', () => {
+    const world = new World()
+    const [red, green, unjudged] = [1, 2, 3].map(line => world.survive(survivorOf('node-merge', line), NIGHT_RUN)) as [string, string, string]
+    world.made.tick()
+    const card = world.filler.fill()!
+    world.made.tick()
+    world.mergeThePack(card, { killed: [red], survived: [green], unchecked: [{ id: unjudged, reason: 'its process ended' }] })
+    world.readTheVerdicts()
+    world.made.tick()
+
+    const alarms = eventsOf(world.made.db, BOARD_ALARM).filter(({ reason }) => reason === PACK_LEFT_OPEN)
+    expect(alarms).toHaveLength(1)
+    expect(alarms[0]!.detail).toContain(`M${green} — ${STAYS_GREEN}; M${unjudged} — its process ended`)
+    expect(alarms[0]!.detail).not.toContain(red)
+    expect(world.filler.fill()).toBeNull()
+
+    world.mutations.survived(world.made.clock.now().toISOString(), NIGHT, 'd'.repeat(40), survivorOf('node-merge', 2), PACK_PR * 2)
+    const others = ['node-merge', 'node-review'].map(module => world.survive(survivorOf(module, 7), NIGHT_RUN))
+    for (const other of others) {
+      world.made.tick()
+      const next = world.filler.fill()!
+      expect(world.packs().at(-1)!.ids).toEqual([other])
+      world.made.tick()
+      world.mergeThePack(next, { killed: [other] })
+      world.readTheVerdicts()
+    }
+    world.made.tick()
+    expect(world.filler.fill()).toBeNull()
+    expect(world.mutations.openRecords().map(mutationIdOf)).toEqual([green, unjudged])
+  })
+
+  it('a pack whose artifact cannot be read stops no later pack, and its own mutations enter none', () => {
+    const world = new World()
+    const held = world.survive(survivorOf('node-merge', 1), NIGHT_RUN)
+    world.made.tick()
+    const card = world.filler.fill()!
+    const other = world.survive(survivorOf('node-merge', 2), NIGHT_RUN)
+    world.made.tick()
+    world.mergeThePack(card, null)
+    expect(world.filler.fill()).toBeNull()
+    world.readTheVerdicts()
+
+    expect(eventsOf(world.made.db, BOARD_ALARM).find(({ reason }) => reason === PACK_LEFT_OPEN)?.detail).toContain(`M${held} — ${UNREADABLE}`)
+    expect(world.filler.fill()).toBe(card + 1)
+    expect(world.packs().at(-1)!.ids).toEqual([other])
+  })
+
+  it('a mutation a merged pack held is closed as gone once its text left its file', () => {
+    const world = new World()
+    const held = world.survive(survivorOf('node-merge', 1), NIGHT_RUN)
+    world.made.tick()
+    const card = world.filler.fill()!
+    world.made.tick()
+    world.mergeThePack(card, { survived: [held] })
+    world.readTheVerdicts()
+    world.code.set(fileOf('node-merge'), 'rewritten\n')
+
+    expect(world.filler.fill()).toBeNull()
+    world.made.tick()
+    expect(world.stateOf(held)).toBe('gone')
+    expect(world.packs()).toHaveLength(1)
+  })
+
+  it('the turn after the verdict of a pack packs none of the records it just closed, with no fold in between', () => {
     const world = new World()
     const red = [1, 2].map(line => world.survive(survivorOf('node-merge', line), NIGHT_RUN))
     world.made.tick()
     const card = world.filler.fill()!
     world.made.tick()
-    red.forEach(id => world.judge(card, id, 'named-red'))
-    world.mergeThePack(card)
+    world.mergeThePack(card, { killed: red })
+    world.readTheVerdicts()
     const { node } = nodeOver(world, world.filler)
 
     expect(node.candidates()).toEqual([])
@@ -366,29 +441,30 @@ describe('tails fill an empty slot (D-1199)', () => {
     expect(eventsOf(world.made.db, BOARD_ALARM).filter(({ reason }) => reason === FILLER_FAILED)).toEqual([])
   })
 
-  it('the turn that settles a pack packs again only the record left open', () => {
+  it('the turn after the verdict of a pack packs neither the record closed nor the one left open', () => {
     const world = new World()
     const [red, green] = [1, 2].map(line => world.survive(survivorOf('node-merge', line), NIGHT_RUN)) as [string, string]
     world.made.tick()
     const card = world.filler.fill()!
     world.made.tick()
-    world.judge(card, red, 'named-red')
-    world.judge(card, green, 'green')
-    world.mergeThePack(card)
+    world.mergeThePack(card, { killed: [red], survived: [green] })
+    world.readTheVerdicts()
 
     nodeOver(world, world.filler).node.candidates()
-    expect(world.packs().map(({ ids }) => ids)).toEqual([[red, green], [green]])
+    expect(world.packs().map(({ ids }) => ids)).toEqual([[red, green]])
   })
 
-  it.each([[NIGHT_RUN, NIGHT_RUN + 1], [undefined, undefined]])('a record closed by its pack in run %s and seen again in run %s is packed again', (first, again) => {
+  it.each([[NIGHT_RUN, PACK_PR * 2], [undefined, PACK_PR * 2]])('a record closed by its pack in run %s and seen again in run %s is packed again, and its old test goes', (first, again) => {
     const world = new World()
     const survivor = survivorOf('node-merge', 1)
     const id = world.survive(survivor, first)
     world.made.tick()
     const card = world.filler.fill()!
     world.made.tick()
-    world.judge(card, id, 'named-red')
-    world.mergeThePack(card)
+    const oldTest = `scripts/tests/mutations/node-merge-${card}.test.ts`
+    world.code.set(oldTest, `it('M${id}', () => {})\n`)
+    world.mergeThePack(card, { killed: [id] })
+    world.readTheVerdicts()
     const { node } = nodeOver(world, world.filler)
     node.candidates()
     world.made.tick()
@@ -401,7 +477,10 @@ describe('tails fill an empty slot (D-1199)', () => {
     expect(world.packs()).toHaveLength(1)
     node.candidates()
     expect(world.packs()).toHaveLength(2)
-    expect(world.packs().at(-1)!.ids).toEqual([id])
+    const { ids, text } = world.packs().at(-1)!
+    expect(ids).toEqual([id])
+    expect(text).toContain(`touches: scripts/tests/mutations/node-merge-${card + 1}.test.ts, ${oldTest}, contract/module-files.json\n`)
+    expect(text).toContain(`- M${id} in ${oldTest}`)
   })
 
   it('the files of the modules are read at the head of main the texts come from', () => {
@@ -428,7 +507,10 @@ describe('the card of a pack', () => {
     expect(text).toContain('who: shift')
     expect(text).toContain('priority: p2')
     expect(text).toContain('Only tests change')
-    expect(text).toContain(`--card ${FIRST_PACK}`)
+    expect(text).not.toMatch(/mutate judge|baseline|table|old test/)
+    expect(text).toContain('CI judges the pack after the push')
+    expect(text).toContain('`git restore -- <file>`')
+    expect(text).toContain('`git status --short`: it names no file outside the touches')
     const line = text.split('\n').find(each => each.startsWith('Mb'))!
     expect(parseMutationLine(line)).toMatchObject({ line: { id: `M${several.id}`, change: { find: several.find, replace: '' }, prediction: { kind: 'test', file: testFile, titles: [`M${several.id}`] } } })
   })

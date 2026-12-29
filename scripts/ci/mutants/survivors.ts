@@ -13,6 +13,7 @@ export const SURVIVORS_FILE = 'mutation-survivors.json'
 export const NIGHT_ARTIFACT = 'mutations-night'
 export const NIGHT_FILE = 'mutations-night.json'
 export const SURVIVORS_CONTRACT = 2
+export const SURVIVORS_CONTRACT_WITH_PACKS = 3
 export const SURVIVORS_CONTRACT_BEFORE_UNCHECKED = 1
 
 export interface SurvivingMutant {
@@ -33,7 +34,22 @@ export interface MutantsLeft {
   unnamed: number
 }
 
-export interface Survivors extends MutantsLeft {
+export interface UncheckedInPack {
+  id: string
+  reason: string
+}
+
+export interface PackOutcomes {
+  killed: string[]
+  survived: string[]
+  unchecked: UncheckedInPack[]
+}
+
+export interface SurvivorsLeft extends MutantsLeft {
+  packs?: PackOutcomes
+}
+
+export interface Survivors extends SurvivorsLeft {
   head: string
 }
 
@@ -62,6 +78,8 @@ type Checks = Readonly<Record<string, (value: unknown) => boolean>>
 
 const LINE_BREAK = '\n'
 const FULL_SHA = /^[0-9a-f]{40}$/
+const MUTATION_ID = /^[0-9a-f]{64}$/
+const REFUSED_FOR_THE_CONTRACT = 'survivors.contract is missing or of another shape'
 
 const isText = (value: unknown): boolean => typeof value === 'string'
 const isFilledText = (value: unknown): boolean => isText(value) && value !== ''
@@ -74,6 +92,13 @@ const REPORT_FIELDS: Checks = {
   survivors: Array.isArray,
 }
 const FIELDS_BEFORE_UNCHECKED: Checks = { ...REPORT_FIELDS, contract: value => value === SURVIVORS_CONTRACT_BEFORE_UNCHECKED, unchecked: isCountFrom(0) }
+const FIELDS_WITH_PACKS: Checks = { ...REPORT_FIELDS, contract: value => value === SURVIVORS_CONTRACT_WITH_PACKS, packs: value => value !== undefined }
+
+const isMutationId = (value: unknown): boolean => isText(value) && MUTATION_ID.test(String(value))
+const isListOfIds = (value: unknown): boolean => Array.isArray(value) && value.every(isMutationId)
+
+const PACK_FIELDS: Checks = { killed: isListOfIds, survived: isListOfIds, unchecked: Array.isArray }
+const UNCHECKED_IN_PACK_FIELDS: Checks = { id: isMutationId, reason: isFilledText }
 
 const SURVIVOR_FIELDS: Checks = { file: isFilledText, line: isCountFrom(1), operator: isFilledText, source: isFilledText, replacement: isText }
 const UNCHECKED_FIELDS: Checks = { ...SURVIVOR_FIELDS, reason: isFilledText }
@@ -86,6 +111,7 @@ interface Report {
   head: string
   survivors: SurvivingMutant[]
   unchecked: UncheckedMutant[] | number
+  packs?: PackOutcomes
 }
 
 export function survivorOf(file: string, source: string, { operator, line, start, end, text }: Pick<Mutant, 'operator' | 'line' | 'start' | 'end' | 'text'>): SurvivingMutant {
@@ -95,8 +121,13 @@ export function survivorOf(file: string, source: string, { operator, line, start
   return { file, line, operator, source: source.slice(from, to), replacement: source.slice(from, start) + text + source.slice(end, to) }
 }
 
-export function survivorsText(head: string, unchecked: readonly UncheckedMutant[], survivors: readonly SurvivingMutant[]): string {
-  return `${JSON.stringify({ contract: SURVIVORS_CONTRACT, head, unchecked, survivors }, null, 2)}\n`
+export function survivorsText(head: string, unchecked: readonly UncheckedMutant[], survivors: readonly SurvivingMutant[], packs: PackOutcomes | null = null): string {
+  const report = packs === null ? { contract: SURVIVORS_CONTRACT, head, unchecked, survivors } : { contract: SURVIVORS_CONTRACT_WITH_PACKS, head, unchecked, survivors, packs }
+  return `${JSON.stringify(report, null, 2)}\n`
+}
+
+export function isRefusedForTheContract(why: string): boolean {
+  return why.includes(REFUSED_FOR_THE_CONTRACT)
 }
 
 function faultIn(name: string, value: unknown, fields: Checks): string | null {
@@ -113,8 +144,19 @@ function faultAmong(name: string, mutants: readonly unknown[], fields: Checks): 
   return mutants.map((mutant, at) => faultIn(`${name}[${at}]`, mutant, fields)).find(found => found !== null) ?? null
 }
 
-function isBeforeUnchecked(value: unknown): boolean {
-  return (value as { contract?: unknown } | null)?.contract === SURVIVORS_CONTRACT_BEFORE_UNCHECKED
+function fieldsOf(value: unknown): Checks {
+  switch ((value as { contract?: unknown } | null)?.contract) {
+    case SURVIVORS_CONTRACT_BEFORE_UNCHECKED:
+      return FIELDS_BEFORE_UNCHECKED
+    case SURVIVORS_CONTRACT_WITH_PACKS:
+      return FIELDS_WITH_PACKS
+    default:
+      return REPORT_FIELDS
+  }
+}
+
+function faultInPacks(packs: PackOutcomes | undefined): string | null {
+  return packs === undefined ? null : faultIn('packs', packs, PACK_FIELDS) ?? faultAmong('packs.unchecked', packs.unchecked, UNCHECKED_IN_PACK_FIELDS)
 }
 
 function jsonIn(text: string): { value: unknown } | { refused: string } {
@@ -150,18 +192,18 @@ export function parseSurvivors(text: string): ParsedSurvivors {
   if ('refused' in json)
     return json
   const { value } = json
-  const misshapen = faultIn('survivors', value, isBeforeUnchecked(value) ? FIELDS_BEFORE_UNCHECKED : REPORT_FIELDS)
+  const misshapen = faultIn('survivors', value, fieldsOf(value))
   if (misshapen !== null)
     return { refused: misshapen }
-  const { head, survivors, unchecked } = value as Report
+  const { head, survivors, unchecked, packs } = value as Report
   const [named, unnamed] = typeof unchecked === 'number' ? [[], unchecked] : [unchecked, 0]
-  const fault = faultAmong('survivors', survivors, SURVIVOR_FIELDS) ?? faultAmong('unchecked', named, UNCHECKED_FIELDS)
-  return fault === null ? { read: { head, survivors, unchecked: named, unnamed } } : { refused: fault }
+  const fault = faultAmong('survivors', survivors, SURVIVOR_FIELDS) ?? faultAmong('unchecked', named, UNCHECKED_FIELDS) ?? faultInPacks(packs)
+  return fault === null ? { read: { head, survivors, unchecked: named, unnamed, ...(packs === undefined ? {} : { packs }) } } : { refused: fault }
 }
 
 type Unread = { kind: 'later', why: string } | { kind: 'unread', why: string }
 
-export type SurvivorsOfRun = { kind: 'read' } & MutantsLeft | Unread
+export type SurvivorsOfRun = { kind: 'read' } & SurvivorsLeft | Unread
 export type NightOfRun = { kind: 'read' } & NightReport | Unread
 
 type SurvivorsDownload = (...asked: Parameters<ArtifactDownload>) => CiAct

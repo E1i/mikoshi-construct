@@ -22,6 +22,7 @@ import { intakeRepositoryOf } from '../intake/intake-repository.js'
 import { FILLER_ACTOR, fillerAdmission, packsIn } from '../nodes/launch/filler-card.js'
 import { MutationFiller } from '../nodes/launch/filler.js'
 import { launchSource } from '../nodes/launch/launch-candidates.js'
+import { packIsJudged } from '../nodes/merge/pack-verdicts.js'
 import { latestGitHubNumber } from '../nodes/review/pr-close.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
 import { processGit } from '../ports/git.js'
@@ -75,6 +76,7 @@ export function mutationFiller(gitHub: GitHub, root: string): (db: BusConnection
   const clock = (): Date => new Date()
   return db => new MutationFiller({
     launches: launches(db),
+    isJudged: card => packIsJudged(launches(db), card),
     mutations: mutationRepositoryOf(db, { appendEvent, rows: mutationRowsOf }),
     archivedPacks: () => fromArchivedCardRows(db, archive => packsIn({ events: query => events(archive, query) }), []),
     main: mainAt(root),

@@ -72,6 +72,7 @@
     "scripts/ci/mutants/import-graph.ts",
     "scripts/ci/mutants/night-backlog.ts",
     "scripts/ci/mutants/night-run.ts",
+    "scripts/ci/mutants/packs.ts",
     "scripts/ci/mutants/project.ts",
     "scripts/ci/mutants/run.ts",
     "scripts/ci/mutants/survivors.ts",
