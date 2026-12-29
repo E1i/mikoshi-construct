@@ -43,7 +43,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/supervisor/reduce-root.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
   'scripts/owner/inbox-root.ts': { args: [], exit: 0, prints: 'the owner inbox is empty' },
   'scripts/supervisor/report-root.ts': { args: [], exit: 0, prints: 'over the whole log: 0 ticks' },
-  'scripts/supervisor/slot-root.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
+  'scripts/supervisor/slot-root.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest: pnpm bus:slot <quality | vitest> --card <card> -- <command>\n' },
   'scripts/intake/witness-fields-backfill-root.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
   'scripts/intake/tails-to-records-root.ts': { args: [], exit: 1, prints: '[bus:tails-to-records] no bus at' },
   'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },

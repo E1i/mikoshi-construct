@@ -350,8 +350,10 @@ function busDownWaits(down: BusDown): string {
 
 const STYLE = `\n${readFileSync(path.join(import.meta.dirname, 'style.css'), 'utf8')}`
 
+export const BOARD_TITLE_PREFIX = `${constructCommand('board')} · `
+
 export function pageHead(title: string, body: string, alarmed = false): string[] {
-  return ['<!doctype html>', '<html lang="en"><head><meta charset="utf-8">', `<link rel="icon" type="image/svg+xml" id="${BOARD_ICON.id}" href="${alarmed ? BOARD_ICON.alarm : BOARD_ICON.calm}">`, '<meta name="viewport" content="width=device-width, initial-scale=1">', `<title>${constructCommand('board')} · ${title}</title>`, `<style>${STYLE}</style></head>${body}`]
+  return ['<!doctype html>', '<html lang="en"><head><meta charset="utf-8">', `<link rel="icon" type="image/svg+xml" id="${BOARD_ICON.id}" href="${alarmed ? BOARD_ICON.alarm : BOARD_ICON.calm}">`, '<meta name="viewport" content="width=device-width, initial-scale=1">', `<title>${BOARD_TITLE_PREFIX}${title}</title>`, `<style>${STYLE}</style></head>${body}`]
 }
 
 export function renderBusDown(down: BusDown): string {
