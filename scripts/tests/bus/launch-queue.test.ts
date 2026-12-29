@@ -890,7 +890,7 @@ describe('the launch queue', () => {
       const parsed = parseParkingFile('931.md', BUS_TEXT)
       if (parsed.kind !== 'parked')
         throw new Error('the bus text does not parse')
-      const prompt = busStarterPorts(busPath).prompt(parsed.parked.task, { worktree: '/t', report: '/t/report.md', gate: { prepush: [], handoffWrite: null, codeMatrix: null } })
+      const prompt = busStarterPorts(busPath).prompt(parsed.parked.task, { worktree: '/t', report: '/t/report.md', gate: { prepush: [], handoffWrite: null, codeMatrix: null }, client: claudeClient })
       expect(prompt).toContain(`${CARD_DECISIONS_HEADING}\nD-4931: launch reads this decision.`)
       expect(prompt).not.toContain('D-4932')
     })

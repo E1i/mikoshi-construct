@@ -1,5 +1,23 @@
-import type { ClientAdapter, ClientProcesses, ModelChoice, Refusal, Role, WindowCommand } from './contract.js'
+import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, Refusal, Role, WindowCommand } from './contract.js'
+import { claudeIdentity } from './claude/adapter.js'
 import { codexAdapter } from './codex/adapter.js'
+
+export { CLIENT_SANDBOX_DIRECTORY } from './claude/adapter.js'
+
+const OTHER_ADAPTERS: readonly ClientAdapter[] = [codexAdapter]
+const PREFIX_JOINER = /_$/
+
+function knownClients(): readonly ClientIdentity[] {
+  return [claudeIdentity, ...OTHER_ADAPTERS]
+}
+
+export function sessionOfAnyClient(env: NodeJS.ProcessEnv): string | null {
+  return knownClients().map(client => client.ownSession(env)).find(session => session !== null && session.trim() !== '') ?? null
+}
+
+export function isVariableOfAnyClient(name: string): boolean {
+  return knownClients().some(client => client.envPrefixes.some(prefix => name.startsWith(prefix.replace(PREFIX_JOINER, ''))))
+}
 
 export interface ClientChoice {
   adapter: ClientAdapter
@@ -30,6 +48,9 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     get id() {
       return opened().id
     },
+    get envPrefixes() {
+      return opened().envPrefixes
+    },
     get capabilities() {
       return opened().capabilities
     },
@@ -43,6 +64,8 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     models: () => opened().models(),
     modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
     ownSession: env => opened().ownSession(env),
+    compactionOverlay: (root, base, size) => opened().compactionOverlay(root, base, size),
+    roleText: name => opened().roleText(name),
   }
 }
 
@@ -64,7 +87,7 @@ export function recordedClient(read: RecordedAdapter): RecordedClient {
 }
 
 export class ClientPort {
-  constructor(private readonly defaultAdapter: ClientAdapter, private readonly configOf: ClientConfigReader, private readonly otherAdapters: readonly ClientAdapter[] = [codexAdapter]) {}
+  constructor(private readonly defaultAdapter: ClientAdapter, private readonly configOf: ClientConfigReader, private readonly otherAdapters: readonly ClientAdapter[] = OTHER_ADAPTERS) {}
 
   clientAdapterById(id: string): ClientAdapter | Refusal {
     return this.adapters().find(adapter => adapter.id === id) ?? this.noAdapterFor(id)

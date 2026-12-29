@@ -25,6 +25,7 @@ import { intakeOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStor
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
 import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -127,7 +128,7 @@ describe('the pull request body notes of a verdict', () => {
   })
 
   it('are asked for in the prompt', () => {
-    const prompt = reviewPrompt({ taskKey: 'review:1', cardId: CARD, pr: PR, head: sha('c') } as Parameters<typeof reviewPrompt>[0], fullReview('a fixed plan'), '/tree', '/verdict.json')
+    const prompt = reviewPrompt(claudeClient, { taskKey: 'review:1', cardId: CARD, pr: PR, head: sha('c') } as Parameters<typeof reviewPrompt>[1], fullReview('a fixed plan'), '/tree', '/verdict.json')
     expect(prompt).toContain('"prBodyNotes"')
     expect(prompt).toContain(PR_BODY_NOTES_LINE)
   })

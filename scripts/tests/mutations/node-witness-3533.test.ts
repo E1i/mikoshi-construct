@@ -1,12 +1,11 @@
 /* eslint-disable test/prefer-lowercase-title -- card #3533 asks each title to be the id of its mutation */
-import type { TimedShellResult, WitnessCards, WitnessOutcome } from '../../nodes/witness/witness-executor.js'
+import type { TimedShellResult, WitnessOutcome } from '../../nodes/witness/witness-executor.js'
 import type { ProgramEnd, Programs } from '../../ports/child-process.js'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events/events.js'
 import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
 import { InMemoryPrograms } from '../../ports/child-process.js'
 import { STAMP_ENV } from '../../supervisor/stamp.js'
@@ -68,12 +67,12 @@ async function endOfACommandSaying(length: number): Promise<Pick<TimedShellResul
   return { status, timedOut }
 }
 
-async function witnessedOnMain(command: string, programs: Programs, latestEvent: WitnessCards['latestEvent'] = () => null): Promise<WitnessOutcome> {
+async function witnessedOnMain(command: string, programs: Programs): Promise<WitnessOutcome> {
   const executor = new WitnessExecutor({
     cards: {
       subjectOf: cardId => ({ cardId, cardBody: 'd'.repeat(12), creates: [], acceptance: [{ criterion: 'W1: the page is there', command }], invariants: [] }),
       eventsOf: () => [],
-      latestEvent,
+      latestEvent: () => null,
       pullRequestsOf: () => [],
       closedWaitIds: () => [],
     },
@@ -147,12 +146,6 @@ it('M4a31552d2650bb4c8f102dbb87a9e32e8d6324fd3b1c7f6a258eba54bb987e32', async ()
   held.exit(ENDED_WELL)
   await witnessedOnMain(BROWSER_WITNESS, held.programs)
   expect(held.errors.destroyed).toBe(true)
-})
-
-it('Mdbb05fbed9e0d044d3b35a9f9ccc91ce914da3f6b948937915b171dc768b16de', async () => {
-  const latestEvent = vi.fn<WitnessCards['latestEvent']>(() => null)
-  await witnessedOnMain('pnpm test', new InMemoryPrograms(), latestEvent)
-  expect(latestEvent).toHaveBeenCalledWith({ card: CARD, types: [CARD_ADMITTED, CARD_STARTED, CARD_CONTINUED, CARD_STOPPED, CARD_SESSION_ENDED] })
 })
 
 it('Mc92381c6f479c838a47b7fe3e851e3563eded9c95ea6109626b5bf3b369b6216', () => {

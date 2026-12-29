@@ -25,6 +25,7 @@ import { cardWitnessesOf } from '../../policy/witness-denial.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
@@ -321,8 +322,8 @@ describe('the round-limit rule and the verdict mark', () => {
   })
 
   it('the review prompt still names the mark, which the bus reads, and asks to leave it out', () => {
-    const lease = { taskKey: 'k', queue: 'review', cardId: CARD, pr: PR, head: HEADS[0], leaseGen: 1, actor: 'a' } as Parameters<typeof reviewPrompt>[0]
-    const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tree', '/verdict.json')
+    const lease = { taskKey: 'k', queue: 'review', cardId: CARD, pr: PR, head: HEADS[0], leaseGen: 1, actor: 'a' } as Parameters<typeof reviewPrompt>[1]
+    const prompt = reviewPrompt(claudeClient, lease, fullReview('a fixed plan'), '/tree', '/verdict.json')
 
     expect(prompt).toContain('"survivingMutations"')
     expect(prompt).toContain('survivingMutations is optional: leave it out')

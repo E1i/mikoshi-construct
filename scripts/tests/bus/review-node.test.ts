@@ -31,6 +31,7 @@ import { factoryText } from '../../ports/repository-text.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, eventsStampOnFakeStore, FAKE_DRY_RUN_ACTOR, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, RENEW_MS, reportBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
@@ -481,7 +482,7 @@ describe('the review node', () => {
       const plan: ReviewPlan = { depth: 'diff', round: 'first', why: 'a fixed plan', since, touchFindings: [], touchNotes: [] }
       let given = ''
       const reviewer = async (lease: Lease, planned: ReviewPlan): Promise<Review & { input: SessionInput }> => {
-        given = reviewPrompt(lease, planned, '/trees/review-1097', '/verdicts/1097.json')
+        given = reviewPrompt(claudeClient, lease, planned, '/trees/review-1097', '/verdicts/1097.json')
         return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, input: { prompt: given, stamp: roleStampOf('review', factoryText) } }
       }
       const worker = new ReviewWorkerOnFakeStore(REVIEW_WIRING.review, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => plan, clock: made.clock.now, session: 'worker-1', isolation: sandboxed, prompts: path.join(root, 'prompts') })

@@ -21,7 +21,6 @@ import { CARD_VERIFIED } from '../../core/events/events.js'
 import { VERIFICATION_WORDS } from '../../core/quality/verification.js'
 import { cardStartedLines } from '../../core/session/tasks.js'
 import { inForceNumbered } from '../../policy/decisions/read.js'
-import { SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
 import { readGhJson } from '../../ports/gh.js'
 
 export const PREFIX = '[task:close] '
@@ -442,7 +441,7 @@ function issueLines(deps: TaskCloseDeps, card: Card, closedBy: string): string[]
 function unplacedLine(deps: TaskCloseDeps, start: StartLine, sessions: TaskSession[]): string[] {
   const unplaced = sessions.filter(session => session.project === undefined).map(session => session.id)
   if (sessions.length === 0)
-    return [`${PREFIX}#${start.task} sessions not recorded on the start line or in ${SESSION_VARIABLE}`]
+    return [`${PREFIX}#${start.task} sessions not recorded on the start line, and the client names no session of its own`]
   if (unplaced.length === 0)
     return []
   return [`${PREFIX}#${start.task} session ${unplaced.join(', ')} project not recorded: no session file under ${sessionDirs(deps, start).map(projectKey).join(' or ')} in ${deps.projectsDir}`]

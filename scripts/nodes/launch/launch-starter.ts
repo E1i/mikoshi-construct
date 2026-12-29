@@ -17,9 +17,11 @@ import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../../ports/child-process.js'
-import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
+import { startOverheadOf } from '../../ports/client/claude/adapter.js'
+import { cardLineIn } from '../../ports/eddies-config.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
+import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { clientInvocation, withAccountToken } from '../../ports/session.js'
 import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
@@ -327,7 +329,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const { sandbox } = verdict
       const { worktree, base, body, resume } = treeOf(task)
       const session = resume ?? this.ports.uuid()
-      const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
+      const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree), client: this.ports.client }
       const ownerPatch = ownerPatchLine(sandbox.ownerPatch)
       const text = body(task, places)
       const prompt = this.ports.prompt({ ...task, body: ownerPatch === null ? text : `${text}\n\n${ownerPatch}` }, places)

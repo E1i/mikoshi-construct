@@ -1,6 +1,7 @@
 import type { ShiftTask } from '../../src/card/task-file.js'
 import type { CardStart, CardStarter, LaunchedCard, LaunchTechnicalReason, QueuedCard, StartedCard } from '../nodes/launch/launch-executor.js'
 import type { StarterPlaces, StarterPorts } from '../nodes/launch/launch-starter.js'
+import type { RoleTexts } from '../ports/client/contract.js'
 import path from 'node:path'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { readShiftGate } from '../../src/manifest.js'
@@ -25,7 +26,7 @@ export interface LadderSteps {
   tree: (task: ShiftTask) => string | null
   brief: (task: ShiftTask) => string
   tasksFile: (task: ShiftTask) => string
-  body: (task: ShiftTask, step: 'brief' | 'review') => string
+  body: (task: ShiftTask, step: 'brief' | 'review', client: RoleTexts) => string
 }
 
 export interface LadderPlaces extends StarterPlaces {
@@ -119,7 +120,7 @@ export class LadderCardStarter implements CardStarter {
     const base = this.ports.base(worktree)
     const session = this.ports.uuid()
     const report = path.join(this.places.launchDir, step === 'brief' ? `report-${card.cardId}-brief.md` : `report-${card.cardId}.md`)
-    const prompt = step === 'launch' ? '' : this.ports.prompt({ ...task, body: `${this.steps.body(task, step)}\n\n${task.body}` }, { worktree, report, gate: readShiftGate(worktree) })
+    const prompt = step === 'launch' ? '' : this.ports.prompt({ ...task, body: `${this.steps.body(task, step, this.ports.client)}\n\n${task.body}` }, { worktree, report, gate: readShiftGate(worktree), client: this.ports.client })
     const client = chainedClient(this.ports.client, { kind: 'start', role: 'ladder', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('ladder') }, LADDER_POSITIONAL_WORDS, this.places.claude)
     const chain = CHAINS[step]({ places: this.places, client: client.command, task, worktree, report, brief: this.steps.brief(task), tasksFile: step === 'review' ? '' : this.steps.tasksFile(task), input: client.input })
     const stamp = prompt === '' ? undefined : roleStampOf('ladder', factoryText)

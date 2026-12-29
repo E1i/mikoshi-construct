@@ -28,6 +28,21 @@ window build `claude` argv at several points, and the same flags are written in 
 7. The flags a role passes today differ and stay different: `SessionPolicy` carries `profile` (`sandboxed` is the
    shift settings, `client-default` none) and `mcpOff` per call, because a ladder start and a window run with
    neither today.
+8. A prompt names a role text (the probe skill, the brief, scan and review roles) only through `roleText(name)` of
+   the adapter, which returns the path its client reads it at or a `Refusal`. The texts have one copy, in this
+   repository, so Claude and Codex return the same path; a refusal stops the start and keeps its reason.
+9. The names a client puts into an environment are its own. `envPrefixes` holds them, `ownSession(env)` reads the
+   id of the session a process runs in (`null` outside one), and no file outside an adapter names the variable.
+   `sessionEnv` passes only the prefixes of the client it starts, so a Codex session gets `CODEX_HOME` and nothing
+   of Claude. A witness and the test setup drop the prefixes of every known adapter (`isVariableOfAnyClient`).
+10. An owner guard asks "am I inside an agent session?" of every known adapter (`sessionOfAnyClient`), never only
+    of the recorded client: an agent of the other client would otherwise pass as the owner.
+11. `compactionOverlay(root, base, size)` is what the client needs in the environment of a card session so that it
+    does not compact below the line of the card. A client with no such setting returns `{}`.
+12. The sandbox folder is one constant of the machine, `CLIENT_SANDBOX_DIRECTORY` in `scripts/ports/client/index.ts`,
+    and not a member of the adapter: the quality lock is one queue for all clients.
+13. What is ours and not the client's lies outside the adapter: the Eddies configuration in
+    `scripts/ports/eddies-config.ts`, the size estimate of a prompt in `scripts/ports/prompt-size.ts`.
 
 ## Selection of the client and the model
 
@@ -98,5 +113,7 @@ run on, and it names one per role. So `ai` is kept and is not overloaded:
 
 L3: `scripts/tests/client/contract.test.ts` compares each role's invocation, as a start and as a resume, with the
 argv of the existing code, and `scripts/tests/client/nodes-ask-the-recorded-client.test.ts` loads the seven roots
-on a record and checks which client each one asks. L1 review for the rest of the selection design. The rule that a
+on a record and checks which client each one asks. `scripts/tests/client/prompts-name-the-role-text.test.ts` builds
+each prompt on a client that keeps its role texts elsewhere. `scripts/tests/client/session-env-of-the-client.test.ts`
+starts each owner door inside a session of either client and compares the environments of both. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

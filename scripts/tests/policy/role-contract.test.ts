@@ -160,7 +160,7 @@ function temporary(): string {
 
 async function reviewStart(): Promise<SeenStart> {
   const lease = { taskKey: 'review:1', queue: 'review' as const, cardId: CARD, pr: 1, head: 'a'.repeat(40), leaseGen: 1, actor: 'worker:review:w' }
-  const { tree, verdictPath: _verdict, ...params } = reviewSession('/repo', '/reviews', 'review-session', lease, fullReview('a fixed plan'), {})
+  const { tree, verdictPath: _verdict, ...params } = reviewSession(claudeClient, '/repo', '/reviews', 'review-session', lease, fullReview('a fixed plan'), {})
   return { spec: await specOfThe('review', client => expect(() => sessionSpawner(client)(params)).toThrow(REFUSED)), ownTree: tree }
 }
 

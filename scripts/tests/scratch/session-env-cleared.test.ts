@@ -5,8 +5,10 @@ import { BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE } from '../../core/layout/bus-path
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../core/layout/session-marks.js'
 import { RAISED_VARIABLE } from '../../core/session/roles.js'
 import { SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
+import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { claudeClient } from '../client/claude-client.js'
 
-const SESSION_MARKS = [CARD_VARIABLE, WINDOW_VARIABLE, LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE, ENTRYPOINT_VARIABLE, SESSION_VARIABLE, RAISED_VARIABLE, GH_ACCOUNT_VARIABLE]
+const SESSION_MARKS = [CARD_VARIABLE, WINDOW_VARIABLE, LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE, ENTRYPOINT_VARIABLE, SESSION_VARIABLE, RAISED_VARIABLE, GH_ACCOUNT_VARIABLE, ...[claudeClient, codexAdapter].flatMap(client => client.envPrefixes.map(prefix => `${prefix}SET_BY_THE_LAUNCHER`))]
 
 function marksLeft(): string[] {
   return SESSION_MARKS.filter(name => name in process.env)

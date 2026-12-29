@@ -489,7 +489,7 @@ describe('w1: task:start cuts the tree and writes the start', () => {
     expect(result.stdout).toEqual([
       expect.stringMatching(/^-{4} task:start #8 task-8 -+$/),
       'CONTRACT | implement · cheap · owner · touches not recorded on the card: no card body for #8 in the bus · law not recorded on the card',
-      'EXPECT   | expect not recorded on the start line: its session is the window\'s CLAUDE_CODE_SESSION_ID, shared by every task the window runs, so no session is this task\'s alone',
+      'EXPECT   | expect not recorded on the start line: its session is the window\'s own, shared by every task the window runs, so no session is this task\'s alone',
       `ACTION   | task:start feat/t8 #8: cut ${worktree} from origin/main; card.started written to ${world.bus}`,
       'RESULT   | accepted · not started',
       'tree_origin: cut',
@@ -504,7 +504,7 @@ describe('w1: task:start cuts the tree and writes the start', () => {
     expect(entry).toEqual({
       schema: 2,
       CONTRACT: 'implement · cheap · owner · touches not recorded on the card: no card body for #9 in the bus · law not recorded on the card',
-      EXPECT: 'expect not recorded on the start line: its session is the window\'s CLAUDE_CODE_SESSION_ID, shared by every task the window runs, so no session is this task\'s alone',
+      EXPECT: 'expect not recorded on the start line: its session is the window\'s own, shared by every task the window runs, so no session is this task\'s alone',
       ACTION: `task:start feat/t9 #9: cut ${worktree} from origin/main; card.started written to ${world.bus}`,
       RESULT: 'accepted · not started',
     })
@@ -514,7 +514,7 @@ describe('w1: task:start cuts the tree and writes the start', () => {
   it('w8: a field with no data is named in the entry card: no session names it in ACTION', () => {
     const world = newWorld()
     const result = runTaskStart(['--card', card(2), 'feat/t2'], depsOf(world, null))
-    expect(result.stdout[3]).toContain('CLAUDE_CODE_SESSION_ID is not set, the board will show WINDOW UNKNOWN (no session)')
+    expect(result.stdout[3]).toContain('the client names no session of its own, the board will show WINDOW UNKNOWN (no session)')
     expect(result.stdout[4]).toBe('RESULT   | accepted · not started')
   })
 

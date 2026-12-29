@@ -458,7 +458,7 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
 
   it('the review prompt asks for a verdict on each widened path of its own', () => {
     const lease = { taskKey: `review:${PR}`, queue: 'review' as const, cardId: CARD_ID, pr: PR, head: 'a'.repeat(40), leaseGen: 1, actor: 'worker:review:worker-1' }
-    const promptOn = (body: string | null): string => reviewPrompt(lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', null, body)
+    const promptOn = (body: string | null): string => reviewPrompt(claudeClient, lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', null, body)
     const block = LISTED.map(each => `${each.path}: ${each.reason}`).join('\n')
 
     expect(promptOn(bodyListing('a body', LISTED))).toContain(`${WIDENED_CHECK_LINE}\n<widened>\n${block}\n</widened>`)

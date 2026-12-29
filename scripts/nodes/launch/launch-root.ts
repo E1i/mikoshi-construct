@@ -376,7 +376,7 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
     identityOf: pid => psIdentity(pid, table),
     kill: killQuietly,
     uuid,
-    envOf: (cardId, stamp) => ({ ...sessionEnv(client, env, cardId, cardSessionOverlay(repo, env, cardSizeIn(bodyOf(cardId)))), ...launchSessionEnv(cardId, stamp), ...HTTPS_ORIGIN_ENV }),
+    envOf: (cardId, stamp) => ({ ...sessionEnv(client, env, cardId, cardSessionOverlay(client, repo, env, cardSizeIn(bodyOf(cardId)))), ...launchSessionEnv(cardId, stamp), ...HTTPS_ORIGIN_ENV }),
     prompt: (task, places) => renderPrompt(header, withCardDecisions(continuedOnCardText(task, bodyOf), decisionsOf(task.card.id)), places),
     changedPaths: gitChangedPaths,
     readReport: file => existsSync(file) ? sessionWrittenPart(readFileSync(file, 'utf8')) : null,
@@ -465,9 +465,9 @@ export function handoffLadderSteps(handoffDir: string, repo: string, env: NodeJS
       writeFileSync(file, text)
       return file
     },
-    body: (task, step) => {
+    body: (task, step, client) => {
       const brief = briefPathOf(handoffDir, task.card)
-      return step === 'brief' ? briefBody(task.card, brief) : reviewBody(task.card, brief, reviewOf(task.touches))
+      return step === 'brief' ? briefBody(client, task.card, brief) : reviewBody(client, task.card, brief, reviewOf(task.touches))
     },
   }
 }
