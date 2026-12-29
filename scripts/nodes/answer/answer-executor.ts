@@ -204,7 +204,7 @@ export class AnswerExecutor {
         return this.republished(lease, stranded)
       const source = this.sources.sourceOf(lease)
       if (source === null && !this.sources.dirtyOnHead(lease))
-        return this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head ?? 'its head'}` })
+        return this.sources.waitsForMain(lease) ? this.outcomes.waitingForAGreenMain(lease) : this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head ?? 'its head'}` })
       const hold = ownerHoldOf(this.answers, this.answers.holds(), lease.cardId)
       if (hold !== null)
         return this.withdrawnUnderTheHold(lease, hold)

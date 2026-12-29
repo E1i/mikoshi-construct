@@ -9,12 +9,13 @@ import type { PrRow } from '../pr/pr-readings.js'
 import type { AnsweredCause, AnsweredTask } from './answered-cause.js'
 import { cardBodyText, cardSessionsIn, pathsOutsideTheBody } from '../card/card-bodies.js'
 import { notACardOf } from '../card/card-reads.js'
-import { OWNER_WAIT_CLOSED, REVIEW_RECORDED } from '../events/events.js'
+import { MAIN_SETTLED, OWNER_WAIT_CLOSED, PR_OBSERVED, REVIEW_RECORDED } from '../events/events.js'
 import * as prs from '../pr/pr-readings.js'
 import { answeredCauseOf } from './answered-cause.js'
 
 const ANSWER_QUEUE = 'answer'
 const CHANGES_VERDICT = 'changes'
+const RED_CI = 'red'
 const EITHER_JOURNAL: EitherJournal = 'either'
 
 export type AnswerLease = BusLease
@@ -143,6 +144,7 @@ export interface AnswerReadings extends AnswerScopeReads {
   slices: () => AnswerSlices
   pullRequestOf: (pr: number) => PrRow | null
   unmergedDependenciesOf: (cardId: number, mergedCards?: readonly number[]) => number[]
+  failsOnlyWithMain: (pr: number, head: string) => boolean
   decisionOfKey: (key: unknown) => number | undefined
   decisionsInForceAt: (now: Date) => readonly AnswerDecision[]
   decisionLinesOf: (cardId: number, now: Date) => string[]
@@ -311,6 +313,19 @@ export function answerScopeReadsOf(db: DatabaseSync, bus: BusContract & Pick<Ans
   return { ...answerCardReadsOf(db, bus), cards: () => bus.cardsOf(db) }
 }
 
+function failuresOf(event: BusEventRow | null): unknown[] {
+  return event?.data?.ci === RED_CI && Array.isArray(event.data.failures) ? event.data.failures : []
+}
+
+function failsOnlyWithMain(db: DatabaseSync, port: Pick<AnswerSourceBus, 'latest'>, pr: number, head: string): boolean {
+  const pull = prs.ofPr(db, pr)
+  if (pull?.head !== head || pull.ci !== RED_CI)
+    return false
+  const failures = failuresOf(port.latest(db, { types: [PR_OBSERVED], pr, head }))
+  const ofMain = new Set(failuresOf(port.latest(db, { types: [MAIN_SETTLED] })))
+  return failures.length > 0 && failures.every(failure => ofMain.has(failure))
+}
+
 export function answerReadingsOf(db: DatabaseSync, port: AnswerReadPort): AnswerReadings {
   return {
     ...answerScopeReadsOf(db, port),
@@ -319,6 +334,7 @@ export function answerReadingsOf(db: DatabaseSync, port: AnswerReadPort): Answer
     slices: () => port.slicesOf(db),
     pullRequestOf: pr => prs.ofPr(db, pr),
     unmergedDependenciesOf: (cardId, mergedCards = prs.mergedCards(db)) => port.unmergedDependenciesOf(db, mergedCards, cardId),
+    failsOnlyWithMain: (pr, head) => failsOnlyWithMain(db, port, pr, head),
     decisionOfKey: port.decisionOfKey,
     decisionsInForceAt: now => port.decisionsInForceAt(db, now),
     decisionLinesOf: (cardId, now) => port.cardDecisionLines(db, cardId, now),

@@ -71,7 +71,7 @@ import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecisio
 import { FACTORY_WORKERS } from '../core/layout/factory-paths.js'
 import { closeDrain, expireLeases, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedOn, leaseNext, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
 import { DRY_RUN_ACTOR, foreignVersion, instanceOf, LIVE_REVIEWER, moveCursor, NodeRefused, openCursor, provenIdentity, recordWorkerIdentity, SWITCH_FLAG, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
-import { closedKey, NETWATCH, pathsOfTheLastObservation, prClosed, previousObservationOf, reopeningOf } from '../core/observations.js'
+import { closedKey, failuresOfTheLastObservation, NETWATCH, pathsOfTheLastObservation, prClosed, previousObservationOf, reopeningOf } from '../core/observations.js'
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
 import { plans } from '../core/plan/plan-readings.js'
 import { shardTermQuestion } from '../core/ports/bus-questions.js'
@@ -328,6 +328,7 @@ export function pullRequests(db: BusConnection): readonly PullHead[] {
 export const NETWATCH_BUS: PullRequestObservationPort & NetWatchBus = {
   ...BUS_CONTRACT,
   inTransaction,
+  failuresOfTheLastObservation,
   pathsOfTheLastObservation,
   prClosed,
   recordProcessBeat: recordProcessHeartbeatOn,

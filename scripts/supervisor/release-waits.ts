@@ -2,7 +2,7 @@ import type { EventType, PayloadKey } from '../core/events/events.js'
 import type { BusWaitLift } from '../core/ports/bus-contract.js'
 import type { WaitRepository } from '../core/repositories/wait-repository.js'
 import { OWNER_ANSWER_START } from '../core/command-registry/consumer-commands.js'
-import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events/events.js'
+import { MAIN_ADVANCED, MAIN_SETTLED, OWNER_WAIT_OPENED, PR_CLOSED, RELEASE_RUN } from '../core/events/events.js'
 import { RED_CI } from '../core/order/turn.js'
 import { releaseRunQuestion } from '../core/ports/bus-questions.js'
 
@@ -11,6 +11,7 @@ export const RELEASE_WATCH_DEPTH = 3
 export const RED_RELEASE = 'red'
 
 export interface ReleaseSlice<K extends string> {
+  pr: number | null
   fields: { readonly [P in K]?: unknown }
 }
 
@@ -43,8 +44,8 @@ export function redMainMark(sha: string): string {
   return `Main ${sha} `
 }
 
-export function redMainWaitText(sha: string): string {
-  return `${redMainMark(sha)}advanced with CI on main red: open the failed checks of that commit on GitHub, fix main or re-run them, then answer this wait`
+export function redMainWaitText(sha: string, pr: number | null = null): string {
+  return `${redMainMark(sha)}${pr === null ? '' : `of pull request #${pr} `}left CI on main red: open the failed checks of that commit on GitHub and fix main, then answer this wait; until a later main commit is green, a pull request that fails only on the same tests gets no answer round`
 }
 
 export function unreleasedMainShas(waits: Pick<ReleaseWaits, 'slices'>, depth: number = RELEASE_WATCH_DEPTH): string[] {
@@ -69,9 +70,13 @@ function waitedRunIds(waits: ReleaseWaits, runs: readonly RedReleaseRun[]): Set<
   return new Set(runs.filter(run => texts.some(text => text.startsWith(releaseRunMark(run.runId)))).map(run => run.runId))
 }
 
-function redMainShasOf(waits: ReleaseWaits): string[] {
-  const shas = waits.slices().slice(MAIN_ADVANCED, ['sha', 'ci']).flatMap(({ fields }) => fields.ci === RED_CI && typeof fields.sha === 'string' ? [fields.sha] : [])
-  return [...new Set(shas)]
+function firstShasOfRedStretches(waits: ReleaseWaits): string[] {
+  const settled = waits.slices().slice(MAIN_SETTLED, ['sha', 'ci']).map(main => main.fields)
+  return settled.flatMap(({ sha, ci }, at) => ci === RED_CI && settled[at - 1]?.ci !== RED_CI && typeof sha === 'string' ? [sha] : [])
+}
+
+function mergedPrOf(waits: ReleaseWaits, sha: string): number | null {
+  return waits.slices().slice(PR_CLOSED, ['commit']).find(closed => closed.fields.commit === sha)?.pr ?? null
 }
 
 function waitedMainShas(waits: ReleaseWaits, shas: readonly string[]): Set<string> {
@@ -96,9 +101,9 @@ export function openReleaseWaits(waits: ReleaseWaits, ts: string): string[] {
 
 export function openRedMainWaits(waits: ReleaseWaits, ts: string): string[] {
   return waits.inTransaction(() => {
-    const shas = redMainShasOf(waits)
+    const shas = firstShasOfRedStretches(waits)
     const waited = waitedMainShas(waits, shas)
-    return shas.filter(sha => !waited.has(sha)).map(sha => openDecisionWait(waits, ts, redMainWaitText(sha)))
+    return shas.filter(sha => !waited.has(sha)).map(sha => openDecisionWait(waits, ts, redMainWaitText(sha, mergedPrOf(waits, sha))))
   })
 }
 
