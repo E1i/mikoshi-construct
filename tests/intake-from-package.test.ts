@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { build } from 'tsup'
+import ts from 'typescript'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CHILD_STARTED, WORKER_STARTED } from '../scripts/core/events/events.js'
@@ -131,27 +132,48 @@ function boundedSpawn(file: string, args: string[], options: SpawnSyncOptionsWit
   return result
 }
 
+function calledName(call: ts.CallExpression): string {
+  return ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : call.expression.getText()
+}
+
+function isTimeoutKey(property: ts.ObjectLiteralElementLike): boolean {
+  return property.name !== undefined && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text === 'timeout'
+}
+
+function optionsNameTimeout(call: ts.CallExpression): boolean {
+  const options = call.arguments.at(-1)
+  return options !== undefined && ts.isObjectLiteralExpression(options) && options.properties.some(isTimeoutKey)
+}
+
 function unboundedSyncChildCalls(source: string): string[] {
   const calls: string[] = []
-  for (const match of source.matchAll(new RegExp(`\\b(?:${SYNC_CHILD_CALLS.join('|')})\\(`, 'g'))) {
-    let depth = 0
-    let end = match.index
-    for (; end < source.length; end += 1) {
-      if (source[end] === '(')
-        depth += 1
-      else if (source[end] === ')' && --depth === 0)
-        break
-    }
-    const call = source.slice(match.index, end + 1)
-    if (!call.includes('timeout'))
-      calls.push(call)
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && SYNC_CHILD_CALLS.includes(calledName(node)) && !optionsNameTimeout(node))
+      calls.push(node.getText())
+    ts.forEachChild(node, visit)
   }
+  visit(ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, true))
   return calls
 }
 
 describe('the synchronous child calls of this file', () => {
   it('every synchronous child call of this file carries a timeout', () => {
     expect(unboundedSyncChildCalls(readFileSync(import.meta.filename, 'utf8'))).toEqual([])
+  })
+
+  it('a call that names timeout only in an argument or a string counts as unbounded', () => {
+    const unbounded = [
+      'execFileSync(timeout, args, { cwd })',
+      'spawnSync(file, [timeout], { cwd })',
+      'spawnSync(file, args, timeout)',
+      'spawnSync(file, [{ timeout: 5 }], { cwd })',
+      'execFileSync("timeout", ["5", "ls"], { cwd })',
+      'spawnSync(file, ["timeout: 5"], { cwd })',
+      'execFileSync(file, args, { cwd: "timeout" })',
+      'execFileSync(file, args, { env: { timeout: "5" } })',
+    ]
+    const bounded = ['execFileSync(file, args, { cwd, timeout: 5 })', 'spawnSync(file, args, { ...options, timeout })']
+    expect(unboundedSyncChildCalls([...unbounded, ...bounded].join('\n'))).toEqual(unbounded)
   })
 })
 
