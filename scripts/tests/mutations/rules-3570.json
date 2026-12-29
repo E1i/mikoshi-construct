@@ -1,0 +1,44 @@
+[
+  {
+    "id": "3e5b7fc958cdcdf16064137c11accfb679cf0c8dcf57ebea28ac6410ee39e003",
+    "file": "scripts/cli/shard-root.ts",
+    "operator": "review:prose",
+    "source": "    activeWindows: now => onTheBus(shards => shards.activeWindows(now)),",
+    "replacement": "    activeWindows: () => [],"
+  },
+  {
+    "id": "0190f98c6ae8d5003e5fe312b88d7f6d6861a2e5d606533a1dc74730d7da2143",
+    "file": "scripts/policy/policy.ts",
+    "operator": "review:prose",
+    "source": "  return open === 0 && !/[\"'`]|\\/[/*]|[:=]$/.test(bare)",
+    "replacement": "  return open === 0 && !/['`]|\\/[/*]|[:=]$/.test(bare)"
+  },
+  {
+    "id": "1da9d8de4bb1adebe837641c8034c08d7fcaf4b04544c48a06b600c427d5f1be",
+    "file": "scripts/policy/policy.ts",
+    "operator": "review:prose",
+    "source": "  return open === 0 && !/[\"'`]|\\/[/*]|[:=]$/.test(bare)",
+    "replacement": "  return open === 0 && !/[\"'`]|\\/[/*]|:$/.test(bare)"
+  },
+  {
+    "id": "999b009963bde6e79f803d462ce28f83866e5a4fec322e46d3dc59e44947cf9d",
+    "file": "scripts/policy/policy.ts",
+    "operator": "review:prose",
+    "source": "  return open === 0 && !/[\"'`]|\\/[/*]|[:=]$/.test(bare)",
+    "replacement": "  return open === 0 && !/[\"'`]|\\/\\/|[:=]$/.test(bare)"
+  },
+  {
+    "id": "6eadcea1235d1af861f55bb7bb14998251444cca2e0bd4c0ef5f42925035e305",
+    "file": "scripts/policy/policy.ts",
+    "operator": "review:prose",
+    "source": "      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry, line: trimmed })))",
+    "replacement": "      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry, line: entry })))"
+  },
+  {
+    "id": "26b9d168141f3f0ec0b9ffc6773883fdc11b62ce80c0d9b62ed2ffb95e624879",
+    "file": "scripts/policy/port-starts.ts",
+    "operator": "code:<",
+    "source": "  for (let index = open; index < code.length; index += 1) {",
+    "replacement": "  for (let index = open; index <= code.length; index += 1) {"
+  }
+]
