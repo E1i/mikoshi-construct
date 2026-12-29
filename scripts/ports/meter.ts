@@ -2,10 +2,11 @@ import type { GhResponse, GitHub } from './github.js'
 import { RATE_LIMIT_STATUSES } from './github.js'
 
 export const DEFAULT_RETRY_AFTER_S = 60
+const FORBIDDEN_STATUS = 403
 
 export class RateLimited extends Error {
   readonly taskMustWait = true
-  constructor(readonly status: number, readonly retryAfterSeconds: number) {
+  constructor(readonly status: number, readonly retryAfterSeconds: number, readonly announced = true) {
     super(`GitHub answered ${status}; retry after ${retryAfterSeconds} s`)
   }
 }
@@ -36,6 +37,15 @@ export function retryAfterSeconds(response: GhResponse, nowMs: number): number {
   return DEFAULT_RETRY_AFTER_S
 }
 
+const NAMES_A_RATE_LIMIT = /rate limit/i
+
+function announcesARateLimit(response: GhResponse): boolean {
+  return response.status !== FORBIDDEN_STATUS
+    || headerNumber(response, 'retry-after') !== null
+    || headerNumber(response, 'x-ratelimit-remaining') === 0
+    || NAMES_A_RATE_LIMIT.test(bodyMessage(response) ?? '')
+}
+
 export class Meter {
   calls = 0
   remaining: number | null = null
@@ -47,7 +57,7 @@ export class Meter {
     const response = this.gitHub(endpoint)
     this.remaining = headerNumber(response, 'x-ratelimit-remaining') ?? this.remaining
     if (RATE_LIMIT_STATUSES.has(response.status))
-      throw new RateLimited(response.status, retryAfterSeconds(response, this.nowMs()))
+      throw new RateLimited(response.status, retryAfterSeconds(response, this.nowMs()), announcesARateLimit(response))
     if (response.status >= 400)
       throw new GitHubFailed(response.status, endpoint, bodyMessage(response))
     return response.body

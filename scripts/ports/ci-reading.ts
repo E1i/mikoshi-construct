@@ -4,6 +4,7 @@ import type { Meter } from './meter.js'
 import { stripVTControlCharacters } from 'node:util'
 import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitCiOfRuns, detailsOfPullRequestView, failedJobLog, hasApprovedRun, jobsOfRunArgs, pullRequestViewArgs, REQUIRED_CHECK, runCancelArgs, runsOnHeadEndpoint, shortHead, successfulRunsOnMainArgs, unreadPullRequest } from '../../src/ci-state.js'
 import { GH_QUERY_FAILED, PROCESS_GH_PORT, readGhJson } from './gh.js'
+import { GitHubFailed, RateLimited } from './meter.js'
 
 export { cancelRunEndpoint, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciOf, ciWord, failedJobLinkIn, jobsOfRunEndpoint, rerunFailedJobsEndpoint, rerunRunEndpoint, runsOnHeadEndpoint } from '../../src/ci-state.js'
 export type { CiObservation, CiReading, FailedJobLog, RollupCheck, RollupState, RunIdentity } from '../../src/ci-state.js'
@@ -62,20 +63,30 @@ export function failedTestsInLog(log: string): FailedTests {
   return { names, complete: everyFailureIsNamed && !lines.some(line => UNHANDLED_ERRORS.test(line)) }
 }
 
-function failedTestsOfJob(meter: Meter, job: FailedCheck): FailedTests {
+const FIRST_SERVER_ERROR = 500
+
+function gitHubRefuses(error: unknown): boolean {
+  return error instanceof RateLimited || (error instanceof GitHubFailed && error.status < FIRST_SERVER_ERROR)
+}
+
+function failedTestsOfJob(meter: Meter, job: FailedCheck): FailedTests | null {
   if (job.conclusion !== 'failure' || job.id === undefined)
     return NO_FAILED_TESTS
   try {
     const log = meter.get(jobLogEndpoint(job.id))
-    return typeof log === 'string' ? failedTestsInLog(log) : NO_FAILED_TESTS
+    return typeof log === 'string' ? failedTestsInLog(log) : null
   }
-  catch {
-    return NO_FAILED_TESTS
+  catch (error) {
+    if (error instanceof RateLimited && error.announced)
+      throw error
+    return gitHubRefuses(error) ? NO_FAILED_TESTS : null
   }
 }
 
-export function failedTestsOf(meter: Meter, jobs: readonly FailedCheck[]): FailedTests {
-  const read = jobs.map(job => failedTestsOfJob(meter, job))
+export function failedTestsOf(meter: Meter, jobs: readonly FailedCheck[]): FailedTests | null {
+  const read = jobs.flatMap(job => failedTestsOfJob(meter, job) ?? [])
+  if (read.length < jobs.length)
+    return null
   return { names: [...new Set(read.flatMap(job => job.names))].sort(), complete: read.length > 0 && read.every(job => job.complete) }
 }
 

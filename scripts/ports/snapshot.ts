@@ -8,7 +8,7 @@ import { annotationTitles, ciFieldsOfObservation, failedTestsOf } from './ci-rea
 import { REQUIRED_CHECK } from './gh.js'
 import { REVIEW_STATUS_CONTEXT } from './github-status.js'
 import { cardIdOfDescription, isFullSha, MAIN_BRANCH, prBodySha } from './identifier-shapes.js'
-import { Meter } from './meter.js'
+import { Meter, RateLimited } from './meter.js'
 
 export { ciOf } from './ci-reading.js'
 
@@ -73,7 +73,7 @@ export interface MainHead {
 export interface SettledMain {
   sha: string
   ci: 'green' | 'red'
-  failures: string[]
+  failures: string[] | null
 }
 
 export interface Snapshot {
@@ -176,9 +176,9 @@ function requiredRunOf(bodies: readonly unknown[], requiredCheck: string): Concl
   return checkRunsIn(bodies).find(check => check.name === requiredCheck)
 }
 
-function failuresOfTheHead(meter: Meter, { failedRuns }: CiOnHead): string[] {
-  const { names, complete } = failedTestsOf(meter, failedRuns)
-  return complete ? names : []
+function failuresOfTheHead(meter: Meter, { failedRuns }: CiOnHead): string[] | undefined {
+  const failed = failedTestsOf(meter, failedRuns)
+  return failed === null ? undefined : failed.complete ? failed.names : []
 }
 
 function pullPathsOf(meter: Meter, pr: number): ChangedPaths {
@@ -249,9 +249,11 @@ function mainCiOf(meter: Meter, sha: string, requiredCheck: string): string | un
 export function settledMainOf(meter: Meter, sha: string, requiredCheck: string): SettledMain | null {
   try {
     const { ciFields: { ci }, failedRuns } = ciOnHead(meter, sha, requiredCheck)
-    return ci === 'pending' ? null : { sha, ci, failures: ci === 'red' ? failedTestsOf(meter, failedRuns).names : [] }
+    return ci === 'pending' ? null : { sha, ci, failures: ci === 'red' ? failedTestsOf(meter, failedRuns)?.names ?? null : [] }
   }
-  catch {
+  catch (error) {
+    if (error instanceof RateLimited)
+      throw error
     return null
   }
 }

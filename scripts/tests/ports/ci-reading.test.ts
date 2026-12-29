@@ -4,8 +4,9 @@ import type { PullRequest } from '../../ports/gh.js'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { annotationTitles, CI_LOG_CEILING, CI_WORKFLOW, ciFieldsOfObservation, ciLogForPrompt, ciWord, failedTestsInLog, failedTestsOf, GhCiRuns, GitHubCommitCi, InMemoryCi, jobLogEndpoint, MUTATIONS_WORKFLOW } from '../../ports/ci-reading.js'
-import { GhBudgetWindow, ghPort, REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../ports/gh.js'
-import { Meter } from '../../ports/meter.js'
+import { GhBudgetWindow, ghPort, InMemoryGh, REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../ports/gh.js'
+import { ghApi } from '../../ports/github.js'
+import { Meter, RateLimited } from '../../ports/meter.js'
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12'
 const SHORT = HEAD.slice(0, 7)
@@ -263,6 +264,50 @@ describe('the failed tests of a job log', () => {
     expect(endpoints).toEqual([jobLogEndpoint(7), jobLogEndpoint(7)])
     expect(failedTestsOf(meterAnswering(log('error TS2322')).meter, [{ id: 9, name: 'typecheck', conclusion: 'failure' }])).toEqual({ names: [], complete: false })
     expect(failedTestsOf(meter, [])).toEqual({ names: [], complete: false })
+  })
+})
+
+describe('the log of a failed job over the gh call', () => {
+  const FLAG = '--allow-escape-sequences'
+  const JOB = [{ id: 7, name: 'vitest 1/8', conclusion: 'failure' }]
+  const HOLDS = 'tests/a.test.ts > a law > holds'
+  const LOG = `2026-12-29T10:00:00.1234567Z \u001B[41m FAIL \u001B[49m ${HOLDS}\n2026-12-29T10:00:00.1234567Z  Test Files  1 failed (1)\n2026-12-29T10:00:00.1234567Z       Tests  1 failed (1)\n`
+  const OK_HEADERS = 'HTTP/2.0 200 OK\nContent-Type: text/plain\n\n'
+  const REFUSED: GhSpawned = { status: 1, stdout: OK_HEADERS, stderr: 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' }
+
+  function read(answer: (args: readonly string[]) => string | GhSpawned): { gh: InMemoryGh, failed: () => ReturnType<typeof failedTestsOf> } {
+    const gh = new InMemoryGh(answer)
+    return { gh, failed: () => failedTestsOf(new Meter(ghApi('.', gh.port()), () => 0), JOB) }
+  }
+
+  it('asks gh for the escape sequences a job log holds, which gh refuses to print without the flag', () => {
+    const { gh, failed } = read(args => args.includes(FLAG) ? `${OK_HEADERS}${LOG}` : REFUSED)
+    expect(failed()).toEqual({ names: [HOLDS], complete: true })
+    expect(gh.calls.map(call => call.args)).toEqual([['api', '--include', '--method', 'GET', FLAG, jobLogEndpoint(7)]])
+  })
+
+  it.each([
+    { name: 'gh refuses to print', answer: REFUSED },
+    { name: 'is empty', answer: OK_HEADERS },
+    { name: 'GitHub fails to serve', answer: { status: 1, stdout: 'HTTP/2.0 502 Bad Gateway\n\n', stderr: 'gh: HTTP 502' } },
+  ])('a log that $name is a failed read, not a log with no failed test', ({ answer }) => {
+    expect(read(() => answer).failed()).toBeNull()
+  })
+
+  it.each([
+    { name: 'a 429', stdout: 'HTTP/2.0 429 Too Many Requests\nRetry-After: 90\n\n{}' },
+    { name: 'a 403 with retry-after', stdout: 'HTTP/2.0 403 Forbidden\nRetry-After: 90\n\n{}' },
+  ])('$name reaches the caller with its retry-after', ({ stdout }) => {
+    const { failed } = read(() => ({ status: 1, stdout, stderr: 'gh: refused' }))
+    expect(failed).toThrow(RateLimited)
+    expect(failed).toThrow('retry after 90 s')
+  })
+
+  it.each([
+    { name: 'a 403 that names no rate limit', stdout: 'HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 4000\n\n{"message":"Must have admin rights to Repository."}' },
+    { name: 'an expired log', stdout: 'HTTP/2.0 410 Gone\n\n{"message":"Gone"}' },
+  ])('$name leaves the names incomplete and is no rate limit', ({ stdout }) => {
+    expect(read(() => ({ status: 1, stdout, stderr: 'gh: refused' })).failed()).toEqual({ names: [], complete: false })
   })
 })
 
