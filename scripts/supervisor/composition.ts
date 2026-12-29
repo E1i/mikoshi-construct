@@ -148,7 +148,6 @@ import { closeStandingWaits, UnrecordedMerges, WaitLifts } from './wait-lifts.js
 import { FACTORY_MODES } from './workers.js'
 
 export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
-export { cardIsolationCommand } from '../ports/client/claude/adapter.js'
 export { sessionOfAnyClient } from '../ports/client/index.js'
 export { windowDecisionOfTheCard as windowDecisionOfTheBus } from './card-waits.js'
 export { CONTINUATION_READS } from './composition-answer.js'

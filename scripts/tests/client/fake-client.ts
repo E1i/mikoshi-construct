@@ -105,6 +105,7 @@ export const fakeClient: ClientAdapter = {
     sessionMarker: session => session,
     processNames: [FAKE_CLIENT],
     isolationCommand: () => [FAKE_CLIENT],
+    cardIsolationCommand: () => [FAKE_CLIENT],
   },
   envPrefixes: ['FAKE_'],
   ownSession: env => env[FAKE_SESSION_VARIABLE] ?? null,

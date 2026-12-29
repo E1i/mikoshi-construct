@@ -317,6 +317,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
       sessionMarker: session => `${SESSION_ID_FLAG} ${session}`,
       processNames: CLAUDE_PROCESS_NAMES,
       isolationCommand: () => [CLAUDE_COMMAND, ...HEADLESS_OUTPUT, MCP_OFF_FLAG, SESSION_ID_FLAG],
+      cardIsolationCommand: () => cardIsolationCommand(CLAUDE_COMMAND),
     },
     compactionOverlay,
     roleText: name => ROLE_TEXTS[name],

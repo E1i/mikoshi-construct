@@ -194,6 +194,7 @@ describe.each(ROWS.map(row => [row.adapter.id, row] as const))('the %s adapter p
     const invocation = expectInvocation(adapter.invocation(aSpec(aSpot())), 'review start')
     expect([...invocation.args, invocation.stdin]).toContain(PROMPT)
     expect(adapter.processes.isolationCommand()[0]).toBe(invocation.command)
+    expect(adapter.processes.cardIsolationCommand()[0]).toBe(invocation.command)
     expect(adapter.processes.processNames).toContain(invocation.command)
     expect(adapter.processes.isClient(`${invocation.command} ${invocation.args.join(' ')}`)).toBe(true)
     expect(adapter.processes.isClient(`grep -r something ${invocation.command}`)).toBe(false)
