@@ -16,6 +16,7 @@ import { Rejection } from '../../../core/events/stored-event.js'
 import { idleLoad, MachineSessions, setMachineLimit } from '../../../core/quality/machine-sessions.js'
 import { mutationIdOf } from '../../../core/quality/mutation-record.js'
 import { mutationRowsOf } from '../../../core/quality/mutation-rows.js'
+import { packEditsIn, packEditsText } from '../../../core/quality/pack-edits.js'
 import { mutationRepositoryOf } from '../../../core/repositories/mutation-repository.js'
 import { FILLER_ACTOR, FILLER_SOURCE, fillerAdmission, fillerCardText, modulePackedIn, mutationsPackedIn, packedMutationOf, packsIn } from '../../../nodes/launch/filler-card.js'
 import { FILLER_FAILED, MutationFiller, PACK_SIZE } from '../../../nodes/launch/filler.js'
@@ -77,11 +78,13 @@ class World {
     main: { modules: head => head === MAIN_HEAD ? this.modules : {}, head: () => MAIN_HEAD, textAt: (head, file) => head === MAIN_HEAD ? this.code.get(file) ?? null : null },
     admit: (textOf, after) => {
       const card = FIRST_PACK + this.packs().length
-      INTAKE_ON_THE_FAKE.repositoryOf(this.made.db).appendCard(FILLER_ACTOR, fillerAdmission(card, textOf(card), after, this.made.clock.now(), textSha))
+      INTAKE_ON_THE_FAKE.repositoryOf(this.made.db).appendCard(FILLER_ACTOR, fillerAdmission(card, this.admittedText(textOf(card)), after, this.made.clock.now(), textSha))
       return card
     },
     clock: this.made.clock.now,
   })
+
+  beforeEditsFiles = false
 
   private readonly artifacts = new Map<number, SurvivorsOfRun>()
   private readonly watch = new MutationSurvivorsWatch({
@@ -132,7 +135,7 @@ class World {
   }
 
   mergeThePack(card: number, outcomes: Partial<PackOutcomes> | null = {}): void {
-    this.artifacts.set(PACK_PR + card, outcomes === null ? { kind: 'unread', why: UNREADABLE } : { kind: 'read', survivors: [], unchecked: [], unnamed: 0, packs: { killed: [], survived: [], unchecked: [], ...outcomes } })
+    this.artifacts.set(PACK_PR + card, outcomes === null ? { kind: 'unread', why: UNREADABLE } : { kind: 'read', survivors: [], unchecked: [], unnamed: 0, packs: { killed: [], survived: [], gone: [], unchecked: [], ...outcomes } })
     this.made.gitHub.open({ number: PACK_PR + card, head: PACK_HEAD, ref: `feat/pack-${card}`, body: `#${card} a-pack [implement/construct/M/cheap/auto] · depends — · blocks —` })
     this.made.tick()
     this.made.gitHub.close(PACK_PR + card, true)
@@ -142,6 +145,10 @@ class World {
 
   stateOf(id: string): string | undefined {
     return this.mutations.record(id)?.state
+  }
+
+  private admittedText(text: string): string {
+    return this.beforeEditsFiles ? text.replace(/^(creates: \S+), .+$/m, '$1') : text
   }
 
   private ts(): string {
@@ -387,6 +394,31 @@ describe('tails fill an empty slot (D-1199)', () => {
     expect(world.mutations.openRecords().map(mutationIdOf)).toEqual([green, unjudged])
   })
 
+  it('a merged pack with no edits file holds no record', () => {
+    const world = new World()
+    const left = world.survive(survivorOf('node-merge', 1), NIGHT_RUN)
+    world.made.tick()
+    world.beforeEditsFiles = true
+    const old = world.filler.fill()!
+    world.made.tick()
+    expect(packsIn(world.launches)).toMatchObject([{ card: old, mutations: [left], testFile: `scripts/tests/mutations/node-merge-${old}.test.ts`, editsFile: null }])
+    world.code.set(`scripts/tests/mutations/node-merge-${old}.test.ts`, `it('M${left}', () => {})\n`)
+    world.mergeThePack(old, { unchecked: [{ id: left, reason: 'no file makes it' }] })
+    world.readTheVerdicts()
+    world.made.tick()
+
+    world.beforeEditsFiles = false
+    const next = world.filler.fill()!
+    expect(world.packs().at(-1)!.ids).toEqual([left])
+    expect(world.packs().at(-1)!.text).toContain(`- M${left} in scripts/tests/mutations/node-merge-${old}.test.ts\n`)
+    world.made.tick()
+    world.mergeThePack(next, { unchecked: [{ id: left, reason: 'its process ended' }] })
+    world.readTheVerdicts()
+    world.made.tick()
+    expect(world.filler.fill()).toBeNull()
+    expect(world.stateOf(left)).toBe('open')
+  })
+
   it('a pack whose artifact cannot be read stops no later pack, and its own mutations enter none', () => {
     const world = new World()
     const held = world.survive(survivorOf('node-merge', 1), NIGHT_RUN)
@@ -462,7 +494,9 @@ describe('tails fill an empty slot (D-1199)', () => {
     const card = world.filler.fill()!
     world.made.tick()
     const oldTest = `scripts/tests/mutations/node-merge-${card}.test.ts`
+    const oldEdits = `scripts/tests/mutations/node-merge-${card}.json`
     world.code.set(oldTest, `it('M${id}', () => {})\n`)
+    world.code.set(oldEdits, packEditsText([{ id, ...survivor }]))
     world.mergeThePack(card, { killed: [id] })
     world.readTheVerdicts()
     const { node } = nodeOver(world, world.filler)
@@ -479,8 +513,8 @@ describe('tails fill an empty slot (D-1199)', () => {
     expect(world.packs()).toHaveLength(2)
     const { ids, text } = world.packs().at(-1)!
     expect(ids).toEqual([id])
-    expect(text).toContain(`touches: scripts/tests/mutations/node-merge-${card + 1}.test.ts, ${oldTest}, contract/module-files.json\n`)
-    expect(text).toContain(`- M${id} in ${oldTest}`)
+    expect(text).toContain(`touches: scripts/tests/mutations/node-merge-${card + 1}.test.ts, scripts/tests/mutations/node-merge-${card + 1}.json, ${oldTest}, ${oldEdits}, contract/module-files.json\n`)
+    expect(text).toContain(`- M${id} in ${oldTest} and ${oldEdits}\n`)
   })
 
   it('the files of the modules are read at the head of main the texts come from', () => {
@@ -496,14 +530,26 @@ describe('tails fill an empty slot (D-1199)', () => {
 })
 
 describe('the card of a pack', () => {
-  const several = { id: 'b'.repeat(64), file: 'src/a.ts', find: 'if (a | b)\n  return "c"', replacement: '' }
+  const recorded = { file: 'src/a.ts', operator: 'review:prose', source: '  return "c"', replacement: '' }
+  const several = { edit: { id: mutationIdOf(recorded), ...recorded }, find: 'if (a | b)\n  return "c"', replacement: '' }
+
+  it('its text gives the exact content of the edits file in the form of the record, and names it in touches and creates', () => {
+    const text = fillerCardText(FIRST_PACK, 'node-merge', [several])
+    const written = /```json\n(.+?\n)```/s.exec(text)![1]!
+
+    expect(written).toBe(packEditsText([several.edit]))
+    expect(JSON.parse(written)).toEqual([{ id: several.edit.id, ...recorded }])
+    expect(packEditsIn(written)(several.edit.id)).toEqual({ edit: several.edit })
+    expect(text).toContain(`creates: scripts/tests/mutations/node-merge-${FIRST_PACK}.test.ts, scripts/tests/mutations/node-merge-${FIRST_PACK}.json\n`)
+    expect(modulePackedIn(text)).toBe('node-merge')
+  })
 
   it('its text parses, declares one new test file and carries lines mutate apply reads', () => {
     const text = fillerCardText(FIRST_PACK, 'node-merge', [several])
     expect(() => fillerAdmission(FIRST_PACK, text, null, new Date(0), textSha)).not.toThrow()
     const testFile = `scripts/tests/mutations/node-merge-${FIRST_PACK}.test.ts`
     expect(text).toContain(`#${FIRST_PACK} kill-mutations-node-merge-${FIRST_PACK} [implement/construct/M/cheap/auto]`)
-    expect(text).toContain(`touches: ${testFile}, contract/module-files.json\n`)
+    expect(text).toContain(`touches: ${testFile}, scripts/tests/mutations/node-merge-${FIRST_PACK}.json, contract/module-files.json\n`)
     expect(text).toContain('who: shift')
     expect(text).toContain('priority: p2')
     expect(text).toContain('Only tests change')
@@ -511,8 +557,9 @@ describe('the card of a pack', () => {
     expect(text).toContain('CI judges the pack after the push')
     expect(text).toContain('`git restore -- <file>`')
     expect(text).toContain('`git status --short`: it names no file outside the touches')
-    const line = text.split('\n').find(each => each.startsWith('Mb'))!
-    expect(parseMutationLine(line)).toMatchObject({ line: { id: `M${several.id}`, change: { find: several.find, replace: '' }, prediction: { kind: 'test', file: testFile, titles: [`M${several.id}`] } } })
+    const title = `M${several.edit.id}`
+    const line = text.split('\n').find(each => each.startsWith(title))!
+    expect(parseMutationLine(line)).toMatchObject({ line: { id: title, change: { find: several.find, replace: '' }, prediction: { kind: 'test', file: testFile, titles: [title] } } })
   })
 
   it('a text the parking grammar refuses is not admitted', () => {
@@ -521,7 +568,8 @@ describe('the card of a pack', () => {
 
   it('a source text that stands twice is widened to the place nearest its line, and an absent one is null', () => {
     const text = 'first\nsame\nmiddle\nsame\nlast\n'
-    expect(packedMutationOf('x', { file: 'src/a.ts', line: 4, source: 'same', replacement: 'other' }, text)).toEqual({ id: 'x', file: 'src/a.ts', find: 'middle\nsame\nlast', replacement: 'middle\nother\nlast' })
-    expect(packedMutationOf('x', { file: 'src/a.ts', line: 4, source: 'absent', replacement: '' }, text)).toBeNull()
+    const edit = { id: 'x', file: 'src/a.ts', operator: 'op', source: 'same', replacement: 'other' }
+    expect(packedMutationOf(edit, 4, text)).toEqual({ edit, find: 'middle\nsame\nlast', replacement: 'middle\nother\nlast' })
+    expect(packedMutationOf({ ...edit, source: 'absent' }, 4, text)).toBeNull()
   })
 })

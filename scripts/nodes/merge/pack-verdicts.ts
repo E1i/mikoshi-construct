@@ -34,7 +34,7 @@ export interface PackVerdictParts {
   packs: () => readonly PackOnTheBus[]
   reads: Pick<PackVerdictReads, 'events'>
   append: (event: BusEventDraft) => unknown
-  mutations: Pick<MutationRepository, 'killed' | 'lastRun' | 'record'>
+  mutations: Pick<MutationRepository, 'gone' | 'killed' | 'lastRun' | 'record'>
   together: (work: () => void) => void
   clock: () => Date
 }
@@ -67,15 +67,20 @@ export class PackVerdicts implements PackVerdictReader {
   judged(merged: MergedHead, run: number, outcomes: PackOutcomes | undefined): void {
     const reasons = new Map([...(outcomes?.survived ?? []).map(id => [id, STAYS_GREEN] as const), ...(outcomes?.unchecked ?? []).map(({ id, reason }) => [id, reason] as const)])
     const killed = (outcomes?.killed ?? []).filter(id => this.isOpen(id))
+    const gone = (outcomes?.gone ?? []).filter(id => this.isOpen(id))
+    const closed = [...killed, ...gone]
     const pack = this.unreadPackOf(merged)
-    if (killed.length === 0 && pack === null)
+    if (closed.length === 0 && pack === null)
       return
-    const runs = new Map(killed.map(id => [id, this.parts.mutations.lastRun(id)]))
+    const runs = new Map(closed.map(id => [id, this.parts.mutations.lastRun(id)]))
+    const closingRun = (id: string): number => Math.max(run, runs.get(id) ?? run)
     this.parts.together(() => {
       for (const id of killed)
-        this.parts.mutations.killed(this.ts(), MUTATION_SURVIVORS_ACTOR, merged.head, id, Math.max(run, runs.get(id) ?? run))
+        this.parts.mutations.killed(this.ts(), MUTATION_SURVIVORS_ACTOR, merged.head, id, closingRun(id))
+      for (const id of gone)
+        this.parts.mutations.gone(this.ts(), MUTATION_SURVIVORS_ACTOR, merged.head, id, closingRun(id))
       if (pack !== null) {
-        this.tellLeftOpen(pack, new Set(killed), id => reasons.get(id) ?? NOT_NAMED)
+        this.tellLeftOpen(pack, new Set(closed), id => reasons.get(id) ?? NOT_NAMED)
         this.markJudged(merged)
       }
     })
@@ -115,10 +120,10 @@ export class PackVerdicts implements PackVerdictReader {
     return false
   }
 
-  private tellLeftOpen(pack: PackOnTheBus, killed: ReadonlySet<string>, reasonOf: ReasonOf): void {
+  private tellLeftOpen(pack: PackOnTheBus, closed: ReadonlySet<string>, reasonOf: ReasonOf): void {
     const packs = this.parts.packs()
     const heldLater = new Set(packs.slice(packs.findIndex(({ card }) => card === pack.card) + 1).flatMap(({ mutations }) => mutations))
-    const left = pack.mutations.filter(id => !killed.has(id) && !heldLater.has(id) && this.isOpen(id))
+    const left = pack.mutations.filter(id => !closed.has(id) && !heldLater.has(id) && this.isOpen(id))
     if (left.length === 0)
       return
     const detail = `pack #${pack.card} is merged and left ${left.length} of its ${pack.mutations.length} mutations open; no later pack takes them by itself: ${left.map(id => `${TITLE}${id} — ${reasonOf(id)}`).join('; ')}`

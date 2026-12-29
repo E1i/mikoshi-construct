@@ -14,6 +14,7 @@ export const NIGHT_ARTIFACT = 'mutations-night'
 export const NIGHT_FILE = 'mutations-night.json'
 export const SURVIVORS_CONTRACT = 2
 export const SURVIVORS_CONTRACT_WITH_PACKS = 3
+export const SURVIVORS_CONTRACT_WITH_GONE = 4
 export const SURVIVORS_CONTRACT_BEFORE_UNCHECKED = 1
 
 export interface SurvivingMutant {
@@ -42,6 +43,7 @@ export interface UncheckedInPack {
 export interface PackOutcomes {
   killed: string[]
   survived: string[]
+  gone: string[]
   unchecked: UncheckedInPack[]
 }
 
@@ -93,11 +95,13 @@ const REPORT_FIELDS: Checks = {
 }
 const FIELDS_BEFORE_UNCHECKED: Checks = { ...REPORT_FIELDS, contract: value => value === SURVIVORS_CONTRACT_BEFORE_UNCHECKED, unchecked: isCountFrom(0) }
 const FIELDS_WITH_PACKS: Checks = { ...REPORT_FIELDS, contract: value => value === SURVIVORS_CONTRACT_WITH_PACKS, packs: value => value !== undefined }
+const FIELDS_WITH_GONE: Checks = { ...FIELDS_WITH_PACKS, contract: value => value === SURVIVORS_CONTRACT_WITH_GONE }
 
 const isMutationId = (value: unknown): boolean => isText(value) && MUTATION_ID.test(String(value))
 const isListOfIds = (value: unknown): boolean => Array.isArray(value) && value.every(isMutationId)
 
-const PACK_FIELDS: Checks = { killed: isListOfIds, survived: isListOfIds, unchecked: Array.isArray }
+const PACK_FIELDS_BEFORE_GONE: Checks = { killed: isListOfIds, survived: isListOfIds, unchecked: Array.isArray }
+const PACK_FIELDS: Checks = { ...PACK_FIELDS_BEFORE_GONE, gone: isListOfIds }
 const UNCHECKED_IN_PACK_FIELDS: Checks = { id: isMutationId, reason: isFilledText }
 
 const SURVIVOR_FIELDS: Checks = { file: isFilledText, line: isCountFrom(1), operator: isFilledText, source: isFilledText, replacement: isText }
@@ -107,11 +111,14 @@ const NIGHT_FIELDS: Checks = { ...REPORT_FIELDS, taken: value => Array.isArray(v
 const NIGHT_MUTANT_FIELDS: Checks = { ...SURVIVOR_FIELDS, pr: isCountFrom(1) }
 const NIGHT_UNCHECKED_FIELDS: Checks = { ...NIGHT_MUTANT_FIELDS, reason: isFilledText, nights: isCountFrom(1) }
 
+type PacksOfReport = Omit<PackOutcomes, 'gone'> & Partial<Pick<PackOutcomes, 'gone'>>
+
 interface Report {
+  contract: number
   head: string
   survivors: SurvivingMutant[]
   unchecked: UncheckedMutant[] | number
-  packs?: PackOutcomes
+  packs?: PacksOfReport
 }
 
 export function survivorOf(file: string, source: string, { operator, line, start, end, text }: Pick<Mutant, 'operator' | 'line' | 'start' | 'end' | 'text'>): SurvivingMutant {
@@ -122,7 +129,7 @@ export function survivorOf(file: string, source: string, { operator, line, start
 }
 
 export function survivorsText(head: string, unchecked: readonly UncheckedMutant[], survivors: readonly SurvivingMutant[], packs: PackOutcomes | null = null): string {
-  const report = packs === null ? { contract: SURVIVORS_CONTRACT, head, unchecked, survivors } : { contract: SURVIVORS_CONTRACT_WITH_PACKS, head, unchecked, survivors, packs }
+  const report = packs === null ? { contract: SURVIVORS_CONTRACT, head, unchecked, survivors } : { contract: SURVIVORS_CONTRACT_WITH_GONE, head, unchecked, survivors, packs }
   return `${JSON.stringify(report, null, 2)}\n`
 }
 
@@ -150,13 +157,16 @@ function fieldsOf(value: unknown): Checks {
       return FIELDS_BEFORE_UNCHECKED
     case SURVIVORS_CONTRACT_WITH_PACKS:
       return FIELDS_WITH_PACKS
+    case SURVIVORS_CONTRACT_WITH_GONE:
+      return FIELDS_WITH_GONE
     default:
       return REPORT_FIELDS
   }
 }
 
-function faultInPacks(packs: PackOutcomes | undefined): string | null {
-  return packs === undefined ? null : faultIn('packs', packs, PACK_FIELDS) ?? faultAmong('packs.unchecked', packs.unchecked, UNCHECKED_IN_PACK_FIELDS)
+function faultInPacks({ contract, packs }: Report): string | null {
+  const fields = contract === SURVIVORS_CONTRACT_WITH_PACKS ? PACK_FIELDS_BEFORE_GONE : PACK_FIELDS
+  return packs === undefined ? null : faultIn('packs', packs, fields) ?? faultAmong('packs.unchecked', packs.unchecked, UNCHECKED_IN_PACK_FIELDS)
 }
 
 function jsonIn(text: string): { value: unknown } | { refused: string } {
@@ -195,10 +205,11 @@ export function parseSurvivors(text: string): ParsedSurvivors {
   const misshapen = faultIn('survivors', value, fieldsOf(value))
   if (misshapen !== null)
     return { refused: misshapen }
-  const { head, survivors, unchecked, packs } = value as Report
+  const report = value as Report
+  const { head, survivors, unchecked, packs } = report
   const [named, unnamed] = typeof unchecked === 'number' ? [[], unchecked] : [unchecked, 0]
-  const fault = faultAmong('survivors', survivors, SURVIVOR_FIELDS) ?? faultAmong('unchecked', named, UNCHECKED_FIELDS) ?? faultInPacks(packs)
-  return fault === null ? { read: { head, survivors, unchecked: named, unnamed, ...(packs === undefined ? {} : { packs }) } } : { refused: fault }
+  const fault = faultAmong('survivors', survivors, SURVIVOR_FIELDS) ?? faultAmong('unchecked', named, UNCHECKED_FIELDS) ?? faultInPacks(report)
+  return fault === null ? { read: { head, survivors, unchecked: named, unnamed, ...(packs === undefined ? {} : { packs: { gone: [], ...packs } }) } } : { refused: fault }
 }
 
 type Unread = { kind: 'later', why: string } | { kind: 'unread', why: string }
