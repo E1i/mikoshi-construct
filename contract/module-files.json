@@ -1571,6 +1571,8 @@
     "scripts/tests/mutations/node-review-3537.test.ts",
     "scripts/tests/mutations/node-witness-3377.test.ts",
     "scripts/tests/mutations/node-witness-3533.test.ts",
+    "scripts/tests/mutations/node-witness-3557.json",
+    "scripts/tests/mutations/node-witness-3557.test.ts",
     "scripts/tests/mutations/rules-3390.test.ts",
     "scripts/tests/mutations/rules-3554.test.ts",
     "scripts/tests/nodes/a-node-widens-every-path-not-reserved.test.ts",
