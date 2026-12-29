@@ -1,4 +1,4 @@
-import type { ClientAdapter, Invocation, Role, SessionPolicy, SessionReading, SessionSpec } from './client/contract.js'
+import type { ClientAdapter, Effort, Invocation, Role, SessionPolicy, SessionReading, SessionSpec } from './client/contract.js'
 import type { FencePolicy } from './fence/policy.js'
 import type { GhAccountToken } from './gh-account.js'
 import { spawn, spawnSync } from 'node:child_process'
@@ -236,12 +236,13 @@ export interface SpawnSessionParams {
   env?: NodeJS.ProcessEnv
   addDirs?: string[]
   model?: string
+  effort?: Effort
   fence?: SessionFence
   started?: (pid: number) => void
 }
 
 export function spawnSession(adapter: ClientAdapter, params: SpawnSessionParams): Promise<number> {
-  const invocation = clientInvocation(adapter, { kind: 'start', role: params.role, session: params.sessionId, cwd: params.cwd, prompt: params.prompt, addDirs: params.addDirs ?? [], pick: { model: params.model ?? null }, policy: params.policy }, { fence: params.fence })
+  const invocation = clientInvocation(adapter, { kind: 'start', role: params.role, session: params.sessionId, cwd: params.cwd, prompt: params.prompt, addDirs: params.addDirs ?? [], pick: { model: params.model ?? null, effort: params.effort ?? null }, policy: params.policy }, { fence: params.fence })
   const env = { ...withAccountToken(sessionEnv(adapter, params.env), params.env), ...invocation.env }
   const outFd = openSync(params.stdoutPath, 'w')
   const errFd = openSync(params.stderrPath, 'w')

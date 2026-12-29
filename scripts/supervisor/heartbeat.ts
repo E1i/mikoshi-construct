@@ -1,6 +1,6 @@
 import type { BusEventDraft, BusEventRow, BusLease } from '../core/ports/bus-contract.js'
 import type { BeatRecorder, OpenSessionBeats, SessionBeatRepository } from '../core/repositories/session-beat-repository.js'
-import type { ClientAdapter, ReportedGauges, Role, RoleStamp } from '../ports/client/contract.js'
+import type { AskedModel, ClientAdapter, ReportedGauges, Role, SessionStamp } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
 import type { HostVitals } from './host-vitals.js'
 import { realpathSync } from 'node:fs'
@@ -103,7 +103,7 @@ export interface Heartbeat {
   step: string
   session: string
   lease: HeldLease | null
-  stamp?: RoleStamp
+  stamp?: SessionStamp
 }
 
 export type BeatReading = SessionGauges & { start_context?: number | null, read_before_edit?: number | null }
@@ -127,7 +127,7 @@ export function measureCardSession(client: ClientAdapter, env: NodeJS.ProcessEnv
   return session => beatReading(client, env, projectRoot(env), session)
 }
 
-export function roleStampEnv(stamp: RoleStamp): Record<string, string> {
+export function roleStampEnv(stamp: SessionStamp): Record<string, string> {
   return { [ROLE_STAMP_VARIABLE]: JSON.stringify(stamp) }
 }
 
@@ -140,17 +140,21 @@ function parsedObject(text: string): Record<string, unknown> {
   }
 }
 
-function roleStampIn(env: NodeJS.ProcessEnv): RoleStamp | null {
-  const { role, role_version, instruction_sha, instruction_unread } = parsedObject(env[ROLE_STAMP_VARIABLE] ?? '')
+function askedIn(asked_model: unknown, asked_effort: unknown): Partial<AskedModel> {
+  return typeof asked_model === 'string' && typeof asked_effort === 'string' ? { asked_model, asked_effort } : {}
+}
+
+function roleStampIn(env: NodeJS.ProcessEnv): SessionStamp | null {
+  const { role, role_version, instruction_sha, instruction_unread, asked_model, asked_effort } = parsedObject(env[ROLE_STAMP_VARIABLE] ?? '')
   if (typeof role !== 'string' || !Object.hasOwn(ROLE_CONTRACTS, role) || typeof role_version !== 'number')
     return null
-  const versioned = { role: role as Role, role_version }
+  const versioned = { role: role as Role, role_version, ...askedIn(asked_model, asked_effort) }
   if (typeof instruction_sha === 'string')
     return { ...versioned, instruction_sha }
   return typeof instruction_unread === 'string' ? { ...versioned, instruction_unread } : null
 }
 
-export function heartbeatEnv(lease: Pick<BusLease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<BusLease, 'taskKey' | 'leaseGen'>>, stamp?: RoleStamp): Record<string, string> {
+export function heartbeatEnv(lease: Pick<BusLease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<BusLease, 'taskKey' | 'leaseGen'>>, stamp?: SessionStamp): Record<string, string> {
   return {
     [CARD_VARIABLE]: String(lease.cardId),
     ...(lease.pr === null ? {} : { [PR_VARIABLE]: String(lease.pr) }),
@@ -210,7 +214,7 @@ export function beatsOfLeaseOn(eventsOf: SessionBeatRepository['events'], lease:
   return heartbeatsOfLeaseOn(eventsOf, lease).map(row => ({ ts: row.ts, session: (row.data?.session ?? null) as string | null, context: (row.data?.context ?? null) as number | null }))
 }
 
-export type SessionPulse = (lease: BusLease, session: string, stamp: RoleStamp) => string
+export type SessionPulse = (lease: BusLease, session: string, stamp: SessionStamp) => string
 
 export function busSessionPulseOn(open: OpenSessionBeats, busPath: string, clock: () => Date, measure: SessionMeasure): SessionPulse {
   return (lease, session, stamp) => {

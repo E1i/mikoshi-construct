@@ -9,7 +9,7 @@ import { messageOf } from '../core/layout/errors.js'
 import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { technical } from '../nodes/launch/launch-executor.js'
 import { chainedClient, shellWord, unreadableCard } from '../nodes/launch/launch-starter.js'
-import { policyOf, roleStampOf } from '../policy/role-contract.js'
+import { pickedStartOf, policyOf, roleStampOf } from '../policy/role-contract.js'
 import { factoryText } from '../ports/repository-text.js'
 
 export type LadderStep
@@ -121,9 +121,10 @@ export class LadderCardStarter implements CardStarter {
     const session = this.ports.uuid()
     const report = path.join(this.places.launchDir, step === 'brief' ? `report-${card.cardId}-brief.md` : `report-${card.cardId}.md`)
     const prompt = step === 'launch' ? '' : this.ports.prompt({ ...task, body: `${this.steps.body(task, step, this.ports.client)}\n\n${task.body}` }, { worktree, report, gate: readShiftGate(worktree), client: this.ports.client })
-    const client = chainedClient(this.ports.client, { kind: 'start', role: 'ladder', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('ladder') }, LADDER_POSITIONAL_WORDS, this.places.claude)
+    const { pick, stamp: sessionStamp } = pickedStartOf(this.ports.client, roleStampOf('ladder', factoryText))
+    const client = chainedClient(this.ports.client, { kind: 'start', role: 'ladder', session, cwd: worktree, prompt, addDirs: [], pick, policy: policyOf('ladder') }, LADDER_POSITIONAL_WORDS, this.places.claude)
     const chain = CHAINS[step]({ places: this.places, client: client.command, task, worktree, report, brief: this.steps.brief(task), tasksFile: step === 'review' ? '' : this.steps.tasksFile(task), input: client.input })
-    const stamp = prompt === '' ? undefined : roleStampOf('ladder', factoryText)
+    const stamp = prompt === '' ? undefined : sessionStamp
     const input = stamp === undefined ? {} : { input: { prompt, stamp } }
     const pid = this.ports.spawnDetached({
       command: 'sh',

@@ -9,13 +9,22 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const BROKEN = path.join(import.meta.dirname, 'fixtures/release-notes/pre-242-ladder-witnesses-the-acceptance.md')
 const COPIED = ['package.json', 'CHANGELOG.md', 'docs', 'scripts/docs', 'scripts/release-notes', 'scripts/core/command-registry/owner-commands.ts', 'scripts/core/command-registry/consumer-commands.ts', 'scripts/core/layout/built-entry.ts', 'architecture']
 
+const LINKED_BY_THE_BUILD_ITSELF = 'vue'
+
+function linkPackagesInto(modules: string): void {
+  const installed = path.join(REPO_ROOT, 'node_modules')
+  mkdirSync(modules)
+  for (const entry of readdirSync(installed).filter(name => name !== LINKED_BY_THE_BUILD_ITSELF))
+    symlinkSync(path.join(installed, entry), path.join(modules, entry))
+}
+
 function repositoryWith(changeset: (target: string) => void): string {
   const root = mkdtempSync(path.join(tmpdir(), 'construct-docs-pending-'))
   for (const part of COPIED)
     cpSync(path.join(REPO_ROOT, part), path.join(root, part), { recursive: true })
   rmSync(path.join(root, 'docs/.vitepress/cache'), { recursive: true, force: true })
   rmSync(path.join(root, 'docs/.vitepress/dist'), { recursive: true, force: true })
-  symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(root, 'node_modules'))
+  linkPackagesInto(path.join(root, 'node_modules'))
   mkdirSync(path.join(root, '.changeset'))
   changeset(path.join(root, '.changeset/pending.md'))
   return root

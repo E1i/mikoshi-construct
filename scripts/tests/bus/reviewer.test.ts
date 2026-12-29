@@ -224,7 +224,7 @@ describe('reviewer', () => {
         return 0
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      expect(await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), running)(lease, full)).toMatchObject({ verdict: 'pass', model: 'claude-haiku-5-5' })
+      expect(await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), running)(lease, full)).toMatchObject({ verdict: 'pass', model: 'claude-haiku-5-5', input: { stamp: { asked_model: 'claude-sonnet-5-5', asked_effort: 'client-default' } } })
       expect(spawned.map(params => params.model)).toEqual(['claude-sonnet-5-5'])
     }
     finally {
@@ -251,7 +251,7 @@ describe('reviewer', () => {
       const review = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), passing)(lease, full)
       expect(review).toMatchObject({ verdict: 'pass', findings: [] })
       expect(given).toContain(`[review:${lease.taskKey}]`)
-      expect(review.input).toEqual({ prompt: given, stamp: roleStampOf('review', factoryText) })
+      expect(review.input).toEqual({ prompt: given, stamp: expect.objectContaining(roleStampOf('review', factoryText)) })
       expect(review.tree!.path.startsWith(`${dir}/`)).toBe(true)
       expect(review.tree!.release()).toBe('fatal: the tree is locked')
       const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async () => 1)(lease, full).catch((error: unknown) => error)
