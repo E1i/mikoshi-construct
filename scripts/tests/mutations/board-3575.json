@@ -1,0 +1,107 @@
+[
+  {
+    "id": "b66f56c59c3692413f6136b1d0f77f7ea2bc8147825255a4407575c4d9fcf688",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:boolean",
+    "source": "  openReadOnly: busPath => openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS }),",
+    "replacement": "  openReadOnly: busPath => openDatabase(busPath, { readOnly: false, timeout: BUSY_TIMEOUT_MS }),"
+  },
+  {
+    "id": "08d2a4d6b3cf1b46ab1be229f04f2199aa1f9f3481d45136cb3d7492fe3bbae3",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:boolean",
+    "source": "      touch: event => void appendEvent(writer, { ts: event.ts, type: event.type, actor: event.actor, cardId: event.card, pr: null, head: null, dedupeKey: event.dedupeKey, payload: event.payload, legacy: false }),",
+    "replacement": "      touch: event => void appendEvent(writer, { ts: event.ts, type: event.type, actor: event.actor, cardId: event.card, pr: null, head: null, dedupeKey: event.dedupeKey, payload: event.payload, legacy: true }),"
+  },
+  {
+    "id": "0634fddb73b58f145bd273c29748b2bf161c230b5b27ff4c8ddde723cd4451d5",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:boolean",
+    "source": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? null,",
+    "replacement": "      newestCard: () => events(reader, { withCard: false, newestFirst: true, limit: 1 })[0]?.card_id ?? null,"
+  },
+  {
+    "id": "516b38a2dcb83ed1e696ea0a2a5054b30f37641b7b8a94cb1a1c07a04eb97596",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:??",
+    "source": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? null,",
+    "replacement": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id && null,"
+  },
+  {
+    "id": "6ad8b6be53aa7533f21cef181ba35731de1a16cd35860c07e1db793b6a6a21c9",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:number",
+    "source": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? null,",
+    "replacement": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[1]?.card_id ?? null,"
+  },
+  {
+    "id": "ca845ce2d726866b0e2f8939b60edf301a8afbaad95a0605c38a7125c12c6fec",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:boolean",
+    "source": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? null,",
+    "replacement": "      newestCard: () => events(reader, { withCard: true, newestFirst: false, limit: 1 })[0]?.card_id ?? null,"
+  },
+  {
+    "id": "d06ea74edb17df8c41876123062b5abc42a427c400f77020fa7d54771d1d5224",
+    "file": "scripts/cli/board-page/board-bus.ts",
+    "operator": "code:number",
+    "source": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? null,",
+    "replacement": "      newestCard: () => events(reader, { withCard: true, newestFirst: true, limit: 2 })[0]?.card_id ?? null,"
+  },
+  {
+    "id": "88d2130e57efffd0b40cc29b981f0d68128d233841e567df2f7076137dbb17ad",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:??",
+    "source": "    ...(down.snapshot?.waits ?? []).map(wait => `<span class=\"ask\" data-static><span class=\"kind\">${WAIT_NEEDS[wait.need] ?? '?'}</span><span class=\"what\">${waitHtml(wait)}</span></span>`),",
+    "replacement": "    ...(down.snapshot?.waits ?? []).map(wait => `<span class=\"ask\" data-static><span class=\"kind\">${WAIT_NEEDS[wait.need] && '?'}</span><span class=\"what\">${waitHtml(wait)}</span></span>`),"
+  },
+  {
+    "id": "7435fad95b04d04eeccc54a813b4be2ca1fc7c60177511df9b922af314f0cb93",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:condition-true",
+    "source": "  return ['<!doctype html>', '<html lang=\"en\"><head><meta charset=\"utf-8\">', `<link rel=\"icon\" type=\"image/svg+xml\" id=\"${BOARD_ICON.id}\" href=\"${alarmed ? BOARD_ICON.alarm : BOARD_ICON.calm}\">`, '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">', `<title>${BOARD_TITLE_PREFIX}${title}</title>`, `<style>${STYLE}</style></head>${body}`]",
+    "replacement": "  return ['<!doctype html>', '<html lang=\"en\"><head><meta charset=\"utf-8\">', `<link rel=\"icon\" type=\"image/svg+xml\" id=\"${BOARD_ICON.id}\" href=\"${true ? BOARD_ICON.alarm : BOARD_ICON.calm}\">`, '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">', `<title>${BOARD_TITLE_PREFIX}${title}</title>`, `<style>${STYLE}</style></head>${body}`]"
+  },
+  {
+    "id": "d14145b150e4c74f8795f60a7e5a458882ebc974831ee48b9359fafbdb9b63b9",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:condition-false",
+    "source": "  return ['<!doctype html>', '<html lang=\"en\"><head><meta charset=\"utf-8\">', `<link rel=\"icon\" type=\"image/svg+xml\" id=\"${BOARD_ICON.id}\" href=\"${alarmed ? BOARD_ICON.alarm : BOARD_ICON.calm}\">`, '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">', `<title>${BOARD_TITLE_PREFIX}${title}</title>`, `<style>${STYLE}</style></head>${body}`]",
+    "replacement": "  return ['<!doctype html>', '<html lang=\"en\"><head><meta charset=\"utf-8\">', `<link rel=\"icon\" type=\"image/svg+xml\" id=\"${BOARD_ICON.id}\" href=\"${false ? BOARD_ICON.alarm : BOARD_ICON.calm}\">`, '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">', `<title>${BOARD_TITLE_PREFIX}${title}</title>`, `<style>${STYLE}</style></head>${body}`]"
+  },
+  {
+    "id": "17a9e4cd8b148a879efa26c635670c0805b818e56c6f107122678ce4d3bbd2e2",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:condition-false",
+    "source": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]",
+    "replacement": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(false ? [] : [`handoff STATUS: ${down.handoffStatus}`])]"
+  },
+  {
+    "id": "1de377dc3e8d1b00ac2110fdae91ab5e3358cd9b478136a68365f9917f172b3b",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:condition-true",
+    "source": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]",
+    "replacement": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(true ? [] : [`handoff STATUS: ${down.handoffStatus}`])]"
+  },
+  {
+    "id": "47a3b54b3daae290b987946cb8ee14c9c2ff2ef511f24b61c836247f358fa196",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:??",
+    "source": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]",
+    "replacement": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] && '?'} ${waitLines(wait).join('\\n')}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]"
+  },
+  {
+    "id": "9ed21cbbdf40af92c227d4508aa88672ab54079ca416cf3da5bc26968cee767f",
+    "file": "scripts/cli/board-page/bus-panel.ts",
+    "operator": "code:===",
+    "source": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]",
+    "replacement": "  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\\n')}`), ...(down.handoffStatus !== null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]"
+  },
+  {
+    "id": "359a473b1787327dd7026adb648d958b4a575d3177b827bea84861b321434b20",
+    "file": "scripts/cli/board-page/bus-picker.ts",
+    "operator": "review:prose",
+    "source": "  const STEPS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }",
+    "replacement": "  const STEPS = { ArrowDown: 1, ArrowRight: 0, ArrowUp: -1, ArrowLeft: -1 }"
+  }
+]

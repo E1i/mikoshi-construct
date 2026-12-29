@@ -1,0 +1,107 @@
+[
+  {
+    "id": "203ff6ddbaf20413cf6067dc29c6e4a292ad4f075191322373cefcbe0dbae784",
+    "file": "scripts/ci/card-runs.ts",
+    "operator": "code:condition-false",
+    "source": "  const text = card === null ? null : cards.textOf(card)",
+    "replacement": "  const text = false ? null : cards.textOf(card)"
+  },
+  {
+    "id": "9f393c6ad738371b5d551a6493a9c926bfca504127b3a23bc9b350bd735b386e",
+    "file": "scripts/ci/card-runs.ts",
+    "operator": "review:prose",
+    "source": "const VITEST_RUN = /^pnpm (?:--silent )?exec vitest run\\s+/",
+    "replacement": "const VITEST_RUN = /^pnpm exec vitest run\\s+/"
+  },
+  {
+    "id": "44b2b31aeba00b1b2113cffbed2f296c6d134992b2b37106d75f19c0db6209a2",
+    "file": "scripts/ci/card-runs.ts",
+    "operator": "review:prose",
+    "source": "const TEST_NAME_FLAG = /\\s(?:-t|--testNamePattern)[=\\s](?:'[^']*'|\"[^\"]*\"|[^\\s'\"]+)(?=\\s|$)/g",
+    "replacement": "const TEST_NAME_FLAG = /\\s(?:-t)[=\\s](?:'[^']*'|\"[^\"]*\"|[^\\s'\"]+)(?=\\s|$)/g"
+  },
+  {
+    "id": "58781d9714a4f08a0769fdfcbe44b6411818fc082030c7901d3d099fb2dcc421",
+    "file": "scripts/ci/card-runs.ts",
+    "operator": "review:prose",
+    "source": "  return VITEST_RUN.test(files) && files.replace(VITEST_RUN, '').split(WHITESPACE).every(isTest)",
+    "replacement": "  return files.replace(VITEST_RUN, '').split(WHITESPACE).every(isTest)"
+  },
+  {
+    "id": "d40cd9ffe41792ff6df9c1a1cac9c6d44c90ca7ca500e6b63b0d3e53ea9a1726",
+    "file": "scripts/ci/card-runs.ts",
+    "operator": "code:||",
+    "source": "  if (row === null || source === null)",
+    "replacement": "  if (row === null && source === null)"
+  },
+  {
+    "id": "f51747c6f76c4058ba8d653af051d83ed280902c23712e21624642122eba4522",
+    "file": "scripts/ci/gate-mutations.ts",
+    "operator": "code:drop-statement",
+    "source": "      step.forEach(each => seen.add(each))",
+    "replacement": "      ;"
+  },
+  {
+    "id": "cf232a16003043efd29dff634f0e2dc620d8e06755cce3f116b4955acadbdf13",
+    "file": "scripts/ci/gate-mutations.ts",
+    "operator": "code:number",
+    "source": "  return rankOf(mutant.operator) - nights / (nights + 1)",
+    "replacement": "  return rankOf(mutant.operator) - nights / (nights + 2)"
+  },
+  {
+    "id": "e5e4085721e8d788e8d3ea3be7be8a12880847a53b1d2992db0207b53b78164b",
+    "file": "scripts/ci/gate-runs.ts",
+    "operator": "review:prose",
+    "source": "    git.read(worktree, ['read-tree', '--empty'], options)",
+    "replacement": "    git.read(worktree, ['read-tree', 'HEAD'], options)"
+  },
+  {
+    "id": "65b84e0c125550faad87ccf60c245a44b485981b2ec33b897fce0530e5486f8e",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "export const SECONDS_IN_A_MINUTE = 60",
+    "replacement": "export const SECONDS_IN_A_MINUTE = 61"
+  },
+  {
+    "id": "4b53ffae55579aa528a176bfc52c98c2d8fc2fb379213d7b79fd1c2628a86e50",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "export const MS_IN_A_SECOND = 1000",
+    "replacement": "export const MS_IN_A_SECOND = 1001"
+  },
+  {
+    "id": "83319d2f52e408c397fcf828b39a97cf48c91ae6f993c419316239672c3b2b55",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "const SECONDS_IN_A_MINUTE = 60",
+    "replacement": "const SECONDS_IN_A_MINUTE = 61"
+  },
+  {
+    "id": "a17b22af6e04cd000bb1b89f416cede356ad788ce67559e47d800282fd47f9b4",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "const MS_IN_A_SECOND = 1000",
+    "replacement": "const MS_IN_A_SECOND = 1001"
+  },
+  {
+    "id": "4dd648e2fd21500bd6d66b1cd822073649ef3b5d11ef43b9e731b32437acc052",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:drop-call",
+    "source": "  return read(['diff', '--name-only', '--no-renames', '-z', base, head]).split('\\0').filter(file => file !== '')",
+    "replacement": "  return read(['diff', '--name-only', '--no-renames', '-z', base, head]).split('\\0')"
+  },
+  {
+    "id": "43fd6b8ab9ab64a1274e572c67eda48544acd07c2f198157a3638a2e7e3d10e4",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:condition-false",
+    "source": "  if (files.length === 0)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "13be15289c144ff01082488cdd5474f883b08f0debbddc5154d219c822266e74",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "    return { judged: 0, survivors: [], unchecked: [], lines: [] }",
+    "replacement": "    return { judged: 1, survivors: [], unchecked: [], lines: [] }"
+  }
+]
