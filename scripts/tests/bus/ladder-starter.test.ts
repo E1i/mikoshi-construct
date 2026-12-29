@@ -93,7 +93,7 @@ describe('the ladder starter chains', () => {
     expect(run.cwd).toBe('/trees/cut')
     expect(run.args.slice(2)).toEqual(['shift', '-p', '--session-id', 'sess-1'])
     const script = run.args[1]!
-    expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-entry.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
+    expect(script).toBe(`env claude '--permission-mode' 'dontAsk' "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-entry.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(run.input).toContain('body of the brief step')
     expect(start).toMatchObject({ card: { input: { prompt: run.input, stamp: roleStampOf('ladder', factoryText) } } })
     expect(heartbeatOf(run.env, 'sess-1')?.stamp).toEqual(roleStampOf('ladder', factoryText))
@@ -117,7 +117,7 @@ describe('the ladder starter chains', () => {
     const start = starter.start({ cardId: CARD, lane: 'lane-x' })
 
     expect(start).toMatchObject({ kind: 'started', card: { worktree: '/trees/known', step: 'review' } })
-    expect(spawned[0]!.args[1]).toBe(`env claude --permission-mode dontAsk "$@" && tree-pr ${CARD} '/trees/known' '${path.join(launchDir, `report-${CARD}.md`)}'`)
+    expect(spawned[0]!.args[1]).toBe(`env claude '--permission-mode' 'dontAsk' "$@" && tree-pr ${CARD} '/trees/known' '${path.join(launchDir, `report-${CARD}.md`)}'`)
     expect(spawned[0]!.input).toContain('body of the review step')
   })
 

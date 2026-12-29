@@ -298,6 +298,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
       guarantees: { allowlist: true, writeConfinement: true, mcpOff: true, toolNarrowing: true, guardFailsClosed: true },
     },
     invocation: spec => sessionOf(settings, spec),
+    confinement: () => 'own',
     window: () => ({ variable: WINDOW_COMMAND_VARIABLE, command: windowCommand }),
     reading: place => readingOf(place),
     measure: measureOf,

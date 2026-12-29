@@ -41,7 +41,7 @@ import { answerSourceOf } from './answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, inAnswerScope, STALE_ANSWER_HEAD, treePublishing, VERDICT_NOT_RECORDED } from './answer-worker.js'
 import { PREFIX } from './answerer-contract.js'
 import { realAnswererTools } from './answerer-tools.js'
-import { claudeAnswerer } from './answerer.js'
+import { answerConfinement, claudeAnswerer } from './answerer.js'
 import { realCardTrees } from './card-tree.js'
 
 const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
@@ -212,7 +212,10 @@ export function answerRunOfTheBus(busPath: string, cwd: string): AnswerRun {
     cardText,
     session: randomUUID(),
     pause: sleep,
-    isolation: () => realIsolationReader(process.env, cwd, answerClient.opened().processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX })(),
+    isolation: () => {
+      const client = answerClient.opened()
+      return realIsolationReader(process.env, cwd, client.processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }, answerConfinement(client))()
+    },
     clientRefusal: answerClient.refusal,
     publishing: waits => treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env, waits),
   }

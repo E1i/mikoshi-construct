@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { commandWords, NO_ISOLATION, readIsolationFacts, realIsolationReader, runtimeIsolation, settingsPaths } from '../../ports/isolation.js'
+import { commandWords, NO_ISOLATION, readIsolationFacts, realIsolationReader, runtimeIsolation, settingsPaths, wordsLiftingTheOwnSandbox } from '../../ports/isolation.js'
 
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>()
@@ -88,6 +88,10 @@ const ROWS: Record<string, { facts: IsolationFacts, expected: Expected }> = {
 }
 
 describe('runtimeIsolation', () => {
+  it('a flag that skips the permissions of a client is a word that lifts its own sandbox', () => {
+    expect(wordsLiftingTheOwnSandbox(['--dangerously-skip-permissions', '--permission-mode', 'dontAsk'])).toEqual(['--dangerously-skip-permissions'])
+  })
+
   for (const [name, row] of Object.entries(ROWS)) {
     it(name, () => {
       const reading = runtimeIsolation(row.facts)

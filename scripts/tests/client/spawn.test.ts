@@ -188,7 +188,7 @@ async function launch(spot: Spot): Promise<Spawned> {
   const launchDir = path.join(spot.root, 'launch')
   mkdirSync(launchDir)
   expect(new ShiftCardStarter({ launchDir, treePr: 'true' }, starterPorts(spot, spawned), process.env).start({ cardId: CARD, lane: 'lane-x' }).kind).toBe('started')
-  expect(spawned[0]!.args).toEqual(launchArgv({ command: [spot.stub, ...CARD_FLAGS, ...[...launchSettings(spot), ...CARD_TOOLS].map(shellWord)].join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)) }, ['--strict-mcp-config', '-p', '--session-id', SESSION]))
+  expect(spawned[0]!.args).toEqual(launchArgv({ command: [spot.stub, ...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS].map(shellWord).join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)) }, ['--strict-mcp-config', '-p', '--session-id', SESSION]))
   throughShell(spot, spawned[0]!)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION], stdin: PROMPT }
 }
@@ -204,7 +204,7 @@ async function ladder(spot: Spot): Promise<Spawned> {
   }
   expect(new LadderCardStarter({ launchDir: path.join(spot.root, 'launch'), treePr: 'true', repo: spot.root }, starterPorts(spot, spawned), steps).start({ cardId: CARD, lane: 'lane-x' }).kind).toBe('started')
   expect(spawned[0]!.args.slice(2)).toEqual(['shift', '-p', '--session-id', SESSION])
-  expect(spawned[0]!.args[1]).toContain(`env ${spot.stub} --permission-mode dontAsk "$@" && true`)
+  expect(spawned[0]!.args[1]).toContain(`env '${spot.stub}' '--permission-mode' 'dontAsk' "$@" && true`)
   throughShell(spot, spawned[0]!)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, '-p', '--session-id', SESSION], stdin: PROMPT }
 }

@@ -58,6 +58,7 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
       return opened().processes
     },
     invocation: spec => opened().invocation(spec),
+    confinement: policy => opened().confinement(policy),
     window: () => opened().window(),
     reading: place => opened().reading(place),
     get transcripts() {

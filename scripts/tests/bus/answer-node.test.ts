@@ -885,13 +885,22 @@ describe('the answer node', () => {
   })
 
   it('a decisions shard is refused without isolation', async () => {
-    for (const isolation of [undefined, (): Isolation => ({ level: 'none', why: 'no sandbox' })]) {
-      const made = bench()
-      const outcome = await askedUnderShard(made, OWNER_QUESTION, isolation)
-      expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: expect.stringContaining(`the ${DECISIONS_SCOPE} shard ws-1 is refused without isolation`) as unknown })
-      expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
-      expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf((outcome as { detail: string }).detail)])
-    }
+    const made = bench()
+    const outcome = await askedUnderShard(made, OWNER_QUESTION, undefined)
+    expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: expect.stringContaining(`the ${DECISIONS_SCOPE} shard ws-1 is refused without isolation`) as unknown })
+    expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
+    expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf((outcome as { detail: string }).detail)])
+  })
+
+  it('a machine with no sandbox answers nothing: the task is released with no_isolation and no failure is counted', async () => {
+    const made = bench()
+    const answerer = vi.fn(askingAnswerer(OWNER_QUESTION))
+    const outcome = await askedUnderShard(made, OWNER_QUESTION, (): Isolation => ({ level: 'none', why: 'no sandbox' }), LIVE_DECISIONS, () => WINDOW_DECISION, answerer)
+    expect(outcome).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'no_isolation', detail: expect.stringContaining('is not answered: no sandbox') as unknown }, next: 'queued' })
+    expect(answerer).not.toHaveBeenCalled()
+    expect(eventsOf(made.db, POLICY_DENIED)).toMatchObject([{ command: 'answer', kind: 'technical', reason: 'no_isolation' }])
+    expect(eventsOf(made.db, CARD_STOPPED).map(each => each.reason)).toEqual(['question.agent'])
+    expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
   })
 
   it('an owner question without a live decisions shard stops for the owner: no shard, an expired one, a merge-scope one', async () => {

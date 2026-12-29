@@ -231,7 +231,7 @@ describe('the starter of the fence', () => {
     const run = spawnSync(process.execPath, [path.join(outDir, STARTER.replace(/\.ts$/, '.js')), JSON.stringify({ ...spec, limitMs: 0 })], { encoding: 'utf8' })
     expect({ status: run.status, said: run.stderr.trim().split('\n').at(-1) }).toEqual({ status: NOT_STARTED_EXIT, said: expect.stringMatching(/^\[fence\] no client was started: /) })
     const source = fenceInvocation(spec)
-    expect(source.args.slice(0, 2)).toEqual(['--import', 'tsx'])
+    expect(source.args.slice(0, 2)).toEqual(['--import', expect.stringMatching(/^file:\/\/.*\/tsx\/.*\.mjs$/)])
     expect(source.args[2]).toMatch(/scripts\/ports\/fence\/fence-run\.ts$/)
   }, 120_000)
 })

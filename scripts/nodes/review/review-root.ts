@@ -41,7 +41,7 @@ import { planned, recordLeftovers, ReviewExecutor } from './review-executor.js'
 import { PREFIX } from './review-session.js'
 import { GIT_TREE_TOOLS, ReviewTrees } from './review-trees.js'
 import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, dryRunTarget, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
-import { claudeReviewer, realReviewStart, REVIEW_BEAT_MS, ReviewFailed } from './reviewer.js'
+import { claudeReviewer, realReviewStart, REVIEW_BEAT_MS, reviewConfinement, ReviewFailed } from './reviewer.js'
 
 const WORKER_SCRIPT = fileURLToPath(import.meta.url)
 const BUS_DIR = defaultBusDir()
@@ -289,7 +289,10 @@ export function reviewRunOfTheBus(busPath: string, cwd: string, argv: string[]):
     pause: sleep,
     clearLeftovers: () => trees.clearLeftovers(),
     notePr: ghNotePr(cwd, PROCESS_GH_PORT, () => pushPolicyOf(readThroughPort, cwd)),
-    isolation: () => realIsolationReader(process.env, cwd, reviewIsolationCommand(reviewClient.opened()))(),
+    isolation: () => {
+      const client = reviewClient.opened()
+      return realIsolationReader(process.env, cwd, reviewIsolationCommand(client), null, reviewConfinement(client))()
+    },
     clientRefusal: reviewClient.refusal,
     keepDryRun: keepDryRun(trees.dir),
     recut: db => new RoundLimitRecutter({ repository: pullRequestRepositoryOf(db, REVIEW_BUS), gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), pushPolicy: () => pushPolicyOf(readThroughPort, cwd) }),

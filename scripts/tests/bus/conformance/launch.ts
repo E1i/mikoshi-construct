@@ -244,6 +244,7 @@ export function launchCases(): void {
       const portsOn = (programs: InMemoryPrograms): StarterPorts => realStarterPorts(claudeClient, root, { KEPT: 'yes' }, '', () => 'u', undefined, undefined, null, path.join(root, 'bus.db'), () => {}, undefined, undefined, programs)
       const programs = new InMemoryPrograms()
       const ports = portsOn(programs)
+      expect(ports.fence?.policyOf).toBeTypeOf('function')
       ports.cut(task)
       expect(ports.spawnDetached({ command: 'true', args: [], cwd: root, env: {}, input: '', log: path.join(root, 'log-7.txt') })).toBe(2)
       expect(programs.calls).toMatchObject([
