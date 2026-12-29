@@ -1,4 +1,4 @@
-import type { ClientAdapter, ModelChoice, Refusal, Role, WindowCommand } from './contract.js'
+import type { ClientAdapter, ClientProcesses, ModelChoice, Refusal, Role, WindowCommand } from './contract.js'
 import { codexAdapter } from './codex/adapter.js'
 
 export interface ClientChoice {
@@ -13,8 +13,58 @@ export interface ClientConfig {
 
 export type ClientConfigReader = (root: string, role: Role) => ClientConfig
 
+export const CLIENT_REFUSED = 'client_refused'
+
+export type RecordedAdapter = () => ClientAdapter | Refusal
+
+export interface RecordedClient {
+  refusal: () => string | null
+  opened: () => ClientAdapter
+  atEachUse: ClientAdapter
+}
+
+const RECORDED_ROLES: readonly Role[] = ['launch', 'answer', 'review', 'window', 'ladder']
+
+function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
+  return {
+    get id() {
+      return opened().id
+    },
+    get capabilities() {
+      return opened().capabilities
+    },
+    get processes() {
+      return opened().processes
+    },
+    invocation: spec => opened().invocation(spec),
+    window: () => opened().window(),
+    reading: place => opened().reading(place),
+    readBudget: place => opened().readBudget(place),
+    models: () => opened().models(),
+    modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
+    ownSession: env => opened().ownSession(env),
+  }
+}
+
+export function recordedClient(read: RecordedAdapter): RecordedClient {
+  const opened = (): ClientAdapter => {
+    const client = read()
+    if ('kind' in client)
+      throw new Error(client.reason)
+    return client
+  }
+  return {
+    refusal: () => {
+      const client = read()
+      return 'kind' in client ? client.reason : null
+    },
+    opened,
+    atEachUse: adapterReadAtEachUse(opened),
+  }
+}
+
 export class ClientPort {
-  constructor(private readonly defaultAdapter: ClientAdapter, private readonly configOf: ClientConfigReader) {}
+  constructor(private readonly defaultAdapter: ClientAdapter, private readonly configOf: ClientConfigReader, private readonly otherAdapters: readonly ClientAdapter[] = [codexAdapter]) {}
 
   clientAdapterById(id: string): ClientAdapter | Refusal {
     return this.adapters().find(adapter => adapter.id === id) ?? this.noAdapterFor(id)
@@ -30,6 +80,13 @@ export class ClientPort {
     return 'kind' in config ? config : this.clientFor(config)
   }
 
+  processNamesIn(root: string): ClientProcesses['processNames'] {
+    const recorded = RECORDED_ROLES.map(role => this.clientForRoleIn(root, role))
+    const named = recorded.flatMap(choice => 'kind' in choice ? [] : [choice.adapter])
+    const clients = named.length < recorded.length ? this.adapters() : [this.defaultAdapter, ...named]
+    return [...new Set(clients.flatMap(client => client.processes.processNames))]
+  }
+
   windowCommandIn(root: string): WindowCommand | Refusal {
     const choice = this.clientForRoleIn(root, 'window')
     return 'kind' in choice ? choice : choice.adapter.window()
@@ -43,7 +100,7 @@ export class ClientPort {
   }
 
   private adapters(): readonly ClientAdapter[] {
-    return [this.defaultAdapter, codexAdapter]
+    return [this.defaultAdapter, ...this.otherAdapters]
   }
 
   private noAdapterFor(id: string): Refusal {

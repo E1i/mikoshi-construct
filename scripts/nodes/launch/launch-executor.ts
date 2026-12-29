@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs'
 import { launchStartKey, launchStartLease } from '../../core/card/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events/events.js'
 import { messageOf } from '../../core/layout/errors.js'
+import { CLIENT_REFUSED } from '../../ports/client/index.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
@@ -41,7 +42,7 @@ export interface QueuedLaunch {
 
 export type IdentityReader = BusIdentityReader
 
-export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | LaunchRepository['staleAdmission'] | typeof DISK_LOW | typeof NO_ISOLATION | typeof SANDBOX_UNMET
+export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | LaunchRepository['staleAdmission'] | typeof DISK_LOW | typeof NO_ISOLATION | typeof CLIENT_REFUSED | typeof SANDBOX_UNMET
 
 export interface LaunchDenial {
   kind: 'technical'
@@ -92,6 +93,8 @@ export type LaunchOutcome
     | { kind: 'denied', taskKey: string, denial: LaunchDenial, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
 
+export type LaunchClientRefusal = (contour: Contour) => string | null
+
 export interface LaunchParts {
   launches: LaunchRepository
   env: NodeJS.ProcessEnv
@@ -102,6 +105,7 @@ export interface LaunchParts {
   silentMs: number
   disk?: DiskReader
   isolation: IsolationReader
+  clientRefusal?: LaunchClientRefusal
   prompts?: string
   treeLive?: TreeReader
   treeOrigin?: (worktree: string) => TreeOrigin | null
@@ -109,11 +113,12 @@ export interface LaunchParts {
   log?: (line: string) => void
 }
 
-const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, SANDBOX_UNMET])
+const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, SANDBOX_UNMET, CLIENT_REFUSED])
 
 export const LAUNCH_REFUSAL_LIFTS_ITSELF: Readonly<Record<LaunchTechnicalReason, boolean>> = {
   held_tree_changed: false,
   sandbox_unmet: false,
+  client_refused: false,
   card_not_queued: true,
   card_unreadable: true,
   start_failed: true,
@@ -191,6 +196,9 @@ export class LaunchExecutor {
       const diskLow = diskLowDetail(this.disk)
       if (diskLow !== null)
         return this.denied(lease, technical(DISK_LOW, `card #${lease.cardId} is not started: ${diskLow}`))
+      const clientRefusal = this.parts.clientRefusal?.(launchable.contour) ?? null
+      if (clientRefusal !== null)
+        return this.denied(lease, technical(CLIENT_REFUSED, `card #${lease.cardId} is not started: ${clientRefusal}`))
       const isolation = this.parts.isolation()
       if (isolation.level === 'none')
         return this.denied(lease, technical(NO_ISOLATION, `card #${lease.cardId} is not started: ${isolation.why}`))

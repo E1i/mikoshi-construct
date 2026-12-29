@@ -124,6 +124,7 @@ export const MERGE_REFUSAL_LIFTS: Readonly<Record<MergeTechnicalReason, RefusalL
   ci_red: 'itself',
   review_failed: 'itself',
   no_isolation: 'itself',
+  client_refused: 'itself',
   not_mine: 'itself',
   witness: 'itself',
   kept_by_push_policy: 'itself',

@@ -24,7 +24,7 @@ import { realRequestTools } from '../window/window-request-tools.js'
 import { requestRepositoryOver, WindowRequestRunner } from '../window/window-requests.js'
 import { alive, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, LEASE_HOLDER_BUS, NETWATCH_BUS, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientProcessesOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, LEASE_HOLDER_BUS, NETWATCH_BUS, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
 import { tickTables } from './machine-table.js'
 import { ReducerPass } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, BusTickOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, QUIET_REDUCED_MS, reducerLoopOn, startBoardThreadOn, startBusOn, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
@@ -100,6 +100,8 @@ export function composeReducerPass(db: BusConnection, busPath: string, clock: ()
   }, busPath, clock, log, quietMs)
 }
 
+export const tablesOfTheTick = (): ReturnType<typeof tickTables> => tickTables({ processes: clientProcessesOfTheBus() })
+
 export function composeBusTick(db: BusConnection, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string, env: NodeJS.ProcessEnv, spools: () => string[] = () => [], placement: ReducerPlacement = 'inline'): ComposedTick {
   composeBus(db)
   return composeBusTickOn({
@@ -107,7 +109,7 @@ export function composeBusTick(db: BusConnection, busPath: string, gitHub: GitHu
     netWatch: new NetWatch(NETWATCH_BUS, pullRequestObservationRepositoryOf(db, NETWATCH_BUS), sessionBeatsOfTheBus(db), gitHub, clock, RUN_SCRIPT, () => requiredCheckAt()),
     deriveQueues: ts => deriveQueuesOfTheBus(db, ts),
     setStatuses: () => setStepStatuses(STATUS_BUS, db, post, clock),
-    ...tickTables(clientAdapterOfTheBus()),
+    ...tablesOfTheTick(),
     stalledRounds: stalledRoundsOf(db, cardTransitions()),
     deadEnds: deadEndParts(db),
     spools,

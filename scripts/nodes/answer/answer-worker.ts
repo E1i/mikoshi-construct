@@ -71,6 +71,7 @@ export interface AnswerNodeParts {
   silentMs: number
   trees?: CardTreeTools
   isolation?: IsolationReader
+  clientRefusal?: () => string | null
   prompts?: string
   publishing?: TreePublishing
   pushPolicy?: AnswerParts['pushPolicy']
@@ -125,6 +126,7 @@ export interface AnswerRun {
   session: string
   pause: (ms: number) => Promise<unknown>
   isolation: IsolationReader
+  clientRefusal?: () => string | null
   publishing?: (waits: LauncherWaits) => TreePublishing
   pushPolicy?: AnswerParts['pushPolicy']
   liveSession: AnswerParts['liveSession']
