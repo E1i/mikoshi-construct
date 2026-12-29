@@ -122,7 +122,7 @@ describe('the shard spread on main', () => {
     name: `vitest ${index}/${count}`,
     conclusion,
     startedAt: at(0),
-    completedAt: at(testSeconds + 30),
+    completedAt: at(testSeconds + 30 * index),
     steps: [{ name: 'Run pnpm install --frozen-lockfile', startedAt: at(0), completedAt: at(10) }, { name: `Run pnpm test --shard=${index}/${count}`, startedAt: at(10), completedAt: at(10 + testSeconds) }],
   })
 

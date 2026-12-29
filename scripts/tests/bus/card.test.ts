@@ -151,7 +151,7 @@ describe('pnpm card reads a card from card_bodies', () => {
     const ran = run(bus, ['91', '--chain'])
     expect(ran.code).toBe(1)
     expect(ran.out).toBe('')
-    expect(ran.err).toEqual([expect.stringMatching(/^\[card\] card #91 has no admitted text/)])
+    expect(ran.err).toEqual([`[card] card #91 has no admitted text in card_bodies of ${bus}; admit it through pnpm intake --admit, then run pnpm bus:reduce`])
   })
 
   it.each(CONTRACTS)('card --contract %s prints the fields its contract names', (contract) => {
@@ -178,7 +178,7 @@ describe('pnpm card reads a card from card_bodies', () => {
     const ran = run(bus, ['91', '--md'])
     expect(ran.code).toBe(1)
     expect(ran.out).toBe('')
-    expect(ran.err).toEqual([expect.stringMatching(/^\[card\] card #91 has no admitted text/)])
+    expect(ran.err).toEqual([`[card] card #91 has no admitted text in card_bodies of ${bus}; admit it through pnpm intake --admit, then run pnpm bus:reduce`])
   })
 
   it('a bus that does not exist reads as a card with no admitted text', () => {

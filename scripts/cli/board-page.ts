@@ -33,7 +33,7 @@ import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js'
 import { blindSpotParts, blindSpotsSlot, blindSpotTemplate, GAPS_NAMES, pageMutations } from './board-page/blind-spots.js'
-import { busDownJson, busDownOf, busDownText, busPanel, pageHead, readHandoff, readSnapshot, renderBusDown, snapshotFileOf } from './board-page/bus-panel.js'
+import { BOARD_TITLE_PREFIX, busDownJson, busDownOf, busDownText, busPanel, pageHead, readHandoff, readSnapshot, renderBusDown, snapshotFileOf } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { busLimitChanges } from './board-page/config-tree.js'
 import { AGENT_WORDS, BACKLOG, BACKLOG_SCROLL, BACKLOG_TABLE, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, GAPS_TABLE, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PLAN_FLAG, PREFIX, PULSE_ELEMENT_ID, REFRESH_IN, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
@@ -184,7 +184,7 @@ function servicesSlot(page: BoardPage): string {
 }
 
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
-const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, repoParameter: REPO_PARAMETER, tables: { backlog: BACKLOG_TABLE, gaps: GAPS_TABLE }, gaps: GAPS_NAMES, process: processNames(LORE), round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
+const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: BOARD_TITLE_PREFIX, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, repoParameter: REPO_PARAMETER, tables: { backlog: BACKLOG_TABLE, gaps: GAPS_TABLE }, gaps: GAPS_NAMES, process: processNames(LORE), round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
 const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${PAGE_SCRIPTS}\n${TERMINAL_SCRIPT}\n${BUS_PICKER_SCRIPT}\n${POPOVER_PLACEMENT_SCRIPT}\n`
 
 function dialogParts(page: BoardPage, kept: (card: number) => string | undefined = () => undefined, made = new Map<number, string>()): DialogPart[] {
