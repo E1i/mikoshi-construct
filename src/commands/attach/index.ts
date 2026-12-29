@@ -8,19 +8,18 @@ import type { AttachRefusal, AttachRefusalReason } from './refusals.js'
 import type { Rollback } from './rollback.js'
 import type { LocalExclusion, RoleEnvironment, SettingsHook } from './settings.js'
 import type { WorkflowObstacle } from './write.js'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { CONSTRUCT_HOME_DIR, isOwnerCheckout, repoIdOf, repositoryRoot } from '../../../scripts/core/layout/bus-path.js'
-import { DECISIONS_FILE } from '../../../scripts/policy/decisions/decisions.js'
+import { CONSTRUCT_HOME_DIR, isOwnerCheckout, repoIdOf } from '../../../scripts/core/layout/bus-path.js'
 import { CODEX_READ_ONLY_WRAPPER } from '../../client-record.js'
 import { DEFAULT_LANES, isMutationMinutes, isMutationsRun, mutationsOf, sha256 } from '../../manifest.js'
 import { AI_TARGETS } from '../../presets/index.js'
 import { parseLaneCount } from '../../ui/prompts.js'
 import { VERSION } from '../../version.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
-import { deployFactoryBeside, factoryHomeFor } from './beside.js'
+import { deployFactoryBeside } from './beside.js'
 import { browserEntriesHeldAtAttach, directoriesToCreate, planCarriers, runtimeHeldAtAttach } from './carriers.js'
 import { carriersItsConstructTracks } from './constructed.js'
 import { LEDGER_DIR, readExcludeBlockPaths, writeExcludeBlock } from './exclude.js'
@@ -33,7 +32,7 @@ import { harnessRefusal, refusalFor, unresolvableCheckRefusal } from './refusals
 import { rollbackAttach } from './rollback.js'
 import { browserLabExcludedCommand, excludedBrowserLabLocally, HOME_PREFIX, installHookEntries, isSettingsHook, PROJECT_SETTINGS_FILE, readSettings, roleEnvironmentAt, SETTINGS_FILE, settledSettingsText, withExclusionRecorded, wroteLocally } from './settings.js'
 import { shellWord } from './shell-word.js'
-import { mutationsWorkflowObstacle, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow } from './write.js'
+import { mutationsWorkflowObstacle, planCarrierUpgrade, planMutationsWorkflow, planWindowHooks, planWorkflowRenewal, rewriteCarrier, writeCarriersExclusively, writeMutationsWorkflow, writeOwnerDecisionsBeside } from './write.js'
 
 export { planCarriers } from './carriers.js'
 export { printEntryProtocol } from './earlier.js'
@@ -45,6 +44,7 @@ export type { AttachRefusalReason } from './refusals.js'
 export { removeEmptyDirectories } from './rollback.js'
 export { SETTINGS_FILE } from './settings.js'
 export type { SettingsHook } from './settings.js'
+export { OWNER_DECISIONS_HEADER, writeOwnerDecisionsBeside } from './write.js'
 
 export interface AttachOptions {
   dir: string
@@ -106,22 +106,6 @@ const REFUSAL_LINE: Record<AttachRefusalReason, (lore: Lore, refusal: AttachRefu
   'mcp-unwritable': lore => lore.attachRefusedMcpUnwritable,
   'required-check-unresolvable': lore => lore.attachRefusedRequiredCheck,
   'not-a-command': (lore, { harness = { command: '', word: '' } }) => lore.attachRefusedNotACommand(harness.word, throughPackageRunners(harness.command, harness.word).map(shellWord)),
-}
-
-export const OWNER_DECISIONS_HEADER = '# Owner decisions\n\nAppend-only. One dated line per decision; a later line may supersede an earlier one by naming it, never by editing it.\n'
-
-export function writeOwnerDecisionsBeside(root: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string | undefined {
-  if (repositoryRoot(root) == null)
-    return undefined
-  const factoryHome = factoryHomeFor(root, env, home)
-  if (factoryHome == null)
-    return undefined
-  const file = path.join(factoryHome, DECISIONS_FILE)
-  if (existsSync(file))
-    return undefined
-  mkdirSync(factoryHome, { recursive: true })
-  writeFileSync(file, OWNER_DECISIONS_HEADER, { flag: 'wx' })
-  return file
 }
 
 function explained(ui: Ui, notice: Notice): void {
