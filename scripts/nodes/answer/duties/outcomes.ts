@@ -62,6 +62,9 @@ export interface CardPaths {
 
 const SUPERSEDED_SESSION_ENDING = 'superseded_session_ending'
 
+const FAILS_ONLY_WITH_MAIN = 'fails_only_with_main'
+const TICKS_BETWEEN_LOOKS_AT_MAIN = 10
+
 const OWNER_QUESTION_LIFT: WaitLift = { on: ['decision', 'amend'] }
 
 const WITHDRAWN_REASONS: ReadonlySet<AnswerTechnicalReason> = new Set(['nothing_to_answer', 'card_tree_gone', 'held_for_owner'])
@@ -140,8 +143,16 @@ export class AnswerOutcomes {
   waitingForTheSupersededSession(lease: Lease): AnswerOutcome | null {
     if (!this.answers.supersededWithinItsLease(lease.cardId, this.ts()))
       return null
-    const until = new Date(this.parts.clock().getTime() + TICK_MS).toISOString()
-    this.answers.delayTask(this.ts(), lease, { reason: SUPERSEDED_SESSION_ENDING, until })
-    return { kind: 'waiting', taskKey: lease.taskKey, reason: SUPERSEDED_SESSION_ENDING, until }
+    return this.delayed(lease, SUPERSEDED_SESSION_ENDING, TICK_MS)
+  }
+
+  waitingForAGreenMain(lease: Lease): AnswerOutcome {
+    return this.delayed(lease, FAILS_ONLY_WITH_MAIN, TICKS_BETWEEN_LOOKS_AT_MAIN * TICK_MS)
+  }
+
+  private delayed(lease: Lease, reason: string, ms: number): AnswerOutcome {
+    const until = new Date(this.parts.clock().getTime() + ms).toISOString()
+    this.answers.delayTask(this.ts(), lease, { reason, until })
+    return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }
 }

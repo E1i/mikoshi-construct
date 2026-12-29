@@ -1,10 +1,10 @@
-import type { CiObservation } from './ci-reading.js'
+import type { CiObservation, FailedCheck } from './ci-reading.js'
 import type { GitHub } from './github.js'
 import process from 'node:process'
 import { ABANDONED_TITLE, commitCi } from '../../src/ci-state.js'
 import { repositoryRoot } from '../core/layout/bus-path.js'
 import { FACTORY_FORMER_FOLDERS, inScopes } from '../core/layout/factory-paths.js'
-import { annotationTitles, ciFieldsOfObservation } from './ci-reading.js'
+import { annotationTitles, ciFieldsOfObservation, failedTestsOf } from './ci-reading.js'
 import { REQUIRED_CHECK } from './gh.js'
 import { REVIEW_STATUS_CONTEXT } from './github-status.js'
 import { cardIdOfDescription, isFullSha, MAIN_BRANCH, prBodySha } from './identifier-shapes.js'
@@ -31,6 +31,12 @@ export interface ChangedPaths {
 
 export type RecordedPathsOf = (pr: number, head: string) => ChangedPaths | null
 
+export type RecordedFailuresOf = (pr: number, head: string, failedChecks: readonly string[]) => string[] | null
+
+export interface PrCiObservation extends CiObservation {
+  failures?: string[]
+}
+
 export interface OpenPr {
   pr: number
   cardId: number | null
@@ -38,7 +44,7 @@ export interface OpenPr {
   head: string
   branch: string | null
   mergeable: Mergeable
-  ciFields: CiObservation
+  ciFields: PrCiObservation
   cancelledChecks?: string[]
   verdictOnHead: VerdictOnHead | null
   autoMerge: boolean
@@ -62,6 +68,12 @@ export interface MainHead {
   touchesMechanics: boolean
   changed?: ChangedPaths
   ci?: string
+}
+
+export interface SettledMain {
+  sha: string
+  ci: 'green' | 'red'
+  failures: string[]
 }
 
 export interface Snapshot {
@@ -98,15 +110,14 @@ export interface Pull {
   head: { sha: string, ref?: string }
 }
 
-interface ConcludedCheck {
-  name?: string
-  conclusion?: string | null
+interface ConcludedCheck extends FailedCheck {
   output?: { annotations_count?: number, annotations_url?: string } | null
 }
 
 interface CiOnHead {
   ciFields: CiObservation
   cancelledChecks: string[]
+  failedRuns: ConcludedCheck[]
 }
 
 interface CommitStatus {
@@ -150,14 +161,24 @@ function ciOnHead(meter: Meter, sha: string, requiredCheck: string): CiOnHead {
     return body
   } }, sha, requiredCheck)
   const cancelledChecks = cancelledAmong(bodies, commit.failedChecks)
+  const failedRuns = checkRunsIn(bodies).filter(run => run.name !== undefined && commit.failedChecks.includes(run.name))
   const onlyRerunnable = commit.state === 'red' && cancelledChecks.length === commit.failedChecks.length
   if (onlyRerunnable && annotationTitles(meter, requiredRunOf(bodies, requiredCheck)).includes(ABANDONED_TITLE))
-    return { ciFields: ciFieldsOfObservation({ ...commit, failedChecks: [...commit.failedChecks, requiredCheck] }), cancelledChecks: [...cancelledChecks, requiredCheck] }
-  return { ciFields: ciFieldsOfObservation(commit), cancelledChecks }
+    return { ciFields: ciFieldsOfObservation({ ...commit, failedChecks: [...commit.failedChecks, requiredCheck] }), cancelledChecks: [...cancelledChecks, requiredCheck], failedRuns }
+  return { ciFields: ciFieldsOfObservation(commit), cancelledChecks, failedRuns }
+}
+
+function checkRunsIn(bodies: readonly unknown[]): ConcludedCheck[] {
+  return bodies.flatMap(body => (body as { check_runs?: ConcludedCheck[] } | null)?.check_runs ?? [])
 }
 
 function requiredRunOf(bodies: readonly unknown[], requiredCheck: string): ConcludedCheck | undefined {
-  return bodies.flatMap(body => (body as { check_runs?: ConcludedCheck[] } | null)?.check_runs ?? []).find(check => check.name === requiredCheck)
+  return checkRunsIn(bodies).find(check => check.name === requiredCheck)
+}
+
+function failuresOfTheHead(meter: Meter, { failedRuns }: CiOnHead): string[] {
+  const { names, complete } = failedTestsOf(meter, failedRuns)
+  return complete ? names : []
 }
 
 function pullPathsOf(meter: Meter, pr: number): ChangedPaths {
@@ -171,12 +192,13 @@ function pullPathsOf(meter: Meter, pr: number): ChangedPaths {
   return { paths, pathsTruncated: true }
 }
 
-function openPrOf(meter: Meter, pull: Pull, requiredCheck: string, recordedPathsOf: RecordedPathsOf): OpenPr | null {
+function openPrOf(meter: Meter, pull: Pull, requiredCheck: string, recordedPathsOf: RecordedPathsOf, recordedFailuresOf: RecordedFailuresOf): OpenPr | null {
   const mergeable = MERGEABLE_OF_STATE[pull.mergeable_state ?? '']
   if (mergeable === undefined)
     return null
   const changed = recordedPathsOf(pull.number, pull.head.sha) ?? pullPathsOf(meter, pull.number)
   const ci = ciOnHead(meter, pull.head.sha, requiredCheck)
+  const failures = ci.ciFields.ci === 'red' ? recordedFailuresOf(pull.number, pull.head.sha, ci.ciFields.failed_checks ?? []) ?? failuresOfTheHead(meter, ci) : undefined
   return {
     pr: pull.number,
     cardId: cardIdOfDescription(pull.body),
@@ -184,7 +206,7 @@ function openPrOf(meter: Meter, pull: Pull, requiredCheck: string, recordedPaths
     head: pull.head.sha,
     branch: pull.head.ref ?? null,
     mergeable,
-    ciFields: ci.ciFields,
+    ciFields: { ...ci.ciFields, ...(failures === undefined ? {} : { failures }) },
     cancelledChecks: ci.cancelledChecks,
     verdictOnHead: verdictOf(meter, pull.head.sha),
     autoMerge: pull.auto_merge !== null && pull.auto_merge !== undefined,
@@ -224,6 +246,16 @@ function mainCiOf(meter: Meter, sha: string, requiredCheck: string): string | un
   }
 }
 
+export function settledMainOf(meter: Meter, sha: string, requiredCheck: string): SettledMain | null {
+  try {
+    const { ciFields: { ci }, failedRuns } = ciOnHead(meter, sha, requiredCheck)
+    return ci === 'pending' ? null : { sha, ci, failures: ci === 'red' ? failedTestsOf(meter, failedRuns).names : [] }
+  }
+  catch {
+    return null
+  }
+}
+
 function mainOf(meter: Meter, lastMain: string | null, requiredCheck: string): MainHead | null {
   const commit = meter.get(`${REPO}/commits/${MAIN_BRANCH}`)
   const sha = (commit as { sha?: unknown }).sha
@@ -251,7 +283,7 @@ export class InMemoryPulls {
   }
 }
 
-export function takeSnapshot(meter: Meter, known: number[], lastMain: string | null, requiredCheck = REQUIRED_CHECK, recordedPathsOf: RecordedPathsOf = () => null): Snapshot {
+export function takeSnapshot(meter: Meter, known: number[], lastMain: string | null, requiredCheck = REQUIRED_CHECK, recordedPathsOf: RecordedPathsOf = () => null, recordedFailuresOf: RecordedFailuresOf = () => null): Snapshot {
   const listed = meter.get(`${REPO}/pulls?state=open&per_page=${OPEN_PULLS_PAGE}`) as Pull[]
   const snapshot: Snapshot = { open: [], closed: [], unsettled: [], main: null }
   const pulls = [...listed]
@@ -263,7 +295,7 @@ export function takeSnapshot(meter: Meter, known: number[], lastMain: string | n
       snapshot.closed.push(closedPrOf(pull))
       continue
     }
-    const open = openPrOf(meter, listedNumbers.has(pull.number) ? meter.get(`${REPO}/pulls/${pull.number}`) as Pull : pull, requiredCheck, recordedPathsOf)
+    const open = openPrOf(meter, listedNumbers.has(pull.number) ? meter.get(`${REPO}/pulls/${pull.number}`) as Pull : pull, requiredCheck, recordedPathsOf, recordedFailuresOf)
     if (open === null)
       snapshot.unsettled.push(pull.number)
     else

@@ -4,17 +4,17 @@ import type { BeatRecorder } from '../core/repositories/session-beat-repository.
 import type { BusEvent } from './bus-shapes.js'
 import type { ReleaseRuns, RunJob } from './ci-reading.js'
 import type { GitHub } from './github.js'
-import type { ChangedPaths, ClosedPr, MainHead, OpenPr, Snapshot } from './snapshot.js'
+import type { ChangedPaths, ClosedPr, MainHead, OpenPr, SettledMain, Snapshot } from './snapshot.js'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_OBSERVED, RELEASE_RUN } from '../core/events/events.js'
+import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, MAIN_SETTLED, NETWATCH_SKIPPED, PR_OBSERVED, RELEASE_RUN } from '../core/events/events.js'
 import { defaultBusPath } from '../core/layout/bus-path.js'
 import { CHECK_MS, TICK_MS, WAKE_GAP_MS } from '../core/session/cadence.js'
 import { GhCiRuns } from './ci-reading.js'
 import { ghApi } from './github.js'
 import { Meter, RateLimited } from './meter.js'
-import { takeSnapshot } from './snapshot.js'
+import { settledMainOf, takeSnapshot } from './snapshot.js'
 
 export const PREFIX = '[bus:netwatch] '
 export const NETWATCH_SCRIPT = 'bus:netwatch'
@@ -25,6 +25,7 @@ type ReopeningOf = (pr: number) => number | null
 
 export interface NetWatchBus {
   pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => ChangedPaths | null
+  failuresOfTheLastObservation: (previous: PreviousObservation | null, head: string, failedChecks: readonly string[]) => string[] | null
   prClosed: (ts: string, closed: ClosedPr, reopening: number | null) => BusEvent
   recordProcessBeat: (beats: BeatRecorder, ts: string, process: string) => void
 }
@@ -76,6 +77,10 @@ export function prObserved(ts: string, open: OpenPr, previous: PreviousObservati
 
 export function mainAdvanced(ts: string, main: MainHead): BusEvent {
   return observation(ts, 'main.advanced', { cardId: null, pr: null, head: null, dedupeKey: `main:${main.sha}`, payload: { sha: main.sha, touches_mechanics: main.touchesMechanics, ...pathsFields(main.changed) } })
+}
+
+export function mainSettled(ts: string, { sha, ci, failures }: SettledMain): BusEvent {
+  return observation(ts, MAIN_SETTLED, { cardId: null, pr: null, head: null, dedupeKey: `main:${sha}:settled`, payload: declaredPayload(MAIN_SETTLED, { sha, ci, failures }) })
 }
 
 export function observationsOf(bus: Pick<NetWatchBus, 'prClosed'>, ts: string, snapshot: Snapshot, previousOf: PreviousObservationOf, reopening: ReopeningOf): BusEvent[] {
@@ -137,6 +142,7 @@ function record<T extends typeof BUS_PULSE | typeof NETWATCH_SKIPPED>(ts: string
 export class NetWatch {
   private lastPollAt: number | null = null
   private blockedUntil = 0
+  private settledSha: string | null = null
 
   constructor(private readonly bus: NetWatchBus, private readonly pullRequests: PullRequestWatch, private readonly beats: BeatRecorder, private readonly gitHub: GitHub, private readonly clock: () => Date, private readonly process: string, private readonly requiredCheck: () => string, private readonly releases: ReleaseRuns | null = null) {}
 
@@ -152,6 +158,11 @@ export class NetWatch {
     const { lastObservation, reopeningOf } = this.pullRequests
     const observed = observationsOf(this.bus, ts, snapshot, lastObservation, reopeningOf)
     return mainBeforeMovedHeads(observed, pr => lastObservation(pr)?.event?.head).map(each => withMainCi(each, snapshot.main?.ci))
+  }
+
+  private newlySettledMain(meter: Meter, observed: MainHead | null): SettledMain | null {
+    const sha = observed?.sha ?? this.pullRequests.lastMainSha()
+    return sha === null || sha === this.settledSha || observed?.ci === 'pending' ? null : settledMainOf(meter, sha, this.requiredCheck())
   }
 
   dueReason(nowMs: number): PollReason | null {
@@ -177,14 +188,16 @@ export class NetWatch {
       return this.skipped(ts, { kind: 'skipped', reason, cause: 'retry-after', calls: 0, until: new Date(this.blockedUntil).toISOString() })
     const meter = new Meter(this.gitHub, () => this.clock().getTime())
     try {
-      const snapshot = takeSnapshot(meter, this.pullRequests.knownOpenPrs(), this.pullRequests.lastMainSha(), this.requiredCheck(), (pr, head) => this.bus.pathsOfTheLastObservation(this.pullRequests.lastObservation(pr), head))
+      const snapshot = takeSnapshot(meter, this.pullRequests.knownOpenPrs(), this.pullRequests.lastMainSha(), this.requiredCheck(), (pr, head) => this.bus.pathsOfTheLastObservation(this.pullRequests.lastObservation(pr), head), (pr, head, failedChecks) => this.bus.failuresOfTheLastObservation(this.pullRequests.lastObservation(pr), head, failedChecks))
+      const settled = this.newlySettledMain(meter, snapshot.main)
       const { calls, remaining } = meter
       const { unsettled } = snapshot
       const released = this.releaseRuns(ts, snapshot.main?.sha)
       const written = this.pullRequests.appendSnapshot(
-        () => [...this.observedIn(ts, snapshot), ...released],
+        () => [...this.observedIn(ts, snapshot), ...(settled === null ? [] : [mainSettled(ts, settled)]), ...released],
         appended => record(ts, BUS_PULSE, { reason, gap_s: gapSeconds, calls, rate_remaining: remaining, written: appended, unsettled }),
       )
+      this.settledSha = settled?.sha ?? this.settledSha
       return { kind: 'ticked', reason, calls, remaining, written, unsettled }
     }
     catch (error) {

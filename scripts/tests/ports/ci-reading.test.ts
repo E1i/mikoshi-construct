@@ -3,7 +3,7 @@ import type { GhSpawned } from '../../ports/gh-account.js'
 import type { PullRequest } from '../../ports/gh.js'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { annotationTitles, CI_LOG_CEILING, CI_WORKFLOW, ciFieldsOfObservation, ciLogForPrompt, ciWord, GhCiRuns, GitHubCommitCi, InMemoryCi, MUTATIONS_WORKFLOW } from '../../ports/ci-reading.js'
+import { annotationTitles, CI_LOG_CEILING, CI_WORKFLOW, ciFieldsOfObservation, ciLogForPrompt, ciWord, failedTestsInLog, failedTestsOf, GhCiRuns, GitHubCommitCi, InMemoryCi, jobLogEndpoint, MUTATIONS_WORKFLOW } from '../../ports/ci-reading.js'
 import { GhBudgetWindow, ghPort, REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { Meter } from '../../ports/meter.js'
 
@@ -231,6 +231,38 @@ describe('a long failed-job log', () => {
     const read = port.call(['-e', `process.stdout.write('x'.repeat(${bytes}))`])
 
     expect(read.kind === 'ran' && read.stdout.length).toBe(bytes)
+  })
+})
+
+describe('the failed tests of a job log', () => {
+  const [HOLDS, WORKS] = ['tests/a.test.ts > a law > holds', 'tests/b.test.ts > it > works']
+  const log = (...lines: string[]): string => lines.map(line => `2026-12-29T10:00:00.1234567Z ${line}\n`).join('')
+  const summary = (files: number, tests: number): string[] => [` Test Files  ${files} failed | 9 passed (${files + 9})`, `      Tests  ${tests} failed | 90 passed (${tests + 90})`]
+
+  it('names each failed test once, sorted, through the colours vitest prints', () => {
+    expect(failedTestsInLog(log(`\u001B[41m\u001B[1m FAIL \u001B[22m\u001B[49m ${WORKS}`, ` FAIL  ${HOLDS}`, ` FAIL  ${HOLDS}`, ...summary(2, 2)))).toEqual({ names: [HOLDS, WORKS], complete: true })
+  })
+
+  it('names a file that failed to load by its path', () => {
+    expect(failedTestsInLog(log(' FAIL  tests/a.test.ts [ tests/a.test.ts ]', ' Test Files  1 failed (1)', '      Tests  no tests'))).toEqual({ names: ['tests/a.test.ts'], complete: true })
+  })
+
+  it.each([
+    { name: 'counts more failed tests than it names', lines: [` FAIL  ${HOLDS}`, ...summary(1, 2)] },
+    { name: 'counts more failed files than it names', lines: [` FAIL  ${HOLDS}`, ...summary(2, 1)] },
+    { name: 'holds an unhandled error', lines: [` FAIL  ${HOLDS}`, ...summary(1, 1), '     Errors  1 error'] },
+    { name: 'ends before the summary', lines: [` FAIL  ${HOLDS}`] },
+  ])('a log that $name is not complete', ({ lines }) => {
+    expect(failedTestsInLog(log(...lines))).toEqual({ names: [HOLDS], complete: false })
+  })
+
+  it('a failed job with no failed test, or a cancelled one, leaves the names incomplete', () => {
+    const { meter, endpoints } = meterAnswering(log(` FAIL  ${HOLDS}`, ...summary(1, 1)))
+    expect(failedTestsOf(meter, [{ id: 7, name: 'vitest 1/8', conclusion: 'failure' }])).toEqual({ names: [HOLDS], complete: true })
+    expect(failedTestsOf(meter, [{ id: 7, name: 'vitest 1/8', conclusion: 'failure' }, { id: 8, name: 'vitest 2/8', conclusion: 'cancelled' }])).toEqual({ names: [HOLDS], complete: false })
+    expect(endpoints).toEqual([jobLogEndpoint(7), jobLogEndpoint(7)])
+    expect(failedTestsOf(meterAnswering(log('error TS2322')).meter, [{ id: 9, name: 'typecheck', conclusion: 'failure' }])).toEqual({ names: [], complete: false })
+    expect(failedTestsOf(meter, [])).toEqual({ names: [], complete: false })
   })
 })
 

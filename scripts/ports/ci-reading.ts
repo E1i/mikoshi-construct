@@ -1,6 +1,7 @@
 import type { ArtifactRequest, CheckRun, CommitCi, FailedJobLog, PrDetails, PullRequestView, RollupCheck, RunIdentity } from '../../src/ci-state.js'
 import type { GhFailureCause, GhPort, GhRead, PullRequest } from './gh.js'
 import type { Meter } from './meter.js'
+import { stripVTControlCharacters } from 'node:util'
 import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitCiOfRuns, detailsOfPullRequestView, failedJobLog, hasApprovedRun, jobsOfRunArgs, pullRequestViewArgs, REQUIRED_CHECK, runCancelArgs, runsOnHeadEndpoint, shortHead, successfulRunsOnMainArgs, unreadPullRequest } from '../../src/ci-state.js'
 import { GH_QUERY_FAILED, PROCESS_GH_PORT, readGhJson } from './gh.js'
 
@@ -21,6 +22,61 @@ export function annotationTitles(meter: Meter, check: AnnotatedCheck | undefined
     return []
   const annotations = meter.get(path)
   return (Array.isArray(annotations) ? annotations as { title?: unknown }[] : []).flatMap(annotation => typeof annotation.title === 'string' ? [annotation.title] : [])
+}
+
+export interface FailedCheck {
+  id?: number
+  name?: string
+  conclusion?: string | null
+}
+
+export interface FailedTests {
+  names: string[]
+  complete: boolean
+}
+
+const NO_FAILED_TESTS: FailedTests = { names: [], complete: false }
+const LOG_STAMP = /^\uFEFF?(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z ?)?/
+const FAILED_TEST_LINE = /^\s*FAIL {2}(?:\|[^|]+\| )?(\S+\.(?:test|spec)\.[cm]?[jt]sx?(?: > .+)?)$/
+const FILE_OF_A_FAILED_SUITE = / \[ \S+ \]$/
+const FAILED_FILES_COUNT = /^\s*Test Files {2}(\d+) failed/
+const FAILED_TESTS_COUNT = /^\s*Tests {2}(\d+) failed/
+const UNHANDLED_ERRORS = /^\s*Errors {2}\d+ error/
+const NAME_SEPARATOR = ' > '
+
+export function jobLogEndpoint(jobId: number): string {
+  return `repos/{owner}/{repo}/actions/jobs/${jobId}/logs`
+}
+
+function lastCount(lines: readonly string[], count: RegExp): number {
+  return Number(lines.flatMap(line => count.exec(line)?.[1] ?? []).at(-1) ?? 0)
+}
+
+export function failedTestsInLog(log: string): FailedTests {
+  const lines = stripVTControlCharacters(log).split('\n').map(line => line.replace(LOG_STAMP, '').trimEnd())
+  const names = [...new Set(lines.flatMap(line => FAILED_TEST_LINE.exec(line.replace(FILE_OF_A_FAILED_SUITE, ''))?.[1] ?? []))].sort()
+  const files = new Set(names.map(name => name.split(NAME_SEPARATOR, 1)[0]))
+  const tests = names.filter(name => name.includes(NAME_SEPARATOR))
+  const failedFiles = lastCount(lines, FAILED_FILES_COUNT)
+  const everyFailureIsNamed = failedFiles > 0 && files.size >= failedFiles && tests.length >= lastCount(lines, FAILED_TESTS_COUNT)
+  return { names, complete: everyFailureIsNamed && !lines.some(line => UNHANDLED_ERRORS.test(line)) }
+}
+
+function failedTestsOfJob(meter: Meter, job: FailedCheck): FailedTests {
+  if (job.conclusion !== 'failure' || job.id === undefined)
+    return NO_FAILED_TESTS
+  try {
+    const log = meter.get(jobLogEndpoint(job.id))
+    return typeof log === 'string' ? failedTestsInLog(log) : NO_FAILED_TESTS
+  }
+  catch {
+    return NO_FAILED_TESTS
+  }
+}
+
+export function failedTestsOf(meter: Meter, jobs: readonly FailedCheck[]): FailedTests {
+  const read = jobs.map(job => failedTestsOfJob(meter, job))
+  return { names: [...new Set(read.flatMap(job => job.names))].sort(), complete: read.length > 0 && read.every(job => job.complete) }
 }
 
 export interface RunOnMain {
