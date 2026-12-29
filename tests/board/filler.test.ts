@@ -42,7 +42,7 @@ function survivor(at: number): Survivor {
   return { file: `src/m${at}.ts`, line: at, operator: 'op', source: `a${at}`, replacement: `b${at}`, card: 3000 + at, pr: 2000 + at, release: null, module: 'node-merge' }
 }
 
-function busBench(): { db: DatabaseSync, file: string, mutations: ReturnType<typeof mutationRepositoryOf>, id: (at: number) => string, head: () => string, admitPack: () => void } {
+function busBench(): { db: DatabaseSync, file: string, mutations: ReturnType<typeof mutationRepositoryOf>, id: (at: number) => string, head: () => string, admitPack: (asWritten?: (text: string) => string) => void } {
   const dir = mkdtempSync(path.join(tmpdir(), 'construct-board-filler-'))
   roots.push(dir)
   const file = path.join(dir, 'bus.db')
@@ -54,8 +54,8 @@ function busBench(): { db: DatabaseSync, file: string, mutations: ReturnType<typ
     mutations: mutationRepositoryOf(db, { appendEvent, rows: mutationRowsOf }),
     id: at => mutationIdOf(survivor(at)),
     head: () => (heads += 1).toString(16).padStart(40, '0'),
-    admitPack: () => {
-      const text = fillerCardText(PACK, 'node-merge', [{ id: 'a'.repeat(64), file: 'src/m1.ts', find: 'a1', replacement: 'b1' }])
+    admitPack: (asWritten = text => text) => {
+      const text = asWritten(fillerCardText(PACK, 'node-merge', [{ edit: { id: 'a'.repeat(64), file: 'src/m1.ts', operator: 'op', source: 'a1', replacement: 'b1' }, find: 'a1', replacement: 'b1' }]))
       INTAKE_ON_THE_FAKE.repositoryOf(db).appendCard(FILLER_ACTOR, fillerAdmission(PACK, text, null, NOW, textSha))
     },
   }
@@ -83,6 +83,14 @@ describe('the board filler line', () => {
 
     expect(fillerAt(file, NOW, BOARD_BUS)).toEqual({ pack: { card: PACK, module: 'node-merge' }, open: 2, openAWeekAgo: 3, opened: 1, closed: 2 })
     expect(boardLines(file)).toEqual([`filler · #${PACK} · node-merge · surviving mutations open 2, a week ago 3 · this week opened 1, closed 2`])
+  })
+
+  it('names the module of a pack that creates its test alone, as before the edits files', () => {
+    const { db, file, admitPack } = busBench()
+    admitPack(text => text.replace(/^(creates: \S+), .+$/m, '$1'))
+    reduce(db, 'pending', projectionsOnTheFake())
+
+    expect(fillerAt(file, NOW, BOARD_BUS)?.pack).toEqual({ card: PACK, module: 'node-merge' })
   })
 
   it('names no pack once the last one ended, and prints no line on a bus that never saw a mutation', () => {

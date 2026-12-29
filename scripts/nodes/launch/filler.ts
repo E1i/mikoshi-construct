@@ -4,6 +4,7 @@ import type { MutationRepository } from '../../core/repositories/mutation-reposi
 import type { EarlierTest, Pack, PackedMutation } from './filler-card.js'
 import { cardHoldOn } from '../../core/card/card-hold.js'
 import { mutationIdOf, OPEN_MUTATION } from '../../core/quality/mutation-record.js'
+import { packEditsIn } from '../../core/quality/pack-edits.js'
 import { withinTouches } from '../../policy/touch-scope.js'
 import { cardLives, cardSet, NO_LONGER_CANDIDATES, runs } from './card-lives.js'
 import { FILLER_ACTOR, fillerCardText, isOpenPack, mergedAmong, MUTATION_TITLE, packedMutationOf, packsIn } from './filler-card.js'
@@ -103,7 +104,7 @@ export class MutationFiller implements SlotFiller {
     const everyPack = [...this.parts.archivedPacks(), ...packs].sort((a, b) => a.event - b.event)
     const merged = mergedAmong(launches, everyPack)
     const head = main.head()
-    const heldSince = new Map(merged.flatMap(({ event, mutations }) => mutations.map(id => [id, event] as const)))
+    const heldSince = new Map(merged.filter(({ editsFile }) => editsFile !== null).flatMap(({ event, mutations }) => mutations.map(id => [id, event] as const)))
     const waiting = open.filter(({ id, record }) => !this.isHeld(id, heldSince) || this.leftItsFile(id, record, head))
     const files = main.modules(head)
     const touched = touchesOfLiveCards(launches)
@@ -127,15 +128,18 @@ export class MutationFiller implements SlotFiller {
 
   private packedAt(id: string, record: MutationRecord, head: string): PackedMutation | null {
     const text = this.parts.main.textAt(head, record.file)
-    return text === null ? null : packedMutationOf(id, record, text)
+    return text === null ? null : packedMutationOf({ id, ...record }, record.line, text)
   }
 
   private earlierTests(pack: readonly PackedMutation[], merged: readonly Pack[], head: string): EarlierTest[] {
-    const packed = new Set(pack.map(({ id }) => id))
-    return merged.flatMap(({ mutations, testFile }) => {
+    const packed = new Set(pack.map(({ edit }) => edit.id))
+    return merged.flatMap(({ mutations, testFile, editsFile }) => {
       const again = mutations.filter(id => packed.has(id))
       const text = again.length === 0 ? null : this.parts.main.textAt(head, testFile)
-      return text === null ? [] : again.filter(id => text.includes(`${MUTATION_TITLE}${id}`)).map(id => ({ id, testFile }))
+      if (text === null)
+        return []
+      const editOf = packEditsIn(editsFile === null ? null : this.parts.main.textAt(head, editsFile))
+      return again.filter(id => text.includes(`${MUTATION_TITLE}${id}`)).map(id => ({ id, testFile, editsFile: editOf(id) === null ? null : editsFile }))
     })
   }
 

@@ -79,7 +79,7 @@ function repository(): { root: string, git: (args: readonly string[]) => string 
   return { root, git }
 }
 
-async function survivorsRecorded(mutations: MutationRepository, ts: string): Promise<{ sum: string, large: string, less: string }> {
+async function survivorsRecorded(mutations: MutationRepository, ts: string): Promise<{ sum: string, large: string, less: string, byReview: string }> {
   const generator = await MutantGenerator.load()
   const recorded = (file: typeof MERGE_CODE | typeof REVIEW_CODE, module: string, from: string, to: string): string => {
     const source = FILES[file]
@@ -87,7 +87,10 @@ async function survivorsRecorded(mutations: MutationRepository, ts: string): Pro
     mutations.survived(ts, 'worker:merge:night', 'f'.repeat(40), { ...survivor, card: 1, pr: 2, release: null, module })
     return mutationIdOf(survivor)
   }
-  return { sum: recorded(MERGE_CODE, 'node-merge', '+', '-'), large: recorded(MERGE_CODE, 'node-merge', '>', '>='), less: recorded(REVIEW_CODE, 'node-review', '<', '<=') }
+  const [sum, large, less] = [recorded(MERGE_CODE, 'node-merge', '+', '-'), recorded(MERGE_CODE, 'node-merge', '>', '>='), recorded(REVIEW_CODE, 'node-review', '<', '<=')]
+  const ofAReview = { file: MERGE_CODE, line: 1, operator: 'review:prose', source: '=> a + b', replacement: '=> a + "`" + b' }
+  mutations.survived(ts, 'worker:review:s1', 'f'.repeat(40), { ...ofAReview, card: 1, pr: 2, release: null, module: 'node-merge' })
+  return { sum, large, less, byReview: mutationIdOf(ofAReview) }
 }
 
 function packTestText(expected: Record<string, [expression: string, printed: string]>): string {
@@ -142,17 +145,19 @@ it('a pack made with no access to the bus closes what CI saw it kill, and the ne
     nights: { finished: () => ({ kind: 'read', value: [] }), reportOf: () => ({ kind: 'later', why: 'no night here' }), read: () => new Set(), markRead: () => {}, ownerOf: () => null },
     clock: made.clock.now,
   })
-  const { sum, large, less } = await survivorsRecorded(mutations, made.clock.now().toISOString())
+  const { sum, large, less, byReview } = await survivorsRecorded(mutations, made.clock.now().toISOString())
   made.tick()
 
   const card = filler.fill()!
   made.tick()
   const text = String(launches.events({ types: ['card.admitted'], card }).at(-1)!.data?.text)
-  expect(mutationsPackedIn(text)).toEqual([sum, large])
+  expect(mutationsPackedIn(text)).toEqual([byReview, sum, large])
 
-  const testFile = /^creates: (.+)$/m.exec(text)![1]!
+  const [testFile, editsFile] = /^creates: (.+)$/m.exec(text)![1]!.split(', ') as [string, string]
+  const editsText = /```json\n(.+?\n)```/s.exec(text)![1]!
   git(['switch', '--quiet', '--create', 'pack'])
-  write(root, testFile, packTestText({ [sum]: ['sum(2, 3)', '5'], [large]: ['large(20)', 'true'] }))
+  write(root, testFile, packTestText({ [sum]: ['sum(2, 3)', '5'], [large]: ['large(20)', 'true'], [byReview]: ['sum(4, 5)', '9'] }))
+  write(root, editsFile, editsText)
   git(['add', '--all'])
   git(['commit', '--quiet', '-m', 'kill the pack'])
   const head = git(['rev-parse', 'HEAD']).trim()
@@ -172,12 +177,12 @@ it('a pack made with no access to the bus closes what CI saw it kill, and the ne
   watch.watch()
   made.tick()
 
-  expect([sum, large, less].map(id => mutations.record(id)?.state)).toEqual(['killed', 'open', 'open'])
+  expect([sum, large, less, byReview].map(id => mutations.record(id)?.state)).toEqual(['killed', 'open', 'open', 'killed'])
   const alarms = eventsOf(made.db, BOARD_ALARM).filter(({ reason }) => reason === PACK_LEFT_OPEN)
   expect(alarms).toHaveLength(1)
   expect(alarms[0]!.detail).toContain(`M${large} — ${STAYS_GREEN}`)
   expect(alarms[0]!.detail).not.toContain(sum)
 
   expect(filler.fill()).toBe(card + 1)
-  expect(packsIn(launches).map(pack => pack.mutations)).toEqual([[sum, large], [less]])
+  expect(packsIn(launches).map(pack => pack.mutations)).toEqual([[byReview, sum, large], [less]])
 })

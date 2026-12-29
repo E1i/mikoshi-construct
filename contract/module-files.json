@@ -3505,6 +3505,7 @@
     "scripts/core/quality/machine-sessions.ts",
     "scripts/core/quality/mutation-record.ts",
     "scripts/core/quality/mutation-rows.ts",
+    "scripts/core/quality/pack-edits.ts",
     "scripts/core/quality/verification.ts",
     "scripts/ports/witnesses.ts",
     "scripts/privacy/allowlist.ts",
