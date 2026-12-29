@@ -2,7 +2,7 @@ import type { ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList } from '../../supervisor/bg.js'
 import type { KeptDaemon, KeptProcess } from '../../supervisor/start-process.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
@@ -182,6 +182,33 @@ describe('the start mark is bound to the boot of the machine', () => {
     writeFileSync(startedMarkOf(busDir), `${BEFORE_THIS_BOOT.toISOString()}\n`)
 
     expect((await keepAliveRun(busDir, () => null)).starts).toBe(1)
+  })
+
+  it('the boot time of the start mark is the same for an uptime read in seconds and its equivalent boot timestamp', () => {
+    const uptimeInSeconds = 3_600.25
+    const now = new Date(BOOTED.getTime() + 3_600_250)
+
+    const booted = bootTime(() => now.getTime(), () => uptimeInSeconds)
+
+    expect(booted).toEqual(BOOTED)
+    expect(markOfThisBoot(`${BOOTED.toISOString()}\n`, booted!)).toBe(true)
+    expect(markOfThisBoot(`${BEFORE_THIS_BOOT.toISOString()}\n`, booted!)).toBe(false)
+  })
+
+  it('the boot time is derived from the uptime of the machine, which node reports in seconds', () => {
+    const machineUptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600)
+    try {
+      expect(bootTime(() => BOOTED.getTime() + 3_600_000)).toEqual(BOOTED)
+    }
+    finally {
+      machineUptime.mockRestore()
+    }
+  })
+
+  it('the boot time is unknown where the system refuses the uptime', () => {
+    expect(bootTime(() => BOOTED.getTime(), () => {
+      throw new Error('EPERM')
+    })).toBeNull()
   })
 
   it('the boot time is read before now, or is unknown where the system refuses it', () => {
