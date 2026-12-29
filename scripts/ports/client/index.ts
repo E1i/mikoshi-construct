@@ -17,38 +17,49 @@ export const CLIENT_REFUSED = 'client_refused'
 
 export type RecordedAdapter = () => ClientAdapter | Refusal
 
+export interface RecordedClient {
+  refusal: () => string | null
+  opened: () => ClientAdapter
+  atEachUse: ClientAdapter
+}
+
 const RECORDED_ROLES: readonly Role[] = ['launch', 'answer', 'review', 'window', 'ladder']
 
-export function clientRefusalOf(read: RecordedAdapter): string | null {
-  const client = read()
-  return 'kind' in client ? client.reason : null
-}
-
-export function openedClient(read: RecordedAdapter): ClientAdapter {
-  const client = read()
-  if ('kind' in client)
-    throw new Error(client.reason)
-  return client
-}
-
-export function clientReadAtEachUse(read: RecordedAdapter): ClientAdapter {
+function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
   return {
     get id() {
-      return openedClient(read).id
+      return opened().id
     },
     get capabilities() {
-      return openedClient(read).capabilities
+      return opened().capabilities
     },
     get processes() {
-      return openedClient(read).processes
+      return opened().processes
     },
-    invocation: spec => openedClient(read).invocation(spec),
-    window: () => openedClient(read).window(),
-    reading: place => openedClient(read).reading(place),
-    readBudget: place => openedClient(read).readBudget(place),
-    models: () => openedClient(read).models(),
-    modelFor: (role, effort, wanted) => openedClient(read).modelFor(role, effort, wanted),
-    ownSession: env => openedClient(read).ownSession(env),
+    invocation: spec => opened().invocation(spec),
+    window: () => opened().window(),
+    reading: place => opened().reading(place),
+    readBudget: place => opened().readBudget(place),
+    models: () => opened().models(),
+    modelFor: (role, effort, wanted) => opened().modelFor(role, effort, wanted),
+    ownSession: env => opened().ownSession(env),
+  }
+}
+
+export function recordedClient(read: RecordedAdapter): RecordedClient {
+  const opened = (): ClientAdapter => {
+    const client = read()
+    if ('kind' in client)
+      throw new Error(client.reason)
+    return client
+  }
+  return {
+    refusal: () => {
+      const client = read()
+      return 'kind' in client ? client.reason : null
+    },
+    opened,
+    atEachUse: adapterReadAtEachUse(opened),
   }
 }
 

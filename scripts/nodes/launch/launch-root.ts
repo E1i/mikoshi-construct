@@ -3,7 +3,7 @@ import type { BusLease } from '../../core/ports/bus-contract.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { Programs } from '../../ports/child-process.js'
-import type { ClientAdapter, Refusal } from '../../ports/client/contract.js'
+import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { LauncherWaits } from '../../ports/tree-publish.js'
@@ -41,7 +41,6 @@ import { cardDecisionLines } from '../../policy/shards.js'
 import { outputOf, processPrograms } from '../../ports/child-process.js'
 import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { carryTranscript, clientLastSteps, clientTranscript } from '../../ports/client/claude/transcript.js'
-import { clientReadAtEachUse, clientRefusalOf, openedClient } from '../../ports/client/index.js'
 import { loadedCodeSha, processGit } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
 import { HOST_THERMAL } from '../../ports/host-thermal.js'
@@ -54,7 +53,7 @@ import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, openNotedLauncherWait, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
 import { treeOriginIn } from '../../ports/worktree.js'
 import { BUILD_DIR, BUILT_MODULE, builtEntryOf, installedPackage } from '../../supervisor/bg.js'
-import { cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, mutationFiller, nodeLiveness, nodeSupply, rulesOf } from '../../supervisor/composition.js'
+import { cardBodiesAt, LAUNCH_BUS, launchSessionEnv, mutationFiller, nodeLiveness, nodeSupply, recordedClientOfTheBus, rulesOf } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { LAUNCH_NODE } from '../node-rows.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
@@ -477,20 +476,21 @@ export function launchIsolationCommand(claude: string): string[] {
   return cardIsolationCommand(claude)
 }
 
-const launchClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('launch')
-const ladderClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('ladder')
+const launchClient = recordedClientOfTheBus('launch')
+const ladderClient = recordedClientOfTheBus('ladder')
 
 function clientThatStarts(): ClientAdapter {
-  return clientRefusalOf(launchClient) === null ? openedClient(launchClient) : openedClient(ladderClient)
+  return launchClient.refusal() === null ? launchClient.opened() : ladderClient.opened()
 }
 
 export function launchClientRefusal(contour: StartedCard['contour']): string | null {
   if (contour === 'cheap')
-    return clientRefusalOf(launchClient)
-  const client = ladderClient()
-  if ('kind' in client)
-    return client.reason
-  return client.capabilities.ladder ? null : `the client ${client.id} does not run the ladder (capabilities.ladder)`
+    return launchClient.refusal()
+  const refusal = ladderClient.refusal()
+  if (refusal !== null)
+    return refusal
+  const { id, capabilities } = ladderClient.opened()
+  return capabilities.ladder ? null : `the client ${id} does not run the ladder (capabilities.ladder)`
 }
 
 export function launchRunOfTheBus(busPath: string, repo: string): LaunchRun {
@@ -499,8 +499,8 @@ export function launchRunOfTheBus(busPath: string, repo: string): LaunchRun {
   const header = readFileSync(HEADER_FILE, 'utf8')
   const origins = new CutTreeOrigins()
   const portsOf = (client: ClientAdapter): StarterPorts => busStarterPorts(client, busPath, repo, env, header, randomUUID, origins)
-  const starter = new ShiftCardStarter(places, portsOf(clientReadAtEachUse(launchClient)), env)
-  const ladder = new LadderCardStarter({ ...places, repo }, portsOf(clientReadAtEachUse(ladderClient)), repoLadderSteps(repo, env, busPath))
+  const starter = new ShiftCardStarter(places, portsOf(launchClient.atEachUse), env)
+  const ladder = new LadderCardStarter({ ...places, repo }, portsOf(ladderClient.atEachUse), repoLadderSteps(repo, env, busPath))
   const isolation: IsolationReader = () => realIsolationReader(env, repo, launchIsolationCommand(clientCommand(clientThatStarts())), { sandbox: CARD_SESSION_SANDBOX })()
   return shiftLaunchRun(starter, { busPath, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, filler: mutationFiller(ghApi(repo), repo), isolation, clientRefusal: launchClientRefusal })
 }

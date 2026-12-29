@@ -1,6 +1,5 @@
 import type { BusCardTransitions } from '../../core/ports/bus-contract.js'
 import type { ReviewReadPort, ReviewRepository } from '../../core/repositories/review-repository.js'
-import type { ClientAdapter, Refusal } from '../../ports/client/contract.js'
 import type { CardSessionMeasure, DetectionMode } from '../../supervisor/composition.js'
 import type { Lease, ReviewTask } from './depth-sources.js'
 import type { ExecutorParts, Step } from './review-executor.js'
@@ -23,7 +22,6 @@ import { shadowReading } from '../../core/session/report.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { CLIENT_REFUSED, clientReadAtEachUse, clientRefusalOf, openedClient } from '../../ports/client/index.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
@@ -32,7 +30,7 @@ import { realIsolationReader } from '../../ports/isolation.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
-import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, rulesOf, withSlots } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, nodeLiveness, nodeSupply, pullRequests, recordedClientOfTheBus, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, rulesOf, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { REVIEW_NODE } from '../node-rows.js'
 import { BusTailIntake } from './bus-tail-intake.js'
@@ -223,7 +221,7 @@ export async function runReview(argv: string[], run: ReviewRunOnTheBus): Promise
   if (mode.kind === 'dry-run') {
     const clientRefusal = run.clientRefusal?.() ?? null
     if (clientRefusal !== null) {
-      console.error(`${PREFIX}${DRY_RUN_FLAG} ${mode.pr}: ${CLIENT_REFUSED}: ${clientRefusal}; nothing reviewed`)
+      console.error(`${PREFIX}${DRY_RUN_FLAG} ${mode.pr}: the client is refused: ${clientRefusal}; nothing reviewed`)
       return 1
     }
     const isolation = run.isolation()
@@ -271,19 +269,19 @@ export function busReviewPulse(busPath: string, clock: () => Date, say: (line: s
   return (lease, session, stamp) => say(reviewBeatLine(lease, session, pulse(lease, session, stamp)))
 }
 
-const reviewClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('review')
+const reviewClient = recordedClientOfTheBus('review')
 
 export function reviewRunOfTheBus(busPath: string, cwd: string, argv: string[]): ReviewRunOnTheBus {
   const trees = new ReviewTrees(cwd, reviewsDir(BUS_DIR, reviewMode(argv)), sparingLiveLeases(busPath))
-  const gaugesOf = clientReadAtEachUse(reviewClient)
+  const gaugesOf = reviewClient.atEachUse
   const start = realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, new StoredProcessTable(machineProcesses()), () => new Date(), gaugesOf)
   const pulse = busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(gaugesOf, process.env))
-  const reviewerOn = (client: ClientAdapter): Reviewer => claudeReviewer(client, trees, start, sessionSpawner(client), pulse, REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd)))
+  const reviewerOn = (client: ReturnType<typeof reviewClient.opened>): Reviewer => claudeReviewer(client, trees, start, sessionSpawner(client), pulse, REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd)))
   return {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: async (...asked) => reviewerOn(openedClient(reviewClient))(...asked),
+    reviewer: async (...asked) => reviewerOn(reviewClient.opened())(...asked),
     plan: busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath, process.env) }, cardBodiesAt(busPath), cwd),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),
@@ -291,8 +289,8 @@ export function reviewRunOfTheBus(busPath: string, cwd: string, argv: string[]):
     pause: sleep,
     clearLeftovers: () => trees.clearLeftovers(),
     notePr: ghNotePr(cwd, PROCESS_GH_PORT, () => pushPolicyOf(readThroughPort, cwd)),
-    isolation: () => realIsolationReader(process.env, cwd, reviewIsolationCommand(openedClient(reviewClient)))(),
-    clientRefusal: () => clientRefusalOf(reviewClient),
+    isolation: () => realIsolationReader(process.env, cwd, reviewIsolationCommand(reviewClient.opened()))(),
+    clientRefusal: reviewClient.refusal,
     keepDryRun: keepDryRun(trees.dir),
     recut: db => new RoundLimitRecutter({ repository: pullRequestRepositoryOf(db, REVIEW_BUS), gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), pushPolicy: () => pushPolicyOf(readThroughPort, cwd) }),
     tail: db => new BusTailIntake({ reviews: reviewsOf(db), gitHub: ghApi(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db) }),

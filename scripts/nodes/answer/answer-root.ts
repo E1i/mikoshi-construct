@@ -1,6 +1,5 @@
 import type { BusEventDraft as BusEvent } from '../../core/ports/bus-contract.js'
 import type { AnswerRounds } from '../../core/repositories/answer-repository.js'
-import type { ClientAdapter, Refusal } from '../../ports/client/contract.js'
 import type { AnswerLeaseOrder, AnswerNodeParts, AnswerRun, AnswerScope, AnswerStep, NotMineDenial, StaleHeadDenial } from './answer-worker.js'
 import type { CardText } from './answerer-contract.js'
 import { randomUUID } from 'node:crypto'
@@ -26,7 +25,6 @@ import { checkCatalogsOf } from '../../core/repositories/check-catalog-repositor
 import { cardContract } from '../../intake/card-contract.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
-import { clientReadAtEachUse, clientRefusalOf, openedClient } from '../../ports/client/index.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
 import { clientCwdsOf, StoredProcessTable } from '../../ports/process-table.js'
@@ -34,7 +32,7 @@ import { promptsDirOf } from '../../ports/prompt-store.js'
 import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
-import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, clientProcessesOfTheBus, composeBus, nodeLiveness, nodeSupply, rulesOf, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientProcessesOfTheBus, composeBus, nodeLiveness, nodeSupply, recordedClientOfTheBus, rulesOf, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { ANSWER_NODE } from '../node-rows.js'
 import { answerCandidates } from './answer-candidates.js'
@@ -58,13 +56,7 @@ type QueuedTask = Parameters<typeof ANSWER_BUS.keyOf>[0]
 
 export { ANSWER_NODE }
 
-interface RefusesTheClient {
-  clientRefusal?: () => string | null
-}
-
-export interface AnswerRunOnTheBus extends AnswerRun, RefusesTheClient {}
-
-export interface AnswerNodeOnTheBus extends AnswerNodeParts, RefusesTheClient {
+export interface AnswerNodeOnTheBus extends AnswerNodeParts {
   db: Connection
 }
 
@@ -190,27 +182,27 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 }
 
-export function answerNodeOf(run: AnswerRunOnTheBus, bus: Connection, mode: DetectionMode, repository: NodeRepository): AnswerNode {
+export function answerNodeOf(run: AnswerRun, bus: Connection, mode: DetectionMode, repository: NodeRepository): AnswerNode {
   const db = composeBus(bus)
   return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, clientRefusal: run.clientRefusal, prompts: promptsDirOf(run.busPath), publishing: run.publishing?.(ask => void ANSWER_BUS.openOwnerWait(db, closedWaitIds(db), new Date().toISOString(), `worker:answer:${run.session}`, { ...ask, lift: ask.lift })), pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus }, repository)
 }
 
-export async function runAnswerWorker(argv: string[], run: AnswerRunOnTheBus): Promise<number> {
+export async function runAnswerWorker(argv: string[], run: AnswerRun): Promise<number> {
   return ANSWER_BUS.runNode(argv, 'answer', run.busPath, (db, mode, repository) => answerNodeOf(run, db, mode, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
-const answerClient = (): ClientAdapter | Refusal => clientAdapterOfTheBus('answer')
+const answerClient = recordedClientOfTheBus('answer')
 
-export function answerRunOfTheBus(busPath: string, cwd: string): AnswerRunOnTheBus {
+export function answerRunOfTheBus(busPath: string, cwd: string): AnswerRun {
   const cardText = cardBodiesAt(busPath)
-  const tools = realAnswererTools(ANSWER_BUS, clientReadAtEachUse(answerClient), busPath, cardText, process.env, new StoredProcessTable(machineProcesses()), () => new Date())
+  const tools = realAnswererTools(ANSWER_BUS, answerClient.atEachUse, busPath, cardText, process.env, new StoredProcessTable(machineProcesses()), () => new Date())
   const cwds = clientCwdsOf(clientProcessesOfTheBus())
   const catalogs = checkCatalogsOf(ANSWER_BUS)
   return {
     busPath,
     answerer: async request => claudeAnswerer(ANSWERS_DIR, {
       ...tools,
-      client: openedClient(answerClient),
+      client: answerClient.opened(),
       greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, catalogs, busPath),
       catalog: () => busCheckCatalog(catalogs, busPath),
     })(request),
@@ -220,8 +212,8 @@ export function answerRunOfTheBus(busPath: string, cwd: string): AnswerRunOnTheB
     cardText,
     session: randomUUID(),
     pause: sleep,
-    isolation: () => realIsolationReader(process.env, cwd, openedClient(answerClient).processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX })(),
-    clientRefusal: () => clientRefusalOf(answerClient),
+    isolation: () => realIsolationReader(process.env, cwd, answerClient.opened().processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX })(),
+    clientRefusal: answerClient.refusal,
     publishing: waits => treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env, waits),
   }
 }
