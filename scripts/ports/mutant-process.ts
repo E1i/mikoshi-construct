@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { BuiltEntry } from '../core/layout/built-entry.js'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
-import { endGroup } from './child-process.js'
+import { endGroup } from './session-liveness.js'
 
 export const TECHNOLOGY_WORDS = ['spawn', 'stderr'] as const
 

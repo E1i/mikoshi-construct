@@ -223,7 +223,7 @@ export function shiftFencePolicy(tree: string, writable: readonly string[] = [],
 }
 
 export function sessionFence(start: Omit<SessionFence, 'policyOf'> = {}): SessionFence {
-  return { ...start, policyOf: shiftFencePolicy }
+  return { ...start, policyOf: (tree, files) => shiftFencePolicy(tree, files) }
 }
 
 function editRule({ path: file, kind }: ProtectedPath): string {

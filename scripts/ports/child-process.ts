@@ -100,13 +100,6 @@ export function unlessRefused(started: StartedProgram): StartedProgram {
   return started
 }
 
-export function endGroup(leader: number): void {
-  try {
-    process.kill(-leader, 'SIGKILL')
-  }
-  catch {}
-}
-
 function streamMode(target: StreamTarget): 'pipe' | 'ignore' | 'inherit' | number {
   return typeof target === 'number' ? target : STREAM_MODES[target]
 }
