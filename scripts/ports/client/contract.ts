@@ -64,7 +64,7 @@ export interface ClientAdapter extends ClientIdentity {
   readonly capabilities: Capabilities
   invocation: (spec: SessionSpec) => Invocation | Refusal
   confinement: (policy: SessionPolicy) => Confinement
-  window: () => WindowCommand | Refusal
+  window: (pick?: ModelPick) => WindowCommand | Refusal
   readonly wakeWords: WakeWords | null
   reading: (place: SessionPlace) => SessionReading
   measure: (place: MeasurePlace) => SessionMeasures

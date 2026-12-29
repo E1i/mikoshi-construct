@@ -25,6 +25,7 @@
     "scripts/ports/netwatch.ts",
     "scripts/cli/task-start.ts",
     "scripts/ladder/task-start.ts",
+    "scripts/ladder/supervise-entry.ts",
     "scripts/ci/prepush-entry.ts",
     "scripts/cli/card-root.ts",
     "scripts/cli/mutate-root.ts",

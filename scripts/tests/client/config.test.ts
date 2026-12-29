@@ -81,7 +81,7 @@ describe('client choice is configuration (D-323)', () => {
   it('a client with no window is refused for the window with its own reason and the cure', () => {
     const refusal = { kind: 'refused', reason: expect.stringMatching(/^this client opens no window: .*; to open the window, record roles\.window: claude in the client branch of construct\.json$/) }
     expect(port.windowAdapterIn('/a-repository')).toEqual(refusal)
-    expect(port.windowCommandIn('/a-repository')).toEqual(refusal)
+    expect(port.windowCommandIn('/a-repository', client => modelPickOf(client, 'window'))).toEqual(refusal)
   })
 
   it('a reader that throws becomes a Refusal naming the root', () => {

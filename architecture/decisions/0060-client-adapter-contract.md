@@ -110,10 +110,12 @@ their client only from `scripts/supervisor/composition.ts`, which reads the reco
   refused with the cure, `roles.window: claude`. A root that is a hook prints the refusal and exits 0; every other
   window root exits 1.
 - The ladder stays on Claude: a client whose `capabilities.ladder` is false is refused for it.
-- The `model` key now reaches launch, answer, review, the ladder's starter and the return of a card to its session:
-  `ClientPort` hands it on as `recordedModel` of the adapter it picks. The window starts by its own command and takes
-  no model from it. The builders of intake, task start, task close and the ladder's own entries still build Claude
-  without the record, so a Ghost does not read the key yet.
+- The `model` key now reaches every role: launch, answer, review, the ladder's starter, the return of a card to its
+  session, the Ghost and the window. `ClientPort` hands it on as `recordedModel` of the adapter it picks. The
+  supervisor of the Ghosts is a process root that asks the composition for the role `ghost`; a refused client starts
+  no Ghost and exits 1. The window's command carries the picked model, and `MIKO_CLAUDE` still replaces the whole
+  command. The builders of intake, task start and task close, and the ladder's watch, start no session and still
+  build Claude.
 
 ## The existing `ai` field
 

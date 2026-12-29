@@ -500,7 +500,9 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'ladder': [
     `${FACTORY_ROOT}/ladder/brief-finish.ts`,
+    `${FACTORY_ROOT}/ladder/journal.ts`,
     `${FACTORY_ROOT}/ladder/ladder.ts`,
+    `${FACTORY_ROOT}/ladder/supervise.ts`,
     `${FACTORY_ROOT}/ladder/verdict.ts`,
     'src/commands/cost/bus.ts',
     'src/commands/cost/cheap.ts',

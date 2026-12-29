@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, Refusal, Role, WindowCommand } from './contract.js'
+import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, ModelPick, Refusal, Role, WindowCommand } from './contract.js'
 import { DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
 import { claudeIdentity } from './claude/adapter.js'
 import { codexAdapter } from './codex/adapter.js'
@@ -68,7 +68,7 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     },
     invocation: spec => opened().invocation(spec),
     confinement: policy => opened().confinement(policy),
-    window: () => opened().window(),
+    window: pick => opened().window(pick),
     get wakeWords() {
       return opened().wakeWords
     },
@@ -141,9 +141,12 @@ export class ClientPort {
     return 'kind' in window ? { ...window, reason: `${window.reason}; ${this.windowCure()}` } : choice.adapter
   }
 
-  windowCommandIn(root: string): WindowCommand | Refusal {
+  windowCommandIn(root: string, pickOf: (client: ClientAdapter) => ModelPick | Refusal): WindowCommand | Refusal {
     const adapter = this.windowAdapterIn(root)
-    return 'kind' in adapter ? adapter : adapter.window()
+    if ('kind' in adapter)
+      return adapter
+    const pick = pickOf(adapter)
+    return 'kind' in pick ? pick : adapter.window(pick)
   }
 
   defaultWindowCommand(): WindowCommand {

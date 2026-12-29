@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelOffer, ModelPick, Refusal, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool, Strength, WakeWords } from '../contract.js'
+import type { ClientAdapter, ClientIdentity, ClientTranscripts, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelOffer, ModelPick, Refusal, RoleTextName, SessionForm, SessionMeasures, SessionPolicy, SessionSpec, SessionTool, Strength, WakeWords, WindowCommand } from '../contract.js'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -247,8 +247,12 @@ function toolsOf({ policy }: SessionSpec): string[] {
   return ['--tools', names.join(','), ...(words.includes('skills') ? [] : [SLASH_COMMANDS_OFF_FLAG])]
 }
 
+function pickWords({ model, effort }: SessionSpec['pick']): string[] {
+  return [...(model === null ? [] : ['--model', model]), ...(effort == null ? [] : ['--effort', effort])]
+}
+
 function selectionOf(spec: SessionSpec): string[] {
-  return [...spec.addDirs.flatMap(dir => ['--add-dir', dir]), ...(spec.pick.model === null ? [] : ['--model', spec.pick.model]), ...(spec.pick.effort == null ? [] : ['--effort', spec.pick.effort])]
+  return [...spec.addDirs.flatMap(dir => ['--add-dir', dir]), ...pickWords(spec.pick)]
 }
 
 function mcpOf(policy: SessionPolicy): string[] {
@@ -308,7 +312,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
     },
     invocation: spec => sessionOf(settings, spec),
     confinement: () => 'own',
-    window: () => ({ variable: WINDOW_COMMAND_VARIABLE, command: windowCommand }),
+    window: windowOf,
     wakeWords: WAKE_WORDS,
     reading: place => readingOf(place),
     measure: measureOf,
@@ -328,4 +332,10 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
 
 export function windowCommand(env: NodeJS.ProcessEnv): string {
   return env[WINDOW_COMMAND_VARIABLE] ?? [CLAUDE_COMMAND, ...WINDOW_SOURCES, MCP_OFF_FLAG, ...WINDOW_DIET].join(' ')
+}
+
+function windowOf(pick: ModelPick = { model: null, effort: null }): WindowCommand {
+  const words = pickWords(pick)
+  const command: WindowCommand['command'] = words.length === 0 ? windowCommand : env => env[WINDOW_COMMAND_VARIABLE] ?? [windowCommand({}), ...words].join(' ')
+  return { variable: WINDOW_COMMAND_VARIABLE, command }
 }

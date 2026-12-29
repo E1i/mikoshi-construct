@@ -2,14 +2,15 @@ import type { JournalEntry, LadderBus } from '../../ladder/journal.js'
 import type { EndedTask, PreparedTask, SupervisorPayload } from '../../ladder/supervise.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { RoleStamp } from '../../ports/client/contract.js'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MANIFEST_FILE, MANIFEST_VERSION } from '../../../src/manifest.js'
 import { GHOST_LINE } from '../../core/events/events.js'
-import { cardFellEvent, endLadderSession, fallEvent, resultPathOf, runSupervisor, sessionParams, supervisorStartOptions } from '../../ladder/supervise.js'
+import { cardFellEvent, endLadderSession, fallEvent, resultPathOf, runSupervisor, sessionParams, SUPERVISE_PATH, supervisorStartOptions } from '../../ladder/supervise.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
@@ -115,6 +116,8 @@ describe('endLadderSession', () => {
   })
 })
 
+const CHILD_LIMIT_MS = 60_000
+
 describe('the line of a supervised Ghost', () => {
   const STAMP_FILE = 'session-stamp.json'
 
@@ -142,6 +145,47 @@ describe('the line of a supervised Ghost', () => {
       stderrPath: path.join(root, 'stderr.log'),
     } as unknown as PreparedTask
   }
+
+  function supervisedByTheEntry(client: Record<string, unknown> | null): { status: number | null, stderr: string, argv: string[] | null, stamp: Record<string, unknown> | null, line: string | null } {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'recorded-ghost-')))
+    const [bin, worktree, repo] = ['bin', 'tree', 'repo'].map(name => path.join(root, name)) as [string, string, string]
+    for (const dir of [bin, worktree, repo])
+      mkdirSync(dir)
+    writeFileSync(path.join(bin, 'pnpm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(path.join(bin, claudeClient.id), `#!/bin/sh\nprintf '%s\\0' "$@" > argv\nprintf '%s' "$${ROLE_STAMP_VARIABLE}" > ${STAMP_FILE}\n`, { mode: 0o755 })
+    for (const dir of [worktree, repo]) {
+      gitIn(dir, 'init', '-q')
+      gitIn(dir, 'commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'base')
+    }
+    if (client !== null)
+      writeFileSync(path.join(repo, MANIFEST_FILE), JSON.stringify({ manifestVersion: MANIFEST_VERSION, client }))
+    const payload: SupervisorPayload = { ctx: { repo, statusPath: '', journalPath: '', baseSha: gitIn(worktree, 'rev-parse', 'HEAD'), out: root, matrixPath: undefined }, tasks: [preparedIn(root, worktree)] }
+    const payloadPath = path.join(root, 'payload.json')
+    writeFileSync(payloadPath, JSON.stringify(payload))
+    const { status, stderr } = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', import.meta.resolve('tsx'), SUPERVISE_PATH, payloadPath], { cwd: repo, encoding: 'utf8', timeout: CHILD_LIMIT_MS, env: { ...process.env, HOME: root, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CONSTRUCT_BUS_DB: path.join(root, 'bus.db') } })
+    const written = (file: string): string | null => existsSync(file) ? readFileSync(file, 'utf8') : null
+    const result = written(resultPathOf(payloadPath))
+    const stamp = written(path.join(worktree, STAMP_FILE))
+    return { status, stderr, argv: written(path.join(worktree, 'argv'))?.split('\0') ?? null, stamp: stamp === null ? null : JSON.parse(stamp) as Record<string, unknown>, line: result === null ? null : (JSON.parse(result) as { line: string }[])[0]!.line }
+  }
+
+  it('a Ghost starts on the model construct.json of the checkout records, and on none when it records none', () => {
+    const recorded = supervisedByTheEntry({ model: 'opus' })
+    expect(recorded.argv, recorded.stderr).toEqual(expect.arrayContaining(['--model', 'opus']))
+    expect(recorded.stamp).toMatchObject({ role: 'ghost', asked_model: 'opus', asked_effort: 'client-default' })
+    const unrecorded = supervisedByTheEntry(null)
+    expect(unrecorded.argv, unrecorded.stderr).not.toContain('--model')
+    expect(unrecorded.stamp).toMatchObject({ role: 'ghost', ...NONE_ASKED })
+  }, 2 * CHILD_LIMIT_MS)
+
+  it('a recorded model that is not offered, or a client that is not known, starts no Ghost and says why', () => {
+    const unoffered = supervisedByTheEntry({ model: 'no-such-model' })
+    expect([unoffered.status, unoffered.argv], unoffered.stderr).toEqual([1, null])
+    expect(unoffered.line).toContain('session failed: the model no-such-model is not offered')
+    const unknown = supervisedByTheEntry({ id: 'no-such-client' })
+    expect([unknown.status, unknown.argv, unknown.line]).toEqual([1, null, null])
+    expect(unknown.stderr).toContain('[ladder] client_refused: no client adapter for id "no-such-client"')
+  }, 2 * CHILD_LIMIT_MS)
 
   async function supervisedLine(commands: { pnpm: string, claude: string }): Promise<{ line: Record<string, unknown>, sessionStamp: unknown }> {
     const root = mkdtempSync(path.join(tmpdir(), 'supervised-ghost-'))
