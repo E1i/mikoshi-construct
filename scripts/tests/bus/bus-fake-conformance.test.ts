@@ -186,6 +186,7 @@ const QUERIES: Readonly<Record<string, EventsQuery>> = {
   'by ts': { ts: '2026-11-22T11:00:00.000Z' },
   'by actor prefix': { actorPrefix: 'worker:' },
   'by an empty actor prefix': { actorPrefix: '' },
+  'by an empty actor prefix in either journal': { actorPrefix: '', legacy: EITHER_JOURNAL },
   'by key prefix': { keyPrefix: 'b' },
   'from a time': { from: '2026-11-22T10:30:00.000Z' },
   'but one actor': { exceptActor: WORKER },
@@ -244,6 +245,15 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
   'every query filter selects the same rows': (bus) => {
     seedMixedLog(bus)
     return Object.fromEntries(Object.entries(QUERIES).map(([name, query]) => [name, bus.events(query)]))
+  },
+  'a returned row changed by its reader leaves the log as it was': (bus) => {
+    seedMixedLog(bus)
+    const written = structuredClone(bus.events())
+    for (const row of bus.events())
+      Object.assign(row, { payload: '{"changed":true}', card_id: 99 })
+    const reread = bus.events()
+    expect(reread).toEqual(written)
+    return reread
   },
   'the query helpers answer the same': (bus) => {
     seedMixedLog(bus)
