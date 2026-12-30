@@ -729,8 +729,8 @@ leaves it empty and is named in `unreadableFiles`.
 
 `client` names the client this checkout runs on, its model, and where each comes from: `machine` (the entry
 of this checkout in `clients.json`), `repository` (the `client` branch of `construct.json`) or `default`.
-Where the machine file or that branch is malformed it holds the refusal, with the file and the field, and no
-session starts until it is corrected. Neither moves `ok`: this is a fact of the machine and not of the
+Where the machine file or that branch is malformed its `kind` is `refused`, with the `file` and `why`, which
+names the field, and no session starts until it is corrected. Neither moves `ok`: this is a fact of the machine and not of the
 repository. [`construct client`](#construct-client) shows more and changes it.
 
 ### A client the record names and no adapter carries
@@ -1268,8 +1268,9 @@ different clients, and `git status` stays clean in both.
 With no flag it writes nothing. It prints the machine file it read, the checkout, and each value with its
 source. The order is the entry of this checkout, then the `client` branch of `construct.json`, then the
 default; a role is resolved the same way. The model of `construct.json` goes with the client it stands
-beside: a checkout that names another client starts from `auto`. A card tree reads the entry of its main
-checkout.
+beside: a checkout that names another client starts from `auto`. In the same way a role that runs another
+client than the entry takes neither the provider nor the model of the entry. A card tree reads the entry of
+its main checkout. `construct.json` is the nearest one at or above `--dir`, up to the root of the checkout.
 
 ```bash
 construct client

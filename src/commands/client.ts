@@ -5,7 +5,7 @@ import type { LimitPlace } from './limit.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { checkoutKeyOf, checkoutRootOf } from '../../scripts/core/layout/bus-path.js'
+import { checkoutKeyOf, checkoutRootOf, repositoryRoot } from '../../scripts/core/layout/bus-path.js'
 import { CLIENT_DESCRIPTIONS_DIR, CLIENT_ROLES, clientInForce, CLIENTS_FILE_NAME, machineClientsIn, machineClientsText, machineFileRefused, modelWithProvider, ownEntry, RESERVED_CLIENT_IDS } from '../client-record.js'
 import { CLIENT_IDS, clientIdsNamed, clientIdsWithNoAdapter, MANIFEST_FILE, repositoryClientIn } from '../manifest.js'
 import { accessGaps } from './client-access.js'
@@ -51,36 +51,62 @@ export type ClientResult
   = | { kind: 'shown' | 'kept' | 'nothing-to-carry', reading: ClientReading }
     | { kind: 'written', reading: ClientReading, switched: boolean }
     | { kind: 'carried', reading: ClientReading, lines: string[] }
-    | { kind: 'refused', reason: string }
+    | { kind: 'refused', reasonIn: RefusalLine }
 
-class ClientRefused extends Error {}
+type RefusalLine = (lore: Ui['lore']) => string
+
+class ClientRefused extends Error {
+  constructor(readonly reasonIn: RefusalLine) {
+    super()
+  }
+}
+
+export class ClientFileRefused extends ClientRefused {
+  constructor(readonly file: string, readonly why: string, reasonIn: RefusalLine) {
+    super(reasonIn)
+  }
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function refusedBy<T>(read: () => T, reasonOf: (error: unknown) => string): T {
+function refusedBy<T>(file: string, read: () => T, reasonOf: (error: unknown) => RefusalLine): T {
   try {
     return read()
   }
   catch (error) {
-    throw new ClientRefused(reasonOf(error))
+    throw new ClientFileRefused(file, messageOf(error), reasonOf(error))
   }
 }
 
 function machineClientsAt(file: string): MachineClients {
-  return refusedBy(() => existsSync(file) ? machineClientsIn(readFileSync(file, 'utf8')) : NO_CLIENTS, error => machineFileRefused(file, error))
+  return refusedBy(file, () => existsSync(file) ? machineClientsIn(readFileSync(file, 'utf8')) : NO_CLIENTS, error => () => machineFileRefused(file, error))
 }
 
 function repositoryClientAt(root: string): ClientRecord | undefined {
-  return refusedBy(() => repositoryClientIn(root), error => `the client branch of ${path.join(root, MANIFEST_FILE)} is refused: ${messageOf(error)}`)
+  const file = path.join(root, MANIFEST_FILE)
+  return refusedBy(file, () => repositoryClientIn(root), error => lore => lore.clientBranchRefused(file, messageOf(error)))
 }
 
-export function clientHere(dir: string, place: LimitPlace, repositoryRoot: string = checkoutRootOf(dir)): ClientHere {
+function folderInTheMainCheckout(dir: string): string {
+  const root = repositoryRoot(dir)
+  return root === null ? path.resolve(dir) : path.join(checkoutRootOf(dir), path.relative(root, path.resolve(dir)))
+}
+
+function constructRootOf(dir: string): string {
+  const top = checkoutRootOf(dir)
+  let folder = folderInTheMainCheckout(dir)
+  while (folder !== top && !existsSync(path.join(folder, MANIFEST_FILE)))
+    folder = path.dirname(folder)
+  return folder
+}
+
+export function clientHere(dir: string, place: LimitPlace, constructRoot: string = constructRootOf(dir)): ClientHere {
   const file = path.join(limitDirOf(place), CLIENTS_FILE_NAME)
   const checkout = checkoutKeyOf(dir)
   const clients = machineClientsAt(file)
-  const sources = { machine: ownEntry(clients.checkouts, checkout), repository: repositoryClientAt(repositoryRoot), defaultId: CLIENT_IDS[0] }
+  const sources = { machine: ownEntry(clients.checkouts, checkout), repository: repositoryClientAt(constructRoot), defaultId: CLIENT_IDS[0] }
   return { file, checkout, clients, sources, client: clientInForce(sources) }
 }
 
@@ -144,7 +170,7 @@ function rolesGiven(text: string | undefined): ClientRecord['roles'] {
   return Object.fromEntries(text.split(ROLE_SEPARATOR).map((pair) => {
     const [role = '', id = '', ...rest] = pair.split(ROLE_NAMES_CLIENT).map(part => part.trim())
     if (!isRole(role) || id === '' || rest.length > 0)
-      throw new ClientRefused(`--role takes <role>=<client>, and the roles are ${CLIENT_ROLE_NAMES}`)
+      throw new ClientRefused(lore => lore.clientRoleInvalid(CLIENT_ROLE_NAMES))
     return [role, id]
   }))
 }
@@ -152,19 +178,19 @@ function rolesGiven(text: string | undefined): ClientRecord['roles'] {
 function assertGiven(given: ClientGiven): void {
   for (const flag of ['id', 'provider', 'model', 'home'] as const) {
     if (given[flag] !== undefined && given[flag].trim() === '')
-      throw new ClientRefused(`--${flag} takes a value, and it is empty`)
+      throw new ClientRefused(lore => lore.clientValueEmpty(flag))
   }
   if (given.home !== undefined && !path.isAbsolute(given.home))
-    throw new ClientRefused('--home takes an absolute folder')
+    throw new ClientRefused(lore => lore.clientHomeNotAbsolute)
 }
 
 function assertClientsKnown(record: ClientRecord, checkout: string): void {
   const reserved = clientIdsNamed(record).find(id => RESERVED_CLIENT_IDS.includes(id))
   if (reserved !== undefined)
-    throw new ClientRefused(`${reserved} names a branch of the machine file and no client`)
+    throw new ClientRefused(lore => lore.clientIdReserved(reserved))
   const [unknown] = clientIdsWithNoAdapter(record, descriptionFilesOf(checkout))
   if (unknown !== undefined)
-    throw new ClientRefused(`no client adapter and no description for ${unknown}; known: ${CLIENT_IDS.join(', ')}, or describe it in ${CLIENT_DESCRIPTIONS_DIR}/${unknown}.json`)
+    throw new ClientRefused(lore => lore.clientIdUnknown(unknown, CLIENT_IDS))
 }
 
 function withoutUndefined<T extends object>(record: T): T {
@@ -186,8 +212,9 @@ function plannedClients({ clients, sources, client, checkout }: ClientHere, give
   const kept = movesOff ? rest : withoutUndefined<CheckoutRecord>({ ...rest, provider, model })
   const machine = withoutUndefined<CheckoutRecord>({ ...kept, ...named, roles: roles === undefined ? rest.roles : { ...rest.roles, ...roles } })
   const next = clientInForce({ ...sources, machine })
-  if (Object.keys(named).length > 0)
-    refusedBy(() => modelWithProvider(next), messageOf)
+  const { provider: nextProvider } = next
+  if (Object.keys(named).length > 0 && nextProvider !== null && !modelIsPaired(next))
+    throw new ClientRefused(lore => lore.clientMissingModel(nextProvider))
   const home = given.home === undefined ? {} : { [next.id]: { home: given.home } }
   const checkouts = Object.keys(named).length === 0 ? {} : { [checkout]: machine }
   return {
@@ -221,15 +248,24 @@ export function runClient(dir: string, { carryOver: carries, ...given }: ClientG
   const writes = Object.values(given).some(value => value !== undefined)
   try {
     if (carries === true && writes)
-      throw new ClientRefused('--carry-over takes no other value: it copies the client branch of construct.json as it stands')
+      throw new ClientRefused(lore => lore.clientCarryOverAlone)
     if (carries === true)
       return carryOver(dir, place)
     return writes ? write(dir, given, place) : { kind: 'shown', reading: readingAt(dir, place) }
   }
   catch (error) {
     if (error instanceof ClientRefused)
-      return { kind: 'refused', reason: error.message }
+      return { kind: 'refused', reasonIn: error.reasonIn }
     throw error
+  }
+}
+
+function assertChoiceHolds(ui: Ui, dir: string, id: string, place: LimitPlace): void {
+  try {
+    plannedClients(clientHere(dir, place), { id })
+  }
+  catch (error) {
+    throw error instanceof ClientRefused ? new Error(error.reasonIn(ui.lore)) : error
   }
 }
 
@@ -238,13 +274,13 @@ export async function withClientChoice<T extends { status: string }>(ui: Ui, cho
   if (id === undefined)
     return run()
   const place = { env, home }
-  plannedClients(clientHere(dir, place), { id })
+  assertChoiceHolds(ui, dir, id, place)
   const result = await run()
   if (result.status !== 'done')
     return result
   const written = runClient(dir, { id }, place)
   if (written.kind === 'refused')
-    ui.glitch(ui.lore.clientRefused(written.reason))
+    ui.glitch(ui.lore.clientRefused(written.reasonIn(ui.lore)))
   else
     ui.ok(ui.lore.clientWritten(written.reading.here.file))
   return result
@@ -325,7 +361,7 @@ function printOutcome(ui: Ui, result: Exclude<ClientResult, { kind: 'refused' }>
 
 export function printClient(ui: Ui, result: ClientResult): number {
   if (result.kind === 'refused') {
-    ui.flatline(ui.lore.clientRefused(result.reason))
+    ui.flatline(ui.lore.clientRefused(result.reasonIn(ui.lore)))
     return CLIENT_EXIT.refused
   }
   printOutcome(ui, result)

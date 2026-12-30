@@ -139,7 +139,8 @@ is out.
   `construct.json` as it is, because removing the branch is a commit for everybody.
 - The `model` of `construct.json` goes with the client it stands beside: where the entry names another client, the
   model starts from `auto`. A `provider` stands only in the entry, needs a model, and reaches the session as
-  `<provider>/<model>`, the form of point 20.
+  `<provider>/<model>`, the form of point 20. Both go with the client of the entry: a role that runs another client
+  takes neither.
 - `auto` configures nothing: the role keeps what the model policy asks for. For Claude that is an empty pick today,
   so no `--model` flag.
 - There is one model selection, in two halves. The core asks: `scripts/policy/model-policy.ts` holds, for each role,

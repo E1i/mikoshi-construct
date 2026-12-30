@@ -25,6 +25,13 @@ export interface ClientLore {
   clientKept: (checkout: string, file: string) => string
   clientNothingToCarry: string
   clientRefused: (reason: string) => string
+  clientBranchRefused: (file: string, why: string) => string
+  clientRoleInvalid: (roles: string) => string
+  clientValueEmpty: (flag: string) => string
+  clientHomeNotAbsolute: string
+  clientIdReserved: (id: string) => string
+  clientIdUnknown: (id: string, known: readonly string[]) => string
+  clientCarryOverAlone: string
   clientMissing: string
   clientMissingAdapter: (id: string) => string
   clientMissingModel: (provider: string) => string
@@ -34,7 +41,7 @@ export interface ClientLore {
   clientMissingGitEmail: string
   clientMissingGhLogin: string
   doctorClient: (id: string, from: Source) => string
-  doctorClientRefused: (reason: string) => string
+  doctorClientRefused: (file: string, why: string) => string
 }
 
 const SOURCE_WORDS: Readonly<Record<Source, string>> = {
@@ -60,6 +67,13 @@ const SHARED = {
   clientValue: (value, from) => `${value} — from ${SOURCE_WORDS[from]}`,
   clientProvider: (provider, reached) => reached === null ? provider : `${provider} at ${reached.host}, key in $${reached.keyVariable}`,
   clientHome: home => `${home} — from the client's entry in the machine file`,
+  clientBranchRefused: (file, why) => `the client branch of ${file} is refused: ${why}`,
+  clientRoleInvalid: roles => `--role takes <role>=<client>, and the roles are ${roles}`,
+  clientValueEmpty: flag => `--${flag} takes a value, and it is empty`,
+  clientHomeNotAbsolute: '--home takes an absolute folder',
+  clientIdReserved: id => `${id} names a branch of the machine file and no client`,
+  clientIdUnknown: (id, known) => `no client adapter and no description for ${id}; known: ${known.join(', ')}, or describe it in construct.clients/${id}.json`,
+  clientCarryOverAlone: '--carry-over takes no other value: it copies the client branch of construct.json as it stands',
   clientMissingAdapter: id => `no adapter and no description for the client ${id}: name a known one with ${constructCommand('client')} --id <id>, or describe it in construct.clients/${id}.json`,
   clientMissingModel: provider => `the provider ${provider} stands with no model: ${constructCommand('client')} --model <model>`,
   clientMissingProvider: (provider, file) => `the provider ${provider} is not in ${file}: add it there under providers as "${provider}": { "host": "<host>", "keyVariable": "<NAME_OF_THE_VARIABLE>" }`,
@@ -79,7 +93,7 @@ export const CLIENT_LORE: ClientLore = {
   clientRefused: reason => `BAD SIGNAL // ${reason}; nothing was written`,
   clientMissing: 'Missing here, each with your next step:',
   doctorClient: (id, from) => `Netrunner here: ${id} — from ${SOURCE_WORDS[from]}. ${constructCommand('client')} shows and changes it.`,
-  doctorClientRefused: reason => `No session starts here: ${reason}. Correct that field; ${constructCommand('client')} then shows what is in force.`,
+  doctorClientRefused: (file, why) => `No session starts here: ${file} is refused: ${why}. Correct that field; ${constructCommand('client')} then shows what is in force.`,
 }
 
 export const PLAIN_CLIENT_LORE: ClientLore = {
@@ -92,5 +106,5 @@ export const PLAIN_CLIENT_LORE: ClientLore = {
   clientRefused: reason => `Refused: ${reason}. Nothing was written.`,
   clientMissing: 'Missing here, each with your next step:',
   doctorClient: (id, from) => `Client here: ${id} — from ${SOURCE_WORDS[from]}. ${constructCommand('client')} shows and changes it.`,
-  doctorClientRefused: reason => `No session starts here: ${reason}. Correct that field; ${constructCommand('client')} then shows what is in force.`,
+  doctorClientRefused: (file, why) => `No session starts here: ${file} is refused: ${why}. Correct that field; ${constructCommand('client')} then shows what is in force.`,
 }

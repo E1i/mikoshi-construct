@@ -205,8 +205,12 @@ function idInForce({ machine, repository, defaultId }: ClientSources, role: Clie
   return shared === null ? { id: defaultId, idFrom: 'default' } : { id: shared, idFrom: 'repository' }
 }
 
+function runsTheClientOfTheEntry(sources: ClientSources, id: string): boolean {
+  return id === idInForce(sources, undefined).id
+}
+
 function modelInForce({ machine, repository, defaultId }: ClientSources, role: ClientRole | undefined, id: string): Pick<ClientInForce, 'model' | 'modelFrom'> {
-  if (machine?.model !== undefined)
+  if (machine?.model !== undefined && runsTheClientOfTheEntry({ machine, repository, defaultId }, id))
     return { model: machine.model, modelFrom: 'machine' }
   const sharedModelIsOfThisClient = id === (idNamedIn(repository, role) ?? defaultId)
   return repository?.model !== undefined && sharedModelIsOfThisClient
@@ -216,7 +220,7 @@ function modelInForce({ machine, repository, defaultId }: ClientSources, role: C
 
 export function clientInForce(sources: ClientSources, role?: ClientRole): ClientInForce {
   const client = idInForce(sources, role)
-  return { ...client, provider: sources.machine?.provider ?? null, ...modelInForce(sources, role, client.id) }
+  return { ...client, provider: runsTheClientOfTheEntry(sources, client.id) ? sources.machine?.provider ?? null : null, ...modelInForce(sources, role, client.id) }
 }
 
 export function modelWithProvider({ provider, model }: Pick<ClientInForce, 'provider' | 'model'>): string {

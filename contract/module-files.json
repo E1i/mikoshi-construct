@@ -3517,6 +3517,7 @@
     "tests/shell-parser.test.ts",
     "tests/soulkill-report.test.ts",
     "tests/strategies.test.ts",
+    "tests/suite-machine-folder.test.ts",
     "tests/sync-apply.test.ts",
     "tests/sync-block-record.test.ts",
     "tests/sync-classification.test.ts",

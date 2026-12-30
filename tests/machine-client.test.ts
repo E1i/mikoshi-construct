@@ -13,6 +13,7 @@ import { runInit } from '../src/commands/init.js'
 import { LIMIT_DIR_VARIABLE } from '../src/commands/limit.js'
 import { CLIENT_DESCRIPTIONS_DIR, MANIFEST_FILE, MANIFEST_VERSION } from '../src/manifest.js'
 import { createUi } from '../src/ui/console.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const FOREIGN = {
@@ -58,6 +59,10 @@ function env(more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
 
 function client(given: ClientGiven = {}, more: NodeJS.ProcessEnv = {}): ClientResult {
   return runClient(root, given, { env: env(more), home })
+}
+
+function reasonOf(result: ClientResult): string {
+  return result.kind === 'refused' ? result.reasonIn(PLAIN_LORE) : `not refused: ${result.kind}`
 }
 
 function printedBy(result: ClientResult): string {
@@ -164,7 +169,7 @@ describe('construct client writes only the entry of this checkout', () => {
 
   it.each(REFUSED)('refuses %s and writes nothing', (_what, given, why) => {
     const result = client(given)
-    expect(result).toEqual({ kind: 'refused', reason: expect.stringContaining(why) as string })
+    expect(reasonOf(result)).toContain(why)
     expect(printClient(ui, result)).toBe(CLIENT_EXIT.refused)
     expect(existsSync(file())).toBe(false)
   })
@@ -173,13 +178,30 @@ describe('construct client writes only the entry of this checkout', () => {
     const broken = JSON.stringify({ checkouts: { [root]: { modle: 'x' } } })
     machineHolds(broken)
     for (const given of [{}, { id: 'codex' }, { carryOver: true }])
-      expect(client(given)).toEqual({ kind: 'refused', reason: expect.stringMatching(/clients\.json is refused: checkouts\[.*\]\.modle is not a field/) as string })
+      expect(reasonOf(client(given))).toMatch(/clients\.json is refused: checkouts\[.*\]\.modle is not a field/)
     expect(readFileSync(file(), 'utf8')).toBe(broken)
   })
 
   it('refuses a malformed client branch of construct.json instead of showing the default', () => {
     repositoryNames({ clientId: 'codex' })
-    expect(client()).toEqual({ kind: 'refused', reason: expect.stringContaining('client.clientId is not a field') as string })
+    expect(reasonOf(client())).toContain('client.clientId is not a field')
+  })
+
+  it('takes the sentence of every refusal from the lore it prints with, and both twins hold it', () => {
+    const given = REFUSED.map(([, value]) => client(value))
+    repositoryNames({ clientId: 'codex' })
+    for (const result of [...given, client()]) {
+      const asked: string[] = []
+      const watched = new Proxy(PLAIN_LORE, {
+        get: (lore, key, receiver) => {
+          asked.push(String(key))
+          return Reflect.get(lore, key, receiver) as unknown
+        },
+      })
+      expect(result.kind === 'refused' && result.reasonIn(watched)).toBeTypeOf('string')
+      expect(asked).toHaveLength(1)
+      expect(LORE).toHaveProperty(asked[0]!)
+    }
   })
 })
 
@@ -200,6 +222,23 @@ describe('the carry-over of the client branch', () => {
     expect(printedBy(again)).toContain('was not overwritten')
     expect(entry()).toMatchObject({ id: 'claude' })
     expect(readFileSync(path.join(root, MANIFEST_FILE), 'utf8')).toBe(before)
+  })
+
+  it('finds construct.json in a subfolder, from the folder itself, from below it and from a card tree', () => {
+    const app = path.join(root, 'packages', 'app')
+    mkdirSync(path.join(app, 'src'), { recursive: true })
+    writeFileSync(path.join(app, MANIFEST_FILE), JSON.stringify({ manifestVersion: MANIFEST_VERSION, client: { id: 'codex' } }))
+    const tree = path.join(scratch, 'tree')
+    const git = (...args: string[]): unknown => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root })
+    git('add', '-A')
+    git('commit', '-qm', 'base')
+    git('worktree', 'add', '-q', tree)
+    writeFileSync(path.join(tree, 'packages', 'app', MANIFEST_FILE), JSON.stringify({ manifestVersion: MANIFEST_VERSION, client: { id: 'claude' } }))
+    for (const dir of [app, path.join(app, 'src'), path.join(tree, 'packages', 'app')])
+      expect(runClient(dir, {}, { env: env(), home }), dir).toMatchObject({ reading: { here: { client: { id: 'codex', idFrom: 'repository' } } } })
+    expect(client()).toMatchObject({ reading: { here: { client: { id: 'claude', idFrom: 'default' } } } })
+    expect(runClient(app, { carryOver: true }, { env: env(), home }).kind).toBe('carried')
+    expect(entry()).toEqual({ id: 'codex' })
   })
 
   it('has nothing to carry where construct.json names no client', () => {
@@ -302,6 +341,6 @@ describe('doctor names the source of the client', () => {
     machineHolds({ checkouts: { [root]: { id: 'gone' } } })
     expect(read()).toMatchObject({ ok, client: { name: 'gone', from: 'machine', file: file() }, unknown: ['gone'] })
     machineHolds('{')
-    expect(read()).toMatchObject({ ok, client: { kind: 'refused', reason: expect.stringContaining(file()) as string } })
+    expect(read()).toMatchObject({ ok, client: { kind: 'refused', file: file(), why: 'it is not valid JSON' } })
   })
 })

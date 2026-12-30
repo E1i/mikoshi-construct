@@ -203,7 +203,7 @@ describe('the client of this checkout in the report', () => {
   }
 
   it('says that no session starts when the record is refused, with the reason and no move of the exit code', () => {
-    const { output, code } = render(result({ client: { kind: 'refused', reason: 'the machine file /machine/clients.json is refused: checkouts[/a].modle is not a field' } }))
+    const { output, code } = render(result({ client: { kind: 'refused', file: '/machine/clients.json', why: 'checkouts[/a].modle is not a field' } }))
     expect(output).toContain('No session starts here')
     expect(output).toContain('checkouts[/a].modle')
     expect(code).toBe(0)

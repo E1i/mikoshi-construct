@@ -106,6 +106,18 @@ describe('the order of the sources', () => {
     expect(clientConfigIn(root, 'launch')).toEqual({ id: null, model: 'sonnet' })
   })
 
+  it('a role on another client than the entry inherits neither its provider nor its model', () => {
+    const root = checkout(repository(), 'mixed')
+    const entry = { id: codexAdapter.id, provider: 'far', model: 'm1' }
+    machineNames({ [root]: { ...entry, roles: { window: claudeClient.id, review: codexAdapter.id } } })
+    expect(clientConfigIn(root, 'window')).toEqual({ id: claudeClient.id, model: 'auto' })
+    for (const role of ['launch', 'review'] as const)
+      expect(clientConfigIn(root, role), role).toEqual({ id: codexAdapter.id, model: 'far/m1' })
+    machineNames({ [root]: { provider: 'far', model: 'm1', roles: { review: codexAdapter.id } } })
+    expect(clientConfigIn(root, 'review')).toEqual({ id: codexAdapter.id, model: 'auto' })
+    expect(clientConfigIn(root, 'launch')).toEqual({ id: null, model: 'far/m1' })
+  })
+
   it('the provider reaches the session in front of the model, once, and never in silence without one', () => {
     const root = checkout(repository(), 'providers')
     machineNames({ [root]: { provider: 'some-provider', model: 'a/model' } })
