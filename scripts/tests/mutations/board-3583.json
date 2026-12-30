@@ -1,0 +1,107 @@
+[
+  {
+    "id": "e38475e3296a0925e21c77601e5e74c1f9a52a9e2886f5cca202492f60fef3b2",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  const closed = new Map(events.of(CARD_VERIFIED).filter(row => row.legacy === 0).map(row => [row.card_id, row.ts] as const))",
+    "replacement": "  const closed = new Map(events.of(CARD_VERIFIED).map(row => [row.card_id, row.ts] as const))"
+  },
+  {
+    "id": "487be15366e349f150b528a34eceb14311b9b2715cc52ccc5cfe9cb6739ea8a9",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-false",
+    "source": "    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane ?? '') ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }",
+    "replacement": "    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane ?? '') ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(false ? {} : { parent }) }"
+  },
+  {
+    "id": "5047498439104630644913a47fd8a711e042125590664e8da6002236182a7b70",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:??",
+    "source": "    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane ?? '') ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }",
+    "replacement": "    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane && '') ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }"
+  },
+  {
+    "id": "9b9c34438fc21245707c5965ca08fbeac18cee4aaef46973a5078f36eb9ef035",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-false",
+    "source": "    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane ?? '') ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }",
+    "replacement": "    return { id: row.id, state: row.state, stage: false ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }"
+  },
+  {
+    "id": "050f05ec6082c4c5b6839e60462317feb40c53e9a2aee070f1cdf1d51764a6c3",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  for (const row of events.of(LANE_HELD).filter(each => each.legacy === 0)) {",
+    "replacement": "  for (const row of events.of(LANE_HELD)) {"
+  },
+  {
+    "id": "24b1d20a55bc952be988e8272372cb0f85ae5c1915134ffa2f86041c2fa44918",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-true",
+    "source": "    if (lane !== null)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "2b18e934e3ef8a023d3e0079a611a91aa65fffe66737a5b9a4ecbe106318f744",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  const latest = new Map(events.of(CARD_START_HELD).filter(row => row.legacy === 0).map(row => [row.card_id, text(payloadOf(row.payload).reason)] as const))",
+    "replacement": "  const latest = new Map(events.of(CARD_START_HELD).map(row => [row.card_id, text(payloadOf(row.payload).reason)] as const))"
+  },
+  {
+    "id": "c81bf671ed6bd1c9f5f6b7b96e2ae6eacee9337fc77ef2d9eb5f0dbd7d992f63",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:===",
+    "source": "  const latest = new Map(events.of(CARD_START_HELD).filter(row => row.legacy === 0).map(row => [row.card_id, text(payloadOf(row.payload).reason)] as const))",
+    "replacement": "  const latest = new Map(events.of(CARD_START_HELD).filter(row => row.legacy !== 0).map(row => [row.card_id, text(payloadOf(row.payload).reason)] as const))"
+  },
+  {
+    "id": "1d7738c0199cf5b2c4dc1316bc692a4660d6faf794d323c35e546e2e5c2a67e9",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:||",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null && !planned.has(card) ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "2fe7b163c90fb67fdbc7a68ed60c49b40afd3b541c861698a86e6773ead4c515",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-false",
+    "source": "      latest.set(lane, row.card_id === null || reason === null ? null : { lane, card: row.card_id, reason })",
+    "replacement": "      latest.set(lane, false ? null : { lane, card: row.card_id, reason })"
+  },
+  {
+    "id": "33b990794125536bd80cf30aa613e25931808d075ba23402d37ab1ca0d4ec224",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:||",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null && reason === null || !planned.has(card) ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "479bdaa7639305fe014c1d10175738f99ef63ee01a12e370856243daa3c0616b",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:===",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => card !== null || reason === null || !planned.has(card) ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "4d92c88c2241226aab5985cabdf069badeb68e060b14d0a34d623592b9b62613",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-false",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => false ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "e74930f324ab5dc8c8d530e81a3159a0a1182bae344a71611b698b48ef4def30",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:===",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason !== null || !planned.has(card) ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "ea1db34c2afbeba3481e3bb1fe5a4ae5c1752d1f5c5ea85ded7b72b54843b7d4",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:||",
+    "source": "      latest.set(lane, row.card_id === null || reason === null ? null : { lane, card: row.card_id, reason })",
+    "replacement": "      latest.set(lane, row.card_id === null && reason === null ? null : { lane, card: row.card_id, reason })"
+  }
+]
