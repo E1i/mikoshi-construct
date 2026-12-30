@@ -7,10 +7,10 @@ import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card/card-automa
 import { SESSION_HOSTS_FILE, WEIGHTS_PATH } from '../core/layout/factory-paths.js'
 import { GENERATED_FILES, judgedBySource } from '../core/layout/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
-import { listEntriesAddedBy } from './derived-files.js'
 import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText, unpairedCalls } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
+import { BUS_ADAPTER_SUITE, standingAnswer, suiteGrowthIn } from './standing-answers.js'
 import { DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
 import { VERSION_BRANCH } from './version-branch.js'
 
@@ -66,6 +66,7 @@ export interface MergeFacts {
   windowShard: string | null
   decisions: readonly ScopedDecision[]
   weightsAtHead?: string | null
+  suiteAtHead?: ReadonlyMap<string, string | null>
 }
 
 function delegatedByShard(facts: MergeFacts): number | null {
@@ -311,7 +312,6 @@ function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
 }
 
 const RATCHET_RECORD = 'contract/ratchet.json'
-const BUS_ADAPTER_SUITE = 'contract/bus-adapter-suite.json'
 const RATCHET_NUMBER = /^[+-]\s*"(?<key>[^"]+)":\s*(?<value>\d+),?\s*$/
 function adapterSuiteGrows(facts: MergeFacts): MergeVerdict | null {
   if (!facts.files.includes(BUS_ADAPTER_SUITE))
@@ -319,8 +319,13 @@ function adapterSuiteGrows(facts: MergeFacts): MergeVerdict | null {
   const patch = facts.patched.find(({ filename }) => filename === BUS_ADAPTER_SUITE)?.patch
   if (patch === undefined)
     return denied('ratchet_grows', `GitHub gives no patch for ${BUS_ADAPTER_SUITE}, so whether it admits a file to the adapter-contract suite is unknown, and it stays the owner's`)
-  const added = listEntriesAddedBy(patch)
-  return added.length === 0 ? null : denied('ratchet_grows', `the diff of ${BUS_ADAPTER_SUITE} adds ${added.join(', ')} to the adapter-contract suite, which gate:bus does not count: a file joins it only by the owner's decision`)
+  const suite = suiteGrowthIn(patch, facts.suiteAtHead)
+  if (suite.added.length === 0)
+    return null
+  const standing = standingAnswer({ kind: 'ratchet-growth', decisions: facts.decisions, suite })
+  if (standing.kind === 'answered')
+    return null
+  return denied('ratchet_grows', `the diff of ${BUS_ADAPTER_SUITE} adds ${suite.added.join(', ')} to the adapter-contract suite, which gate:bus does not count: a file joins it only by the owner's decision${standing.why === null ? '' : `; ${standing.why}`}`)
 }
 
 function ratchetGrowthIn(patch: string): string | undefined {

@@ -1,0 +1,24 @@
+{
+  "answer-duties": {},
+  "bus-read": {},
+  "card": {},
+  "ci-reading": {},
+  "generated-files": {
+    "scripts/policy/standing-answers.ts": 1
+  },
+  "ghost": {},
+  "git": {},
+  "handoff-status": {},
+  "lane": {},
+  "layers": {},
+  "live-session": {},
+  "owner-commands": {},
+  "owner-decisions": {},
+  "pid-liveness": {},
+  "process-table": {},
+  "shard": {},
+  "stop": {},
+  "task": {},
+  "wait": {},
+  "window-requests": {}
+}

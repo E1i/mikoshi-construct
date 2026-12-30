@@ -1,5 +1,6 @@
 import type { AnswerRounds } from '../../../core/repositories/answer-repository.js'
 import type { SessionQuestion } from '../../../policy/session-question.js'
+import type { StandingFacts } from '../../../policy/standing-answers.js'
 import type { Isolation, IsolationReader } from '../../../ports/isolation.js'
 import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { Answered } from '../answerer-contract.js'
@@ -10,10 +11,11 @@ import { CARD_ADMITTED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, SHARD_DEC
 import { CLOSED_WAIT } from '../../../core/events/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../../policy/decisions/read.js'
 import { reservationOf } from '../../../policy/policy.js'
-import { isTheOwners, r1PathOf } from '../../../policy/question-decider.js'
+import { isTheOwners, r1PathOf, underItsStandingDecision } from '../../../policy/question-decider.js'
 import { DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, printedTerm } from '../../../policy/shards.js'
 import { matchGlob } from '../../../policy/shredder/glob.js'
 import { ownerGlobs } from '../../../policy/widening.js'
+import { treeText } from '../../../ports/worktree.js'
 import { askedText, windowStop } from '../answer-questions.js'
 import { decisionAnsweringRepeat } from '../answer-source.js'
 
@@ -107,8 +109,9 @@ export class OwnerQuestions {
     const ownersStop = (detail = question): AnswerOutcome => this.outcomes.ownersQuestion(lease, asked, scope, detail)
     if ('refused' in asked || this.answers.cards().downgradeWaitOpenOn(lease.cardId) || this.closedWaitsIn(question).length > 0)
       return ownersStop()
-    if (!isTheOwners(asked.record) && !this.reservedByADecision(lease))
-      return this.outcomes.stopped(lease, QUESTION_AGENT, question, { ...windowStop(asked.record, this.outcomes.windowWidens(lease, asked.record)) }, scope)
+    const standing: StandingFacts = { decisions: this.answers.decisionsInForceAt(this.parts.clock()), textOf: file => treeText(card.worktree, file) }
+    if (!isTheOwners(asked.record, standing) && !this.reservedByADecision(lease))
+      return this.outcomes.stopped(lease, QUESTION_AGENT, question, { ...windowStop(underItsStandingDecision(asked.record, standing), this.outcomes.windowWidens(lease, asked.record)) }, scope)
     const shard = this.answers.decisionsShardAt(this.parts.clock())
     if (shard === null)
       return ownersStop()

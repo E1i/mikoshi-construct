@@ -65,7 +65,7 @@
       "contract/factory/nodes.json"
     ],
     "overlaps": [
-      "contract/factory/overlaps.jsonl"
+      "contract/factory/overlaps.json"
     ],
     "ports": [
       "contract/factory/ports.boundary~a.jsonl",
