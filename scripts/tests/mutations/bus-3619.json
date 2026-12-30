@@ -1,0 +1,107 @@
+[
+  {
+    "id": "a27c77b2a077a9e8b7f401173f569cfb58a76fc672b6210f34bbda280a91a43a",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:||",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return event === undefined && event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  },
+  {
+    "id": "f49224c396cc0ba516d1aeb87dc5bbf2c0b630210314bd32b29dc7faf36efd72",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:===",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return event !== undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  },
+  {
+    "id": "21d7cc359b866a5fbfa5e097b58ada50bd8fbe3eb0da6719bc72a0c7073f3898",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-false",
+    "source": "  return Array.isArray(value) && value.every(each => typeof each === 'string') ? value : null",
+    "replacement": "  return false ? value : null"
+  },
+  {
+    "id": "2737667b6ef216a4ac21408891ff7ae5be2fb148cd0884346b8706ccb38ca28c",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:&&",
+    "source": "  return Array.isArray(value) && value.every(each => typeof each === 'string') ? value : null",
+    "replacement": "  return Array.isArray(value) || value.every(each => typeof each === 'string') ? value : null"
+  },
+  {
+    "id": "67d4efbd828fb96b59b8b9181da358fd654b9dbc29a77c86cf26419aba16d46b",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-true",
+    "source": "  return Array.isArray(value) && value.every(each => typeof each === 'string') ? value : null",
+    "replacement": "  return true ? value : null"
+  },
+  {
+    "id": "b4b1c0c3cec7066f17658568c707303ca9258b24d379b8713f8a00b738b39967",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:swap-call",
+    "source": "  return Array.isArray(value) && value.every(each => typeof each === 'string') ? value : null",
+    "replacement": "  return Array.isArray(value) && value.some(each => typeof each === 'string') ? value : null"
+  },
+  {
+    "id": "d281f8ac1df7e9da64ea3d96fe7257272000da1523bf45949ad4d8dce2318293",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:===",
+    "source": "  return Array.isArray(value) && value.every(each => typeof each === 'string') ? value : null",
+    "replacement": "  return Array.isArray(value) && value.every(each => typeof each !== 'string') ? value : null"
+  },
+  {
+    "id": "6e886f2c543575120c547777b7c11b741540c3738bde675103586b1a2ba7f4e1",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-false",
+    "source": "  return paths === null ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }",
+    "replacement": "  return false ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }"
+  },
+  {
+    "id": "a54d68aa462c26040f1e86f395edb4b409bfc88a11b775eb5709e4788e1e03a1",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-true",
+    "source": "  return paths === null ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }",
+    "replacement": "  return true ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }"
+  },
+  {
+    "id": "d28142d89c44d5bdfdf5d8fbdb80e84e643d3f81659a5c50e6d42496adc46d2b",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:===",
+    "source": "  return paths === null ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }",
+    "replacement": "  return paths === null ? null : { paths, pathsTruncated: observed?.pathsTruncated !== true }"
+  },
+  {
+    "id": "f5dcd1799a6814bbb274b2d9c78d66b0ac2608a61ee9ac2b3cd3459cb5d652f2",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:===",
+    "source": "  return paths === null ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }",
+    "replacement": "  return paths !== null ? null : { paths, pathsTruncated: observed?.pathsTruncated === true }"
+  },
+  {
+    "id": "671d417e4e9903882592b67d5bb0bcfebe985ed83b74ac793b23126d7493df54",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:===",
+    "source": "  const ofTheSameChecks = JSON.stringify(observed?.failed_checks ?? []) === JSON.stringify(failedChecks)",
+    "replacement": "  const ofTheSameChecks = JSON.stringify(observed?.failed_checks ?? []) !== JSON.stringify(failedChecks)"
+  },
+  {
+    "id": "8afad5313b7d3077d347f741b9386272ed509b2321fa8003d729dd1dd2c9b5af",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:??",
+    "source": "  const ofTheSameChecks = JSON.stringify(observed?.failed_checks ?? []) === JSON.stringify(failedChecks)",
+    "replacement": "  const ofTheSameChecks = JSON.stringify(observed?.failed_checks && []) === JSON.stringify(failedChecks)"
+  },
+  {
+    "id": "4e5c6dc0508dbe9842b39bae00f4d09b6f05941f625f10b938b0a339ca341f58",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-false",
+    "source": "  return ofTheSameChecks ? textsOf(observed?.failures) : null",
+    "replacement": "  return false ? textsOf(observed?.failures) : null"
+  },
+  {
+    "id": "7943f47d34fec82508a922b38e2d6891d148d4d87ef9a630f85e43f91aebc3d2",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-true",
+    "source": "  return ofTheSameChecks ? textsOf(observed?.failures) : null",
+    "replacement": "  return true ? textsOf(observed?.failures) : null"
+  }
+]
