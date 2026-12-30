@@ -1,0 +1,107 @@
+[
+  {
+    "id": "100b21a078cc208e9c378f776ae9294eb341fb35a15dfee9cb7961e347ca5a29",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 0 ? {} : { subagents }) }",
+    "replacement": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(false ? {} : { subagents }) }"
+  },
+  {
+    "id": "445b77fe2af4452beb43142d20be9f1fc3b2fc73cb9a73bae0363e75b6e65afd",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:===",
+    "source": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 0 ? {} : { subagents }) }",
+    "replacement": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length !== 0 ? {} : { subagents }) }"
+  },
+  {
+    "id": "89a587bb55f1275658ca66fabf236f44b31f7bf2266ca1161dfe99e79d3d7a76",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 0 ? {} : { subagents }) }",
+    "replacement": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(false ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 0 ? {} : { subagents }) }"
+  },
+  {
+    "id": "89c22c24cc2890a0d8c72904b700fb4479272f088e36d0807a2c7992828a8408",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-true",
+    "source": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 0 ? {} : { subagents }) }",
+    "replacement": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(true ? {} : { subagents }) }"
+  },
+  {
+    "id": "bd2f4e45e54fe105660633a49e2aba68fd2bda6cafe1ea0f067bc166ae431cf4",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 0 ? {} : { subagents }) }",
+    "replacement": "    return { role: step.split(' ')[0]!, task: `#${row.card_id ?? '?'}`, tree: null, step: `${step} · ${line} · ${time}`, ...beating, ...(payload === undefined ? {} : { gauges: gaugesOfBeat(payload) }), ...(subagents.length === 1 ? {} : { subagents }) }"
+  },
+  {
+    "id": "bfcacc4d252d105b6144fc96d32342a947312692e5a4960d40cc607654c2c8bd",
+    "file": "src/commands/board/card-drop.ts",
+    "operator": "code:number",
+    "source": "export const DROP_ANSWERED_WITHIN_MS = 15_000",
+    "replacement": "export const DROP_ANSWERED_WITHIN_MS = 15001"
+  },
+  {
+    "id": "28e4b473c026a9438b74d7c86c4bdd8f1a4263ff8e2a8f8dd916c034adb4edb5",
+    "file": "src/commands/board/card-drop.ts",
+    "operator": "code:number",
+    "source": "const DROP_ASKED_EVERY_MS = 250",
+    "replacement": "const DROP_ASKED_EVERY_MS = 251"
+  },
+  {
+    "id": "9c8e5812335320f1e0f1b1c045b61ba3891fc166cacb30f2287c20beac29632c",
+    "file": "src/commands/board/card-drop.ts",
+    "operator": "code:>=",
+    "source": "    if (answered !== null || Date.now() >= until)",
+    "replacement": "    if (answered !== null || Date.now() > until)"
+  },
+  {
+    "id": "12e7e2890b395856fe232b831937b4caeb523ed9e4fe2e2f1cb8c9b1ea9683c6",
+    "file": "src/commands/board/card-drop.ts",
+    "operator": "code:drop-statement",
+    "source": "    await pause(everyMs)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "161abfa0a760f89971305c1333252685075c10c5c2b09354b36f0c41a324516e",
+    "file": "src/commands/board/card-drop.ts",
+    "operator": "code:??",
+    "source": "        return { status: 'refused', reason: `no bus of ${repo ?? 'this page'} is on this machine; nothing written` }",
+    "replacement": "        return { status: 'refused', reason: `no bus of ${repo && 'this page'} is on this machine; nothing written` }"
+  },
+  {
+    "id": "650d49f5ac2fa2a03b934fb616aeb67bf7695d01cf41add3bd56cf3cec51165e",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:condition-false",
+    "source": "  const id = CLOSING_EVENTS.includes(type) ? data?.id : key.split(':').at(-1)",
+    "replacement": "  const id = false ? data?.id : key.split(':').at(-1)"
+  },
+  {
+    "id": "fb5b985c871e7e3d78db8b55e4d360a5e7ffa43c72ae4d01dda79175b053e2d3",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:condition-true",
+    "source": "  return typeof id === 'string' ? id : null",
+    "replacement": "  return true ? id : null"
+  },
+  {
+    "id": "7f0810337fd0411e982e1d2469c70519076d030bbb7d3691996345641e3e816e",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:condition-false",
+    "source": "    const before = id === null ? undefined : standings.get(id)",
+    "replacement": "    const before = false ? undefined : standings.get(id)"
+  },
+  {
+    "id": "330c5b83040f5c56fb4ab0e5243a99b3473360b68fbbe19c37eb933c5fd5f23c",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:condition-false",
+    "source": "    const after = id === null ? undefined : standingAfter(event, before)",
+    "replacement": "    const after = false ? undefined : standingAfter(event, before)"
+  },
+  {
+    "id": "d7ed4ea1feebf37c28ec3d00d26092f81fbd4cf7d4fad78bb5b5eff66d139320",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:>",
+    "source": "    trend.opened += inTheWeek && moved > 0 ? 1 : 0",
+    "replacement": "    trend.opened += inTheWeek && moved >= 0 ? 1 : 0"
+  }
+]
