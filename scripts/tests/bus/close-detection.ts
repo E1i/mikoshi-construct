@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CloseBus } from '../../core/repositories/close-repository.js'
 import type { CloseRepositories } from '../../nodes/close/close-executor.js'
 import type { TaskCloseDeps } from '../../nodes/close/task-close.js'
-import type { WitnessDenial } from '../../policy/witness-denial.js'
+import type { AbsorbedDenial, WitnessDenial } from '../../policy/witness-denial.js'
 import type { DetectionScope, QueuedTask } from './bus-fake.js'
 import { existsSync } from 'node:fs'
 import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
@@ -20,7 +20,7 @@ import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { answerCardBodyOf, closeBusOnFakeStore, detectedOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT } from './merge-bench.js'
 import { candidatesOnTheFake, QUEUES } from './merge-detection.js'
-import { closeWitnessDenial } from './rules-on.js'
+import { absorbedWitnessDenial, closeWitnessDenial } from './rules-on.js'
 
 export const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 
@@ -36,11 +36,12 @@ export function closeRepositoriesOnTheFake(bus: CloseBus, db: DatabaseSync): Clo
   }
 }
 
-export function taskCloseBusOnTheFake(bus: CloseBus, busPath: string): Pick<TaskCloseDeps, 'bus' | 'busPath' | 'witnessDenial'> {
+export function taskCloseBusOnTheFake(bus: CloseBus, busPath: string): Pick<TaskCloseDeps, 'absorbedDenial' | 'bus' | 'busPath' | 'witnessDenial'> {
   return {
     busPath,
     bus: closeBusFileOf(bus, busPath),
     witnessDenial: (cardId, pr) => bus.readOnlyPortAt(busPath)<WitnessDenial | null>(null, db => closeWitnessDenial(db, bus, cardId, pr, headOf(db, pr))),
+    absorbedDenial: (cardId, pr) => bus.readOnlyPortAt(busPath)<AbsorbedDenial | null>(null, db => absorbedWitnessDenial(db, bus, cardId, pr, headOf(db, pr))),
   }
 }
 

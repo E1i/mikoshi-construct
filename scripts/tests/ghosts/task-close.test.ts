@@ -6,15 +6,18 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
-import { CARD_VERIFIED, writtenBeforeHistoryEnds } from '../../core/events/events.js'
+import { CARD_ADMITTED, CARD_VERIFIED, MERGE_DONE, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
+import { mergedCards } from '../../core/pr/pr-readings.js'
 import { VERIFICATION_WORDS } from '../../core/quality/verification.js'
 import { closeBusFileOf, closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { cardVerifiedClosings, closingHistoryLines, prCardOf, runTaskClose } from '../../nodes/close/task-close.js'
-import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { WITNESS_RUN_ASKED } from '../../policy/witness-denial.js'
+import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
 import { taskCloseBusOnTheFake } from '../bus/close-detection.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
+import { witnessCandidatesOf } from '../bus/witness-detection.js'
 import { failed, ran, read, unread } from '../core/gh-fake.js'
 import { busWithCardStarted, journalInBus } from './card-started-bus.js'
 
@@ -628,6 +631,80 @@ describe('a PR shared by an owner decision', () => {
     expect(runTaskClose(['532', '--pr', '642', '--shared-by', 'D-33', '--verification', 'run'], decided).stderr[0]).toContain('PR #642 opens with no card line, so no card shares it with #532')
     expect(runTaskClose(['7', '--report', 'r.md', '--shared-by', 'D-33', '--verification', 'run'], decided).stderr[0]).toContain('--shared-by shares a pull request, and #7 closes with --report')
     expect(written).toEqual([])
+  })
+
+  describe('a shared close of an absorbed card with witnesses', () => {
+    const [ABSORBED, SHARED_PR] = [532, 642]
+    const SHARED_HEAD = 'a'.repeat(40)
+    const WITNESS_BASE = 'b'.repeat(40)
+    const CARD_BODY_SHA = 'c'.repeat(40)
+    const WITNESSED = 'Do it.\n\nWitnesses:\n- `pnpm exec vitest run a.test.ts` exits 0; red on main\n'
+
+    function onTheBus<T>(busPath: string, work: (db: DatabaseSync) => T): T {
+      const db = openBus(busPath)
+      try {
+        return work(db)
+      }
+      finally {
+        db.close()
+      }
+    }
+
+    function happened(busPath: string, type: string, cardId: number, pr: number | null, head: string | null, payload: Record<string, unknown>): void {
+      onTheBus(busPath, db => appendEvent(db, { ts: NOW.toISOString(), type, actor: 'policy', cardId, pr, head, dedupeKey: `${type}:${cardId}`, payload, legacy: false }))
+    }
+
+    function absorbed(merge: Record<string, unknown>): { deps: TaskCloseDeps, written: string[] } {
+      const { deps, written } = world([startLine(String(ABSORBED), 'implement')], [], { [DECISIONS]: `# Owner decisions\n\n${D33}\n` })
+      happened(deps.busPath, CARD_ADMITTED, ABSORBED, null, null, { bodySha: CARD_BODY_SHA, text: WITNESSED })
+      happened(deps.busPath, MERGE_DONE, 534, SHARED_PR, SHARED_HEAD, { commit: 'd'.repeat(40), ...merge })
+      onTheBus(deps.busPath, db => db.prepare('INSERT INTO prs (pr, card_id, base, head, state, draft, event_id) VALUES (?, 534, \'main\', ?, \'merged\', 0, (SELECT MAX(id) FROM events))').run(SHARED_PR, SHARED_HEAD))
+      return { deps: { ...deps, prBody: () => read(SHARED_BODY), decisionsFile: DECISIONS }, written }
+    }
+
+    const close = (deps: TaskCloseDeps): ReturnType<typeof runTaskClose> => runTaskClose([String(ABSORBED), '--pr', String(SHARED_PR), '--shared-by', 'D-33', '--verification', 'review'], deps)
+    const runsOfTheAbsorbedCard = (busPath: string): object[] => onTheBus(busPath, (db) => {
+      registerFakeQueueFunctions(Rejection, db, mergedCards)
+      return witnessCandidatesOf(db, NOW.toISOString()).filter(task => task.cardId === ABSORBED)
+    })
+
+    it.each([
+      ['on the base its merge was recorded with', { witnessBase: WITNESS_BASE }, WITNESS_BASE],
+      ['on the base of the pull request when its merge recorded none', {}, undefined],
+    ])('asks the witness node for the run %s, and closes once the record is green', (_, merge, base) => {
+      const { deps, written } = absorbed(merge)
+      expect(runsOfTheAbsorbedCard(deps.busPath)).toEqual([])
+
+      const refused = close(deps)
+      expect(refused.exitCode).toBe(1)
+      expect(refused.stderr[0]).toContain(`no ${WITNESS_RECORDED} for card #${ABSORBED} at head ${SHARED_HEAD}`)
+      expect(refused.stderr[0]).toContain(WITNESS_RUN_ASKED)
+      expect(written).toEqual([])
+      expect(runsOfTheAbsorbedCard(deps.busPath)).toEqual([expect.objectContaining({ queue: 'witness', cardId: ABSORBED, pr: SHARED_PR, head: SHARED_HEAD, cardBody: CARD_BODY_SHA, base })])
+
+      happened(deps.busPath, WITNESS_RECORDED, ABSORBED, SHARED_PR, SHARED_HEAD, { head: SHARED_HEAD, base: WITNESS_BASE, cardBody: CARD_BODY_SHA, verdict: 'green', detail: 'green' })
+      expect(runsOfTheAbsorbedCard(deps.busPath)).toEqual([])
+      expect(close(deps).exitCode).toBe(0)
+      expect(JSON.parse(written[0]!)).toMatchObject({ task: String(ABSORBED), pr: SHARED_PR, sharedBy: 'D-33' })
+    })
+
+    it('a red record refuses the close and asks for no second run', () => {
+      const { deps, written } = absorbed({ witnessBase: WITNESS_BASE })
+      happened(deps.busPath, WITNESS_RECORDED, ABSORBED, SHARED_PR, SHARED_HEAD, { head: SHARED_HEAD, base: WITNESS_BASE, cardBody: CARD_BODY_SHA, verdict: 'red', detail: 'the test failed' })
+
+      expect(close(deps).stderr[0]).toMatch(/is red: the test failed; nothing written$/)
+      expect(written).toEqual([])
+      expect(runsOfTheAbsorbedCard(deps.busPath)).toEqual([])
+    })
+
+    it('says that the witness node was not asked when the bus refuses the write', () => {
+      const { deps } = absorbed({ witnessBase: WITNESS_BASE })
+      const append = (): never => {
+        throw new Error('database is locked')
+      }
+
+      expect(close({ ...deps, bus: { ...deps.bus, append } }).stderr[0]).toContain('the witness node could not be asked to run them')
+    })
   })
 
   it('refuses --shared-by when no decisions file is given', () => {

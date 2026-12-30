@@ -17,6 +17,7 @@ import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from '../core/events/events.js'
 import { windowQuestion } from '../core/ports/bus-questions.js'
 import { machineDir } from '../core/quality/machine-sessions.js'
 import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
+import { absorbedWitnessDenial } from '../policy/witness-denial.js'
 import { sessionOfAnyClient } from '../ports/client/index.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
@@ -143,10 +144,13 @@ export class WindowRequestRunner {
     const ask = { request, cardId, pr, reason, actor: this.context.actorOf(request), ts: this.context.now() }
     const reading = this.context.observed(pr) === undefined ? pullOnGitHub(this.context.gitHub, pr) : null
     const verdict = deliveredClose(ask, this.deliveredFacts(cardId, pr, reading))
-    if (!verdict.done)
-      return { kind: 'refused', request, detail: verdict.why }
-    const onGitHub = reading?.kind === 'answered' ? reading : null
     const { port } = this.context
+    if (!verdict.done) {
+      if (verdict.ask !== undefined)
+        port.appendEvent(verdict.ask)
+      return { kind: 'refused', request, detail: verdict.why }
+    }
+    const onGitHub = reading?.kind === 'answered' ? reading : null
     const unrecordedClose = onGitHub?.closed == null ? [] : [port.closedPrEvent(ask.ts, onGitHub.closed)]
     port.inTransaction(() => {
       for (const event of [...unrecordedClose, ...verdict.events])
@@ -155,8 +159,10 @@ export class WindowRequestRunner {
     return { kind: 'done', request, detail: `${verdict.why}${ownerOfTheDelivery(cardId, onGitHub?.closed ?? null)}` }
   }
 
-  private deliveredFacts(cardId: number, pr: number, reading: PullReading<ClosedPr> | null): DeliveredFacts {
+  private deliveredFacts(cardId: number, pr: number, reading: PullReading<DeliveringPr> | null): DeliveredFacts {
     const card = this.context.heldCard(cardId)
+    const observed = this.context.observed(pr)
+    const closedOnGitHub = reading?.kind === 'answered' ? reading.closed : null
     const session = this.context.openSessionOf(cardId)
     const task = this.context.liveTask(cardId)
     const leased = task?.state === LEASED ? `task ${task.task_key} is leased` : null
@@ -165,11 +171,12 @@ export class WindowRequestRunner {
       held: card !== null,
       ended: ENDED_CARDS.has(card?.state),
       hasBody: this.bus.bodyOf(cardId) !== null,
-      prState: this.context.observed(pr)?.state ?? (reading?.kind === 'answered' ? reading.state : null),
+      prState: observed?.state ?? (reading?.kind === 'answered' ? reading.state : null),
       unreadPull: reading?.kind === 'unread' ? reading.unread : null,
       openPr: openPrOfCard(this.bus, cardId),
       liveSession: session === null ? leased : `the session started at event ${session} is open`,
       blocks: dependentsOf(this.context.cards, cardId),
+      unwitnessed: absorbedWitnessDenial(this.bus.witnessRecords(), cardId, pr, observed?.head ?? closedOnGitHub?.head ?? null),
     }
   }
 }
@@ -179,8 +186,12 @@ function isPull(body: unknown): body is Pull {
   return typeof pull?.state === 'string' && typeof pull.number === 'number' && typeof pull.head === 'object' && pull.head !== null
 }
 
-function pullOnGitHub(gitHub: GitHub, pr: number): PullReading<ClosedPr> {
-  return pullReadingOf(() => gitHub(`repos/{owner}/{repo}/pulls/${pr}`), isPull, closedPrOf)
+interface DeliveringPr extends ClosedPr {
+  head: string
+}
+
+function pullOnGitHub(gitHub: GitHub, pr: number): PullReading<DeliveringPr> {
+  return pullReadingOf(() => gitHub(`repos/{owner}/{repo}/pulls/${pr}`), isPull, pull => ({ ...closedPrOf(pull), head: pull.head.sha }))
 }
 
 function ownerOfTheDelivery(cardId: number, closed: ClosedPr | null): string {

@@ -55,6 +55,10 @@ export function closeWitnessDenial(db: DatabaseSync, port: WitnessRecordPort, ca
   return witnesses.closeWitnessDenial(witnessRecordRulesOf(db, port), cardId, pr, head)
 }
 
+export function absorbedWitnessDenial(db: DatabaseSync, port: WitnessRecordPort, cardId: number, pr: number, head: string | null): witnesses.AbsorbedDenial | null {
+  return witnesses.absorbedWitnessDenial(witnessRecordRulesOf(db, port), cardId, pr, head)
+}
+
 export function cleanUpdatesOf(db: DatabaseSync, port: RoundRulePort, pr: number): ReturnType<typeof rounds.cleanUpdatesOf> {
   return rounds.cleanUpdatesOf(roundRulesOf(db, port), pr)
 }

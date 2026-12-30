@@ -9,6 +9,7 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CA
 import { OPEN_WAIT, QUEUE_ACTOR, QUEUED, WITHDRAWN } from '../core/events/stored-event.js'
 import { EITHER_JOURNAL } from '../core/ports/bus-contract.js'
 import { amendOwedQuestion, lostRecutQuestion } from '../core/ports/bus-questions.js'
+import { ABSORBED_CLOSE, WITNESS_REASON } from '../policy/witness-denial.js'
 import { CARD_TURNS, standingStopOn, windowDecisionOfTheCard } from './card-waits.js'
 
 export const LIFTED_ADMISSION = 'lifted'
@@ -200,14 +201,14 @@ function mergesOfAnOldBody(readings: Readings): TaskRow[] {
 }
 
 function closeDenialsOnAWitness(queues: QueueRepository): EventRow[] {
-  return queues.events({ types: [POLICY_DENIED] }).filter(denied => denied.data?.reason === 'witness' && denied.data.command === 'close')
+  return queues.events({ types: [POLICY_DENIED] }).filter(denied => denied.data?.reason === WITNESS_REASON && (denied.data.command === 'close' || denied.data.command === ABSORBED_CLOSE))
 }
 
 function deniedOnThisWitness(denials: readonly EventRow[], task: StoredTask): boolean {
   return denials.some((denied) => {
-    const base = denied.data?.base
-    return denied.card_id === task.card_id && task.head !== null && denied.head === task.head && base !== undefined && base !== null
-      && task.task_key.includes(`:base-${String(base)}`)
+    const base = denied.data?.base ?? null
+    const askedOnThisBase = base === null ? denied.data?.command === ABSORBED_CLOSE : task.task_key.includes(`:base-${String(base)}`)
+    return denied.card_id === task.card_id && task.head !== null && denied.head === task.head && askedOnThisBase
   })
 }
 

@@ -4,7 +4,7 @@ import type { WitnessField } from '../../../src/card/witness-fields.js'
 import type { ClosedPr } from '../../ports/snapshot.js'
 import type { HoldBus, QueueTaskRow } from '../card/card-hold.js'
 import type { ByCard, CardBusEvent, CardBusEventsQuery, CardBusTask, CardEventReads, CardReads, EitherJournal } from '../card/card-reads.js'
-import type { ShardPort, ShardRules } from '../decisions/rule-reads.js'
+import type { ShardPort, ShardRules, WitnessRecordRules } from '../decisions/rule-reads.js'
 import type { EventType, PayloadKey } from '../events/events.js'
 import type { StoredEvent, WaitLift } from '../events/stored-event.js'
 import type { BusContract, BusEventDraft, BusWaitAsk } from '../ports/bus-contract.js'
@@ -168,6 +168,7 @@ export interface WindowRequestRules {
   closedByRounds: (db: DatabaseSync, ts: string, task: RoundedTask) => boolean
   windowShardsAt: (db: DatabaseSync, now: Date) => RequestShard[]
   decisionsShardAt: (db: DatabaseSync, now: Date) => RequestShard | null
+  witnessRecordsOf: (db: DatabaseSync) => WitnessRecordRules
 }
 
 export type WindowRequestPort = WindowRequestReads & WindowRequestWrites & BusContract & { rules: WindowRequestRules }
@@ -233,6 +234,7 @@ export interface WindowRequestRepository extends AnswerPullReads, SessionTurnRep
   closedByRounds: (ts: string, task: RoundedTask) => boolean
   windowShardsAt: (now: Date) => RequestShard[]
   decisionsShardAt: (now: Date) => RequestShard | null
+  witnessRecords: () => WitnessRecordRules
 }
 
 export interface SessionEndPort {
@@ -335,6 +337,7 @@ function requestRulesOf(db: DatabaseSync, { rules }: WindowRequestPort) {
     closedByRounds: (ts, task) => rules.closedByRounds(db, ts, task),
     windowShardsAt: now => rules.windowShardsAt(db, now),
     decisionsShardAt: now => rules.decisionsShardAt(db, now),
+    witnessRecords: () => rules.witnessRecordsOf(db),
   } satisfies Partial<WindowRequestRepository>
 }
 

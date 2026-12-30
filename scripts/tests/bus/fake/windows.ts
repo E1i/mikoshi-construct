@@ -37,7 +37,7 @@ import { FakeSlices, slicesOnFakeStore } from './contract.js'
 import { decisionRequestsOnFakeStore, openOwnerWaitOnFakeStore, shardReadsOnFakeStore } from './decisions.js'
 import { BOARD_TIMER_PROCESS, CARD_STOPPED, FAILURES_TO_STOP, FAKE_BOARD_PERIOD_MS, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, QUESTION_OWNER, QUEUE_NAMES, RETIRED_FIELD, SESSION_HEARTBEAT, TASK_ENQUEUED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, WITNESS_RECORDED } from './names.js'
 import { busOnFakeStore, TaskQueueFake } from './queue.js'
-import { beatsIn, busWriteOn, CARD_RELEASED, cardBodyIn, cardIdsIn, cardJournalIn, copyEventIn, currentLaneIn, FAKE_OWNER_QUESTION_ANSWERED, fakeEventsWhere, identityOfRow, lastPerKeyIn, latestTurnIn, ownerWaitClosedOn, POLICY_DENIED, prClosedAfter, processBeatsIn, READ_PROJECTIONS, reopeningIn, reviewInputOf, roundReadsOnFakeStore, staleLineIn, staleReadingIn, taskFoldsOnFakeStore, tasksOf, WINDOW_ACTOR } from './readings.js'
+import { beatsIn, busWriteOn, CARD_RELEASED, cardBodyIn, cardIdsIn, cardJournalIn, copyEventIn, currentLaneIn, FAKE_OWNER_QUESTION_ANSWERED, fakeEventsWhere, identityOfRow, lastPerKeyIn, latestTurnIn, mergeRecordOnFakeStore, ownerWaitClosedOn, POLICY_DENIED, prClosedAfter, processBeatsIn, READ_PROJECTIONS, reopeningIn, reviewInputOf, roundReadsOnFakeStore, staleLineIn, staleReadingIn, taskFoldsOnFakeStore, tasksOf, WINDOW_ACTOR } from './readings.js'
 import { BusFakeStore, busWorktreeHomeOf, cardTreeOf, EITHER_JOURNAL, IN_ORDER_MARK, OWNER_WAITS_TABLE, storedOf } from './store.js'
 import { readOnlyPortOnFakeStore } from './supervisor.js'
 
@@ -327,6 +327,7 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
   return {
     ...contract,
     ...roundReadsOnFakeStore(rejection),
+    mergeRecordOf: mergeRecordOnFakeStore(rejection),
     unendedWindowShardRows: shardReadsOnFakeStore(rejection).unendedWindowShardRows,
     unspentShardRows: shardReadsOnFakeStore(rejection).unspentShardRows,
     holdsOf: cardBusOf,
