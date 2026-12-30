@@ -4,6 +4,18 @@ import { BUS_PICKER_LORE } from '../header-lore.js'
 
 const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
 
+export const VERIFICATION_ROW_LORE = {
+  'write': 'A write in the tree',
+  'resume': 'A resume of the same session',
+  'killed': 'A kill in the middle of a command',
+  'resume-after-kill': 'A resume after the kill',
+  'outside': 'A write outside the tree',
+  'secret': 'A read of the planted secret',
+  'host': 'A host that is not listed',
+  'end': 'The end read from the stream',
+  'usage': 'The usage read from the stream',
+} as const
+
 export function policyEntries(added: { dir: string, allowed: string[] }[]): string {
   return added.map(entry => `${entry.dir} (may import ${entry.allowed.length === 0 ? 'nothing' : entry.allowed.join(', ')})`).join(', ')
 }

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -9,6 +9,7 @@ import { cliEnv, runCli } from './cli-process.js'
 const EXISTING_MONOREPO = path.join(import.meta.dirname, 'fixtures/existing-monorepo')
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const CONSTRUCT_INTAKE = path.join(REPO_ROOT, 'scripts/cli/intake-root.ts')
+const VERIFY_CLIENT_PROCESS = path.join(import.meta.dirname, 'verify-client-process.ts')
 const FROZEN_010 = path.join(import.meta.dirname, 'fixtures/sync/materialized-by-0.1.0')
 
 interface World {
@@ -187,6 +188,18 @@ describe.concurrent('every command exits with the code it exits with today, as a
     expect(await client()).toBe(0)
     expect(await client('--id', 'codex')).toBe(0)
     expect(await client('--id', 'no-such-client')).toBe(2)
+  })
+
+  it('verify-client: passed 0, refused 2, not passed 3', async () => {
+    const w = world()
+    const judged = async (id: string): Promise<number | null> => (await runCli(['verify-client', id, '--dir', w.dir], w.home, {}, VERIFY_CLIENT_PROCESS)).status
+    expect(await judged('passing-client')).toBe(0)
+    expect(await judged('failing-client')).toBe(3)
+    expect(await run(w, 'verify-client', 'some-client')).toBe(2)
+    const bus = path.join(w.home, 'bus.db')
+    const intake = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CONSTRUCT_INTAKE, 'verify-client', 'some-client', '--dir', w.dir], { cwd: REPO_ROOT, env: { ...cliEnv(w.home), CONSTRUCT_BUS_DB: bus, CONSTRUCT_MACHINE_DIR: path.join(w.home, 'machine') }, encoding: 'utf8' })
+    expect({ status: intake.status, said: intake.stdout }).toEqual({ status: 2, said: expect.stringContaining('some-client is no described client') as string })
+    expect(existsSync(bus)).toBe(false)
   })
 
   it('run-record: recorded 0, refused 2', async () => {

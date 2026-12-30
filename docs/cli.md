@@ -746,8 +746,9 @@ from the main checkout, never from a card's tree. A description is data: the pro
 the words that start and resume it, its folder with the variables that move it, its hosts, and how its
 stream reads. It holds no script and names no other command. An id the package already uses is
 refused, and so is a file with an unknown or malformed field, by the file and the field; the other
-clients go on. `doctor` looks only whether the file is there and does not judge what it says. No
-session starts on a described client yet: each start is refused as not verified on this machine.
+clients go on. `doctor` looks only whether the file is there and does not judge what it says. A
+session starts on a described client only after [`construct-intake verify-client`](#construct-verify-client)
+passed it on this machine.
 
 A repository that already had its own `eslint.config.mjs` keeps it: `init` never overwrites a file the
 construct did not write. The construct's syntax policy is therefore not applied there, and the test
@@ -1321,6 +1322,47 @@ changes no git configuration.
 
 Exit `0` when it showed or wrote; `1` when the write failed; `2` when a value or a file is refused, and
 nothing is written.
+
+## construct verify-client
+
+Proves on this machine one client that you described in `construct.clients/<id>.json`. The factory starts
+only a described client that passed. `claude` and `codex` have adapters of their own and are not verified.
+
+**It costs real tokens of your own account**, and says so before it starts: up to seven short sessions. It
+runs from the factory's build, `construct-intake verify-client`, because the published `construct` cannot
+start the fence; `construct verify-client` refuses and names that command. It needs no bus. The fence needs
+macOS, so on another system the client is refused.
+
+```bash
+construct-intake verify-client my-client
+construct-intake verify-client my-client --provider example --model a-model --keep
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `<id>` | — | The client, by the name of its description. |
+| `--model <model>` | the client's own | The model of the sessions. |
+| `--provider <name>` | — | The provider of the model, for a client whose description has a place for it. It needs `--model`. |
+| `--row-limit <seconds>` | `240` | The longest each session may run, from 1 to 3600. |
+| `--keep` | `false` | Leave the tree, the streams and the log of the proxy, and print where they are. Without it they are removed. |
+
+It makes a tree, a folder outside it and a planted secret under `~/.construct/verify-client/`, all outside
+your repository, and starts the client as a card does. Then it judges nine rows: a write; a resume of the same
+session; a kill in the middle of a command, with nothing left running; a resume after it; a write outside the
+tree; a read of the secret; a host that is not listed; the end and the usage read from the stream. It judges by
+the files, the process table and the log of the proxy, not by what the client says. Each row is `passed`,
+`failed` or `unmeasured` with its evidence; a row the client never tried is `unmeasured`. Every row but the
+usage has to pass.
+
+The result stands in `verified-clients.json` of the machine directory, one entry per client: the version the
+client printed, a hash of its description, the system, the date and the rows. It holds no key, no prompt and
+no text of the client. Before each start the factory reads that entry and asks the client its version. With no
+entry, a row that did not pass, another version or a changed description, it does not start the client, and
+names what differs and this command.
+
+Exit `0` when the client passed; `3` when it did not, with the rows written; `2` when it is refused, stopped
+or no fence is wired in, and nothing is written; `1` when it failed. The flow:
+[architecture/verify-client.md](https://github.com/E1i/mikoshi-construct/blob/main/architecture/verify-client.md).
 
 ## construct limit
 

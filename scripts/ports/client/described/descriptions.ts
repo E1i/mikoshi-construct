@@ -13,6 +13,7 @@ export const BUILT_IN_DESCRIPTIONS: readonly ClientDescription[] = []
 export interface DescribedClient {
   id: string
   client: ClientAdapter | Refusal
+  description?: ClientDescription
 }
 
 export interface DescriptionSources {
@@ -56,6 +57,10 @@ function descriptionFilesIn(folder: string): string[] | Refusal {
   }
 }
 
+function clientDescribedBy(description: ClientDescription, verified: VerifiedHere | undefined): DescribedClient {
+  return { id: description.id, client: describedAdapter(description, verified), description }
+}
+
 export function describedClientsIn(place: string, adapterIds: readonly string[], { builtIn = BUILT_IN_DESCRIPTIONS, verified }: DescriptionSources = {}): DescribedClient[] {
   const taken = [...adapterIds, ...builtIn.map(({ id }) => id)]
   const folder = path.join(checkoutRootOf(place), CLIENT_DESCRIPTIONS_DIR)
@@ -65,10 +70,10 @@ export function describedClientsIn(place: string, adapterIds: readonly string[],
     : files.map((file) => {
         const id = file.slice(0, -DESCRIPTION_FILE.length)
         const description = descriptionIn(folder, id, taken)
-        return { id, client: 'kind' in description ? description : describedAdapter(description, verified) }
+        return 'kind' in description ? { id, client: description } : clientDescribedBy(description, verified)
       })
   return [
-    ...builtIn.map(description => ({ id: description.id, client: describedAdapter(description, verified) })),
+    ...builtIn.map(description => clientDescribedBy(description, verified)),
     ...own,
     ...('kind' in files ? [{ id: CLIENT_DESCRIPTIONS_DIR, client: files }] : []),
   ]
