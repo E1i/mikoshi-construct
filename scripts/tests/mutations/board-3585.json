@@ -1,0 +1,107 @@
+[
+  {
+    "id": "1d1aaefbfea3afdb842da61772c74d93033fd5a1229d95dc477a64d7c886e0f0",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    return name === null ? [] : [{ name, context: positiveOrNull(reading.context), spent: positiveOrNull(reading.spent), at: text(reading.at) }]",
+    "replacement": "    return false ? [] : [{ name, context: positiveOrNull(reading.context), spent: positiveOrNull(reading.spent), at: text(reading.at) }]"
+  },
+  {
+    "id": "01e47e427ac3c75da8eb53bc8d1f669154f425a4cf8230ed598e42b9ab2d9139",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-call",
+    "source": "  return live\n    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime())",
+    "replacement": "  return live"
+  },
+  {
+    "id": "0c6475a3a8fc08f7603e1133563fe469a1761ec9814d82adc02fd4a03fdaa71f",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:&&",
+    "source": "    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime())",
+    "replacement": "    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null || shard.until !== null && Date.parse(shard.until) > now.getTime())"
+  },
+  {
+    "id": "7eb4b441f859274f83bda2c21c6671cd7ec8ac7db16adec4a77c9fbe6603bb84",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:&&",
+    "source": "    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime())",
+    "replacement": "    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null || Date.parse(shard.until) > now.getTime())"
+  },
+  {
+    "id": "91a9e48aa960c4de609a7bfd9436ca58c7803505b2bca51bcb73b5f4676d07a7",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:>",
+    "source": "    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime())",
+    "replacement": "    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) >= now.getTime())"
+  },
+  {
+    "id": "1d0f2ed1824ef74dc180af2d6928ebc557527350cdd2e188f3142e3ccda0db98",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "  const held = tiles.find(tile => tile.task === WINDOW_TILE_TASK) ?? tiles[0] ?? { role: WINDOW_TILE_ROLE, task: WINDOW_TILE_TASK, tree: null, step: PLAIN_LORE.boardWindowAgentsStep }",
+    "replacement": "  const held = tiles.find(tile => tile.task === WINDOW_TILE_TASK) ?? tiles[1] ?? { role: WINDOW_TILE_ROLE, task: WINDOW_TILE_TASK, tree: null, step: PLAIN_LORE.boardWindowAgentsStep }"
+  },
+  {
+    "id": "50177ea4cc8516f2fabc800006ff14fbc7f2ce2cc80366066bc9fbb9353fe3a8",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "  const withAgents: BusService = { ...held, ...(session === null ? {} : { session }), subagents }",
+    "replacement": "  const withAgents: BusService = { ...held, ...(false ? {} : { session }), subagents }"
+  },
+  {
+    "id": "70c8c7da8a2b6987a04a8c689128e70decad9b7706212f00fd0eb39f1c8d0a83",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "  return Math.max(0, Math.round((now.getTime() - Date.parse(ts)) / MINUTE_MS))",
+    "replacement": "  return Math.max(1, Math.round((now.getTime() - Date.parse(ts)) / MINUTE_MS))"
+  },
+  {
+    "id": "279a0ecca405106c30df35713abc03ba68ca9b1ab12b2d3f4ce1ef2d34d6b802",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:||",
+    "source": "  return card.closed || card.state === 'merged' || card.state === 'closed'",
+    "replacement": "  return card.closed && card.state === 'merged' || card.state === 'closed'"
+  },
+  {
+    "id": "bb8642e5f637a8fb7cb6ed2703da7633582ad94eb301de183b0b9d9216c0a156",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:||",
+    "source": "  return card.closed || card.state === 'merged' || card.state === 'closed'",
+    "replacement": "  return card.closed || card.state === 'merged' && card.state === 'closed'"
+  },
+  {
+    "id": "033fc777f2ea4a4c5ca6759f82eb999df42b28d3a63d3b9d95b893d41400759a",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:<=",
+    "source": "  return ts !== null && now.getTime() - Date.parse(ts) <= SESSION_SHOWN_MINUTES * MINUTE_MS",
+    "replacement": "  return ts !== null && now.getTime() - Date.parse(ts) < SESSION_SHOWN_MINUTES * MINUTE_MS"
+  },
+  {
+    "id": "0c372b40b3a16d66bddd329a3293a69646698d08396073851b5ebe118be56f6a",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (row.legacy === 1 && row.card_id !== null && worktree !== null)"
+  },
+  {
+    "id": "21463f7123227e432e5b4cf6b384128c726d0cf851b92f02deb37215b9669cfc",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:===",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (row.legacy !== 0 && row.card_id !== null && worktree !== null)"
+  },
+  {
+    "id": "65f6212d0b3377bf08c982aaa3f9f6db67500b798f4e4a82d16ed6d00075ba4c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:!==",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (row.legacy === 0 && row.card_id !== null && worktree === null)"
+  },
+  {
+    "id": "6a3abbcbc63495589927b41393ec884529a185ac5b3994d0cbb920d4e4d7786c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-true",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (true)"
+  }
+]
