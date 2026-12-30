@@ -1,0 +1,50 @@
+name: Windows fence probe
+
+on:
+  push:
+    branches: [probe/windows-fence]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-fence
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: ${{ matrix.candidate }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [mxc, srt]
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: probe/windows-fence
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Measure the rows on Node 24
+        run: node probe.mjs ${{ matrix.candidate }} result.json rows
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Try the start on Node 22.13
+        if: ${{ !cancelled() }}
+        run: node probe.mjs ${{ matrix.candidate }} result-node-22.13.json start
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-fence-${{ matrix.candidate }}
+          path: probe/windows-fence/result*.json
+          if-no-files-found: error
