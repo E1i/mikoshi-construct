@@ -1,0 +1,107 @@
+[
+  {
+    "id": "caa1f2b9b81c9b3c4d151d4d82f96f44bc4c70f1729a7da239f5c1a5b23c70ac",
+    "file": "scripts/core/bus-readings.ts",
+    "operator": "code:number",
+    "source": "export const REBUILD_RULES = 3",
+    "replacement": "export const REBUILD_RULES = 4"
+  },
+  {
+    "id": "a84eff3c000b354b40d1e923c7ef995a4cafcf1d0f74e4060c2e9b33ba11c56e",
+    "file": "scripts/core/bus-readings.ts",
+    "operator": "review:prose",
+    "source": "    latestSessionHeartbeat: card => latest(db, { types: [SESSION_HEARTBEAT], card, legacy: EITHER_JOURNAL }),",
+    "replacement": "    latestSessionHeartbeat: card => latest(db, { types: [SESSION_HEARTBEAT], card }),"
+  },
+  {
+    "id": "f545ffd031ad549aea8bb009788cfdf52da2542f026ae5bbd2389604767e2e30",
+    "file": "scripts/core/db.ts",
+    "operator": "review:prose",
+    "source": "  return readOnlyBusAt(busPath, file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }))",
+    "replacement": "  return readOnlyBusAt(busPath, file => openDatabase(file, { readOnly: false, timeout: BUSY_TIMEOUT_MS }))"
+  },
+  {
+    "id": "e96f167016692d132eee8b78049fb1d8a9f672998d85e1e6aa9cd4c708ade807",
+    "file": "scripts/core/db.ts",
+    "operator": "code:boolean",
+    "source": "  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })",
+    "replacement": "  const db = openDatabase(busPath, { readOnly: false, timeout: BUSY_TIMEOUT_MS })"
+  },
+  {
+    "id": "a7337c7b10621752b32cb34b539b8611527c667d0b55ff42dd7938616d4ef55b",
+    "file": "scripts/core/db.ts",
+    "operator": "code:drop-statement",
+    "source": "    db.close()",
+    "replacement": "    ;"
+  },
+  {
+    "id": "e2dfb0002b2722051b14ce9feeda3ac656d29c207a78159b0eb8ecbe2abe6529",
+    "file": "scripts/core/db.ts",
+    "operator": "code:===",
+    "source": "  return sameReason.find(id => !closedWaits.includes(id) && !events(db, { types: [OWNER_WAIT_CLOSED] }).some(closed => closed.data?.id === id) && !refusedByTheReducer(db, id)) ?? null",
+    "replacement": "  return sameReason.find(id => !closedWaits.includes(id) && !events(db, { types: [OWNER_WAIT_CLOSED] }).some(closed => closed.data?.id !== id) && !refusedByTheReducer(db, id)) ?? null"
+  },
+  {
+    "id": "3ee22ea02a624a7dc102150613bcdbe5cba58e88fb95c02f54912638f1471385",
+    "file": "scripts/core/events-query.ts",
+    "operator": "review:prose",
+    "source": "    add('actor IS NOT ?', query.notBy)",
+    "replacement": "    add('actor != ?', query.notBy)"
+  },
+  {
+    "id": "51e16523be51cb1994ba1bef18c8c7d63498db88cd082b0c8fd0ee85b3f69f23",
+    "file": "scripts/core/events-query.ts",
+    "operator": "review:prose",
+    "source": "  const { where, values } = whereClause(byColumn ? query : { ...query, valid: true })",
+    "replacement": "  const { where, values } = whereClause(byColumn ? query : { ...query })"
+  },
+  {
+    "id": "2ffe6fd16314185325f347bc5d718eccb5275bbbe16efe7112f88de8ac3aa8ab",
+    "file": "scripts/core/events-query.ts",
+    "operator": "review:prose",
+    "source": "  return Number((db.prepare(LATEST_PR).get() as { pr: number | null }).pr ?? 0)",
+    "replacement": "  return 0 * Number((db.prepare(LATEST_PR).get() as { pr: number | null }).pr ?? 0)"
+  },
+  {
+    "id": "308098bbb76e392ed74fdea3ded3e3afb6f25978f614765759c3baccdae18c48",
+    "file": "scripts/core/lease.ts",
+    "operator": "review:prose",
+    "source": "  appendEvent(db, { ts, type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${BOARD_ALARM}:${LEASE_NOT_RECORDED}:${row.task_key}:${leaseGen}`, payload: { reason: LEASE_NOT_RECORDED, task_key: row.task_key, lease_gen: leaseGen, detail }, legacy: false })",
+    "replacement": "  appendEvent(db, { ts, type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${LEASE_NOT_RECORDED}:${row.task_key}:${leaseGen}`, payload: { reason: LEASE_NOT_RECORDED, task_key: row.task_key, lease_gen: leaseGen, detail }, legacy: false })"
+  },
+  {
+    "id": "a6ff808666d2e63356972401edd7feddc8b168d6e543a2d95b4b1bbc266418ec",
+    "file": "scripts/core/lease.ts",
+    "operator": "review:prose",
+    "source": "  appendEvent(db, { ts, type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${BOARD_ALARM}:${LEASE_NOT_RECORDED}:${row.task_key}:${leaseGen}`, payload: { reason: LEASE_NOT_RECORDED, task_key: row.task_key, lease_gen: leaseGen, detail }, legacy: false })",
+    "replacement": "  appendEvent(db, { ts, type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${BOARD_ALARM}:${LEASE_NOT_RECORDED}:${row.task_key}:${leaseGen}`, payload: { reason: LEASE_NOT_RECORDED, task_key: row.task_key, lease_gen: leaseGen }, legacy: false })"
+  },
+  {
+    "id": "547fc7fcdb11e9cf0aa36945103794a568555885a3455a92633ee6fd597107c8",
+    "file": "scripts/core/lease.ts",
+    "operator": "review:prose",
+    "source": "  return failure.reason === 'not_mergeable' && failure.behind === true && row.pr !== null && db.prepare(UPDATE_DERIVED_FOR_THE_HEAD).get(row.pr, row.head) !== undefined",
+    "replacement": "  return failure.reason === 'not_mergeable' && row.pr !== null && db.prepare(UPDATE_DERIVED_FOR_THE_HEAD).get(row.pr, row.head) !== undefined"
+  },
+  {
+    "id": "58d1a438f8a6bc84e10943ea225f37d270471a73004997fe98ab625c40ef1de6",
+    "file": "scripts/core/lease.ts",
+    "operator": "review:prose",
+    "source": "  return failure.reason === 'not_mergeable' && failure.behind === true && row.pr !== null && db.prepare(UPDATE_DERIVED_FOR_THE_HEAD).get(row.pr, row.head) !== undefined",
+    "replacement": "  return failure.behind === true && row.pr !== null && db.prepare(UPDATE_DERIVED_FOR_THE_HEAD).get(row.pr, row.head) !== undefined"
+  },
+  {
+    "id": "96e9ff9cb9f973087e70721114921a9c8aa85e12afb0b48fbf689ab765f9dae9",
+    "file": "scripts/core/node-readings.ts",
+    "operator": "code:condition-false",
+    "source": "    ...(exact.length === 0 ? [] : [`type IN (${exact.map(() => '?').join(', ')})`]),",
+    "replacement": "    ...(false ? [] : [`type IN (${exact.map(() => '?').join(', ')})`]),"
+  },
+  {
+    "id": "b5c08f6a2e430c1687653e0cc6ef85bd8ef4e7704c2be029fd439ec176edf019",
+    "file": "scripts/core/node-readings.ts",
+    "operator": "code:condition-false",
+    "source": "  return row === undefined ? null : Number(row.event_id)",
+    "replacement": "  return false ? null : Number(row.event_id)"
+  }
+]
