@@ -17,7 +17,7 @@ construct — architecture policy, an optional OpenAPI contract, a quality harne
 instructions — into a new or existing repository, hands the repository to the agent for discovery,
 then reads back what that repository has become. Commands:
 `init`, `attach` (alias `jack-in`), `detach` (alias `jack-out`), `soulkill` (aliases `inspect`,
-`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`, `mcp`. Pitch and lifecycle:
+`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `client`, `limit`, `run-record`, `mcp`. Pitch and lifecycle:
 [README.md § What it does](README.md#what-it-does); every command, its flags and its output:
 [docs/cli.md](docs/cli.md).
 
@@ -103,11 +103,11 @@ here. Before proposing an architecture, answer the questions and name the catego
   <!-- construct:discover:composition-roots -->
   `program` binds the bus; `src/command-tree.ts` wires each command — `init`, `attach`/`jack-in`,
   `detach`/`jack-out`, `soulkill`/`inspect`/`capture`, `doctor`, `sync`, `cost`, `board`, `graph`,
-  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`, `mcp` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
+  `atlas`, `intake`, `mutate`, `say`, `client`, `limit`, `run-record`, `mcp` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
   clack `Prompter`, and is the only place that reads `process.stdout` / `process.stdin` for a TTY or
   picks `stderrWriter` over `stdoutWriter` so a `--json` run keeps stdout machine-readable.
 
-  Four roots write, and each writes somewhere different. `runInit` in `src/commands/init.ts`
+  Five roots write. `runInit` in `src/commands/init.ts`
   ([init.yaml](architecture/composition/init.yaml)) is the only path that materializes a tree, through
   `applyPlan`, `writeManifest` and `writeModel`. `applySync` in `src/commands/sync/index.ts`
   ([sync.yaml](architecture/composition/sync.yaml)) writes only the paths the construct owns and records
@@ -116,12 +116,13 @@ here. Before proposing an architecture, answer the questions and name the catego
   page, into no tracked file `init` did not make.
 
   `costReport` in `src/commands/cost/index.ts` ([cost.yaml](architecture/composition/cost.yaml)) reads
-  the session files and the ladder record, and writes one file: it appends to `.construct/steps.jsonl`
-  the step split of each run the ledger names and the cache does not hold yet, never rewriting a line.
+  the session files and the ladder record, and only appends to `.construct/steps.jsonl`
+  the step split of each run the ledger names and the cache does not hold yet.
+  `runClient` ([client.yaml](architecture/composition/client.yaml)) writes only `clients.json` of the machine.
 
   The rest only read. `runDoctor` in `src/commands/doctor/index.ts`
   ([doctor.yaml](architecture/composition/doctor.yaml)) reads `construct.json` and
-  `construct.model.json` and writes nothing, including the manifest it just normalised. `soulkill` is a `detect` call followed by a print.
+  `construct.model.json` and writes nothing. `soulkill` prints a `detect` call.
 
   Adding a command: define it in `src/command-tree.ts`; put the logic in `src/commands/<name>.ts`, or
   `<name>/index.ts` once it needs more than one file, as `run<Name>(...)` plus `print<Name>(ui, ...)`

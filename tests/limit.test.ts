@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet, setMachineLimit } from '../scripts/core/quality/machine-sessions.js'
 import { LIMIT_DIR_VARIABLE, LIMIT_EXIT, LIMIT_FILE, limitDirOf, printLimit, runLimit, runLimitCommand } from '../src/commands/limit.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { LIMIT_WRITER_COMMAND } from '../src/ui/limit-lore.js'
 import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
@@ -73,7 +72,7 @@ describe('construct limit --quiet', () => {
       asked.push(given)
       return { kind: 'empty' }
     }
-    const exit = runLimitCommand(ui, {}, { machineLimit: port, busRequest: LIMIT_WRITER_COMMAND, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
+    const exit = runLimitCommand(ui, {}, { machineLimit: port, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
     expect(exit).toBe(LIMIT_EXIT.refused)
     expect(asked).toEqual([])
     expect(printed.join('')).toContain(PLAIN_LORE.limitQuietInvalid(undefined))
@@ -85,7 +84,7 @@ describe('construct limit --quiet', () => {
     const ui = createUi(resolveTheme({ plain: true }), text => printed.push(text))
     const file = path.join(dir, MACHINE_LIMIT_FILE)
     const port: MachineLimitPort = () => ({ kind: 'written', file, changes: [{ key: 'sessions', was: null, became: 3 }] })
-    const exit = runLimitCommand(ui, { quiet: 'on', sessions: '3' }, { machineLimit: port, busRequest: LIMIT_WRITER_COMMAND, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
+    const exit = runLimitCommand(ui, { quiet: 'on', sessions: '3' }, { machineLimit: port, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
     expect(exit).toBe(LIMIT_EXIT.written)
     expect(stored()).toEqual({ quiet: true })
     const output = printed.join('')

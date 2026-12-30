@@ -64,6 +64,7 @@ function result(overrides: Partial<DoctorResult> = {}): DoctorResult {
     notCarried: [],
     versionGap: { materializedBy: '0.1.0', readBy: '0.1.0', pending: 0 },
     unknownClients: [],
+    client: { kind: 'read', name: 'claude', from: 'default', model: 'auto', modelFrom: 'default', file: '/machine/clients.json' },
     ...overrides,
   }
 }

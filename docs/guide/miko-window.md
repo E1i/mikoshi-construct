@@ -14,6 +14,9 @@ The loop is `scripts/window/loop.ts`; its siblings in `scripts/window/` are `pnp
 - `construct board` shows the window beside the bus pulse ([CLI reference](/cli#construct-board)).
 - `construct limit --quiet on|off` writes the `quiet` flag into the machine-wide `limit.json`; a file
   without it reads as off ([CLI reference](/cli#construct-limit)).
+- `construct client` shows which client, provider and model this checkout runs on and where each comes from.
+  `construct client --id <client>` writes the choice to `clients.json` of this machine, never to the
+  repository ([CLI reference](/cli#construct-client)).
 - The window's rules are `architecture/window.md` and `architecture/window-core.md`.
 - In a repository only attached, the window hooks are described under
   [the window hooks](/cli#the-window-hooks).

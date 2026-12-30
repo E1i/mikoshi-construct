@@ -26,6 +26,9 @@
           ],
           "type": "enum"
         },
+        "client": {
+          "type": "string"
+        },
         "dir": {
           "type": "string"
         },
@@ -108,6 +111,37 @@
     },
     "capture": {
       "aliasOf": "soulkill"
+    },
+    "client": {
+      "flags": {
+        "carryOver": {
+          "type": "boolean"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "home": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "johnny": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        },
+        "plain": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      }
     },
     "cost": {
       "flags": {
@@ -192,6 +226,9 @@
             "both"
           ],
           "type": "enum"
+        },
+        "client": {
+          "type": "string"
         },
         "dir": {
           "type": "string"
@@ -496,6 +533,12 @@
     "board": {
       "failed": 1,
       "shown": 0
+    },
+    "client": {
+      "failed": 1,
+      "refused": 2,
+      "shown": 0,
+      "written": 0
     },
     "cost": {
       "empty": 0,
@@ -992,6 +1035,13 @@
         "keys": [
           "attachedVersion",
           "carriers",
+          "client",
+          "client.file",
+          "client.from",
+          "client.kind",
+          "client.model",
+          "client.modelFrom",
+          "client.name",
           "harness",
           "harness.command",
           "harness.state",
@@ -1017,6 +1067,13 @@
           "checks[].level",
           "checks[].mechanism",
           "checks[].state",
+          "client",
+          "client.file",
+          "client.from",
+          "client.kind",
+          "client.model",
+          "client.modelFrom",
+          "client.name",
           "harness",
           "harness.command",
           "harness.state",
@@ -1055,6 +1112,13 @@
           "checks[].level",
           "checks[].mechanism",
           "checks[].state",
+          "client",
+          "client.file",
+          "client.from",
+          "client.kind",
+          "client.model",
+          "client.modelFrom",
+          "client.name",
           "harness",
           "harness.command",
           "harness.state",
@@ -3050,6 +3114,7 @@
     "atlas": 1,
     "attach": 1,
     "board": 1,
+    "client": 1,
     "cost": 1,
     "detach": 1,
     "doctor": 1,

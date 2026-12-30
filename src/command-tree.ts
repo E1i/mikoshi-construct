@@ -18,6 +18,7 @@ import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttac
 import { busReaderAt } from './commands/board/bus.js'
 import { BOARD_EXIT, boardJson, exitOnceYielded, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
+import { CLIENT_EXIT, CLIENT_ROLE_NAMES, printClient, runClient } from './commands/client.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
 import { DOCTOR_EXIT, doctorJson, factoryChecklist, factoryChecklistExit, factoryChecklistJson, printDoctor, printFactoryChecklist, runDoctor } from './commands/doctor/index.js'
@@ -38,7 +39,6 @@ import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
 import { AI_TARGETS, DEFAULT_REVIEW_MODEL, MUTATIONS_RUNS, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
-import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
 import { LORE, PLAIN_LORE } from './ui/lore/index.js'
 
 import { createClackPrompter } from './ui/prompts.js'
@@ -52,6 +52,8 @@ const commonArgs = {
   plain: { type: 'boolean', description: 'No colors, no lore (CI-friendly)', default: false },
   johnny: { type: 'boolean', description: 'Wake up, Netrunner.', default: false },
 } as const
+
+const CLIENT_FLAG = { type: 'string', description: 'The client of this checkout, written to clients.json of this machine' } as const
 
 function ui(args: { plain: boolean, johnny: boolean }, write = stdoutWriter) {
   return createUi(resolveTheme({ plain: args.plain, johnny: args.johnny }), write)
@@ -99,6 +101,7 @@ const init = withKnownFlags(defineCommand({
     mutations: { type: 'enum', options: MUTATIONS_RUNS, description: 'Mutation testing in the CI: ci | off (default: ci in a new project)' },
     mutationMinutes: { type: 'string', description: 'How many minutes the mutations of a pull request may take (default: 15)' },
     mcp: { type: 'boolean', description: 'Register the construct MCP server with the selected agents (default: off)' },
+    client: CLIENT_FLAG,
     yes: { type: 'boolean', alias: 'y', description: 'Non-interactive: take defaults and skip the confirmation', default: false },
     dryRun: { type: 'boolean', description: 'Print the plan, write nothing', default: false },
   },
@@ -107,7 +110,7 @@ const init = withKnownFlags(defineCommand({
     console.banner(VERSION, args.johnny)
     try {
       const prompter = isTTY(process.stdout) && process.stdin.isTTY === true ? createClackPrompter(console.lore) : undefined
-      const result = await runInit(console, { dir: args.dir, preset: args.preset, ai: args.ai, name: args.name, review: args.review, reviewModel: args.reviewModel, harness: args.harness, lanes: args.lanes, mutations: args.mutations, mutationMinutes: args.mutationMinutes, mcp: args.mcp, yes: args.yes, dryRun: args.dryRun }, prompter)
+      const result = await runInit(console, { dir: args.dir, preset: args.preset, ai: args.ai, name: args.name, review: args.review, reviewModel: args.reviewModel, harness: args.harness, lanes: args.lanes, mutations: args.mutations, mutationMinutes: args.mutationMinutes, mcp: args.mcp, client: args.client, yes: args.yes, dryRun: args.dryRun }, prompter)
       process.exitCode = INIT_EXIT[result.status]
     }
     catch (error) {
@@ -130,6 +133,7 @@ const attach = withKnownFlags(defineCommand({
     mutations: { type: 'enum', options: MUTATIONS_RUNS, description: 'Mutation testing in the CI: ci | off; ci writes one workflow a person commits (default: off)' },
     mutationMinutes: { type: 'string', description: 'How many minutes the mutations of a pull request may take (default: 15)' },
     mcp: { type: 'boolean', description: 'Register the MCP server construct-intake mcp in an untracked .mcp.json; your own servers stay; detach cuts the entry out', default: false },
+    client: CLIENT_FLAG,
     yes: { type: 'boolean', alias: 'y', description: 'Non-interactive: skip the confirmation; needs --harness', default: false },
     entry: { type: 'boolean', description: 'Print the entry protocol the agent follows to propose one harness; reads and writes nothing', default: false },
     upgrade: { type: 'boolean', description: 'Rewrite the carriers to this version and add the browser lab exclusion to the local settings; data, handoff and bus stay', default: false },
@@ -143,7 +147,7 @@ const attach = withKnownFlags(defineCommand({
         return
       }
       const prompter = isTTY(process.stdout) && process.stdin.isTTY === true ? createClackPrompter(console.lore) : undefined
-      const options = { dir: args.dir, harness: args.harness, requiredCheck: args.requiredCheck, ai: args.ai, lanes: args.lanes, serve: args.serve, serveUrl: args.serveUrl, mutations: args.mutations, mutationMinutes: args.mutationMinutes, mcp: args.mcp, yes: args.yes }
+      const options = { dir: args.dir, harness: args.harness, requiredCheck: args.requiredCheck, ai: args.ai, lanes: args.lanes, serve: args.serve, serveUrl: args.serveUrl, mutations: args.mutations, mutationMinutes: args.mutationMinutes, mcp: args.mcp, client: args.client, yes: args.yes }
       const result = args.upgrade ? await runAttachUpgrade(console, options, prompter) : await runAttach(console, options, prompter)
       process.exitCode = attachExitOf(result)
     }
@@ -421,13 +425,35 @@ function limitCommand(machineLimit: MachineLimitPort | undefined) {
     run({ args }) {
       const console = ui(args)
       const failed = reported(console, () => {
-        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: LIMIT_WRITER_COMMAND, env: process.env, home: homedir() })
+        process.exitCode = runLimitCommand(console, args, { machineLimit, env: process.env, home: homedir() })
       })
       if (failed !== 0)
         process.exitCode = failed
     },
   }), ROOT_META)
 }
+
+const client = withKnownFlags(defineCommand({
+  meta: { name: 'client', description: 'Show which client, provider and model this checkout runs on and where each comes from, and name what is missing on this machine; with a flag, write it to clients.json in the machine directory, never to the repository' },
+  args: {
+    ...commonArgs,
+    id: { type: 'string', description: 'The client of this checkout' },
+    provider: { type: 'string', description: 'The provider of the model, by its name under providers in clients.json' },
+    model: { type: 'string', description: 'The model of this checkout; auto leaves the choice to the client' },
+    role: { type: 'string', description: `A client for one role, <role>=<client>; several comma-separated. Roles: ${CLIENT_ROLE_NAMES}` },
+    home: { type: 'string', description: 'The absolute home folder of the client on this machine, for every checkout' },
+    carryOver: { type: 'boolean', description: 'Copy the client branch of construct.json into clients.json for this checkout, once; construct.json stays as it is', default: false },
+  },
+  run({ args, rawArgs }) {
+    const console = ui(args)
+    const failed = reported(console, () => {
+      const given = { id: args.id, provider: args.provider, model: args.model, roles: listFlagOf(rawArgs, 'role'), home: args.home, carryOver: args.carryOver }
+      process.exitCode = printClient(console, runClient(path.resolve(args.dir), given, { env: process.env, home: homedir() }))
+    })
+    if (failed !== 0)
+      process.exitCode = failed
+  },
+}), ROOT_META)
 
 const RUN_RECORD_FROM_STDIN = '-'
 
@@ -448,7 +474,7 @@ function runRecordCommand(ladderRun: BusPorts['ladderRun']) {
   }), ROOT_META)
 }
 
-export { MCP_EXIT }
+export { CLIENT_EXIT, MCP_EXIT }
 
 function mcpCommand(ports: BusPorts['mcp']) {
   return withKnownFlags(defineCommand({
@@ -689,6 +715,7 @@ export function createMain(boardBus: BoardBusOfTheRoot, bus?: Partial<BusPorts>)
       intake,
       mutate,
       say,
+      client,
       'limit': limitCommand(bus?.machineLimit),
       'run-record': runRecordCommand(bus?.ladderRun),
       'mcp': mcpCommand(bus?.mcp),

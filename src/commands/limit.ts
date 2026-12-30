@@ -3,7 +3,7 @@ import type { MachineLimitKey } from '../ui/limit-lore.js'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { MACHINE_LIMIT_FLAGS } from '../ui/limit-lore.js'
+import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../ui/limit-lore.js'
 
 export const LIMIT_EXIT = { written: 0, refused: 2 } as const
 export const QUIET_WORDS = ['on', 'off'] as const
@@ -108,7 +108,6 @@ export function printMachineLimit(ui: Ui, result: MachineLimitResult | null, bus
 
 export interface LimitCommandParts extends LimitPlace {
   machineLimit: MachineLimitPort | undefined
-  busRequest: string
 }
 
 export function runLimitCommand(ui: Ui, args: Readonly<Record<string, unknown>> & { quiet?: string }, parts: LimitCommandParts): number {
@@ -116,14 +115,14 @@ export function runLimitCommand(ui: Ui, args: Readonly<Record<string, unknown>> 
   const quietGiven = args.quiet !== undefined || Object.keys(given).length === 0
   const writeQuiet = (): number => printLimit(ui, runLimit({ quiet: args.quiet, env: parts.env, home: parts.home }))
   if (!quietGiven)
-    return printMachineLimit(ui, parts.machineLimit === undefined ? null : parts.machineLimit(given), parts.busRequest)
+    return printMachineLimit(ui, parts.machineLimit === undefined ? null : parts.machineLimit(given), LIMIT_WRITER_COMMAND)
   if (Object.keys(given).length === 0 || !isQuietWord(args.quiet))
     return writeQuiet()
   if (parts.machineLimit === undefined)
-    return printMachineLimit(ui, null, parts.busRequest)
+    return printMachineLimit(ui, null, LIMIT_WRITER_COMMAND)
   const limits = parts.machineLimit(given)
   if (limits.kind === 'invalid')
-    return printMachineLimit(ui, limits, parts.busRequest)
+    return printMachineLimit(ui, limits, LIMIT_WRITER_COMMAND)
   const quietExit = writeQuiet()
-  return quietExit === LIMIT_EXIT.written ? printMachineLimit(ui, limits, parts.busRequest) : quietExit
+  return quietExit === LIMIT_EXIT.written ? printMachineLimit(ui, limits, LIMIT_WRITER_COMMAND) : quietExit
 }

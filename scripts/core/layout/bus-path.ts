@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -82,6 +82,19 @@ export function checkoutOfLinkedTree(root: string): string | null {
   return linked !== null && path.basename(linked.commonDir) === GIT_ENTRY ? path.dirname(linked.commonDir) : null
 }
 
+export function checkoutRootOf(dir: string): string {
+  const root = repositoryRoot(dir)
+  return root === null ? dir : checkoutOfLinkedTree(root) ?? root
+}
+
+export function checkoutKeyOf(dir: string): string {
+  return realpathSync.native(checkoutRootOf(dir))
+}
+
+export function repositoryConfigFileOf(root: string): string {
+  return path.join(commonDirOf(gitDirOf(root)), 'config')
+}
+
 export function remoteUrls(config: string): Map<string, string> {
   const urls = new Map<string, string>()
   let remote: string | null = null
@@ -106,7 +119,7 @@ export function remoteUrlOf(dir: string): string | null {
   const root = repositoryRoot(dir)
   if (root === null)
     return null
-  const config = readIfFile(path.join(commonDirOf(gitDirOf(root)), 'config'))
+  const config = readIfFile(repositoryConfigFileOf(root))
   if (config === null)
     return null
   const urls = remoteUrls(config)
