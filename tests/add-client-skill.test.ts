@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,9 +7,11 @@ import { parsedDescription, PLACES } from '../scripts/ports/client/described/sch
 import { RESET_FORMS } from '../scripts/ports/client/reset-date.js'
 import { EXCLUDE_FILE, readAttachRecord, runAttach } from '../src/commands/attach/index.js'
 import { runInit } from '../src/commands/init.js'
+import { applySync } from '../src/commands/sync/index.js'
 import { AI_TARGETS, aiGroups } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { VERSION } from '../src/version.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const SKILL = '.agents/skills/add-client/SKILL.md'
@@ -99,6 +101,83 @@ describe('docs/cli.md explains every field of a client description', () => {
     for (const form of RESET_FORMS)
       expect(section, form).toContain(`\`${form}\``)
   })
+})
+
+const FULL_DESCRIPTION = {
+  id: 'x',
+  program: 'x',
+  folder: { path: '.x', variables: [{ name: 'X_HOME', subfolder: '' }] },
+  stream: {
+    session: { when: {}, path: 'id' },
+    failure: { when: WHEN, text: 'error', retryable: WHEN },
+    commands: [{ when: WHEN, path: 'command', id: 'id', exit: 'exit', output: 'output' }],
+    writes: [{ when: WHEN, path: 'file' }],
+    usage: { when: WHEN, take: 'sum', cached: 'beside', counts: { input: 'a', cached: 'b', cacheWrite: 'c', output: 'd', reasoning: 'e' } },
+    message: { when: WHEN, path: 'text' },
+    limit: { openings: ['limit'], reset: RESET_FORMS[0] },
+  },
+}
+
+type Holder = Record<string, unknown>
+
+function fullDescriptionWithout(field: string): Holder {
+  const copy = structuredClone(FULL_DESCRIPTION) as Holder
+  const steps = field.split('.')
+  const last = steps.pop()!
+  const holder = steps.reduce<Holder>((at, step) => [at[step]].flat()[0] as Holder, copy)
+  expect(holder, field).toHaveProperty(last)
+  delete holder[last]
+  return copy
+}
+
+describe('docs/cli.md says which fields inside an object may be left out', () => {
+  const rows = [...fieldsSection().matchAll(/^\| `([\w.]+)` \| (.+) \|$/gm)].map(([, field, says]) => ({ field: field!, says: says! }))
+  const inside = rows.filter(({ field }) => field.includes('.') && !/^stream\.\w+$/.test(field))
+
+  it('the full description is accepted', () => {
+    expect(parsedDescription(FULL_DESCRIPTION)).not.toHaveProperty('kind')
+    expect(inside.length).toBeGreaterThan(0)
+  })
+
+  for (const { field, says } of inside) {
+    it(`${field} is ${says.startsWith('optional:') ? 'optional' : 'required'}`, () => {
+      const parsed = parsedDescription(fullDescriptionWithout(field))
+      expect('kind' in parsed).toBe(!says.startsWith('optional:'))
+    })
+  }
+})
+
+describe('where the two skill folders are one through a link, the text is written and the pointer is not', () => {
+  for (const [link, folder] of [['.claude/skills', '.agents/skills'], ['.agents/skills', '.claude/skills']] as const) {
+    it(`${link} leads to ${folder}`, async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'add-client-link-'))
+      try {
+        mkdirSync(path.join(dir, folder), { recursive: true })
+        mkdirSync(path.join(dir, path.dirname(link)), { recursive: true })
+        symlinkSync(path.join('..', folder), path.join(dir, link))
+        const result = await runInit(ui, { dir, preset: 'node-library', name: 'scratch', yes: true, dryRun: false })
+        expect(result.status).toBe('done')
+        expect(result.skipped).toContain(POINTER)
+        expect(result.written).not.toContain(POINTER)
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+
+        const manifestFile = path.join(dir, 'construct.json')
+        const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as { files: Record<string, string> }
+        expect(manifest.files).not.toHaveProperty([POINTER])
+        delete manifest.files[SKILL]
+        writeFileSync(manifestFile, JSON.stringify(manifest))
+        rmSync(path.join(dir, SKILL))
+        const synced = applySync(dir, VERSION)
+        expect(synced?.written).toContain(SKILL)
+        expect(synced?.written).not.toContain(POINTER)
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+        expect(readFileSync(manifestFile, 'utf8')).not.toContain(POINTER)
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
 })
 
 describe('init and attach write the skill', () => {

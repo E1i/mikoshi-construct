@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { mapRulesForTargets } from './rules.js'
+import { newFilesWrittenOnce } from './same-file.js'
 import { appendBlock, isMcpFile, mergeHookSettings, mergeJson, mergeMcpServers, strategyFor } from './strategies.js'
 import { listTemplateFiles, render } from './templates.js'
 import { yamlScalar } from './yaml-scalar.js'
@@ -197,5 +198,5 @@ export function planMaterialize(root: string, groups: TemplateGroup[], vars: Tem
   const ops = [...mapRulesForTargets(layered, options.ai).entries()]
     .map(([target, content]) => planOne(root, target, content, conflicts, existingVariants.get(target), options.recordedVariants?.[target]))
     .sort((a, b) => a.target.localeCompare(b.target))
-  return { ops, conflicts, omittedGroups, existingVariants: Object.fromEntries(existingVariants) }
+  return { ops: newFilesWrittenOnce(root, ops), conflicts, omittedGroups, existingVariants: Object.fromEntries(existingVariants) }
 }

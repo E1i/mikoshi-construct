@@ -1366,14 +1366,16 @@ or no fence is wired in, and nothing is written; `1` when it failed. The flow:
 
 ### The fields of a client description
 
-`id` and `program` are required. Any other field you leave out is unmeasured: what depends on it is not
-read, and a session does not start without `start`, `resume` (to resume one), `folder`, `hosts`,
-`sandboxOff`, `stream.session` and `stream.end`. A field not listed here is refused. The skill `add-client`,
-which `init` and `attach` write, leads an agent through writing the file.
+`id` and `program` are required. Any other field of the top level, and any field directly in `stream`, may be
+left out and is then unmeasured: what depends on it is not read, and a session does not start without
+`start`, `resume` (to resume one), `folder`, `hosts`, `sandboxOff`, `stream.session` and `stream.end`. Inside
+every other object each field is required unless its row says optional: when you do not know one, leave out
+the whole object. A field not listed here is refused. The skill `add-client`, which `init` and `attach`
+write, leads an agent through writing the file.
 
 A word of `start` or `resume` may hold a place the factory fills: `{tree}`, `{provider}`, `{model}`,
 `{session}`, `{prompt}`. `{provider}` and `{model}` stand only in a group, a list inside the list such as
-`["-m", "{model}"]`, which is left out when no model is named.
+`["-m", "{model}"]`, which is left out when no model is named; a group holds no other place.
 
 | Field | What it says |
 |-------|--------------|
@@ -1386,15 +1388,15 @@ A word of `start` or `resume` may hold a place the factory fills: `{tree}`, `{pr
 | `folder` | where it keeps its state |
 | `folder.path` | that folder, relative to the home folder |
 | `folder.variables` | the variables that move the folder, at least one |
-| `folder.variables.name` | the name of the variable |
+| `folder.variables.name` | the name of the variable; never one the factory sets itself, such as `HOME` |
 | `folder.variables.subfolder` | the folder under `folder.path` it is set to, or `""` for the folder itself |
-| `hosts` | the hosts it needs, as plain host names |
-| `prefixes` | the prefixes of its own variables, each ending with `_` |
+| `hosts` | the hosts it needs, as plain host names; `[]` when it needs none |
+| `prefixes` | the prefixes of its own variables, each ending with `_`; `[]` when it has none |
 | `stream` | how the JSON events it prints, one per line, are read |
 | `stream.session` | the event that names the session |
 | `stream.session.when` | its conditions; `{}` takes any event |
 | `stream.session.path` | the field with the id of the session |
-| `stream.end` | a list of conditions; an event that meets one ends the turn as completed |
+| `stream.end` | a list of conditions, at least one; an event that meets one ends the turn as completed |
 | `stream.failure` | the event of a failed turn |
 | `stream.failure.when` | its conditions |
 | `stream.failure.text` | the field with the text of the error |
@@ -1426,7 +1428,9 @@ A word of `start` or `resume` may hold a place the factory fills: `{tree}`, `{pr
 | `stream.limit.reset` | optional: the form of the reset date in it; known: `try-again-at` |
 
 Conditions are an object of field paths and the value each must equal, such as
-`{ "type": "tool_use", "part.tool": "bash" }`; a path joins field names with dots.
+`{ "type": "tool_use", "part.tool": "bash" }`. They name at least one field, except in
+`stream.session.when`. A path joins field names with dots and cannot name an entry of a list: a value that
+stands only inside a list cannot be described.
 
 ## construct limit
 

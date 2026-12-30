@@ -12,6 +12,7 @@ import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const TEMPLATES = path.join(import.meta.dirname, '../templates/ai/claude')
+const SHARED_TEMPLATES = path.join(import.meta.dirname, '../templates/ai/shared')
 const ATTACH_TEMPLATES = path.join(import.meta.dirname, '../templates/attach')
 const ATTACH_ONLY = '.claude/commands/attached-discover.md'
 const CANARY = 'PWNED'
@@ -31,6 +32,8 @@ const HOSTILE: Record<string, string> = {
 const SAFE_PATHS = ['/tmp/construct-attach/repo', '.claude/commands/plan.md', 'user@host:dir', 'KEY=value']
 
 function sourceOf(target: string): string {
+  if (target.startsWith('.agents/'))
+    return path.join(SHARED_TEMPLATES, `_agents/${target.slice('.agents/'.length)}`)
   const root = target === ATTACH_ONLY ? ATTACH_TEMPLATES : TEMPLATES
   return path.join(root, target.startsWith('.claude/') ? `_claude/${target.slice('.claude/'.length)}` : target)
 }

@@ -1,10 +1,11 @@
 import type { FileOp } from './plan.js'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { newFilesWrittenOnce } from './same-file.js'
 
 export function applyPlan(root: string, ops: FileOp[]): FileOp[] {
   const written: FileOp[] = []
-  for (const op of ops) {
+  for (const op of newFilesWrittenOnce(root, ops)) {
     if (op.action === 'skip')
       continue
     const absolute = path.join(root, op.target)
