@@ -33,7 +33,7 @@ function stored(): Record<string, unknown> {
 
 function run(rawArgs: string[], machineLimit: MachineLimitPort | undefined): number {
   const args = parseArgs(rawArgs, { ...QUIET_ARG, ...MACHINE_LIMIT_ARGS }) as Record<string, unknown> & { quiet?: string }
-  return runLimitCommand(plain(), args, { machineLimit, busRequest: BUS_REQUEST, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
+  return runLimitCommand(plain(), args, { machineLimit, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
 }
 
 beforeEach(() => {

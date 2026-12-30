@@ -3,8 +3,8 @@ import type { VerifiedHere } from './adapter.js'
 import type { ClientDescription } from './schema.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { CLIENT_DESCRIPTIONS_DIR } from '../../../../src/client-record.js'
-import { checkoutOfLinkedTree, repositoryRoot } from '../../../core/layout/bus-path.js'
+import { CLIENT_DESCRIPTIONS_DIR, RESERVED_CLIENT_IDS } from '../../../../src/client-record.js'
+import { checkoutRootOf } from '../../../core/layout/bus-path.js'
 import { describedAdapter } from './adapter.js'
 import { parsedDescription } from './schema.js'
 
@@ -22,11 +22,6 @@ export interface DescriptionSources {
 
 const DESCRIPTION_FILE = '.json'
 
-function mainCheckoutOf(place: string): string {
-  const root = repositoryRoot(place)
-  return root === null ? place : checkoutOfLinkedTree(root) ?? root
-}
-
 function because(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -43,6 +38,8 @@ function descriptionIn(folder: string, id: string, taken: readonly string[]): Cl
       return refusedFile(file, description.reason)
     if (description.id !== id)
       return refusedFile(file, `id is ${description.id}, and the file is named by the id of its client`)
+    if (RESERVED_CLIENT_IDS.includes(id))
+      return refusedFile(file, `id is ${id}, which names a branch of the machine file`)
     return taken.includes(id) ? refusedFile(file, `id is ${id}, which a client of the package already has`) : description
   }
   catch (error) {
@@ -61,7 +58,7 @@ function descriptionFilesIn(folder: string): string[] | Refusal {
 
 export function describedClientsIn(place: string, adapterIds: readonly string[], { builtIn = BUILT_IN_DESCRIPTIONS, verified }: DescriptionSources = {}): DescribedClient[] {
   const taken = [...adapterIds, ...builtIn.map(({ id }) => id)]
-  const folder = path.join(mainCheckoutOf(place), CLIENT_DESCRIPTIONS_DIR)
+  const folder = path.join(checkoutRootOf(place), CLIENT_DESCRIPTIONS_DIR)
   const files = descriptionFilesIn(folder)
   const own = 'kind' in files
     ? []

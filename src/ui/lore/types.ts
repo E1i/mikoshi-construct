@@ -1,3 +1,4 @@
+import type { ClientLore } from '../client-lore.js'
 import type { BUS_PICKER_LORE } from '../header-lore.js'
 import type { LimitLore } from '../limit-lore.js'
 import type { ExpectLore } from './expect.js'
@@ -11,7 +12,7 @@ export interface Notice {
   next: string
 }
 
-export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore {
+export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore, ClientLore {
   expectNoneRaisedBy: (short: number, label: string) => string
   expectRoleForecast: (role: string, tokens: string, minutes: string, band: string, n: number) => string
   expectRoleMinutes: (minutes: string) => string

@@ -1,12 +1,11 @@
+import type { CheckoutRecord, MachineClients } from '../../src/client-record.js'
 import type { Refusal } from './client/contract.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { CLIENTS_FILE_NAME, machineClientsIn, machineFileRefused, ownEntry } from '../../src/client-record.js'
+import { checkoutKeyOf } from '../core/layout/bus-path.js'
 
-export const CLIENTS_FILE_NAME = 'clients.json'
-
-function fieldsOf(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
-}
+export { CLIENTS_FILE_NAME } from '../../src/client-record.js'
 
 function textOf(file: string): string | null {
   try {
@@ -19,25 +18,31 @@ function textOf(file: string): string | null {
   }
 }
 
-function homeIn(text: string, client: string): string | null {
-  const clients = fieldsOf(JSON.parse(text))
-  if (clients === null)
-    throw new Error('it holds no object keyed by client')
-  if (!Object.hasOwn(clients, client))
-    return null
-  const home = fieldsOf(clients[client])?.home
-  if (typeof home !== 'string' || !path.isAbsolute(home))
-    throw new Error(`its entry ${client} names no absolute home folder`)
-  return home
-}
-
-export function machineClientHome(machineDir: string, client: string): string | null | Refusal {
+function machineClients(machineDir: string): MachineClients | null | Refusal {
   const file = path.join(machineDir, CLIENTS_FILE_NAME)
   try {
     const text = textOf(file)
-    return text === null ? null : homeIn(text, client)
+    return text === null ? null : machineClientsIn(text)
   }
   catch (error) {
-    return { kind: 'refused', reason: `the machine file ${file} is refused: ${error instanceof Error ? error.message : String(error)}` }
+    return { kind: 'refused', reason: machineFileRefused(file, error) }
   }
+}
+
+function isRefusal(clients: MachineClients | Refusal): clients is Refusal {
+  return 'kind' in clients && clients.kind === 'refused'
+}
+
+export function machineClientHome(machineDir: string, client: string): string | null | Refusal {
+  const clients = machineClients(machineDir)
+  return clients === null || isRefusal(clients) ? clients : ownEntry(clients.homes, client)?.home ?? null
+}
+
+export function machineCheckoutRecord(machineDir: string, root: string): CheckoutRecord | undefined {
+  const clients = machineClients(machineDir)
+  if (clients === null)
+    return undefined
+  if (isRefusal(clients))
+    throw new Error(clients.reason)
+  return ownEntry(clients.checkouts, checkoutKeyOf(root))
 }

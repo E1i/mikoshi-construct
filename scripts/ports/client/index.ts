@@ -2,6 +2,7 @@ import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, Model
 import type { DescribedClient } from './described/descriptions.js'
 import process from 'node:process'
 import { DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
+import { constructCommand } from '../../core/command-registry/owner-commands.js'
 import { claudeIdentity } from './claude/adapter.js'
 import { codexAdapter } from './codex/adapter.js'
 import { describedClientsIn } from './described/descriptions.js'
@@ -192,7 +193,7 @@ export class ClientPort {
   }
 
   private windowCure(): string {
-    return `to open the window, record roles.window: ${this.defaultAdapter.id} in the client branch of construct.json`
+    return `to open the window, run ${constructCommand('client')} --role window=${this.defaultAdapter.id}`
   }
 
   private noAdapterFor(id: string, known: readonly ClientAdapter[]): Refusal {

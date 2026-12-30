@@ -12,7 +12,9 @@ description: >-
   the chain stops is the model's own `selectPath`, so `doctor` derives no state of its own and holds
   none. `doctor` is the only reader that passes the recorded paths into the derivation, so it alone
   reads a runner's report, and `harness.state` is the projection of the verification stage of the
-  claim `harness-covers-target`. A repository with no model gets no verdicts rather than an error. Both families fan into `printDoctor`, which states the boundary — nothing from the
+  claim `harness-covers-target`. A repository with no model gets no verdicts rather than an error.
+  `clientOfTheMachine` names the client this checkout runs on and its source, read by `clientHere` of
+  `construct client`; it is a fact of the machine, so it gates nothing. Both families fan into `printDoctor`, which states the boundary — nothing from the
   inspected repository is executed, so nothing is said about whether the harness passes — and ends
   with one you-are-here line. Provenance readings, the version gap and the knowledge family are
   reported, never gated: none sets an exit code, and a replay that cannot run leaves the count
