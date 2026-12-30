@@ -1,0 +1,107 @@
+[
+  {
+    "id": "a5ebea5fbaafa8c333cd9913e9e5abea094255abecb299a23479959af6533cac",
+    "file": "scripts/core/node-readings.ts",
+    "operator": "code:&&",
+    "source": "  return !taken && db.prepare(CHANGED_SINCE).get(through, actor, task.cardId, task.pr ?? null) === undefined",
+    "replacement": "  return !taken || db.prepare(CHANGED_SINCE).get(through, actor, task.cardId, task.pr ?? null) === undefined"
+  },
+  {
+    "id": "edc246c76a623e6bfa2c90b0c2696662df1f6ee9cd8eabe0e6ceed5c8a98a337",
+    "file": "scripts/core/node.ts",
+    "operator": "code:drop-statement",
+    "source": "      retiring = this.parts.repository.isRetiring(this.actor)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "2cd4f8914b5117333616aa2113bdbaaf0d4974357c4b2c8336817d9547e04b3b",
+    "file": "scripts/core/node.ts",
+    "operator": "code:drop-statement",
+    "source": "        this.parts.repository.releaseUnstarted(this.ts(), this.actor)",
+    "replacement": "        ;"
+  },
+  {
+    "id": "2a7e019f805e02350be187b1bd34194aa044b1a6f88dde994fc99370359228f1",
+    "file": "scripts/core/node.ts",
+    "operator": "code:condition-true",
+    "source": "      const standing = this.cursor() === cursor ? found.filter(task => this.parts.repository.stillStands(task, this.actor, through)) : []",
+    "replacement": "      const standing = true ? found.filter(task => this.parts.repository.stillStands(task, this.actor, through)) : []"
+  },
+  {
+    "id": "8c3b01ce80e1386f58670611389450af0bdce798127f9fe02946835651888614",
+    "file": "scripts/core/node.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.parts.repository.expireLeases(this.supply, ts, this.parts.silentMs)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "5b26f39755117f9d91309b3e9d3fe381c1c575e650a1cfa1dbc7b3fde78bf9c6",
+    "file": "scripts/core/node.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.parts.repository.wait(this.supply, this.ts(), lease, { reason, until })",
+    "replacement": "    ;"
+  },
+  {
+    "id": "d8727fe4fe433e87bfd29505fcf3b8bd21708861a823287f13506f363675f45b",
+    "file": "scripts/core/node.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.retryWhenLocked('inline executor record', () => this.parts.repository.recordChildStarted(this.ts(), this.actor, child))",
+    "replacement": "    ;"
+  },
+  {
+    "id": "f63ae1b539c585e7c20ed0c3d874a492595a6bb82a1d76a52f8cdb20e9b587b7",
+    "file": "scripts/core/node.ts",
+    "operator": "code:condition-false",
+    "source": "      const line = isDelay(step) ? delayLine(step) : this.stepLine(step)",
+    "replacement": "      const line = false ? delayLine(step) : this.stepLine(step)"
+  },
+  {
+    "id": "229706fb6c72791f485600aa52077f5d48fbfb2b959360584f205a96e5d76f9d",
+    "file": "scripts/core/observations.ts",
+    "operator": "review:prose",
+    "source": "const LINE_BESIDE_THE_QUESTION = /^[\\s>*`-]*(?:no PR|PR #\\d+|verification: (?:measurement|code-reading|run|review|mutation|browser|human-gate))[\\s.*`]*$/",
+    "replacement": "const LINE_BESIDE_THE_QUESTION = /^[\\s>*`-]*(?:no PR|verification: (?:measurement|code-reading|run|review|mutation|browser|human-gate))[\\s.*`]*$/"
+  },
+  {
+    "id": "005bfb434343ceadc2fb7f4a9e0029a8eac10222ad9ac28b3ee00c7dd438f859",
+    "file": "scripts/core/observations.ts",
+    "operator": "review:prose",
+    "source": "  return question.trim().split('\\n').filter((line, at) => at === 0 || !LINE_BESIDE_THE_QUESTION.test(line)).join('\\n')",
+    "replacement": "  return question.trim().split('\\n').filter((line, at) => !LINE_BESIDE_THE_QUESTION.test(line)).join('\\n')"
+  },
+  {
+    "id": "056de48017c8a0ce28e83947ba954b13b38b734b0c73059b77c12af60f2bdcc7",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:!==",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return event === undefined || event.type === PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  },
+  {
+    "id": "09d58898e4ad808ad195d994930f0d8ee3fd1b3dc57d203cb35ff610666eb8d0",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:||",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return event === undefined || event.type !== PR_OBSERVED && event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  },
+  {
+    "id": "4430bf590cede05f86dbbcbf18cb7e25fbdde0acfce4921160deb7d7f67907a3",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-false",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return false ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  },
+  {
+    "id": "7d08c7bbc64508808dc21af1a5a0ae0db0b14cee6d99bfeeb8a45c292ef1f383",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:condition-true",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return true ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  },
+  {
+    "id": "85bc4edaf9999f35fbea4e319cd4c0a302a9aeaac77dc3033e51ea939f9341bc",
+    "file": "scripts/core/observations.ts",
+    "operator": "code:!==",
+    "source": "  return event === undefined || event.type !== PR_OBSERVED || event.head !== head ? null : declaredPart(PR_OBSERVED, payloadOf(event))",
+    "replacement": "  return event === undefined || event.type !== PR_OBSERVED || event.head === head ? null : declaredPart(PR_OBSERVED, payloadOf(event))"
+  }
+]
