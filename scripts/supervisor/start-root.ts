@@ -26,7 +26,7 @@ import { OsProcessTable } from '../ports/process-table.js'
 import { systemPrograms, THIS_PLATFORM, thisSystem } from '../ports/process/index.js'
 import { installedPackage, printBg, psList } from './bg.js'
 import { busProjections, cardTransitions, decisionsOfTheBus, liveThenStoredMachineTable, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
-import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl, systemRun } from './launchd/install-process.js'
+import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { BoardServerKeeper, bootTime, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE } from './start-process.js'
 import { startBusOn, supervisorProcessBusOf } from './supervisor-process.js'
@@ -66,7 +66,6 @@ async function main(): Promise<void> {
     busDb,
     busDir: busDirOf(busDb),
     launchctl: systemLaunchctl,
-    run: command => systemRun(command),
     env: process.env,
   }
   if (command === null) {

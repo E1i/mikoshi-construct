@@ -1,6 +1,6 @@
 import type { SystemCommand } from '../../../ports/process/contract.js'
 import type { KeepAliveParts } from '../../../supervisor/launchd/install-process.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -131,6 +131,14 @@ describe('installing the keep-alive', () => {
     ran = []
     expect(installKeepAlive(repository, INSTALLED, partsOf()).stdout.join('\n')).toContain('already installed')
     expect(ran).toEqual([SYSTEMD.loaded(agentLabel(repository), 501)])
+  })
+
+  it('with no runner for the keeper nothing is written, and the start says that no keep-alive is installed', () => {
+    const { run: _, ...withoutRunner } = partsOf()
+    const result = installKeepAlive(repository, INSTALLED, withoutRunner)
+    expect(result).toMatchObject({ exitCode: 0, stderr: [] })
+    expect(result.stdout.join('\n')).toContain('no keep-alive is installed on linux')
+    expect(existsSync(unit())).toBe(false)
   })
 
   it('a keeper that refuses is named, and the start of the factory is not called failed for it', () => {

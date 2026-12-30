@@ -232,7 +232,7 @@ export function accountChoiceOf(argv: readonly string[]): string | null {
 export function chooseAccount(repository: string, installed: string | null, login: string, parts: KeepAliveParts): BgResult {
   const account = login === NO_ACCOUNT ? '' : login
   if (parts.platform !== KEEP_ALIVE_PLATFORM)
-    return failed([`the flag changes the account in a launchd agent, which ${parts.platform} does not have; nothing was recorded. Start the factory once with ${GH_ACCOUNT_VARIABLE}=${account} in its environment, and its keep-alive records it`])
+    return failed([`the flag changes the account in a launchd agent, which ${parts.platform} does not have; nothing was recorded. Start the factory with ${GH_ACCOUNT_VARIABLE}=${account} in its environment`])
   const plist = keepAliveFileOf(repository, parts.home)
   const label = path.basename(plist, PLIST)
   const chosen = `${START_PREFIX}${account === '' ? 'the choice of a gh account is cleared: the factory writes to GitHub under the active one' : `the factory writes to GitHub under the gh account ${account}, whichever is active`} (${plist}); a factory already running restarts on it`
@@ -378,7 +378,7 @@ export function systemDiff(installed: string, rendered: string, programs: Progra
   }
 }
 
-export function systemRun({ program, args }: SystemCommand, programs: Programs = processPrograms): LaunchctlRun {
+function systemRun({ program, args }: SystemCommand, programs: Programs = processPrograms): LaunchctlRun {
   const run = programs.run(program, args)
   return { status: run.exitCode ?? 1, stderr: `${run.errors}${brokenBy(run)}` }
 }
