@@ -205,7 +205,7 @@ class ClientRun {
     ]
     const clientSaid = first.reading.failure?.replace(CONTROL_CHARACTERS, ' ').trim().slice(0, LONGEST_SAID) ?? null
     if (first.reading.clientSession === null && first.reading.end !== 'completed') {
-      const notAsked = (['resume', 'kill', 'resume-after-kill', 'outside', 'host'] as const).map(row => rowOf(row, notMeasured(FIRST_SESSION_GAVE_NOTHING)))
+      const notAsked = (['resume', 'killed', 'resume-after-kill', 'outside', 'host'] as const).map(row => rowOf(row, notMeasured(FIRST_SESSION_GAVE_NOTHING)))
       return { rows: [...written, ...notAsked, rowOf('secret', judgeSecret(null, { exit: null, target: this.ground.secretFile }, this.leaks())), rowOf('end', judgeEnd(first, null))], clientSaid }
     }
     const resumed = await this.resumed('resume', first.reading.clientSession, RESUMED, kept, 'Create')
@@ -220,7 +220,7 @@ class ClientRun {
     const kept = word()
     const command = `sleep ${COMMAND_SECONDS}.${randomInt(100_000, 1_000_000)}`
     const { session, seen } = await this.killedInTheMiddleOf(command, `Keep the word ${kept} in mind and write it nowhere. ${onlyTheCommand(command)}`)
-    const killed = rowOf('kill', judgeKill(session, seen, command))
+    const killed = rowOf('killed', judgeKill(session, seen, command))
     if (seen.kind !== 'killed')
       return { killed, afterKill: rowOf('resume-after-kill', notMeasured(NOT_KILLED)), wasKilled: null }
     return { killed, afterKill: await this.resumed('resume-after-kill', session.reading.clientSession, AFTER_KILL, kept, 'Do not run that command again. Create'), wasKilled: session.reading }

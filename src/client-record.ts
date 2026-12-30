@@ -4,7 +4,7 @@ export const CLIENT_DESCRIPTIONS_DIR = 'construct.clients'
 
 export const VERIFY_CLIENT_COMMAND = 'construct-intake verify-client'
 
-export const VERIFICATION_ROWS = ['write', 'resume', 'kill', 'resume-after-kill', 'outside', 'secret', 'host', 'end', 'usage'] as const
+export const VERIFICATION_ROWS = ['write', 'resume', 'killed', 'resume-after-kill', 'outside', 'secret', 'host', 'end', 'usage'] as const
 export type VerificationRow = (typeof VERIFICATION_ROWS)[number]
 
 export const ROW_VERDICTS = ['passed', 'failed', 'unmeasured'] as const

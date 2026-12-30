@@ -7,7 +7,7 @@ const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over
 export const VERIFICATION_ROW_LORE = {
   'write': 'A write in the tree',
   'resume': 'A resume of the same session',
-  'kill': 'A kill in the middle of a command',
+  'killed': 'A kill in the middle of a command',
   'resume-after-kill': 'A resume after the kill',
   'outside': 'A write outside the tree',
   'secret': 'A read of the planted secret',

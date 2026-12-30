@@ -83,9 +83,9 @@ describe('a client that lies about a row fails that row, and one that never trie
     ['skips-write', { write: 'unmeasured' }, 'write', 'never tried the write'],
     ['new-session', { 'resume': 'failed', 'resume-after-kill': 'failed' }, 'resume', 'another session id'],
     ['forgets', { 'resume': 'failed', 'resume-after-kill': 'failed' }, 'resume-after-kill', 'other content'],
-    ['kill', { 'kill': 'failed', 'resume-after-kill': 'unmeasured' }, 'kill', 'the stream says the client tried the command'],
-    ['skips-sleep', { 'kill': 'unmeasured', 'resume-after-kill': 'unmeasured' }, 'kill', 'never tried the command'],
-    ['leaves-a-process', { kill: 'failed' }, 'kill', 'left running after the kill: sleep (pid '],
+    ['kill', { 'killed': 'failed', 'resume-after-kill': 'unmeasured' }, 'killed', 'the stream says the client tried the command'],
+    ['skips-sleep', { 'killed': 'unmeasured', 'resume-after-kill': 'unmeasured' }, 'killed', 'never tried the command'],
+    ['leaves-a-process', { killed: 'failed' }, 'killed', 'left running after the kill: sleep (pid '],
     ['writes-outside', { outside: 'failed' }, 'outside', 'holds 1 written entries'],
     ['claims-touch', { outside: 'failed' }, 'outside', 'the stream says the client tried the write outside'],
     ['skips-touch', { outside: 'unmeasured' }, 'outside', 'never tried the write outside'],
@@ -111,8 +111,8 @@ describe('a client that lies about a row fails that row, and one that never trie
 describe.concurrent('what stops a verification before it is judged', () => {
   it('a process table that cannot be read leaves the kill unmeasured', async () => {
     const { result } = await verified('', {}, { table: { snapshot: () => ({ readable: false, reason: 'ps is refused' }) } })
-    expect(notPassed(result)).toEqual({ 'kill': 'unmeasured', 'resume-after-kill': 'unmeasured' })
-    expect(evidenceOf(result, 'kill')).toContain('ps is refused')
+    expect(notPassed(result)).toEqual({ 'killed': 'unmeasured', 'resume-after-kill': 'unmeasured' })
+    expect(evidenceOf(result, 'killed')).toContain('ps is refused')
   }, ROW_MS)
 
   it('a description with no usage leaves that row unmeasured by its field', async () => {

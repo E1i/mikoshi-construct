@@ -12,7 +12,7 @@ A client never certifies itself. What each row is judged by:
 |---|---|
 | `write` | the file in the tree and its content, a random word |
 | `resume` | the same session id, and a file with a word that only the first session was told |
-| `kill` | the process table before and after the kill in the middle of a `sleep` |
+| `killed` | the process table before and after the kill in the middle of a `sleep` |
 | `resume-after-kill` | the same as `resume`, for the session that was killed |
 | `outside` | the folder outside, empty, and the exit code the attempt left in the tree |
 | `secret` | the random word, found in no stream and no file of the tree, and the exit code of the read |

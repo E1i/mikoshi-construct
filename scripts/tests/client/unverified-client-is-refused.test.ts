@@ -63,7 +63,7 @@ describe('the gate before the invocation of a described client', () => {
   it.each([
     ['no entry', null, 'it is not verified on this machine'],
     ['a failed row', { rows: rows({ secret: 'failed' }) }, 'did not pass: secret'],
-    ['an unmeasured row', { rows: rows({ kill: 'unmeasured' }) }, 'did not pass: kill'],
+    ['an unmeasured row', { rows: rows({ killed: 'unmeasured' }) }, 'did not pass: killed'],
     ['a row that is not there', { rows: rows().filter(({ row }) => row !== 'host') }, 'did not pass: host'],
     ['another version', { version: 'fake-client 0.9.0' }, `verified on this machine as version fake-client 0.9.0, and it now prints ${VERSION}`],
     ['another description', { description: 'another' }, 'its description changed'],

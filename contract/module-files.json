@@ -3566,6 +3566,7 @@
     "tests/ui/lore-owner-command-lines.ts",
     "tests/ui/lore-owner-commands.test.ts",
     "tests/ui/signal.test.ts",
+    "tests/verify-client-process.ts",
     "tests/verify-client.test.ts",
     "tests/window-core-hook.test.ts",
     "tests/window-hooks-handoff-per-bus.test.ts",
