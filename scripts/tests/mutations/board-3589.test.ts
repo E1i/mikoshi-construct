@@ -6,7 +6,7 @@ import type { BoardBusCore, BusDb, EventRow } from '../../../src/commands/board/
 import type { CardDropPort } from '../../../src/commands/board/server.js'
 import { Buffer } from 'node:buffer'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { expect, it, vi } from 'vitest'
@@ -64,9 +64,11 @@ function dropBody(bytes = 0): string {
 }
 
 async function dropStatusOfTheLiveBoard(dropBus?: CardDropBus): Promise<number> {
-  const ownerDirectory = mkdtempSync(path.join(tmpdir(), 'board-3589-'))
+  const home = mkdtempSync(path.join(tmpdir(), 'board-3589-'))
+  vi.stubEnv('HOME', home)
   try {
-    const opening = await serveLiveBoard({}, ownerDirectory, () => false, NO_SHELL, NO_PAGE, undefined, dropBus)
+    expect(homedir()).toBe(home)
+    const opening = await serveLiveBoard({}, path.join(home, 'owner'), () => false, NO_SHELL, NO_PAGE, undefined, dropBus)
     if (opening.status !== 'started')
       throw new Error(`the live board is ${opening.status}`)
     try {
@@ -79,7 +81,8 @@ async function dropStatusOfTheLiveBoard(dropBus?: CardDropBus): Promise<number> 
     }
   }
   finally {
-    rmSync(ownerDirectory, { recursive: true, force: true })
+    vi.unstubAllEnvs()
+    rmSync(home, { recursive: true, force: true })
   }
 }
 
