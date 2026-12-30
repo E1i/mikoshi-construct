@@ -82,6 +82,9 @@ it('M8b6e0a355d979252e9341d7652b3378c3670a46e2d2724addef3261dd733cef9', () => {
   const verdict = standingAnswer({ kind: 'ratchet-growth', decisions: [D_1251], suite: { added: [PACK], textOf: () => null } })
   expect(verdict).toEqual({ kind: 'asked', why: `D-1251 does not answer it: the files of the module bus could not be read from ${MODULE_FILES}` })
   expect(parse).not.toHaveBeenCalled()
+  const allButThePack = (file: string): string | null => file === PACK ? null : textOf(file)
+  const unreadPack = standingAnswer({ kind: 'ratchet-growth', decisions: [D_1251], suite: { added: [PACK], textOf: allButThePack } })
+  expect(unreadPack).toEqual({ kind: 'asked', why: `D-1251 does not answer it: ${PACK} could not be read` })
 })
 
 it('M77f7bce6109643d43f7328343444ef59e3beeee71a2f60f2c8472a3e76823ced', () => {
