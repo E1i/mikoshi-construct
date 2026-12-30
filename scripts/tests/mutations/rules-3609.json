@@ -1,0 +1,16 @@
+[
+  {
+    "id": "a1e2568b4466040205b53cb01e8e7df6a588111ecb21efad57f2fdf496ac9d63",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:condition-true",
+    "source": "  return merge === null || absorbed ? recordDenial(reads, subject, head, null) : null",
+    "replacement": "  return true ? recordDenial(reads, subject, head, null) : null"
+  },
+  {
+    "id": "c7b57bec9cb8a8d8e6aac1ef2f9f93c1077a7b895837518af81f488ffb14ac99",
+    "file": "scripts/policy/witness-denial.ts",
+    "operator": "code:??",
+    "source": "  return { ts, type: POLICY_DENIED, actor: 'policy', cardId, pr, head, dedupeKey: `${POLICY_DENIED}:${ABSORBED_CLOSE}:${cardId}:${pr}:${head}:${base ?? 'any-base'}`, payload: { command: ABSORBED_CLOSE, kind: 'technical', reason: WITNESS_REASON, detail, ...(base === null ? {} : { base }) }, legacy: false }",
+    "replacement": "  return { ts, type: POLICY_DENIED, actor: 'policy', cardId, pr, head, dedupeKey: `${POLICY_DENIED}:${ABSORBED_CLOSE}:${cardId}:${pr}:${head}:${base && 'any-base'}`, payload: { command: ABSORBED_CLOSE, kind: 'technical', reason: WITNESS_REASON, detail, ...(base === null ? {} : { base }) }, legacy: false }"
+  }
+]
