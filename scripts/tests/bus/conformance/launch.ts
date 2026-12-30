@@ -19,7 +19,7 @@ import { textSha } from '../../../../src/card/text-sha.js'
 import { appendEvent, HEARTBEATS, openBus } from '../../../core/db.js'
 import { CARD_DECISIONS_HEADING, withCardDecisions } from '../../../core/decisions/card-decisions.js'
 import { EITHER_JOURNAL, events } from '../../../core/events-query.js'
-import { CARD_ADMITTED, NODE_DETECTED } from '../../../core/events/events.js'
+import { CARD_ADMITTED, CARD_STOPPED, DECISION_RECORDED, NODE_DETECTED, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER } from '../../../core/events/events.js'
 import { machineBusPath } from '../../../core/layout/bus-path.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../../core/layout/handoff-dir.js'
 import * as leaseModule from '../../../core/lease.js'
@@ -63,8 +63,9 @@ import { heartbeatEnv, ROLE_STAMP_VARIABLE } from '../../../supervisor/heartbeat
 import { slotsVariable } from '../../../supervisor/scheduler.js'
 import { claudeClient } from '../../client/claude-client.js'
 import { LaunchNode } from '../../nodes/nodes-over-their-bus.js'
+import { questionBlock } from '../../nodes/question-report.js'
 import * as fakeModule from '../bus-fake.js'
-import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, mergeBench } from '../merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, mergeBench } from '../merge-bench.js'
 import { ACTOR, answerOf, at, benchesClosedAfterEach, CARD, CARDS, event, FAKE_SUPPLY, FAKE_TASK_BUS, HEAD, NODE_RUNS, NOW, onPr, onTheFixedTime, portAt, scratchHome, seeded, SILENT_MS, storedEvents, withoutTheProcessOfTheNode } from './shared.js'
 
 export function launchSourceOnTheFake(): ReturnType<typeof launchSource<DatabaseSync>> {
@@ -652,6 +653,34 @@ export function launchCases(): void {
         } }
       })).toEqual(real)
       expect(real).toMatchObject({ cards: [CARD], before: undefined, built: true })
+    })
+
+    it.each([
+      ['with D-1251 in force on the bus it goes to the window under its number', [1251], QUESTION_AGENT, 'D-1251'],
+      ['without the decision it stays with the owner', [], QUESTION_OWNER, undefined],
+    ] as [string, number[], string, string | undefined][])('the builder of the root hands the node the standing decisions, so a session asks to join a pack to the suite: %s', async (_, decisions, reason, decision) => {
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const bench = mergeBench()
+      benches.push(bench)
+      const [suite, pack, edits, modules] = ['contract/bus-adapter-suite.json', 'scripts/tests/mutations/bus-9001.test.ts', 'scripts/tests/mutations/bus-9001.json', 'contract/module-files.json'] as const
+      const worktree = scratch()
+      const inTree = { [suite]: '[]\n', [pack]: 'export {}\n', [edits]: '[{"file":"scripts/core/db.ts"}]', [modules]: '{"bus":["scripts/core/db.ts"]}' }
+      Object.entries(inTree).forEach(([file, text]) => written(path.join(worktree, file), text))
+      const ts = bench.clock.now().toISOString()
+      for (const id of decisions)
+        appendEvent(bench.db, event({ ts, type: DECISION_RECORDED, actor: 'owner', dedupeKey: `${DECISION_RECORDED}:${id}`, cardId: null, payload: { source: 'owner', decision_id: id, text: 'a pack of the bus joins the suite', scope: [] } }))
+      appendEvent(bench.db, event({ ts, type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:${CARD}`, cardId: CARD, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}` } }))
+      reduce(bench.db, 'pending', busProjections())
+      const starter: CardStarter = { start: () => ({ kind: 'started', card: { session: 's-1', worktree, branch: 'feat/a-card', base: HEAD, pid: 4242, pgid: 4242 } }), stop: () => {} }
+      const report = questionBlock('may the pack join the suite?', { kind: 'owner-kept-decision', paths: [suite, pack, edits] })
+      const { build } = launchNodeBuilder({ busPath: path.join(scratch(), 'bus.db'), client: claudeClient, session: 'w1', pause: async () => {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), launchDir: scratch(), starter }, { silentMs: SILENT_MS, clock: bench.clock.now, env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, reportOf: () => report, lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), thermal: fixedThermal('nominal'), machine: new MachineSessions(scratch(), () => false, 16) })
+      const node = build(bench.db, 'live', nodeRepositoryOf(bench.db))
+      const controller = new AbortController()
+      await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+      reduce(bench.db, 'pending', busProjections())
+      node.stopOverdue()
+      expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason })])
+      expect(eventsOf(bench.db, OWNER_WAIT_OPENED).map(wait => wait.decision)).toEqual([decision])
     })
   })
 }
