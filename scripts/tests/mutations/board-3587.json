@@ -1,0 +1,107 @@
+[
+  {
+    "id": "b91d25e33f20f5ca2ed8d45e2fd765442897268b6f93c1e6e7a2c1c50533f14c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    if (row.ts !== null && !firstSeen.has(session))",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "e28218c9d233175183646485d1bc7b31bc8e98b7d7d7df6ea6891eb90adaa232",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-true",
+    "source": "    if (row.ts !== null && !firstSeen.has(session))",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "8062556636603e3842ec0c079d6935f12573da170807995b07b4dc37c85b8b34",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-statement",
+    "source": "      firstSeen.set(session, row.ts)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "515372660802d07259732ea4d5a81936b8ff9514cb48f5b5034f508821cb066c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    latest.set(session, { row, step: (pulse ? latest.get(session)?.step : text(payload.step)) ?? (pulse ? LAUNCH_STEP : 'session') })",
+    "replacement": "    latest.set(session, { row, step: (pulse ? latest.get(session)?.step : text(payload.step)) ?? (false ? LAUNCH_STEP : 'session') })"
+  },
+  {
+    "id": "e8b4c482ca641f0f2762f22ec68530be4800491dfb17d98296ab52bf29afa6e3",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-true",
+    "source": "    latest.set(session, { row, step: (pulse ? latest.get(session)?.step : text(payload.step)) ?? (pulse ? LAUNCH_STEP : 'session') })",
+    "replacement": "    latest.set(session, { row, step: (pulse ? latest.get(session)?.step : text(payload.step)) ?? (true ? LAUNCH_STEP : 'session') })"
+  },
+  {
+    "id": "f238f4d9fbba38b4587a5941ff29671d5f402bc43805d62d83bef95b7e57a353",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    latest.set(session, { row, step: (pulse ? latest.get(session)?.step : text(payload.step)) ?? (pulse ? LAUNCH_STEP : 'session') })",
+    "replacement": "    latest.set(session, { row, step: (false ? latest.get(session)?.step : text(payload.step)) ?? (pulse ? LAUNCH_STEP : 'session') })"
+  },
+  {
+    "id": "6c12dc2abbd52b64682708a1527573973a135cae64ae17ee4bddb4852f96af1e",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    const card = beat.row.card_id === null ? undefined : byId.get(beat.row.card_id)",
+    "replacement": "    const card = false ? undefined : byId.get(beat.row.card_id)"
+  },
+  {
+    "id": "5e33d03c35a0902f4f4876069b7ba426548208503583dd68ddf5546b7410835c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "    const key = `${beat.step.split(' ')[0]!} #${beat.row.card_id ?? '?'}`",
+    "replacement": "    const key = `${beat.step.split(' ')[1]!} #${beat.row.card_id ?? '?'}`"
+  },
+  {
+    "id": "0452be2b73f083fd2ecf127193cccf3040acfb5187d5d4aee499e9b93f93eb90",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "    if ((shown.get(key)?.row.id ?? -1) < beat.row.id)",
+    "replacement": "    if ((shown.get(key)?.row.id ?? -2) < beat.row.id)"
+  },
+  {
+    "id": "8422c8f6a25b8642df035eeb9e602ad7b0326bbeaac45ac9929c462f738a27e6",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-true",
+    "source": "    if ((shown.get(key)?.row.id ?? -1) < beat.row.id)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "9026079f2664c67fc8a766cfb34e8a1fdc74349fed6a756d7a4745c8e53ba669",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:<",
+    "source": "    if ((shown.get(key)?.row.id ?? -1) < beat.row.id)",
+    "replacement": "    if ((shown.get(key)?.row.id ?? -1) <= beat.row.id)"
+  },
+  {
+    "id": "296a7f1fd9a55ce90b0f1c4e16155a235d0058bbd807b6a36d8500d026de62c0",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, row.card_id === null ? null : trees.get(row.card_id) ?? null, now)",
+    "replacement": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, false ? null : trees.get(row.card_id) ?? null, now)"
+  },
+  {
+    "id": "69edfde055715b64d8ead089570799e4e3ca1aecb243fdfbbf7c1ab902ff6db6",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-true",
+    "source": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, row.card_id === null ? null : trees.get(row.card_id) ?? null, now)",
+    "replacement": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, true ? null : trees.get(row.card_id) ?? null, now)"
+  },
+  {
+    "id": "7475db09d77290385ad3ac41e91471326e2608536c03e6207d21bb8698722200",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:===",
+    "source": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, row.card_id === null ? null : trees.get(row.card_id) ?? null, now)",
+    "replacement": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, row.card_id !== null ? null : trees.get(row.card_id) ?? null, now)"
+  },
+  {
+    "id": "995a811cc33168a862e92cff6d44f9dff5c20c16f3439ba7aeb7d7cb4ee17812",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:??",
+    "source": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) ?? row.ts!, row.card_id === null ? null : trees.get(row.card_id) ?? null, now)",
+    "replacement": "    const time = sessionRowTime(transcripts, session, firstSeen.get(session) && row.ts!, row.card_id === null ? null : trees.get(row.card_id) ?? null, now)"
+  }
+]
