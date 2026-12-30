@@ -11,7 +11,7 @@ import { WINDOWS_PROCESSES } from './windows.js'
 
 export type { Programs } from '../child-process.js'
 export { unlessRefused } from '../child-process.js'
-export type { EndSignal, KeepAlive, KeepAliveJob, ProcessMark, SystemCommand, SystemProcesses, TreeEnd } from './contract.js'
+export type { EndSignal, KeepAlive, KeepAliveJob, ProcessMark, SystemCommand, SystemProcesses, TreeEnd, TreeKnown } from './contract.js'
 export { MACOS, THIS_PLATFORM } from './contract.js'
 export { AGENT_SHELL, escapedXml, LAUNCHD, PLIST, plistString } from './macos.js'
 

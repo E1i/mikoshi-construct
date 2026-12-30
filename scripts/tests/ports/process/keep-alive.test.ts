@@ -8,7 +8,7 @@ import { agentLabel, BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE, LAUNCH_AGENTS, OWNER_
 import { LAUNCHD, SYSTEMS } from '../../../ports/process/index.js'
 import { SYSTEMD } from '../../../ports/process/linux.js'
 import { TASK_SCHEDULER } from '../../../ports/process/windows.js'
-import { clientHomesIn, installKeepAlive, keepAliveJob, recallAccount, runAgentCommand, startedMarkOf } from '../../../supervisor/launchd/install-process.js'
+import { clientHomesIn, installKeepAlive, keepAliveJob, recallAccount, runAgentCommand, startedMarkOf, startKeepAliveParts } from '../../../supervisor/launchd/install-process.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const INSTALLED = '/installed/package'
@@ -139,6 +139,17 @@ describe('installing the keep-alive', () => {
     expect(result).toMatchObject({ exitCode: 0, stderr: [] })
     expect(result.stdout.join('\n')).toContain('no keep-alive is installed on linux')
     expect(existsSync(unit())).toBe(false)
+  })
+
+  it('construct-factory hands a runner to a keeper only when its row of the security invariants allows the programs of that keeper', () => {
+    const row = readFileSync(path.join(REPO, 'architecture/security-invariants.md'), 'utf8').split('\n').find(line => line.startsWith('| `construct-factory`'))!
+    const allowed = [.../Spawns only: ([^.]*)\./.exec(row)![1]!.matchAll(/`([^`]+)`/g)].map(match => match[1]!)
+    expect(allowed).toContain('launchctl')
+    for (const { platform, keepAlive } of SYSTEMS.filter(system => system.keepAlive !== LAUNCHD)) {
+      const started = [...keepAlive.load('dev.shop', HOME, 501), keepAlive.loaded('dev.shop', 501)].map(({ program }) => program)
+      const { run } = startKeepAliveParts(platform, 501, path.join(home, 'bus.db'), {})
+      expect(run !== undefined, platform).toBe(started.every(program => allowed.includes(program)))
+    }
   })
 
   it('a keeper that refuses is named, and the start of the factory is not called failed for it', () => {

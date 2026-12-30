@@ -1,5 +1,4 @@
 import type { BgResult } from './bg.js'
-import type { KeepAliveParts } from './launchd/install-process.js'
 import type { ServerSpawner } from './start-process.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -26,7 +25,7 @@ import { OsProcessTable } from '../ports/process-table.js'
 import { systemPrograms, THIS_PLATFORM, thisSystem } from '../ports/process/index.js'
 import { installedPackage, printBg, psList } from './bg.js'
 import { busProjections, cardTransitions, decisionsOfTheBus, liveThenStoredMachineTable, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
-import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
+import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, startKeepAliveParts } from './launchd/install-process.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { BoardServerKeeper, bootTime, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE } from './start-process.js'
 import { startBusOn, supervisorProcessBusOf } from './supervisor-process.js'
@@ -58,16 +57,7 @@ async function main(): Promise<void> {
     return
   }
   const busDb = factoryBusOf(process.env, os.homedir(), process.cwd())
-  const keepAlive: KeepAliveParts = {
-    platform: THIS_PLATFORM,
-    home: os.homedir(),
-    uid: process.getuid?.() ?? 0,
-    path: process.env.PATH ?? '',
-    busDb,
-    busDir: busDirOf(busDb),
-    launchctl: systemLaunchctl,
-    env: process.env,
-  }
+  const keepAlive = startKeepAliveParts(THIS_PLATFORM, process.getuid?.() ?? 0, busDb, process.env)
   if (command === null) {
     printBg(chooseAccount(realpathSync(process.cwd()), installedPackage(), login!, keepAlive))
     return

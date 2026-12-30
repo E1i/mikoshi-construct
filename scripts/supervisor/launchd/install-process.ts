@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { pnpmCommand, START_BIN } from '../../core/command-registry/owner-commands.js'
-import { agentLabel, BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus } from '../../core/layout/bus-path.js'
+import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus } from '../../core/layout/bus-path.js'
 import { processPrograms } from '../../ports/child-process.js'
 import { CLIENT_HOME_VARIABLES } from '../../ports/client/index.js'
 import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../../ports/gh-account.js'
@@ -69,6 +69,10 @@ export interface KeepAliveAgent {
   log: string
   account: string | null
   startedMark: string
+}
+
+export function startKeepAliveParts(platform: string, uid: number, busDb: string, env: NodeJS.ProcessEnv): KeepAliveParts {
+  return { platform, home: os.homedir(), uid, path: env.PATH ?? '', busDb, busDir: busDirOf(busDb), launchctl: systemLaunchctl, env }
 }
 
 export function clientHomesIn(env: NodeJS.ProcessEnv): Record<string, string> {

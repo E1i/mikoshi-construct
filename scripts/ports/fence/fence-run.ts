@@ -1,5 +1,5 @@
 import type { Programs, StreamTarget } from '../child-process.js'
-import type { FollowedTree, ProcessMark } from '../process/index.js'
+import type { FollowedTree, TreeKnown } from '../process/index.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace, FenceProfile } from './profile.js'
 import type { FenceProxy } from './proxy.js'
@@ -63,7 +63,7 @@ export interface FenceParts {
   env: Readonly<Record<string, string | undefined>>
   programs: Programs
   proxy: (hosts: readonly string[]) => Promise<FenceProxy>
-  stopGroup: (leader: number, seen: readonly ProcessMark[]) => void
+  stopGroup: (leader: number, known: TreeKnown) => void
   follow?: (leader: number) => FollowedTree
   onStop: (stopped: (signal: StopSignal) => void) => () => void
   output: StreamTarget
@@ -83,7 +83,7 @@ export function machineParts(): FenceParts {
     env: process.env,
     programs: systemPrograms,
     proxy: openProxy,
-    stopGroup: (leader, marks) => void endStarted(leader, 'SIGKILL', { marks }, say),
+    stopGroup: (leader, known) => void endStarted(leader, 'SIGKILL', known, say),
     follow: leader => followTree(leader),
     onStop: onStopSignal,
     output: 'terminal',
@@ -210,11 +210,11 @@ function onSilence({ silentMs, output }: SilenceWatch, silent: () => void): () =
 
 async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: number | null, signal: string | null }>, { limitMs, watch }: FenceSpec, parts: FenceParts): Promise<number> {
   const followed = parts.follow?.(leader)
-  const endEverything = (): void => parts.stopGroup(leader, followed?.marks() ?? [])
+  const endEverything = (leaderExited: boolean): void => parts.stopGroup(leader, { marks: followed?.marks() ?? [], leaderExited })
   let cutShort: number | null = null
   const stop = (exit: number): void => {
     cutShort ??= exit
-    endEverything()
+    endEverything(false)
   }
   const timer = setTimeout(() => {
     parts.say(`the client ran past its limit of ${limitMs} ms and its process group was ended`)
@@ -231,7 +231,7 @@ async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: nu
   clearTimeout(timer)
   stopLooking()
   followed?.stop()
-  endEverything()
+  endEverything(true)
   release()
   return cutShort ?? exitCode ?? exitOfSignal(signal)
 }
