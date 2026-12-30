@@ -1,9 +1,11 @@
 import type { ScopedDecision } from '../core/decisions/decision-tables.js'
 import type { Question, QuestionKind } from '../core/ports/question.js'
+import { GENERATED_FILES } from '../core/layout/generated-files.js'
 import { listEntriesAddedBy } from './derived-files.js'
+import { isTheOwners, r1PathOf } from './question-decider.js'
 
 export const BUS_ADAPTER_SUITE = 'contract/bus-adapter-suite.json'
-const MODULE_FILES = 'contract/module-files.json'
+const MODULE_FILES = GENERATED_FILES.moduleFiles.path
 const BUS_MODULE = 'bus'
 const PACK_TEST = /^scripts\/tests\/mutations\/[^/]+\.test\.ts$/
 const TEST_FILE_END = /\.test\.ts$/
@@ -158,4 +160,15 @@ function suiteAskedIn({ paths, rows = [] }: Question, textOf: TextOf): SuiteGrow
 export function standingDecisionOn(question: Question, { decisions, textOf }: StandingFacts): string | null {
   const verdict = standingAnswer({ kind: question.kind, decisions, suite: suiteAskedIn(question, textOf) })
   return verdict.kind === 'answered' ? verdict.decision : null
+}
+
+export function isLeftToTheOwner(question: Question, standing?: StandingFacts): boolean {
+  if (!isTheOwners(question))
+    return false
+  return standing === undefined || r1PathOf(question) !== undefined || standingDecisionOn(question, standing) === null
+}
+
+export function underItsStandingDecision(question: Question, standing: StandingFacts): Question {
+  const decision = isLeftToTheOwner(question, standing) ? null : standingDecisionOn(question, standing)
+  return decision === null ? question : { ...question, decision }
 }

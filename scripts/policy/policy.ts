@@ -10,7 +10,7 @@ import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText, unpairedCalls } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
-import { BUS_ADAPTER_SUITE, standingAnswer, suiteGrowthIn } from './standing-answers.js'
+import { BUS_ADAPTER_SUITE, standingAnswer, suiteFactsAtHead, suiteGrowthIn } from './standing-answers.js'
 import { DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
 import { VERSION_BRANCH } from './version-branch.js'
 
@@ -67,6 +67,11 @@ export interface MergeFacts {
   decisions: readonly ScopedDecision[]
   weightsAtHead?: string | null
   suiteAtHead?: ReadonlyMap<string, string | null>
+}
+
+export function factsAtHead(files: readonly string[], patched: readonly PatchedFile[], textAtHead: (file: string) => string | null): Pick<MergeFacts, 'weightsAtHead' | 'suiteAtHead'> {
+  const suiteAtHead = suiteFactsAtHead(patched, textAtHead)
+  return { weightsAtHead: files.includes(WEIGHTS_PATH) ? textAtHead(WEIGHTS_PATH) : null, ...(suiteAtHead === undefined ? {} : { suiteAtHead }) }
 }
 
 function delegatedByShard(facts: MergeFacts): number | null {

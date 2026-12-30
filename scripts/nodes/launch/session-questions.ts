@@ -6,9 +6,9 @@ import type { AskedPaths } from './asked-paths.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
 import { OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events/events.js'
 import { stoppedCardQuestion } from '../../core/ports/bus-questions.js'
-import { isTheOwners, underItsStandingDecision } from '../../policy/question-decider.js'
 import { readSessionQuestion, refusedLine, settledByWidening, WIDENED_KIND } from '../../policy/session-question.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
+import { isLeftToTheOwner, underItsStandingDecision } from '../../policy/standing-answers.js'
 import { realSpelling, treeText } from '../../ports/worktree.js'
 import { NOT_A_REPOSITORY_PATH } from './asked-paths.js'
 import { sessionWrittenPart } from './continuation.js'
@@ -76,7 +76,7 @@ export function asksNothing({ records, refused }: AskedQuestions): boolean {
 }
 
 export function onlyLackAWiden({ records, refused }: AskedQuestions, standing?: StandingFacts): boolean {
-  return refused.length > 0 && refused.every(each => each.lacksWiden === true) && !records.some(record => isTheOwners(record, standing))
+  return refused.length > 0 && refused.every(each => each.lacksWiden === true) && !records.some(record => isLeftToTheOwner(record, standing))
 }
 
 export function askedPathsOf({ records }: AskedQuestions): string[] {
@@ -88,7 +88,7 @@ export function leftAfterTheWidening(asked: AskedQuestions, ruled: (paths: reado
 }
 
 function decisionForTheWindow(question: Question, standing?: StandingFacts): string | null {
-  if (isTheOwners(question, standing))
+  if (isLeftToTheOwner(question, standing))
     return null
   return (standing === undefined ? question : underItsStandingDecision(question, standing)).decision ?? null
 }
@@ -125,7 +125,7 @@ export function questionStop({ ended, asked, paths: { widen, dropped }, refusal,
   const blocker = [...records.map(record => record.text), ...refused.map(refusedLine)].join('; ')
   const asks = widen.length === 0 ? `${ended} and asks: ${blocker}` : `${ended} and asks to widen its touches to ${widen.join(', ')}: ${blocker}`
   const named = dropped.length === 0 ? asks : `${asks}; ${NOT_A_REPOSITORY_PATH}: ${dropped.join(', ')}`
-  const owners = records.some(record => isTheOwners(record, standing)) || refused.some(each => each.owners)
+  const owners = records.some(record => isLeftToTheOwner(record, standing)) || refused.some(each => each.owners)
   const onlyPaths = widen.length > 0 && refused.length === 0 && records.every(record => record.kind === WIDENED_KIND)
   const window = records.flatMap((record) => {
     const decision = decisionForTheWindow(record, standing)

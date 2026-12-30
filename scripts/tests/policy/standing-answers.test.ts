@@ -9,8 +9,7 @@ import { Rejection } from '../../core/events/stored-event.js'
 import { QUESTION_KINDS } from '../../core/ports/question.js'
 import { onlyLackAWiden, questionStop, questionWaits } from '../../nodes/launch/session-questions.js'
 import { mergePolicy } from '../../policy/policy.js'
-import { isTheOwners, underItsStandingDecision } from '../../policy/question-decider.js'
-import { BUS_ADAPTER_SUITE, STANDING_ANSWERS, standingAnswer, suiteFactsAtHead, suiteGrowthIn } from '../../policy/standing-answers.js'
+import { BUS_ADAPTER_SUITE, isLeftToTheOwner, STANDING_ANSWERS, standingAnswer, suiteFactsAtHead, suiteGrowthIn, underItsStandingDecision } from '../../policy/standing-answers.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
@@ -146,8 +145,8 @@ describe('the decider of session questions reads the standing decision', () => {
   const joins = questionRecord('may the pack join the suite?', { kind: 'owner-kept-decision', paths: [BUS_ADAPTER_SUITE, PACK, EDITS] })
 
   it('a question the decision settles goes to the window under its number', () => {
-    expect(isTheOwners(joins)).toBe(true)
-    expect(isTheOwners(joins, standing)).toBe(false)
+    expect(isLeftToTheOwner(joins)).toBe(true)
+    expect(isLeftToTheOwner(joins, standing)).toBe(false)
     expect(underItsStandingDecision(joins, standing)).toEqual({ ...joins, decision: 'D-1251' })
     const asked = { records: [joins], refused: [] }
     const stop = { ended: 'it ended', asked, paths: { widen: [], dropped: [] }, refusal: null, reported: null }
@@ -167,7 +166,7 @@ describe('the decider of session questions reads the standing decision', () => {
     ['a ratchet row is asked for beside it', { ...joins, rows: ['lines:a.ts'] }, standing],
     ['the tree does not hold the facts', joins, { decisions: [D_1251], textOf: () => null }],
   ])('it stays the owner\'s when %s', (_, question, facts) => {
-    expect(isTheOwners(question, facts)).toBe(true)
+    expect(isLeftToTheOwner(question, facts)).toBe(true)
     expect(underItsStandingDecision(question, facts)).toBe(question)
   })
 })

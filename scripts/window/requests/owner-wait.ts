@@ -2,7 +2,7 @@ import type { RequestContext, RequestExecutor } from './context.js'
 import type { MergeFacts, PatchedFile } from './reach.js'
 import { Buffer } from 'node:buffer'
 import { windowQuestion } from '../../core/ports/bus-questions.js'
-import { cardIdOf, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR, standingAnswer, suiteFactsAtHead, WEIGHTS_PATH } from './reach.js'
+import { cardIdOf, factsAtHead, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR, standingAnswer } from './reach.js'
 import { text } from './request.js'
 
 const REPO = 'repos/{owner}/{repo}'
@@ -37,7 +37,6 @@ function mergeFactsUnder(context: RequestContext, windowShard: string | null, ca
   const patched = patchedFilesOfPull(meter, pr)
   const files = patched.map(file => file.filename)
   const head = pull.head?.sha
-  const suiteAtHead = suiteFactsAtHead(patched, file => head === undefined ? null : textAtHead(meter, file, head))
   return {
     cardId,
     description: pull.body ?? '',
@@ -45,8 +44,7 @@ function mergeFactsUnder(context: RequestContext, windowShard: string | null, ca
     title: pull.title ?? '',
     files,
     patched,
-    weightsAtHead: files.includes(WEIGHTS_PATH) && head !== undefined ? textAtHead(meter, WEIGHTS_PATH, head) : null,
-    ...(suiteAtHead === undefined ? {} : { suiteAtHead }),
+    ...factsAtHead(files, patched, file => head === undefined ? null : textAtHead(meter, file, head)),
     ownerMergesText: Buffer.from(ownerMerges.content, 'base64').toString('utf8'),
     shardActive: false,
     shardUnder: null,
