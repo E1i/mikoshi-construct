@@ -1,0 +1,44 @@
+[
+  {
+    "id": "d0cd3e3767ae4e2458d9bc8d6bda2f68d2081f9e8aa9dbee8bd3e977207ddb82",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:condition-true",
+    "source": "      if (size <= DROP_BODY_LIMIT)",
+    "replacement": "      if (true)"
+  },
+  {
+    "id": "b389aa69a26fad9d49cd222454a902bbfad5593190c1bb83f1e1c00da7ea58e6",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:>",
+    "source": "    request.on('end', () => resolve(size > DROP_BODY_LIMIT ? null : Buffer.concat(chunks).toString('utf8')))",
+    "replacement": "    request.on('end', () => resolve(size >= DROP_BODY_LIMIT ? null : Buffer.concat(chunks).toString('utf8')))"
+  },
+  {
+    "id": "dc828388385d587df8860ea9f98acce8e528744ef42cc624675e4782159ee7e6",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:condition-false",
+    "source": "    request.on('end', () => resolve(size > DROP_BODY_LIMIT ? null : Buffer.concat(chunks).toString('utf8')))",
+    "replacement": "    request.on('end', () => resolve(false ? null : Buffer.concat(chunks).toString('utf8')))"
+  },
+  {
+    "id": "1eb880e654cf52b5b6221e97535190efb16cfda7886d512a1cc617bf381fc21f",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:drop-statement",
+    "source": "    request.on('error', reject)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "8fcd17f8dfb68531d7de649dee26a49d2acfe25bd595c961006cfb753545cc2b",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:drop-call",
+    "source": "    return typeof card === 'number' && Number.isSafeInteger(card) && card > 0 && typeof reason === 'string' && reason.trim() !== '' ? { card, reason: reason.trim() } : null",
+    "replacement": "    return typeof card === 'number' && Number.isSafeInteger(card) && card > 0 && typeof reason === 'string' && reason.trim() !== '' ? { card, reason: reason } : null"
+  },
+  {
+    "id": "f52a92327025a6513a40416047ba20faab0502025be33e72a5ec99277e36da86",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:number",
+    "source": "    return typeof card === 'number' && Number.isSafeInteger(card) && card > 0 && typeof reason === 'string' && reason.trim() !== '' ? { card, reason: reason.trim() } : null",
+    "replacement": "    return typeof card === 'number' && Number.isSafeInteger(card) && card > 1 && typeof reason === 'string' && reason.trim() !== '' ? { card, reason: reason.trim() } : null"
+  }
+]
