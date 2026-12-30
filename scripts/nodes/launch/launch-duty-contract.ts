@@ -1,6 +1,7 @@
 import type { BusCardTransitions } from '../../core/ports/bus-contract.js'
 import type { MachineSessions } from '../../core/quality/machine-sessions.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
+import type { StandingFacts } from '../../policy/standing-answers.js'
 import type { Measured } from '../../ports/client/contract.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
@@ -38,6 +39,7 @@ export interface LaunchDutyParts {
   resulted?: (card: StartedCard, start: SessionStart) => boolean
   endedWith?: (start: SessionStart) => string | null
   handedOff?: (card: StartedCard, start: SessionStart) => boolean
+  decisionsInForce?: () => StandingFacts['decisions']
   reportOf?: (start: SessionStart) => string | null
   collected?: (card: StartedCard, start: SessionStart) => string | null
   usageLimitedUntil?: (card: StartedCard, start: SessionStart) => Measured<LimitWait | null>

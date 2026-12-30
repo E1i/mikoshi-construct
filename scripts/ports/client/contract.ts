@@ -123,7 +123,14 @@ export type Confinement = 'own' | 'fence'
 export interface FenceNeeds {
   home: string
   hosts: readonly string[]
+  silentMs?: number
 }
+
+export const CLIENT_SILENT_MS = 30 * 60_000
+
+export const FENCE_STARTS_THE_CLIENT = '[fence] the client starts here'
+
+export const FENCE_ENDED_A_SILENT_CLIENT = '[fence] the client printed nothing for the time it may be silent and was ended'
 
 export interface Invocation {
   command: string
@@ -138,6 +145,7 @@ export interface SessionPlace {
   cwd: string
   stdoutPath: string | null
   stdoutFrom?: number
+  stdoutTo?: number
   stderrPath: string | null
   exitCode: number | null
 }
@@ -235,6 +243,7 @@ export interface SessionReading {
   resultText: string | null
   reportedUsage: unknown | null
   usageLimit?: UsageLimit
+  mayBeTriedAgain?: true
 }
 
 export interface TokenCounters {
@@ -274,9 +283,13 @@ export function undatedLimitRecheckAt(now: Date): string {
   return new Date(now.getTime() + UNDATED_LIMIT_RECHECK_MS).toISOString()
 }
 
+export const DROPPED_CONNECTION = 'dropped-connection'
+
+const NO_TIME_NAMED: Unmeasured = { unmeasured: 'a dropped connection names no time to come back' }
+
 export class UsageLimitReached extends Error {
-  constructor(session: string, said: string | null, private readonly resetsAt: Measured<string>) {
-    super(`${USAGE_LIMIT}: session ${session} ended on the usage limit of its account: ${said ?? 'the client gave no text'}`)
+  constructor(session: string, said: string | null, private readonly resetsAt: Measured<string>, ended = `${USAGE_LIMIT}: session ${session} ended on the usage limit of its account`) {
+    super(`${ended}: ${said ?? 'the client gave no text'}`)
   }
 
   waitUntil(now: Date): string {
@@ -286,6 +299,16 @@ export class UsageLimitReached extends Error {
 
 export function usageLimitReachedIn(session: string, { usageLimit, failure }: Pick<SessionReading, 'usageLimit' | 'failure'>): UsageLimitReached | null {
   return usageLimit?.kind === 'reached' ? new UsageLimitReached(session, failure, usageLimit.resetsAt) : null
+}
+
+export class ConnectionDropped extends UsageLimitReached {
+  constructor(session: string, said: string | null) {
+    super(session, said, NO_TIME_NAMED, `${DROPPED_CONNECTION}: session ${session} lost its connection`)
+  }
+}
+
+export function waitWithNoFailureIn(session: string, reading: SessionReading): UsageLimitReached | null {
+  return usageLimitReachedIn(session, reading) ?? (reading.mayBeTriedAgain ? new ConnectionDropped(session, reading.failure) : null)
 }
 
 export interface SessionMeasures {

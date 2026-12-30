@@ -8,6 +8,7 @@ import process from 'node:process'
 import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../src/client-record.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/materialize/daemon-commands.js'
 import { isJsonObject } from '../../src/materialize/strategies.js'
+import { checkoutOfLinkedTree, linkedTreeOf } from '../core/layout/bus-path.js'
 import { LISTING_COMMAND } from '../core/ports/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
 import { sessionHostsOnMain } from './session-hosts.js'
@@ -26,8 +27,6 @@ export const SESSION_BASH_CAP = { BASH_MAX_TIMEOUT_MS: SESSION_BASH_CAP_MS, BASH
 const DAEMON_SOURCE_DIRECTORY = 'scripts/construct'
 
 const REPOSITORY_SETTINGS_FILES = ['.claude/settings.json', SETTINGS_FILE]
-
-const GITDIR_POINTER = /^gitdir:[ \t]*(\S.*)$/m
 
 const TREE_PACKAGES = 'node_modules'
 
@@ -69,39 +68,13 @@ function excludes(file: string, entry: string): boolean {
   }
 }
 
-function gitDirOfLinkedTree(tree: string): string | null {
-  try {
-    const pointer = GITDIR_POINTER.exec(readFileSync(path.join(tree, '.git'), 'utf8'))?.[1]
-    return pointer === undefined ? null : path.resolve(tree, pointer.trim())
-  }
-  catch {
-    return null
-  }
-}
-
-function commonDirOf(gitDir: string): string | null {
-  try {
-    return path.resolve(gitDir, readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim())
-  }
-  catch {
-    return null
-  }
-}
-
-function mainCheckoutOf(tree: string): string | null {
-  const gitDir = gitDirOfLinkedTree(tree)
-  const common = gitDir === null ? null : commonDirOf(gitDir)
-  return common !== null && path.basename(common) === '.git' ? path.dirname(common) : null
-}
-
 function treeGitWrites(tree: string): string[] {
-  const gitDir = gitDirOfLinkedTree(tree)
-  const common = gitDir === null ? null : commonDirOf(gitDir)
-  return gitDir === null || common === null ? [] : cardTreeGitWrites(gitDir, common)
+  const linked = linkedTreeOf(tree)
+  return linked === null ? [] : cardTreeGitWrites(linked.gitDir, linked.commonDir)
 }
 
 function mainCheckoutExcludes(tree: string, entry: string): boolean {
-  const main = mainCheckoutOf(tree)
+  const main = checkoutOfLinkedTree(tree)
   return main !== null && excludes(path.join(main, SETTINGS_FILE), entry)
 }
 
@@ -178,9 +151,8 @@ function packageStoreOf(packages: string): string[] {
 }
 
 function treeReads(tree: string): string[] {
-  const gitDir = gitDirOfLinkedTree(tree)
-  const common = gitDir === null ? null : commonDirOf(gitDir)
-  const sharedGit = common === null ? [] : SHARED_GIT_READS.map(entry => path.join(common, entry))
+  const linked = linkedTreeOf(tree)
+  const sharedGit = linked === null ? [] : SHARED_GIT_READS.map(entry => path.join(linked.commonDir, entry))
   const packages = treePackagesRoots(tree).filter(existsSync)
   return unionOf(sharedGit, packages, ...packages.map(packageStoreOf))
 }

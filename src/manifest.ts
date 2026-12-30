@@ -10,6 +10,8 @@ import { DEFAULT_COMPOSITION_DIR } from './detect/existing.js'
 import { MUTATIONS_RUNS, SUCCESSORS } from './presets/index.js'
 import { RecordAheadOfReader } from './record-ahead.js'
 
+export { CLIENT_DESCRIPTIONS_DIR } from './client-record.js'
+
 export const MANIFEST_FILE = 'construct.json'
 export const ATTACH_RECORD_FILE = '.construct/attach.json'
 export const MANIFEST_VERSION = 6
@@ -329,9 +331,9 @@ export function clientIdsNamed(record: ClientRecord | undefined): string[] {
   return [...new Set(named.filter((id): id is string => id !== undefined))]
 }
 
-export function clientIdsWithNoAdapter(record: ClientRecord | undefined): string[] {
+export function clientIdsWithNoAdapter(record: ClientRecord | undefined, descriptionFiles: readonly string[] = []): string[] {
   const known = new Set<string>(CLIENT_IDS)
-  return clientIdsNamed(record).filter(id => !known.has(id))
+  return clientIdsNamed(record).filter(id => !known.has(id) && !descriptionFiles.includes(`${id}.json`))
 }
 
 export function shiftGateOf(manifest: Manifest | null): ShiftGate {

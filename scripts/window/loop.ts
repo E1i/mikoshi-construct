@@ -20,7 +20,7 @@ import { isOwnerCheckout } from '../core/layout/bus-path.js'
 import { modelAskOf } from '../policy/model-policy.js'
 import { roleStampOf } from '../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../ports/child-process.js'
-import { ClientPort } from '../ports/client/index.js'
+import { ClientPort, describedClientsOf } from '../ports/client/index.js'
 import { thisSystem } from '../ports/process/index.js'
 import { factoryText } from '../ports/repository-text.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
@@ -75,7 +75,7 @@ export function clientConfigIn(root: string, role: Role): ClientConfig {
 }
 
 export function clientPortOf(client: ClientAdapter): ClientPort {
-  return new ClientPort(client, clientConfigIn)
+  return new ClientPort(client, clientConfigIn, undefined, describedClientsOf)
 }
 
 export function windowCommandIn(client: ClientAdapter, root: string): WindowCommand | Refusal {

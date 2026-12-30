@@ -86,6 +86,7 @@ const CARRIERS: readonly Carrier[] = [
   { path: '.claude/**', reason: 'the configuration of the client itself, which only this client reads' },
   ...GOLDEN_PIN_TESTS.map(test => ({ path: `scripts/tests/${test}.test.ts`, reason: 'golden pin: the test states the argv and the variables the adapter must produce' })),
   { path: 'scripts/tests/client/admission-to-merge.test.ts', reason: 'names the binary and the directory of the client that the machine of this run must not hold' },
+  { path: 'scripts/tests/client/fixtures/described-codex.json', reason: 'a description names the program of its client, and this one is compared with the adapter of that client' },
   { path: 'scripts/tests/client/one-measure-on-the-port.test.ts', reason: 'writes the session files the adapter must find under the directory of the client' },
   { path: 'scripts/tests/contract/no-second-transcript-reader.test.ts', reason: 'names the signs of a file that reads the session files of the client itself' },
   { path: 'scripts/tests/ghosts/fixtures/world.sh', reason: 'the fake client a ghost fixture runs in place of the binary' },

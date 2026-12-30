@@ -116,6 +116,10 @@ async function sessionOfACardTouching(touches: readonly string[], ...blocks: rea
 }
 
 async function sessionOn(contour: Contour, touches: readonly string[], ...blocks: readonly ReportBlock[]): Promise<Ended> {
+  return sessionUnder([], contour, touches, ...blocks)
+}
+
+async function sessionUnder(decisions: readonly number[], contour: Contour, touches: readonly string[], ...blocks: readonly ReportBlock[]): Promise<Ended> {
   const made = mergeBench()
   benches.push(made)
   const worktree = treeWithTheAskedFiles()
@@ -123,7 +127,7 @@ async function sessionOn(contour: Contour, touches: readonly string[], ...blocks
   const text = `card: #${CARD} a-card [implement/construct/M/${contour}/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n\nDo it.\n`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour, depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
   made.tick()
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ladder: starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, reportOf: () => `${HANDOFF}\n${blocks.map(block => typeof block === 'string' ? block : block(worktree)).join('\n')}\n`, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ladder: starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, decisionsInForce: () => decisions.map(decisionId => ({ decisionId })), reportOf: () => `${HANDOFF}\n${blocks.map(block => typeof block === 'string' ? block : block(worktree)).join('\n')}\n`, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
@@ -169,6 +173,26 @@ describe('the launch node reads the question record (#3088)', () => {
       expect(critical.waits).toHaveLength(1)
       expect(critical.waits[0]).not.toHaveProperty('decision')
     }
+  })
+
+  it('a question a standing decision settles goes to the window under its number', async () => {
+    const suite = 'contract/bus-adapter-suite.json'
+    const pack = 'scripts/tests/mutations/bus-9001.test.ts'
+    const edits = 'scripts/tests/mutations/bus-9001.json'
+    const inTree = { [suite]: '[]\n', [pack]: 'export {}\n', [edits]: '[{"file":"scripts/core/db.ts"}]', 'contract/module-files.json': '{"bus":["scripts/core/db.ts"]}' }
+    const joins = (worktree: string): string => {
+      for (const [file, text] of Object.entries(inTree)) {
+        mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
+        writeFileSync(path.join(worktree, file), text)
+      }
+      return questionBlock(CHOICE, { kind: 'owner-kept-decision', paths: [suite, pack, edits] })
+    }
+    const settled = await sessionUnder([1251], 'cheap', ['scripts/a.ts'], joins)
+    expect(settled.stops).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, window: [{ question: CHOICE, decision: 'D-1251' }] })])
+    expect(settled.waits).toEqual([expect.objectContaining({ decision: 'D-1251' })])
+    const asked = await sessionUnder([], 'cheap', ['scripts/a.ts'], joins)
+    expect(asked.stops).toEqual([expect.objectContaining({ reason: QUESTION_OWNER })])
+    expect(asked.waits[0]).not.toHaveProperty('decision')
   })
 
   it('a question is read by the contract of the role its card runs on', async () => {

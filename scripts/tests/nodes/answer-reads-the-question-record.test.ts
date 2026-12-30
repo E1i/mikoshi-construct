@@ -7,7 +7,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
 import { RATCHET_FILE } from '../../core/layout/factory-paths.js'
 import { parseQuestion, QUESTION_KINDS } from '../../core/ports/question.js'
@@ -34,6 +34,9 @@ const SESSION = 'card-session-3108'
 const TOUCHED = 'scripts/a.ts'
 const FREE = 'scripts/core/quality/layer-map.ts'
 const R1_PATH = 'eslint.config.mjs'
+const SUITE = 'contract/bus-adapter-suite.json'
+const PACK = 'scripts/tests/mutations/bus-9001.test.ts'
+const PACK_EDITS = 'scripts/tests/mutations/bus-9001.json'
 const DEBT_ROW = 'debt:db:scripts/nodes/answer'
 const LINES_ROW = 'lines:scripts/a.ts'
 const UNKNOWN_ROW = 'debt:db:scripts/nowhere'
@@ -74,7 +77,7 @@ function record(made: MergeBench, type: string, payload: Record<string, unknown>
 
 function treeIn(trees: string): string {
   const worktree = path.join(trees, `mc-${CARD}`)
-  const files = { [FREE]: 'export {}\n', [R1_PATH]: 'export default []\n', [RATCHET_FILE.path]: JSON.stringify({ [DEBT_ROW]: 9, [LINES_ROW]: 4 }) }
+  const files = { [FREE]: 'export {}\n', [R1_PATH]: 'export default []\n', [RATCHET_FILE.path]: JSON.stringify({ [DEBT_ROW]: 9, [LINES_ROW]: 4 }), [SUITE]: '[]\n', [PACK]: 'export {}\n', [PACK_EDITS]: '[{"file":"scripts/core/db.ts"}]', 'contract/module-files.json': '{"bus":["scripts/core/db.ts"]}' }
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
     writeFileSync(path.join(worktree, file), text)
@@ -82,8 +85,12 @@ function treeIn(trees: string): string {
   return worktree
 }
 
-async function answering(...replies: readonly (string | null)[]): Promise<Round> {
+const answering = async (...replies: readonly (string | null)[]): Promise<Round> => answeringUnder([], ...replies)
+
+async function answeringUnder(decisions: readonly number[], ...replies: readonly (string | null)[]): Promise<Round> {
   const made = mergeBench()
+  for (const id of decisions)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: DECISION_RECORDED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${DECISION_RECORDED}:${id}`, payload: { source: 'owner', decision_id: id, text: 'a pack of the bus joins the suite', scope: [] }, legacy: false })
   benches.push(made)
   const trees = scratch()
   const worktree = treeIn(trees)
@@ -250,6 +257,16 @@ describe('the answer node reads the question record (#3108)', () => {
       expect.objectContaining({ kind: 'agent-question', paths: [], text: 'a missing import' }),
       expect.objectContaining({ kind: 'agent-question', paths: [], text: 'over the line' }),
     ])
+  })
+
+  it('a question a standing decision settles goes to the window under its number and opens no owner wait', async () => {
+    const joins = writtenQuestion(PLAIN, { kind: 'owner-kept-decision', paths: [SUITE, PACK, PACK_EDITS] })
+    const settled = await answeringUnder([1251], joins)
+    expect(settled.stop).toMatchObject({ reason: QUESTION_AGENT, questions: [expect.objectContaining({ decision: 'D-1251' })] })
+    expect(settled.waits).toEqual([])
+    const asked = await answering(joins)
+    expect(asked.stop).toMatchObject({ reason: QUESTION_OWNER })
+    expect(asked.waits).toHaveLength(1)
   })
 
   it('an empty question file asks nothing, and a stop with no path to widen carries only its record', () => {

@@ -1,6 +1,9 @@
 import type { ClientAdapter, JournalChange, SessionJournal } from '../../ports/client/contract.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { FENCE_STARTS_THE_CLIENT } from '../../ports/client/contract.js'
+
+const START_OF_A_CLIENT = `\n${FENCE_STARTS_THE_CLIENT}\n`
 
 export function launchLogPath(launchDir: string, cardId: number): string {
   return path.join(launchDir, `log-${cardId}.txt`)
@@ -18,7 +21,16 @@ export function startInTheLaunchLog(launchDir: string, cardId: number, session: 
 }
 
 export function threadInTheLaunchLog(client: Pick<ClientAdapter, 'reading'>, launchDir: string, cardId: number): string | null {
-  return client.reading({ session: '', cwd: '', stdoutPath: launchLogPath(launchDir, cardId), stderrPath: null, exitCode: null }).clientSession
+  const stdoutPath = launchLogPath(launchDir, cardId)
+  const threadUpTo = (stdoutTo: number): string | null => client.reading({ session: '', cwd: '', stdoutPath, stdoutTo, stderrPath: null, exitCode: null }).clientSession
+  const log = existsSync(stdoutPath) ? readFileSync(stdoutPath, 'utf8') : ''
+  let end = log.length
+  let thread = threadUpTo(end)
+  while (thread === null && end > 0) {
+    end = Math.max(0, log.lastIndexOf(START_OF_A_CLIENT, end - 1))
+    thread = threadUpTo(end)
+  }
+  return thread
 }
 
 export interface TreeFile {

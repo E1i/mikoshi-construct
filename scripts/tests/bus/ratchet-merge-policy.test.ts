@@ -66,8 +66,8 @@ describe('the merge policy on the ratchet', () => {
       expect(mergePolicy(facts(raised, { ...lifted, files: [RATCHET, witness], patched: [raised, { filename: witness, status: 'added', patch: '@@ -0,0 +1 @@\n+x' }] })), JSON.stringify(lifted)).toMatchObject({ kind: 'denied', rule: 'ratchet_grows' })
   })
 
-  it('a path added to the adapter-contract suite stays with the owner under every shard; a path removed from it merges', () => {
-    const suiteChange = (patch: string | undefined): MergeFacts => facts({ filename: SUITE, ...(patch === undefined ? {} : { patch }) }, { files: [SUITE] })
+  it('a path D-1251 does not name, added to the adapter-contract suite, stays with the owner under every shard, with D-1251 in force; a path removed from it merges', () => {
+    const suiteChange = (patch: string | undefined): MergeFacts => facts({ filename: SUITE, ...(patch === undefined ? {} : { patch }) }, { files: [SUITE], decisions: [{ decisionId: 1251, text: 'a pack of the bus joins the suite', cards: [] }], suiteAtHead: new Map([['contract/module-files.json', '{"bus":["scripts/core/db.ts"]}']]) })
     for (const lifted of LIFTED) {
       expect(mergePolicy({ ...suiteChange('@@ -1,3 +1,4 @@\n [\n   "scripts/tests/bus/db.test.ts",\n+  "scripts/tests/bus/new.test.ts",\n ]\n'), ...lifted })).toMatchObject({ kind: 'denied', rule: 'ratchet_grows', detail: expect.stringContaining('scripts/tests/bus/new.test.ts') })
       expect(mergePolicy({ ...suiteChange(undefined), ...lifted })).toMatchObject({ kind: 'denied', rule: 'ratchet_grows' })

@@ -16,7 +16,7 @@ import { SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/quality/machine-sessions.js'
 import { askedModelOf } from '../../policy/model-policy.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { readGauges, reportedGauges, UNREAD_GAUGES, usageLimitReachedIn } from '../../ports/client/contract.js'
+import { readGauges, reportedGauges, UNREAD_GAUGES, waitWithNoFailureIn } from '../../ports/client/contract.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { sessionSpawner, streamReading } from '../../ports/session.js'
@@ -286,7 +286,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
     const { tree, verdictPath, ...asked } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
     const byLastMessage = reviewConfinement(client) === 'own' && client.capabilities.readOnlyVerdict === 'last-message'
     const params: SpawnSessionParams = reviewConfinement(client) === 'fence'
-      ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) }
+      ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env, output: asked.stdoutPath }) }
       : byLastMessage ? { ...asked, cwd: tree, addDirs: asked.addDirs?.filter(dir => dir !== trees.dir), prompt: `${asked.prompt}\n${lastMessageVerdictLine(verdictPath)}` } : asked
     const verdictText = (): string => byLastMessage ? verdictInTheLastMessage(streamReading(client, params.stdoutPath), session) : readFileSync(verdictPath, 'utf8')
     const stamp = { ...roleStampOf('review', factoryText), ...askedModelOf(params) }
@@ -330,7 +330,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
     catch (error) {
       if (!trees.holds(tree))
         throw error
-      const limit = usageLimitReachedIn(session, streamReading(client, params.stdoutPath))
+      const limit = waitWithNoFailureIn(session, streamReading(client, params.stdoutPath))
       const failure = limit ?? error
       throw new ReviewFailed(failure instanceof Error ? failure.message : String(failure), held, false, limit)
     }

@@ -1,0 +1,107 @@
+[
+  {
+    "id": "b994ff82e9fb4782eb36ca2223c85ee7deca6fde585fe0ea413a3bff0e9acefb",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.resolutions.set(config, resolution)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "13f57823efda84af8fbb3e4e15119f3ec277765b2298463e0f03e43f7f1435d8",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:boolean",
+    "source": "    const asVitestResolves = { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: true }",
+    "replacement": "    const asVitestResolves = { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: false }"
+  },
+  {
+    "id": "2765d5c0f5294a587295559b3e44c1c45142dbe870848fb124d037f4fadfee51",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:condition-false",
+    "source": "    if (config === undefined)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "f5be0917836f03dd5e097bd0d9055efd057b51bc2ad6294fe723107edd325515",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:number",
+    "source": "const MS_IN_A_DAY = 86_400_000",
+    "replacement": "const MS_IN_A_DAY = 86400001"
+  },
+  {
+    "id": "9820fc4a6fea4e79a2d1dd2ee23ab4bec817889bb73f042ff7315d21ab2c50b2",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:condition-false",
+    "source": "  if (stored.kind === 'failed')",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "f593f11b457ad70945ab0eeeac302b532a88aeae463847c71b2843bc4b7973df",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:condition-true",
+    "source": "    if (!newest.has(artifact.head))",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "4176d806b8d411ebdc6827badb4caffd3b9f0e4739d08706df3e473dc40d55b2",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:condition-false",
+    "source": "  if (stored.value.length === 0)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "0e9c823380e5c335d35f878d95d3e071c3b7e213ad0c8cb94f99a95d872338ec",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:-",
+    "source": "  const oldest = Math.min(...stored.value.map(({ createdAt }) => Date.parse(createdAt))) - MS_IN_A_DAY",
+    "replacement": "  const oldest = Math.min(...stored.value.map(({ createdAt }) => Date.parse(createdAt))) + MS_IN_A_DAY"
+  },
+  {
+    "id": "78757239d474115848241ba7e04bc9ecc9a140fa3fffe5468008ec417c876fd7",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:swap-call",
+    "source": "  const oldest = Math.min(...stored.value.map(({ createdAt }) => Date.parse(createdAt))) - MS_IN_A_DAY",
+    "replacement": "  const oldest = Math.max(...stored.value.map(({ createdAt }) => Date.parse(createdAt))) - MS_IN_A_DAY"
+  },
+  {
+    "id": "9970b31a7c73b38e4452d7130f1b9e46741350ca76845c0bd42e713a34782bd3",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:<",
+    "source": "  const pulls = ci.closedPulls('updated', ({ updatedAt }) => Date.parse(updatedAt) < oldest)",
+    "replacement": "  const pulls = ci.closedPulls('updated', ({ updatedAt }) => Date.parse(updatedAt) <= oldest)"
+  },
+  {
+    "id": "c53853904bd826c0139d2b52a8a5fe5c296ad0223e1da1ba85f78327d5582e2a",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:condition-false",
+    "source": "  if (pulls.kind === 'failed')",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "b1df05e281afefc05f51bbf26845d3faaf840dc7411ad813bb0670976f397487",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:drop-call",
+    "source": "  for (const { number, head } of [...due.values()].sort((a, b) => a.number - b.number)) {",
+    "replacement": "  for (const { number, head } of [...due.values()]) {"
+  },
+  {
+    "id": "ece812f232bb0327a8b8bbf01e673e435ff1f235e487036371e32f93119ed456",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:-",
+    "source": "  for (const { number, head } of [...due.values()].sort((a, b) => a.number - b.number)) {",
+    "replacement": "  for (const { number, head } of [...due.values()].sort((a, b) => a.number + b.number)) {"
+  },
+  {
+    "id": "d8047f90f1d3a07b08bb530e3de2b29fd1f959a69ec3815669a8c2c54f74c0e6",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:number",
+    "source": "    if (artifact.unnamed > 0) {",
+    "replacement": "    if (artifact.unnamed > 1) {"
+  },
+  {
+    "id": "0ba8a414877b038dd32782856f0b403afd169590afd4d05eff855641097e2a5f",
+    "file": "scripts/ci/mutants/night-backlog.ts",
+    "operator": "code:>",
+    "source": "  return [...changed].filter(([, lines]) => lines.size > 0).flatMap(([file, lines]) => {",
+    "replacement": "  return [...changed].filter(([, lines]) => lines.size >= 0).flatMap(([file, lines]) => {"
+  }
+]
