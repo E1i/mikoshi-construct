@@ -5,7 +5,7 @@ import type { AiTarget, MutationsRun, PresetId, ReviewProvider, ServeRecord, Tem
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { CLIENT_ROLES } from './client-record.js'
+import { assertClientBranch, CLIENT_ROLES } from './client-record.js'
 import { DEFAULT_COMPOSITION_DIR } from './detect/existing.js'
 import { MUTATIONS_RUNS, SUCCESSORS } from './presets/index.js'
 import { RecordAheadOfReader } from './record-ahead.js'
@@ -470,6 +470,16 @@ export function readManifest(root: string): Manifest | null {
   if (!existsSync(file))
     return null
   return upgradeManifest(JSON.parse(readFileSync(file, 'utf8')))
+}
+
+export function repositoryClientIn(root: string): ClientRecord | undefined {
+  const manifest = readManifest(root)
+  if (manifest === null)
+    return undefined
+  const written = JSON.parse(readFileSync(path.join(root, MANIFEST_FILE), 'utf8')) as { client?: unknown }
+  if (written.client !== undefined)
+    assertClientBranch(written.client)
+  return manifest.client
 }
 
 export function readMilestones(root: string): string[] | undefined {

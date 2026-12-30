@@ -21,7 +21,7 @@ function homeWith(text: string): ReturnType<typeof machineClientHome> {
 
 describe('the home folder of a client on this machine', () => {
   it('is the absolute folder the entry of the client names', () => {
-    expect(homeWith(JSON.stringify({ [CLIENT]: { home: '/machine/client-home' }, other: { home: 7 } }))).toBe('/machine/client-home')
+    expect(homeWith(JSON.stringify({ [CLIENT]: { home: '/machine/client-home' }, other: { home: '/x' } }))).toBe('/machine/client-home')
   })
 
   it('is null without the file and without an entry of the client', () => {
@@ -29,12 +29,17 @@ describe('the home folder of a client on this machine', () => {
     expect(homeWith('{"other":{"home":"/x"}}')).toBeNull()
   })
 
+  it('is null for an entry that stands without a home', () => {
+    expect(homeWith(`{"${CLIENT}":{}}`)).toBeNull()
+  })
+
   it.each([
     ['no JSON', '{'],
     ['a list', '[]'],
     ['null', 'null'],
     ['an entry that is no object', `{"${CLIENT}":"/x"}`],
-    ['an entry with no home', `{"${CLIENT}":{}}`],
+    ['a field nobody knows', `{"${CLIENT}":{"home":"/x","token":"t"}}`],
+    ['a malformed entry of another client', '{"other":{"home":7}}'],
     ['a home that is no text', `{"${CLIENT}":{"home":7}}`],
     ['a home that is not absolute', `{"${CLIENT}":{"home":"~/client-home"}}`],
   ])('%s is a refusal that names the file', (_what, text) => {

@@ -78,9 +78,15 @@ window build `claude` argv at several points, and the same flags are written in 
 19. The home folder of a client is a fact of one machine, so it stands neither in `construct.json` nor in the
     repository. The Codex adapter resolves it in one function: `CODEX_HOME` of the environment, then `clients.json` in
     the machine directory, beside `limit.json`, of the shape `{ "codex": { "home": "<absolute folder>" } }` keyed by
-    the adapter id, then the default folder of Codex. A malformed file or a home that is not absolute is a refusal.
-    The invocation, the fence and the measure take the same folder. The file holds a path only, never a login or a
-    token. `scripts/ports/machine-client-file.ts` reads it and names no client.
+    the adapter id, then the default folder of Codex. An entry may stand without a home. The invocation, the fence
+    and the measure take the same folder. The client, the provider and the model of a checkout are facts of one
+    machine too, so the same file holds two branches beside the clients: `checkouts`, keyed by the real absolute path
+    of the main checkout, each with `id`, `provider`, `model` and `roles`; and `providers`, each with `host` and
+    `keyVariable`, the name of an environment variable. No client id may be `checkouts` or `providers`. The file
+    holds no key, login or token: a field the reader does not know, and any malformed one, is a refusal with the path
+    of the file and the name of the field, never the default client. The names and the check of the shape live in
+    `src/client-record.ts`; `scripts/ports/machine-client-file.ts` reads through it and names no client. The operating
+    system is not recorded: the process knows it.
 20. A client joins by a description, which is data, and one generic adapter carries out the contract from it
     (`scripts/ports/client/described/`). A description may say: its id; the bare name of its program; the words of a
     start and of a resume with the places `{tree}`, `{provider}`, `{model}`, `{session}` and `{prompt}`; the words
@@ -121,11 +127,20 @@ window build `claude` argv at several points, and the same flags are written in 
 Designed in 0.46, switched on in 0.47. Nothing below runs before 0.47, and 0.47 enters the bus only after 0.46.0
 is out.
 
-- `init` allows a choice of client and model. `attach` keeps the choice recorded in the repository and sessions
-  inherit it, with no silent switch.
-- The record is a `client` branch in `construct.json`: `{ id, model, roles: { launch, answer, review, window } }`,
-  a branch beside `sync` that `sync` does not overwrite. A session reads it at its start. No record means Claude
-  and `auto`.
+- The order is: the entry of this checkout in `clients.json` of the machine (point 19), then the `client` branch of
+  `construct.json`, then Claude and `auto`. A role is resolved the same way. `clientInForce` in
+  `src/client-record.ts` holds the order, and `clientConfigIn` in `scripts/window/loop.ts` is the one place that
+  joins the sources for a session. A repository and a machine that name no client behave as before.
+- `construct client` shows what is in force with its source and is the one writer of the entry; `init` and `attach`
+  take `--client <id>` and write through it, and without the flag write nothing and ask nothing.
+- The `client` branch of `construct.json` is `{ id, model, roles: { launch, answer, review, window } }`, a branch
+  beside `sync` that `sync` does not overwrite. It is still read, so a checkout with no entry does not change, and
+  nothing writes a new one. `construct client --carry-over` copies it once into the entry of this checkout and leaves
+  `construct.json` as it is, because removing the branch is a commit for everybody.
+- The `model` of `construct.json` goes with the client it stands beside: where the entry names another client, the
+  model starts from `auto`. A `provider` stands only in the entry, needs a model, and reaches the session as
+  `<provider>/<model>`, the form of point 20. Both go with the client of the entry: a role that runs another client
+  takes neither.
 - `auto` configures nothing: the role keeps what the model policy asks for. For Claude that is an empty pick today,
   so no `--model` flag.
 - There is one model selection, in two halves. The core asks: `scripts/policy/model-policy.ts` holds, for each role,
@@ -154,16 +169,16 @@ is out.
 Launch, answer, review, the return of a card to its session (`tree-pr`), the heartbeat, close and the bus tick get
 their client only from `scripts/supervisor/composition.ts`, which reads the record through `ClientPort`.
 
-- The record is the one of the repository checkout, never the one of a card tree, which the card can edit. A node
+- The record is the one of the main checkout, never the one of a card tree, which the card can edit. A node
   reads it at each lease, so a change needs no restart, and a round keeps the client it started with.
-- An unknown id, a record that cannot be read and a `client` branch that is present but malformed are a refusal,
-  `client_refused`, and never a silent Claude. Launch stops the card and raises one alarm; answer and review
-  release the task; the heartbeat prints one line and exits 0. `doctor` and `sync` still read a malformed branch
-  as absent.
+- An unknown id, a record or a machine file that cannot be read and a `client` branch that is present but malformed
+  are a refusal, `client_refused`, and never a silent Claude. Launch stops the card and raises one alarm; answer and
+  review release the task; the heartbeat prints one line and exits 0. `doctor` names the refusal, and else the source
+  that gave the client; `sync` still reads a malformed branch as absent.
 - Close and the tick have no role. They look for the processes of the default client and of every client the
   record names, and of every known client when the record is refused.
 - The window stays on Claude. Its roots ask `ClientPort` for the role `window`, and a client with no window is
-  refused with the cure, `roles.window: claude`. A root that is a hook prints the refusal and exits 0; every other
+  refused with the cure, `construct client --role window=claude`. A root that is a hook prints the refusal and exits 0; every other
   window root exits 1.
 - The ladder stays on Claude: a client whose `capabilities.ladder` is false is refused for it.
 - The `model` key now reaches every role: launch, answer, review, the ladder's starter, the return of a card to its
@@ -200,8 +215,9 @@ run on, and it names one per role. So `ai` is kept and is not overloaded:
   The golden test keeps both equal; after the move its literal table keeps them where they were.
 - Reversing the shape of the contract costs little before 0.47, when Claude is its only implementer, and more with
   each adapter after it.
-- What would reverse the `client` branch: a second adapter whose choice cannot be told per role, or a repository
-  where the record in `construct.json` has to differ between clones.
+- The record had to differ between clones, which is what reversed the choice in `construct.json`: it moved to the
+  machine file. What would reverse that: a second adapter whose choice cannot be told per role, or a choice that one
+  checkout has to share with everybody.
 
 ## Enforced at
 
@@ -217,5 +233,6 @@ and compares the subagent rows with their files, and `scripts/tests/client/model
 adapters. `scripts/tests/client/codex-writes.test.ts`, `codex-resume.test.ts` and `codex-usage-limit.test.ts` beside it
 hold points 4, 16, 18 and 19 on recorded streams. `scripts/tests/client/described-client.test.ts`,
 `description-schema.test.ts`, `silence-ends-the-session.test.ts` and `dropped-connection-is-retried.test.ts` beside
-them hold points 20 to 25. L1 review for the rest of the selection design. The rule that a
+them hold points 20 to 25. `scripts/tests/client/two-checkouts-two-clients.test.ts` holds the order of the sources and
+the refusals of the machine file, and `tests/machine-client.test.ts` holds what writes it. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

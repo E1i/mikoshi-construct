@@ -1,0 +1,17 @@
+Show which client, provider and model this checkout runs on and where each comes from, and name what is missing on this machine; with a flag, write it to clients.json in the machine directory, never to the repository (construct client v<version>)
+
+USAGE construct client [OPTIONS] 
+
+OPTIONS
+
+            --dir=<dir>    Target directory (Default: .)                                                                                                     
+                --plain    No colors, no lore (CI-friendly) (Default: false)                                                                                 
+               --johnny    Wake up, Netrunner. (Default: false)                                                                                              
+              --id=<id>    The client of this checkout                                                                                                       
+  --provider=<provider>    The provider of the model, by its name under providers in clients.json                                                            
+        --model=<model>    The model of this checkout; auto leaves the choice to the client                                                                  
+          --role=<role>    A client for one role, <role>=<client>; several comma-separated. Roles: launch, answer, review, window                            
+          --home=<home>    The absolute home folder of the client on this machine, for every checkout                                                        
+            --carryOver    Copy the client branch of construct.json into clients.json for this checkout, once; construct.json stays as it is (Default: false)
+
+

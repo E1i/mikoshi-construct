@@ -1,3 +1,5 @@
+import { constructCommand } from '../../../scripts/core/command-registry/owner-commands.js'
+
 export interface ExpectLore {
   expectLine: (head: string, parts: string[]) => string
   expectNoneHead: (reason: string) => string
@@ -60,5 +62,5 @@ export const EXPECT_LORE: ExpectLore = {
   expectUnreadAgent: (agent, reason) => `agent ${agent} (${reason})`,
   costEffortNeedsExpect: '--effort needs --expect; nothing was written',
   costEffortUnknown: value => `--effort ${value} is not one of low, medium, high; nothing was written`,
-  clientsWithNoAdapter: (ids, known) => `construct.json names a client with no adapter and no description: ${ids.join(', ')}. Known: ${known.join(', ')}. Name a known id in the client branch of construct.json, describe the client in ${ids.map(id => `construct.clients/${id}.json`).join(', ')}, or drop the one that has none.`,
+  clientsWithNoAdapter: (ids, known) => `A client is named that has no adapter and no description: ${ids.join(', ')}. Known: ${known.join(', ')}. Name a known one for this checkout with ${constructCommand('client')} --id <id>, or describe the client in ${ids.map(id => `construct.clients/${id}.json`).join(', ')}.`,
 }

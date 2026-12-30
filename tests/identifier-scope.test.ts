@@ -82,7 +82,7 @@ function namedIdentifiers(value: unknown, kindByKey: KindByKey): NamedIdentifier
     Object.hasOwn(kindByKey, key) && typeof entry === 'string' ? [{ name: entry, kinds: [kindByKey[key]] }] : namedIdentifiers(entry, kindByKey))
 }
 
-const BLOCK_KINDS = ['doctor-result', 'repository-model', 'manifest', 'sync-report', 'intake-draft', 'interpretation', 'mcp-client-config'] as const
+const BLOCK_KINDS = ['doctor-result', 'repository-model', 'manifest', 'sync-report', 'intake-draft', 'interpretation', 'mcp-client-config', 'machine-clients'] as const
 type BlockKind = (typeof BLOCK_KINDS)[number]
 
 const SCANNED_KINDS: BlockKind[] = ['doctor-result', 'repository-model']
@@ -102,6 +102,8 @@ function kindOf(block: Record<string, unknown>): BlockKind | null {
     return 'intake-draft'
   if (typeof block.mcpServers === 'object' && block.mcpServers != null)
     return 'mcp-client-config'
+  if (typeof block.checkouts === 'object' && block.checkouts != null)
+    return 'machine-clients'
   return null
 }
 

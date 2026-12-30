@@ -1,4 +1,4 @@
-import type { DoctorResult } from './index.js'
+import type { DoctorResult } from './result.js'
 
 export const RESULT_FAMILIES = ['knowledge', 'provenance'] as const
 export type ResultFamily = (typeof RESULT_FAMILIES)[number]
@@ -21,6 +21,7 @@ export const DOCTOR_FIELD_FAMILY = {
   notCarried: 'knowledge',
   versionGap: 'provenance',
   unknownClients: 'provenance',
+  client: 'provenance',
 } as const satisfies Record<keyof DoctorResult, ResultFamily>
 
 export const RETIRED_IDENTIFIERS = ['red-gate', 'hook', 'construct-tests', 'weakestLink'] as const

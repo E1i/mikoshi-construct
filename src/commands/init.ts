@@ -8,6 +8,7 @@ import type { Prompter } from '../ui/prompts.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { QUALITY_COMMAND } from '../../scripts/core/command-registry/owner-commands.js'
 import { factsTheRepositoryEstablishes } from '../detect/facts.js'
 import { DEFAULT_COMPOSITION_DIR, detect } from '../detect/index.js'
@@ -28,6 +29,7 @@ import { VERSION } from '../version.js'
 import { excludedBrowserLabInTheConstruct, settledProjectSettings, writeOwnerDecisionsBeside } from './attach/index.js'
 import { ATTACH_RECORD_FILE } from './attach/record.js'
 import { PROJECT_SETTINGS_FILE } from './attach/settings.js'
+import { withClientChoice } from './client.js'
 import { printDetectReport } from './soulkill.js'
 
 function ownedShasOfBlocks(written: FileOp[]): Record<string, string> {
@@ -48,6 +50,7 @@ export interface InitOptions {
   mutations?: string
   mutationMinutes?: string
   mcp?: boolean
+  client?: string
   env?: NodeJS.ProcessEnv
   home?: string
 }
@@ -319,7 +322,10 @@ async function askChoices(ui: Ui, options: InitOptions, report: DetectReport, ro
 export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter): Promise<InitResult> {
   const root = path.resolve(options.dir)
   mkdirSync(root, { recursive: true })
+  return withClientChoice(ui, { dir: root, client: options.client, env: options.env ?? process.env, home: options.home ?? homedir() }, () => materializeInto(root, ui, options, prompter))
+}
 
+async function materializeInto(root: string, ui: Ui, options: InitOptions, prompter: Prompter | undefined): Promise<InitResult> {
   if (existsSync(path.join(root, ATTACH_RECORD_FILE))) {
     ui.flatline(ui.lore.initRefusedAttached)
     return { status: 'refused', written: [], skipped: [], conflicts: [] }

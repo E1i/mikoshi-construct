@@ -17,6 +17,7 @@ OPTIONS
                                          --mutations=<ci|off>    Mutation testing in the CI: ci | off (default: ci in a new project)      
                          --mutationMinutes=<mutation_minutes>    How many minutes the mutations of a pull request may take (default: 15)  
                                                         --mcp    Register the construct MCP server with the selected agents (default: off)
+                                            --client=<client>    The client of this checkout, written to clients.json of this machine     
                                                     -y, --yes    Non-interactive: take defaults and skip the confirmation (Default: false)
                                                      --dryRun    Print the plan, write nothing (Default: false)                           
 

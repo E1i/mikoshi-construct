@@ -1,5 +1,6 @@
 import type { Lore } from './types.js'
 import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/command-registry/owner-commands.js'
+import { CLIENT_LORE } from '../client-lore.js'
 import { BUS_PICKER_MARK } from '../header-lore.js'
 import { LIMIT_LORE } from '../limit-lore.js'
 import { EXPECT_LORE } from './expect.js'
@@ -50,6 +51,7 @@ export const LORE: Lore = {
   sayNeedsWords: `DEAD AIR // the owner channel takes words: ${constructCommand('say')} "<your words>"; nothing was written`,
   ownerSaid: (file: string) => `WORD BURNED INTO THE OWNER CHANNEL // ${file}`,
   ...LIMIT_LORE,
+  ...CLIENT_LORE,
   mcpNeedsPorts: 'NO GUEST DOOR HERE // the published CLI holds no port to the bus; run construct-intake mcp in this repository; nothing was served',
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `RUN BURNED INTO THE BUS // one ladder.run event in ${detail}`, file: `RUN BURNED INTO THE LEDGER // one line in ${detail}; no bus is wired here`, present: `RUN ALREADY ON THE BUS // ${detail} holds this exact ladder.run; nothing new was written`, refused: `RUN REJECTED // ${detail}; a run record is one JSON object with only the fields step 4 of /implement names; nothing was written`, needsBus: `RUN HELD // a bus is wired at ${detail} and only the factory writes to it; run construct-intake run-record with the same record; nothing was written` })[outcome],
   unknownFlag: (flags: string[]) => `BREACH FAILED // UNKNOWN ICE: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not wired into this command; nothing was written`,

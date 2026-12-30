@@ -1,13 +1,9 @@
-import type { DiscoveryMarker } from '../../manifest.js'
 import type { Ui } from '../../ui/console.js'
-import type { CarriersReading } from '../attach/record.js'
+import type { LimitPlace } from '../limit.js'
 import type { ProvenanceEvidence } from './families.js'
-import type { HarnessReading, NoHarnessReading } from './harness.js'
-import type { ClaimNotCarried } from './not-carried.js'
-import type { ClaimPlacement, HypothesisReading } from './projection.js'
-import type { MarkerReading } from './provenance.js'
-import type { CheckVerdict } from './verdict.js'
-import type { VersionGap } from './version-gap.js'
+import type { AttachedReport, DoctorResult } from './result.js'
+import { homedir } from 'node:os'
+import process from 'node:process'
 import { repositoryFilesAt } from '../../detect/repository-files.js'
 import { CLIENT_DESCRIPTIONS_DIR, clientIdsWithNoAdapter, readManifest, recordedShas } from '../../manifest.js'
 import { authoredByOwner } from '../../model/ownership.js'
@@ -15,6 +11,7 @@ import { readModel } from '../../model/write.js'
 import { VERSION } from '../../version.js'
 import { attachedVersionOf, carriersReading, NO_HARNESS, readAttachRecord } from '../attach/record.js'
 import { baselineVerdict } from './baseline.js'
+import { clientOfTheMachine } from './client.js'
 import { missingDiscovery } from './discovery.js'
 import { isIntact } from './families.js'
 import { HARNESS_COVERAGE_CLAIM, harnessProblems, harnessReading, NO_HARNESS_READING, readHarnessFacts } from './harness.js'
@@ -27,42 +24,14 @@ import { typecheckWarnings } from './typecheck.js'
 import { uncollectedTests } from './uncollected-tests.js'
 import { versionGap } from './version-gap.js'
 
-export interface DoctorResult {
-  ok: boolean
-  missingFiles: string[]
-  movedFiles: string[]
-  modifiedFiles: string[]
-  unreadableFiles: string[]
-  missingDiscovery: DiscoveryMarker[]
-  provenance: MarkerReading[]
-  harness: HarnessReading
-  harnessProblems: string[]
-  uncollectedTests: string[]
-  warnings: string[]
-  checks: CheckVerdict[]
-  hypotheses: HypothesisReading[]
-  youAreHere: ClaimPlacement
-  notCarried: ClaimNotCarried[]
-  versionGap: VersionGap
-  unknownClients: string[]
-}
-
-export interface AttachedReport {
-  state: 'attached'
-  harness: HarnessReading | NoHarnessReading
-  attachedVersion: string | null
-  installedVersion: string
-  carriers: CarriersReading
-}
-
-export function runDoctor(root: string, version: string = VERSION): DoctorResult | AttachedReport | null {
+export function runDoctor(root: string, version: string = VERSION, place: LimitPlace = { env: process.env, home: homedir() }): DoctorResult | AttachedReport | null {
   const manifest = readManifest(root)
   if (manifest == null) {
     const record = readAttachRecord(root)
     if (record == null)
       return null
     const attachedVersion = attachedVersionOf(record)
-    const versions = { attachedVersion, installedVersion: version, carriers: carriersReading(attachedVersion, version) }
+    const versions = { client: clientOfTheMachine(root, place).client, attachedVersion, installedVersion: version, carriers: carriersReading(attachedVersion, version) }
     if (record.harness === NO_HARNESS)
       return { state: 'attached', harness: NO_HARNESS_READING, ...versions }
     const knowledge = projectKnowledge(readModel(repositoryFilesAt(root)), root, authoredByOwner, { reports: 'read', constructPaths: [] })
@@ -79,7 +48,9 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
   const model = readModel(repositoryFilesAt(root))
   const knowledge = projectKnowledge(model, root, authoredByOwner, { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) })
   const harnessState = harnessReading(manifest.harness.command, knowledge.stages[HARNESS_COVERAGE_CLAIM]?.verification)
-  const unknownClients = clientIdsWithNoAdapter(manifest.client, readings.entries(CLIENT_DESCRIPTIONS_DIR) ?? [])
+  const { client, machine } = clientOfTheMachine(root, place)
+  const descriptions = readings.entries(CLIENT_DESCRIPTIONS_DIR) ?? []
+  const unknownClients = [...new Set([manifest.client, machine].flatMap(record => clientIdsWithNoAdapter(record, descriptions)))]
   const unreadableFiles = readings.files
   const intact: ProvenanceEvidence = {
     missingFiles: baseline.missingFiles,
@@ -94,6 +65,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
     warnings: typecheckWarnings(manifest.preset, harness),
     versionGap: versionGap(root, manifest, version),
     unknownClients,
+    client,
   }
 
   return {
@@ -114,6 +86,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
     notCarried: claimsNotCarried(root, manifest, model),
     versionGap: versionGap(root, manifest, version),
     unknownClients,
+    client,
   }
 }
 
@@ -154,6 +127,7 @@ export type { MarkerAuthorship, MarkerReading } from './provenance.js'
 export { discoveryProvenance, MARKER_AUTHORSHIP, markerAuthorship, readingsBy } from './provenance.js'
 export { FileReadings } from './readings.js'
 export { DOCTOR_EXIT, DOCTOR_JSON_SCHEMA_VERSION, doctorJson, factoryChecklistExit, factoryChecklistJson, printFactoryChecklist } from './report.js'
+export type { AttachedReport, DoctorResult } from './result.js'
 export type { CheckState, CheckVerdict, Level } from './verdict.js'
 export { LEVELS } from './verdict.js'
 export type { VersionGap } from './version-gap.js'
