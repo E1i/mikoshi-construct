@@ -1,0 +1,107 @@
+[
+  {
+    "id": "7aa2461b8cd200b61f9245fc295b81fe640f0000e1a5a0b64ee6665fe1298c27",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "819a0a599c85e1382266489d204aafb686fdc09196d08b7cfbd3552211c475bb",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:!==",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (row.legacy === 0 && row.card_id === null && worktree !== null)"
+  },
+  {
+    "id": "90332878c5fbb2e6cc34e5b6382418e1bc8d28bd29a6ab17a48a32e7cfbda8b8",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:&&",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (row.legacy === 0 && row.card_id !== null || worktree !== null)"
+  },
+  {
+    "id": "d9625f19784ded0267d8f230ea02884be04ba82126e2909ab84a509589c42d2f",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:&&",
+    "source": "    if (row.legacy === 0 && row.card_id !== null && worktree !== null)",
+    "replacement": "    if (row.legacy === 0 || row.card_id !== null && worktree !== null)"
+  },
+  {
+    "id": "5ab9fc6fec7103c423cba4b35fba88b6d1356f06389e4589685580a599330070",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-statement",
+    "source": "      trees.set(row.card_id, worktree)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "6c4872b0b0dd86fc924cf08b729e40e538de54683f1575cdc20acabdc0262530",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:??",
+    "source": "  return text(payloadOf(row.payload).session) ?? `#${row.card_id ?? '?'}`",
+    "replacement": "  return text(payloadOf(row.payload).session) ?? `#${row.card_id && '?'}`"
+  },
+  {
+    "id": "58bd4ff011ec5c7a6d1092fe7c0905ec32b966b5846b9e73fa0adb24bb667a34",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-call",
+    "source": "  return new Map([...open.values()].filter(row => row.ts !== null).map(row => [sessionOf(row), { row, step: text(payloadOf(row.payload).step) ?? LAUNCH_STEP }] as const))",
+    "replacement": "  return new Map([...open.values()].map(row => [sessionOf(row), { row, step: text(payloadOf(row.payload).step) ?? LAUNCH_STEP }] as const))"
+  },
+  {
+    "id": "feeaa270d438c4838f84de26708339c3c31dccbd710db9ef91395e29bbb35f1a",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:??",
+    "source": "  return new Map([...open.values()].filter(row => row.ts !== null).map(row => [sessionOf(row), { row, step: text(payloadOf(row.payload).step) ?? LAUNCH_STEP }] as const))",
+    "replacement": "  return new Map([...open.values()].filter(row => row.ts !== null).map(row => [sessionOf(row), { row, step: text(payloadOf(row.payload).step) && LAUNCH_STEP }] as const))"
+  },
+  {
+    "id": "3a09e7862e45c284cbff179221e0a24035cf39a7ba8833963d733f8bb0d6cc61",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:&&",
+    "source": "  const pulses = events.of(CARD_PULSE).filter(row => row.legacy === 0 && row.card_id !== null)",
+    "replacement": "  const pulses = events.of(CARD_PULSE).filter(row => row.legacy === 0 || row.card_id !== null)"
+  },
+  {
+    "id": "ff0477d6fa3e5b937857b41a2fca251a6e3d54e0e948e350f8321411bbfda139",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-call",
+    "source": "  const pulses = events.of(CARD_PULSE).filter(row => row.legacy === 0 && row.card_id !== null)",
+    "replacement": "  const pulses = events.of(CARD_PULSE)"
+  },
+  {
+    "id": "756841bd3fa15a78ba49f09008c07f4a6bac75ae49dce55e7aa56c4e4b7b944c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-call",
+    "source": "  return [...events.of(SESSION_HEARTBEAT), ...pulses].sort((a, b) => a.id - b.id)",
+    "replacement": "  return [...events.of(SESSION_HEARTBEAT), ...pulses]"
+  },
+  {
+    "id": "934cd7d346d31ec4239254c11d307ed99ff550630cd6f604978d2841b037c63b",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:-",
+    "source": "  return [...events.of(SESSION_HEARTBEAT), ...pulses].sort((a, b) => a.id - b.id)",
+    "replacement": "  return [...events.of(SESSION_HEARTBEAT), ...pulses].sort((a, b) => a.id + b.id)"
+  },
+  {
+    "id": "05d74a2c0c66a29dbb6627c24a02c08b645fdfadfdc4f062ca87d02ee11d352a",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:&&",
+    "source": "    if (row.ts !== null && !firstSeen.has(session))",
+    "replacement": "    if (row.ts !== null || !firstSeen.has(session))"
+  },
+  {
+    "id": "089e35325f516b9ca818f4f35b6d1d6359117d630d97fd6a045a5e7f262a3dc8",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:drop-not",
+    "source": "    if (row.ts !== null && !firstSeen.has(session))",
+    "replacement": "    if (row.ts !== null && firstSeen.has(session))"
+  },
+  {
+    "id": "b7c008e3daa2ebc8b9f090058470e816f91cecb2e6d37cf2e7abfd450a087f8c",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:!==",
+    "source": "    if (row.ts !== null && !firstSeen.has(session))",
+    "replacement": "    if (row.ts === null && !firstSeen.has(session))"
+  }
+]
