@@ -1,0 +1,107 @@
+[
+  {
+    "id": "78172624935d55b18c284e86ca543cdafa3ad81db53d3f7f48f14f37b1ee3bd1",
+    "file": "scripts/core/archive.ts",
+    "operator": "review:prose",
+    "source": "  return (ARCHIVED_STATES as readonly (string | null)[]).includes(standing.state) && !standing.openPr && !standing.openWait",
+    "replacement": "  return (ARCHIVED_STATES as readonly (string | null)[]).includes(standing.state) "
+  },
+  {
+    "id": "3ef73cf29d04fb4ac534fa45e820c76b156638a590336af3600f9bc4303ba8f3",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!hasTable(archive, 'main', ARCHIVED_CARDS))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "2e1e025620a04472b2ad7141b54842bc8d000735c13183cefccf987f377be686",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:===",
+    "source": "  return new Map(rows.map(row => [Number(row.card_id), { card: Number(row.card_id), state: String(row.state), pr: row.pr === null ? null : Number(row.pr), events: Number(row.events), archivedAt: String(row.archived_at) }]))",
+    "replacement": "  return new Map(rows.map(row => [Number(row.card_id), { card: Number(row.card_id), state: String(row.state), pr: row.pr !== null ? null : Number(row.pr), events: Number(row.events), archivedAt: String(row.archived_at) }]))"
+  },
+  {
+    "id": "bfb9afcfc13182abc20db430a03080b5787017af6419d8f0d6116e45bd24f211",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-true",
+    "source": "  return new Map(rows.map(row => [Number(row.card_id), { card: Number(row.card_id), state: String(row.state), pr: row.pr === null ? null : Number(row.pr), events: Number(row.events), archivedAt: String(row.archived_at) }]))",
+    "replacement": "  return new Map(rows.map(row => [Number(row.card_id), { card: Number(row.card_id), state: String(row.state), pr: true ? null : Number(row.pr), events: Number(row.events), archivedAt: String(row.archived_at) }]))"
+  },
+  {
+    "id": "c4ec43c6b86c086c52d5d03874d16ba1925a448bd6ad84572d1ba2ba8d195cf7",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  return new Map(rows.map(row => [Number(row.card_id), { card: Number(row.card_id), state: String(row.state), pr: row.pr === null ? null : Number(row.pr), events: Number(row.events), archivedAt: String(row.archived_at) }]))",
+    "replacement": "  return new Map(rows.map(row => [Number(row.card_id), { card: Number(row.card_id), state: String(row.state), pr: false ? null : Number(row.pr), events: Number(row.events), archivedAt: String(row.archived_at) }]))"
+  },
+  {
+    "id": "1171b335b2535d314f3d469c3f52b7a6fe477af25d6701c176508e6fdd255f20",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:>",
+    "source": "    if (ts > (drops.get(card)?.ts ?? ''))",
+    "replacement": "    if (ts >= (drops.get(card)?.ts ?? ''))"
+  },
+  {
+    "id": "8557d48e2e247eb5f12087e752caef1ac6b3c1d53ed44bca46b4aef89a174ee1",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-true",
+    "source": "    if (ts > (drops.get(card)?.ts ?? ''))",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "8042c54d976ccabc6386e631415f2b02f21490eb6980686e8036292f4b4563c1",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:??",
+    "source": "    const pr = cards.get(card)?.pr ?? null",
+    "replacement": "    const pr = cards.get(card)?.pr && null"
+  },
+  {
+    "id": "3ee05b8d5ee399096227611cfd1972d57c330a735fdfddae6f3dadc01c375bf8",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-true",
+    "source": "    return pr === null ? [] : [{ pr, card }]",
+    "replacement": "    return true ? [] : [{ pr, card }]"
+  },
+  {
+    "id": "71c79b5e777521b2ce3aef48860cb12e43a0482788c6a682947aa6efd6763875",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "    return pr === null ? [] : [{ pr, card }]",
+    "replacement": "    return false ? [] : [{ pr, card }]"
+  },
+  {
+    "id": "eb0441db9cd9ed7dc1e7ab4245ffdd47f584ce17e67e7a41a2aa73b25c544557",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:===",
+    "source": "    return pr === null ? [] : [{ pr, card }]",
+    "replacement": "    return pr !== null ? [] : [{ pr, card }]"
+  },
+  {
+    "id": "b5cb2a083f2637665b755d7f4e6e065fdcb9ab4513dd7e8a02d7640cfe41e718",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  if (file === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "3ade841cc70f57d6a236b9bfe134b054a338e898575c1e94f4d9c7e7aa0de933",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "    if (cards.size === 0)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "19a6706f8ebc0223902534c6a035f08c9f32aef42bd44451b53a0cc99c43078f",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  if (held === undefined)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "3555189fed6f678553b2127c59dd4c1063a0678852e7b21a8b6c0f7cc556cf50",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:drop-statement",
+    "source": "    heldArchives.delete(db)",
+    "replacement": "    ;"
+  }
+]
