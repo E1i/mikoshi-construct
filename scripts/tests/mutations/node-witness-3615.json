@@ -1,0 +1,107 @@
+[
+  {
+    "id": "fa7ff8e017d3d49cf0a492a549dd0392446ac82a713fdd9abba70e7be3dc979f",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "    .find(denied => denied.data?.reason === WITNESS)",
+    "replacement": "    .find(denied => denied.data?.reason !== WITNESS)"
+  },
+  {
+    "id": "acb86587b45237e23675c1b9573b9bafe3d13972d75cb19be16e76b0330ef0fc",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "    ?.id === ask.id",
+    "replacement": "    ?.id !== ask.id"
+  },
+  {
+    "id": "0f624da97aad13a1c1f9d799435e83f468be69c9a73f5331521bd7c0ba9fcf48",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:||",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null && pr === null || head === null)"
+  },
+  {
+    "id": "1c0e9077f75a15d90c16c2dbd6cf6dcd32b1d792a52da7379671e4cf68733944",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:||",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE && typeof data.base === 'string' || cardId === null || pr === null || head === null)"
+  },
+  {
+    "id": "1dbcc0e7f86d5f123da628704413da5b8b687509241d33f021cfff32e5dbdc4e",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:condition-false",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "329a746a986d10639123002fe05abf2be609f02571261c8b11ed6f020a04f7c7",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head !== null)"
+  },
+  {
+    "id": "392df114c8d613a3fb1ee8a2e6c64f34a54d4560b6f6e0de0c76f86c83ac122c",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:!==",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command === ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)"
+  },
+  {
+    "id": "456bcfe3db9f2b723650b46a96ec40ad047288f8792c08c01a1759da8af6d2d7",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:||",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null && head === null)"
+  },
+  {
+    "id": "7145f9cc09890839d6cc5d8f240093d1fb9e97268b78cef7f7e4f7f807a16ad7",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:||",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' && cardId === null || pr === null || head === null)"
+  },
+  {
+    "id": "8d74a881244fae2cffaea012deed53b963d177eb38fd81cbf94d7e6943bed4cd",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base !== 'string' || cardId === null || pr === null || head === null)"
+  },
+  {
+    "id": "9d7f7d08147bb1fc26ffd187371d0cd97c4359eece7866bd3159f72d0595ecb4",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:condition-true",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "d3fafba2170ad9c29318d482ce38c464e64c890c23dc75c34106d8e7d3a884ea",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId !== null || pr === null || head === null)"
+  },
+  {
+    "id": "f5b0174a22af4c80a0a8de2fb4912d98a60448837fec8dc2f48893f219715182",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr === null || head === null)",
+    "replacement": "  if (data?.command !== ABSORBED_CLOSE || typeof data.base === 'string' || cardId === null || pr !== null || head === null)"
+  },
+  {
+    "id": "2a19a1f5695b50274f58dc12b01e3a3f8967b11b17dd43a5633a0c744bb28229",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:||",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (subject === null && witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))"
+  },
+  {
+    "id": "460754dca44e918cd0260b2ea93f67b27de7e5a1f7fcb63e825458a3afb9a72c",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:||",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null && !isTheLatestWitnessDenial(repository, ask, cardId, head))"
+  }
+]
