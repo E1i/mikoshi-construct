@@ -1,0 +1,107 @@
+[
+  {
+    "id": "7cdbe2fd58a20b92b8e8e8b832d54c018861a5fcfb1a0eb7bdf7afa901889e97",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-true",
+    "source": "  const asked = rebuilding(db) ? cardIds : cardIds.filter(card => !inTheTable.has(card))",
+    "replacement": "  const asked = true ? cardIds : cardIds.filter(card => !inTheTable.has(card))"
+  },
+  {
+    "id": "dfd32c9edaa8d4f76d45a80cdcca20ad13ad5f1e7a53ff8ca2f7c9699cdb7a54",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:drop-call",
+    "source": "  const asked = rebuilding(db) ? cardIds : cardIds.filter(card => !inTheTable.has(card))",
+    "replacement": "  const asked = rebuilding(db) ? cardIds : cardIds"
+  },
+  {
+    "id": "fe16e546c1149f013893e72c7f8b06ea2d31e12d649004bef6246ca0f8e4b399",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  const asked = rebuilding(db) ? cardIds : cardIds.filter(card => !inTheTable.has(card))",
+    "replacement": "  const asked = false ? cardIds : cardIds.filter(card => !inTheTable.has(card))"
+  },
+  {
+    "id": "db5274bf357bc7f50931391aea40d4df002dd1a06dfa8713baf7e485362efe1e",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  if (asked.length === 0)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "d9bc83c5f63e75727d93f13f0a8f2c4f197eb4669deb7c634c5c0fb2a751cf8d",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:&&",
+    "source": "    if (archived !== undefined && !(inTheTable.has(card) && revived.has(card)))",
+    "replacement": "    if (archived !== undefined && !(inTheTable.has(card) || revived.has(card)))"
+  },
+  {
+    "id": "b43e4ce23bc9ae9b5832f9407a26b457b9e21b951a217b84ec85cf2bfff5efa7",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!rebuilding(db))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "7c7bba60111cfd3d81e5369bab0a149e74bcff219644d00b71ad0619ba8dbe12",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  const archived = card === null ? undefined : cards.get(card)",
+    "replacement": "  const archived = false ? undefined : cards.get(card)"
+  },
+  {
+    "id": "d320f1d6098fb1e8a53272a861cac15b7cab7b1eeb7000710da74557194d0619",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:<",
+    "source": "  if (archived !== undefined && openedAt < archived.archivedAt)",
+    "replacement": "  if (archived !== undefined && openedAt <= archived.archivedAt)"
+  },
+  {
+    "id": "8f167803597f3560db08f5c79dd4d7eb0f93199924bd22afa76ab0e33057d3cf",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-false",
+    "source": "  const drop = pr === null ? undefined : dropsOfPrs.get(pr)",
+    "replacement": "  const drop = false ? undefined : dropsOfPrs.get(pr)"
+  },
+  {
+    "id": "71f40cc437ab82da6c060c8bca50562a2fdd19bb5fadc945bee0655a9825afd4",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:<=",
+    "source": "  return drop !== undefined && openedAt <= drop.ts ? `card #${drop.card} dropped` : null",
+    "replacement": "  return drop !== undefined && openedAt < drop.ts ? `card #${drop.card} dropped` : null"
+  },
+  {
+    "id": "90639659a8669cec532022977215ba91ffbd776e4199aef1794ebe164eea9ed5",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:condition-true",
+    "source": "  return readArchive(file, archive => CARD_TABLES.every(table => hasTable(archive, 'main', table)) ? read(archive) : none, none)",
+    "replacement": "  return readArchive(file, archive => true ? read(archive) : none, none)"
+  },
+  {
+    "id": "cab2d3d57a4d422fac4a901c1a38b72fc07c878a5c778f048f1472444589f083",
+    "file": "scripts/core/archive.ts",
+    "operator": "code:swap-call",
+    "source": "  return readArchive(file, archive => CARD_TABLES.every(table => hasTable(archive, 'main', table)) ? read(archive) : none, none)",
+    "replacement": "  return readArchive(file, archive => CARD_TABLES.some(table => hasTable(archive, 'main', table)) ? read(archive) : none, none)"
+  },
+  {
+    "id": "4533a0f9055fb91f224cb2f144a86cf75f4c76ee3712ebea9d5fd2b99e7faae8",
+    "file": "scripts/core/bus-adapter.ts",
+    "operator": "review:prose",
+    "source": "  openReadOnly: (file: string) => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }),",
+    "replacement": "  openReadOnly: (file: string) => openDatabase(file, { readOnly: false, timeout: BUSY_TIMEOUT_MS }),"
+  },
+  {
+    "id": "899538a606b02c3d478e75587d97dd4faaa22e923b430cf5b649b09ec8f58c80",
+    "file": "scripts/core/bus-adapter.ts",
+    "operator": "review:prose",
+    "source": "  queueActor: QUEUE_ACTOR,",
+    "replacement": "  queueActor: 'policy',"
+  },
+  {
+    "id": "31aa10fd88f8ae2506e0ddae74ee7142c4aac896bbdfd4a77237a45672d40777",
+    "file": "scripts/core/bus-read/index.ts",
+    "operator": "review:prose",
+    "source": "  'last-per-card': (db, match, present) => lastPer(db, BY_CARD, match).filter(row => holdsEvery(row.data, present)).sort(byCardThenId),",
+    "replacement": "  'last-per-card': (db, match, present) => lastPer(db, BY_CARD, match).sort(byCardThenId),"
+  }
+]
