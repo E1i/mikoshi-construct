@@ -1644,6 +1644,8 @@
     "scripts/tests/mutations/bus-3593.test.ts",
     "scripts/tests/mutations/bus-3598.json",
     "scripts/tests/mutations/bus-3598.test.ts",
+    "scripts/tests/mutations/bus-3613.json",
+    "scripts/tests/mutations/bus-3613.test.ts",
     "scripts/tests/mutations/card-3407.test.ts",
     "scripts/tests/mutations/card-3408.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",
