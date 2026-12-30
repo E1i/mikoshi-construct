@@ -339,6 +339,19 @@ describe('a stale base is not a stop', () => {
     expect({ code, events: refusalsOf(bus.busPath, 951), returns: prompts.length, task: prompts[0]?.includes(`that merge stands in progress in ${tree.worktree}, with every owner path of architecture/owner-merges.md already at main's version: resolve every conflict in docs/x.md`), midMerge: git(tree.worktree, ['status', '--porcelain', '--', 'docs/x.md']) }).toEqual({ code: 1, events: [RETURNED('a:stale-base'), WAITED('a:stale-base')], returns: 1, task: true, midMerge: 'UU docs/x.md\n' })
   })
 
+  it('a returned session that did not run to its end names the limit it ended on in the wait of the card', () => {
+    const said = (waitOfTheReturned: TreePrCliPorts['waitOfTheReturned']): string => {
+      const tree = cardTree()
+      write(tree.worktree, { 'docs/x.md': 'mine\n' })
+      tree.moveMain({ 'docs/x.md': 'theirs\n' })
+      const lines: string[] = []
+      runTreePr(['951', tree.worktree], { ...busPorts(launchedBus(tree.root, [951]), cardText('cheap', ['docs/x.md'])), git, gh: openingGh(), resume: () => false, waitOfTheReturned }, line => lines.push(line))
+      return lines.at(-1)!
+    }
+    expect(said(() => 'usage-limit: its reset is not known')).toContain('did not run to its end (usage-limit: its reset is not known), so the card waits for the window')
+    expect(said(() => null)).toContain('did not run to its end, so the card waits for the window')
+  })
+
   it('the base moved twice in a row: no second return, a wait instead', () => {
     const tree = cardTree()
     write(tree.worktree, { 'docs/x.md': 'mine\n' })

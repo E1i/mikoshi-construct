@@ -66,6 +66,22 @@ function commonDirOf(gitDir: string): string {
   return common === undefined || common === '' ? gitDir : path.resolve(gitDir, common)
 }
 
+export interface LinkedTree {
+  gitDir: string
+  commonDir: string
+}
+
+export function linkedTreeOf(root: string): LinkedTree | null {
+  const gitDir = gitDirOf(root)
+  const commonDir = commonDirOf(gitDir)
+  return commonDir === gitDir ? null : { gitDir, commonDir }
+}
+
+export function checkoutOfLinkedTree(root: string): string | null {
+  const linked = linkedTreeOf(root)
+  return linked !== null && path.basename(linked.commonDir) === GIT_ENTRY ? path.dirname(linked.commonDir) : null
+}
+
 export function remoteUrls(config: string): Map<string, string> {
   const urls = new Map<string, string>()
   let remote: string | null = null

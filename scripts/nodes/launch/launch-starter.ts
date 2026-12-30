@@ -346,7 +346,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
       const { pick, stamp } = pickedStartOf(this.ports.client, roleStampOf('launch', factoryText))
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.ports.fence)
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.fenceOver(launchLogPath(this.places.launchDir, card.cardId)))
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
@@ -362,6 +362,11 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     catch (error) {
       return { kind: 'refused', denial: technical('start_failed', messageOf(error)) }
     }
+  }
+
+  private fenceOver(output: string): SessionFence {
+    const { fence } = this.ports
+    return fence === undefined ? undefined : { ...fence, output }
   }
 
   private startOver(cardId: number, worktree: string, size: string, prompt: string): string | null {

@@ -12,7 +12,7 @@ import { latestAdmission } from '../../supervisor/readmission.js'
 import { MAX_RESTARTS, reportedStopReason } from './continuation.js'
 import { continuedAndRecorded } from './launch-executor.js'
 import { waitHeldAtTheExit } from './launch-holds.js'
-import { USAGE_LIMIT, usageLimitDetail, usageLimitResetIn } from './report-collect.js'
+import { USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, waitCodeOf, waitsForTheConnection } from './report-collect.js'
 
 export const OWNER_STOP_CAUSE = 'owner-stop'
 const CONTINUATION_REFUSED = 'continuation-refused'
@@ -50,27 +50,34 @@ export class SessionContinuation {
     return this.parts.clock().toISOString()
   }
 
-  usageLimitWaitOf(start: LatestSessionStart): string | null {
+  private waitDetailOf(start: LatestSessionStart): string | null {
     const detail = this.launches.events({ card: start.card_id, types: [CARD_WAITING], keys: [`${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`], legacy: 'either' })[0]?.data?.detail
-    return typeof detail === 'string' ? usageLimitResetIn(detail) : null
+    return typeof detail === 'string' ? detail : null
+  }
+
+  usageLimitWaitOf(start: LatestSessionStart): string | null {
+    const detail = this.waitDetailOf(start)
+    return detail === null ? null : usageLimitResetIn(detail)
   }
 
   usageLimitResetPending(): string | null {
-    const detail = this.launches.events({ types: [CARD_WAITING], newestFirst: true }).find(wait => wait.dedupe_key.startsWith(USAGE_LIMIT_WAIT_PREFIX))?.data?.detail
+    const detail = this.launches.events({ types: [CARD_WAITING], newestFirst: true }).filter(wait => wait.dedupe_key.startsWith(USAGE_LIMIT_WAIT_PREFIX)).map(wait => wait.data?.detail).find(said => typeof said !== 'string' || !waitsForTheConnection(said))
     const reset = typeof detail === 'string' ? usageLimitResetIn(detail) : null
     return reset !== null && this.parts.clock().getTime() < Date.parse(reset) ? reset : null
   }
 
   waitForTheReset(start: LatestSessionStart, card: StartedCard, wait: LimitWait): false {
     const detail = usageLimitDetail(start.card_id, card.session, wait, this.parts.clock())
-    this.launches.append({ ts: this.ts(), type: CARD_WAITING, actor: this.parts.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`, payload: { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: card.session, detail }, legacy: false })
+    const code = waitCodeOf(wait)
+    this.launches.append({ ts: this.ts(), type: CARD_WAITING, actor: this.parts.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`, payload: { reason: code, code, session: card.session, detail }, legacy: false })
     return false
   }
 
   relaunchAfterTheReset(start: LatestSessionStart, card: StartedCard, reset: string): boolean {
     if (this.parts.clock().getTime() < Date.parse(reset))
       return false
-    const exited = `card #${start.card_id} session ${card.session} ended on the account's usage limit, and its wait ended at ${reset}`
+    const ended = waitsForTheConnection(this.waitDetailOf(start) ?? '') ? 'lost its connection' : 'ended on the account\'s usage limit'
+    const exited = `card #${start.card_id} session ${card.session} ${ended}, and its wait ended at ${reset}`
     const { continuer } = this.parts
     if (continuer === undefined)
       return this.stopUnwired(start, CONTINUATION_REFUSED, exited)

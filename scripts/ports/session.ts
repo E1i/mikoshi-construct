@@ -8,6 +8,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { BUS_DB_VARIABLE } from '../core/layout/bus-path.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../core/layout/session-marks.js'
+import { FENCE_ENDED_A_SILENT_CLIENT, FENCE_STARTS_THE_CLIENT } from './client/contract.js'
 import { isVariableOfAnyClient } from './client/index.js'
 import { unresolvedCommandWord } from './command-on-path.js'
 import { fenceInvocation, realPlace } from './fence/fence-run.js'
@@ -36,6 +37,9 @@ export interface SessionFence {
   policyOf: (tree: string, files: readonly string[]) => FencePolicy
   writes?: readonly string[]
   limitMs?: number
+  silentMs?: number
+  output?: string
+  opensOutput?: true
   env?: NodeJS.ProcessEnv
 }
 
@@ -67,10 +71,10 @@ function toolsInHome(tools: readonly string[]): string[] {
   return tools.filter(tool => holds(home, realPlace(tool)))
 }
 
-function inTheFence({ cwd: tree, addDirs, policy }: SessionSpec, invocation: Invocation, { policyOf, writes = [], limitMs = FENCED_SESSION_LIMIT_MS, env = process.env }: SessionFence): Invocation {
+function inTheFence({ cwd: tree, addDirs, policy }: SessionSpec, invocation: Invocation, { policyOf, writes = [], limitMs = FENCED_SESSION_LIMIT_MS, silentMs, output, opensOutput, env = process.env }: SessionFence): Invocation {
   if (invocation.fenceNeeds === undefined)
     throw new Error(`the command ${invocation.command} names neither its home nor its hosts, so the fence cannot hold it`)
-  const { home, hosts } = invocation.fenceNeeds
+  const { home, hosts, silentMs: mayBeSilentMs } = invocation.fenceNeeds
   const files = [...policy.writePaths, ...writes]
   const ofTheTree = policyOf(tree, files)
   const program = programFile(invocation.command, env.PATH ?? '')
@@ -86,6 +90,7 @@ function inTheFence({ cwd: tree, addDirs, policy }: SessionSpec, invocation: Inv
     tools: toolsInHome([program, process.execPath]),
     identity: { name: gitSetting(tree, 'user.name'), email: gitSetting(tree, 'user.email') },
     limitMs,
+    ...(mayBeSilentMs === undefined ? {} : { watch: { silentMs: silentMs ?? mayBeSilentMs, output: output ?? null, ...(opensOutput === undefined ? {} : { opensOutput }), startLine: FENCE_STARTS_THE_CLIENT, silentLine: FENCE_ENDED_A_SILENT_CLIENT } }),
     command: program,
     args: invocation.args,
   })

@@ -1,35 +1,14 @@
 import type { SessionPlace, SessionReading, StreamedCommand, ToolUse, Usage } from '../contract.js'
-import { existsSync, readFileSync } from 'node:fs'
+import type { RawEntry } from '../described/reader.js'
+import { entriesOf, entryOf, FAILED_WITH_NO_TEXT, failedStart, isObject, streamTextOf } from '../described/reader.js'
 import { usageLimitIn } from './limit.js'
 
-const FAILED_WITH_NO_TEXT = 'the client reported a failed turn and no text'
+export type { RawEntry } from '../described/reader.js'
+export { entriesOf, isObject, textOf } from '../described/reader.js'
+
 const RUN_BY_A_SHELL = /^\S*\/(?:ba|z)?sh -lc (.+)$/s
 const PIECE_OF_A_WORD = /'([^']*)'|"((?:[^"\\]|\\.)*)"|([^\s'"\\]+)|\\(.)/gsy
 const ESCAPED_IN_DOUBLE_QUOTES = /\\([$`"\\])/g
-
-export type RawEntry = Record<string, unknown>
-
-export function isObject(value: unknown): value is RawEntry {
-  return value !== null && typeof value === 'object'
-}
-
-function entryOf(line: string): RawEntry | null {
-  try {
-    const entry = JSON.parse(line) as unknown
-    return isObject(entry) ? entry : null
-  }
-  catch {
-    return null
-  }
-}
-
-export function entriesOf(text: string): RawEntry[] {
-  return text.split('\n').map(entryOf).filter(entry => entry !== null)
-}
-
-export function textOf(file: string | null): string | null {
-  return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : null
-}
 
 export function codexSpendBasis(raw: unknown): Usage | null {
   if (!isObject(raw))
@@ -52,11 +31,6 @@ function threadOf(entries: RawEntry[]): string | null {
 function failureOf(failed: RawEntry): string {
   const message = isObject(failed.error) ? failed.error.message : undefined
   return typeof message === 'string' && message.trim() !== '' ? message.trim() : FAILED_WITH_NO_TEXT
-}
-
-function failedStart(place: SessionPlace, exitCode: number): string {
-  const text = textOf(place.stderrPath)?.trim()
-  return text === undefined || text === '' ? `the client exited ${exitCode} with no stream and no error text` : text
 }
 
 function endOf(entries: RawEntry[], place: SessionPlace): Pick<SessionReading, 'end' | 'failure' | 'usageLimit'> {
@@ -83,7 +57,7 @@ function lastMessageOf(entries: RawEntry[]): string | null {
 }
 
 export function streamReadingOf(place: SessionPlace): SessionReading {
-  const entries = ofTheLastThread(entriesOf(textOf(place.stdoutPath)?.slice(place.stdoutFrom ?? 0) ?? ''))
+  const entries = ofTheLastThread(entriesOf(streamTextOf(place)))
   const ended = endOf(entries, place)
   return {
     ...ended,

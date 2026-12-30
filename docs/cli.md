@@ -726,9 +726,19 @@ leaves it empty and is named in `unreadableFiles`.
 ### A client the record names and no adapter carries
 
 `unknownClients` names each id the optional `client` branch of `construct.json` names — `client.id`
-or a `client.roles` entry — that no client adapter carries, beside the known ones in the line it
-prints. With no `client` branch it is empty, and the default client is used. It is provenance, read
-off `construct.json` alone, and it does not move `ok`: no caller selects a client from the record yet.
+or a `client.roles` entry — that no client adapter carries and no description beside it names, with the
+known ones in the line it prints. With no `client` branch it is empty, and the default client is used.
+It is provenance, read off `construct.json` and the file names of `construct.clients/`, and it does not
+move `ok`.
+
+A person's own description of a client stands in the folder `construct.clients/` beside
+`construct.json`, one JSON file per client, named by its id: `construct.clients/<id>.json`. It is read
+from the main checkout, never from a card's tree. A description is data: the program of the client,
+the words that start and resume it, its folder with the variables that move it, its hosts, and how its
+stream reads. It holds no script and names no other command. An id the package already uses is
+refused, and so is a file with an unknown or malformed field, by the file and the field; the other
+clients go on. `doctor` looks only whether the file is there and does not judge what it says. No
+session starts on a described client yet: each start is refused as not verified on this machine.
 
 A repository that already had its own `eslint.config.mjs` keeps it: `init` never overwrites a file the
 construct did not write. The construct's syntax policy is therefore not applied there, and the test
