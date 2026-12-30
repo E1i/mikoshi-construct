@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a2c5d5-aa13-77d2-ba0f-eb9d36dbc2d7"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"/bin/zsh -lc \"printf 'back' > after-kill.txt\"","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"/bin/zsh -lc \"printf 'back' > after-kill.txt\"","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Created [after-kill.txt](/Users/somebody/.construct/probes/client-in-our-fence/record.7TMKd6/tree/after-kill.txt) with the word `back`."}}
+{"type":"turn.completed","usage":{"input_tokens":25401,"cached_input_tokens":25194,"cache_write_input_tokens":0,"output_tokens":101,"reasoning_output_tokens":0}}

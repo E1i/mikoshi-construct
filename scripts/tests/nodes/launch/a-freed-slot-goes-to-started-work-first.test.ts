@@ -260,7 +260,7 @@ describe('a freed session slot', () => {
         room.says(CARD_CLOSED, STARTED, { verification: 'run', report: 'reports/3062.md' })
       },
       'dropped': room => room.says(CARD_DROPPED, STARTED, { reason: 'not needed' }),
-      'on a usage limit': room => room.says(CARD_WAITING, OTHER, { reason: USAGE_LIMIT, detail: usageLimitDetail(OTHER, 's-other', new Date(room.made.clock.now().getTime() + 3_600_000).toISOString()) }, USAGE_LIMIT),
+      'on a usage limit': room => room.says(CARD_WAITING, OTHER, { reason: USAGE_LIMIT, detail: usageLimitDetail(OTHER, 's-other', new Date(room.made.clock.now().getTime() + 3_600_000).toISOString(), room.made.clock.now()) }, USAGE_LIMIT),
       'too hot to start': (room) => {
         room.heat = 'heavy'
       },

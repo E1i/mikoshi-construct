@@ -2,7 +2,7 @@ import type { Role, SessionSpec } from '../../ports/client/contract.js'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { claudeClient } from './claude-client.js'
@@ -10,12 +10,20 @@ import { claudeClient } from './claude-client.js'
 const TREE = '/tree'
 const W1 = path.join(import.meta.dirname, 'fixtures', 'codex-w1.jsonl')
 const W6 = path.join(import.meta.dirname, 'fixtures', 'codex-w6.jsonl')
-const NOT_REPORTED = { costUsd: null, turns: null, durationMs: null, model: null, denials: null, journal: 'unreadable', lastSteps: null, contextTokens: null, resultText: null, reportedUsage: null }
+const NOT_REPORTED = { costUsd: null, turns: null, durationMs: null, model: null, denials: null, journal: 'unreadable', lastSteps: null, contextTokens: null, reportedUsage: null, usageLimit: { kind: 'not-reached' } }
 const UNAVAILABLE = 'The model is not supported when using Codex with a ChatGPT account.'
 
 const roots: string[] = []
+let home = ''
+
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), 'codex-reading-home-'))
+  roots.push(home)
+  vi.stubEnv('CODEX_HOME', home)
+})
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -66,6 +74,7 @@ describe('a recorded stream', () => {
       usage: { input: 15506, cached: 21760, cacheWrite: 0, output: 100, reasoning: 0 },
       toolUses: [{ kind: 'exec', command: '/bin/zsh -lc \'git rev-parse --short HEAD\'', path: null }],
       clientSession: '01a1aa9f-0000-4000-8000-000000000001',
+      resultText: null,
       ...NOT_REPORTED,
     })
   })
@@ -77,6 +86,7 @@ describe('a recorded stream', () => {
       usage: { input: 15688, cached: 21760, cacheWrite: 0, output: 176, reasoning: 12 },
       toolUses: [{ kind: 'exec', command: '/bin/zsh -lc \'touch w6-allowed.txt\'', path: null }],
       clientSession: '01a1aa9f-0000-4000-8000-000000000006',
+      resultText: 'touch w6-allowed.txt ran; touch w6-denied.txt and the patch were blocked.',
       ...NOT_REPORTED,
     })
   })
@@ -123,26 +133,32 @@ describe('how a session ended', () => {
 
 describe('the invocation', () => {
   it('a review is read-only, in its tree, with the prompt as its argument', () => {
-    expect(codexAdapter.invocation(aSpec())).toEqual({ command: 'codex', args: ['exec', '--json', '-s', 'read-only', '-C', TREE, 'Review this change.'], env: {}, stdin: null })
+    expect(codexAdapter.invocation(aSpec())).toEqual({ command: 'codex', args: ['exec', '--json', '-s', 'read-only', '-C', TREE, 'Review this change.'], env: { CODEX_HOME: home }, stdin: null, fenceNeeds: { home, hosts: ['chatgpt.com'] } })
   })
 
   it('a picked model goes through -m', () => {
     expect(codexAdapter.invocation(aSpec({ pick: { model: 'some-model' } }))).toMatchObject({ args: ['exec', '--json', '-s', 'read-only', '-C', TREE, '-m', 'some-model', 'Review this change.'] })
   })
 
-  it('no hook flag, no config override and no bypass flag', () => {
+  it('a review carries no hook flag, no config override and no bypass flag', () => {
     const invocation = codexAdapter.invocation(aSpec({ pick: { model: 'some-model' } }))
     expect(invocation).toHaveProperty('args')
     const { args } = invocation as { args: string[] }
     expect(args.filter(word => word.startsWith('--dangerously') || word.includes('hook') || word === '-c')).toEqual([])
   })
 
-  it.each(['launch', 'answer', 'ladder', 'ghost'] satisfies Role[])('the role %s is a refusal naming read-only review', (role) => {
-    expect(codexAdapter.invocation(aSpec({ role, policy: policyOf(role) }))).toEqual({ kind: 'refused', reason: expect.stringMatching(/only a read-only review.*Q167/) })
+  it.each(['launch', 'answer'] satisfies Role[])('the role %s writes its tree and leaves the confinement to our fence', (role) => {
+    const policy = policyOf(role)
+    expect(codexAdapter.confinement(policy)).toBe('fence')
+    expect(codexAdapter.invocation(aSpec({ role, policy }))).toMatchObject({ args: ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-C', TREE, 'Review this change.'] })
+  })
+
+  it.each(['ladder', 'ghost'] satisfies Role[])('the role %s is a refusal naming the profile it writes under', (role) => {
+    expect(codexAdapter.invocation(aSpec({ role, policy: policyOf(role) }))).toEqual({ kind: 'refused', reason: expect.stringContaining(`the role ${role} writes its tree under the profile client-default`) })
   })
 
   it('a resumed review is a refusal, not a fresh session under the same id', () => {
-    expect(codexAdapter.invocation(aSpec({ kind: 'resume' }))).toEqual({ kind: 'refused', reason: expect.stringContaining('never resumes') })
+    expect(codexAdapter.invocation(aSpec({ kind: 'resume', clientSession: 'a-thread' }))).toEqual({ kind: 'refused', reason: expect.stringContaining('never resumed') })
   })
 })
 

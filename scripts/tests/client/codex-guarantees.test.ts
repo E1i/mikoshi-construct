@@ -2,7 +2,7 @@ import type { Role, SessionPolicy, SessionReading, SessionSpec } from '../../por
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 
@@ -12,8 +12,16 @@ const NOTHING_ASKED: SessionPolicy = { ...policyOf('review'), mcpOff: false }
 const BOOT_ERROR = 'error: unexpected argument found\n'
 
 const roots: string[] = []
+let home = ''
+
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), 'codex-guarantees-home-'))
+  roots.push(home)
+  vi.stubEnv('CODEX_HOME', home)
+})
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -35,21 +43,29 @@ function read(stdoutPath: string | null, stderrPath: string | null, exitCode: nu
 }
 
 describe('the guarantees of the client', () => {
-  it('holds write confinement for a read-only review and nothing else', () => {
-    expect(codexAdapter.capabilities.guarantees).toEqual({ allowlist: false, writeConfinement: true, mcpOff: false, toolNarrowing: false, guardFailsClosed: false })
+  it('holds write confinement and MCP off, and nothing else', () => {
+    expect(codexAdapter.capabilities.guarantees).toEqual({ allowlist: false, writeConfinement: true, mcpOff: true, toolNarrowing: false, guardFailsClosed: false })
+  })
+
+  it('a policy asking for MCP off runs, until the config of the client home names a server', () => {
+    const asked = aReview({ policy: { ...NOTHING_ASKED, mcpOff: true } })
+    expect(codexAdapter.invocation(asked)).toHaveProperty('args')
+    const config = path.join(home, 'config.toml')
+    writeFileSync(config, '[mcp_servers.construct]\ncommand = "x"\n')
+    expect(codexAdapter.invocation(asked)).toEqual({ kind: 'refused', reason: expect.stringMatching(/MCP off.*names an MCP server/) })
+    expect(codexAdapter.invocation(aReview())).toHaveProperty('args')
   })
 
   it.each<[string, Partial<SessionPolicy>]>([
     ['allowlist', { gateCommands: ['pnpm run quality'] }],
-    ['mcpOff', { mcpOff: true }],
     ['toolNarrowing', { tools: ['web'] }],
   ])('a policy asking for %s is a refusal naming it', (guarantee, asked) => {
     expect(codexAdapter.invocation(aReview({ policy: { ...NOTHING_ASKED, ...asked } }))).toEqual({ kind: 'refused', reason: expect.stringContaining(guarantee) })
   })
 
   it('a refusal names every guarantee that is missing', () => {
-    const invocation = codexAdapter.invocation(aReview({ policy: { ...NOTHING_ASKED, mcpOff: true, gateCommands: ['pnpm run quality'] } }))
-    expect(invocation).toEqual({ kind: 'refused', reason: expect.stringMatching(/allowlist, mcpOff/) })
+    const invocation = codexAdapter.invocation(aReview({ policy: { ...NOTHING_ASKED, tools: ['web'], gateCommands: ['pnpm run quality'] } }))
+    expect(invocation).toEqual({ kind: 'refused', reason: expect.stringMatching(/allowlist, toolNarrowing/) })
   })
 
   it('a sandboxed profile asks only for the confinement it holds and runs read-only', () => {
@@ -68,11 +84,14 @@ describe('the guarantees of the client', () => {
     expect(codexAdapter.invocation(aReview({ addDirs: ['/elsewhere'] }))).toEqual({ kind: 'refused', reason: expect.stringContaining('addDirs') })
   })
 
-  it('a session that writes its tree is refused by that right and not by its name', () => {
+  it('a session that writes its tree runs or is refused by its profile and not by its name', () => {
+    const sandboxed = { ...NOTHING_ASKED, writesTree: true, profile: 'sandboxed' as const }
     expect(codexAdapter.invocation(aReview())).toHaveProperty('args')
+    expect(codexAdapter.invocation(aReview({ policy: sandboxed }))).toMatchObject({ args: expect.arrayContaining(['--dangerously-bypass-approvals-and-sandbox']) })
     for (const role of Object.keys(ROLE_CONTRACTS) as Role[]) {
       expect(codexAdapter.invocation(aReview({ role })), role).toEqual(codexAdapter.invocation(aReview()))
-      expect(codexAdapter.invocation(aReview({ role, policy: { ...NOTHING_ASKED, writesTree: true } })), role).toEqual({ kind: 'refused', reason: `this client runs only a read-only review session (Q167): the session of the role ${role} writes its tree` })
+      expect(codexAdapter.invocation(aReview({ role, policy: sandboxed })), role).toEqual(codexAdapter.invocation(aReview({ policy: sandboxed })))
+      expect(codexAdapter.invocation(aReview({ role, policy: { ...NOTHING_ASKED, writesTree: true } })), role).toEqual({ kind: 'refused', reason: `this client writes a tree only in a session of the sandboxed profile, inside our fence: the session of the role ${role} writes its tree under the profile client-default` })
     }
   })
 

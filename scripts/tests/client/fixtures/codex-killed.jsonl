@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2c5d5-aa13-77d2-ba0f-eb9d36dbc2d7"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll run the requested 90-second delay, then create `late.txt` in the workspace."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'sleep 90'","aggregated_output":"","exit_code":null,"status":"in_progress"}}

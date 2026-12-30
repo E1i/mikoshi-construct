@@ -11,6 +11,7 @@ import type { SlotFiller } from './filler.js'
 import type { LaunchHost } from './host-gate.js'
 import type { CardStarter, LaunchClientRefusal, LaunchOutcome, Lease, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
+import type { LimitWait } from './report-collect.js'
 import type { SessionStart } from './session-continuation.js'
 import { objectOrEmpty } from '../../core/events/stored-event.js'
 
@@ -41,7 +42,7 @@ export interface LaunchDutyParts {
   decisionsInForce?: () => StandingFacts['decisions']
   reportOf?: (start: SessionStart) => string | null
   collected?: (card: StartedCard, start: SessionStart) => string | null
-  usageLimitedUntil?: (card: StartedCard) => Measured<string | null>
+  usageLimitedUntil?: (card: StartedCard, start: SessionStart) => Measured<LimitWait | null>
   warned?: (card: StartedCard) => boolean
   atContextLine?: (card: StartedCard) => boolean
   spendStopped?: (card: StartedCard) => boolean

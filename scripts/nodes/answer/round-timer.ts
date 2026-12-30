@@ -1,6 +1,12 @@
+import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { StreamBlock } from './stream-edits.js'
 import { gateInShellLine, mentionsTheGate } from './gate-shell-line.js'
-import { blocksOf } from './stream-edits.js'
+import { blocksOf, streamLineOf } from './stream-edits.js'
+
+export function readableLine(client: Pick<ClientAdapter, 'streamedCommand'>, line: string): string {
+  const command = client.streamedCommand?.(line) ?? null
+  return command === null ? line : streamLineOf(command)
+}
 
 export interface StepSeconds {
   lease?: number
