@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GH_ACCOUNT_VARIABLE } from '../../core/layout/bus-path.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/quality/machine-sessions.js'
 import { policyOf } from '../../policy/role-contract.js'
@@ -228,8 +228,10 @@ describe('a session takes its role and its policy from its caller', () => {
       expect(spec.policy).toEqual({ form: 'headless', profile: 'client-default', writesTree: false, gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false })
   })
 
-  it('the environment of a client that runs only a read-only review is read too', () => {
-    expect(sessionEnv(codexAdapter, { PATH: '/bin' })).toEqual({ PATH: '/bin', NO_COLOR: '1' })
+  it('the environment of the second client is read too and names the home its adapter resolved', () => {
+    vi.stubEnv('CODEX_HOME', '/named/codex-home')
+    expect(sessionEnv(codexAdapter, { PATH: '/bin' })).toEqual({ PATH: '/bin', NO_COLOR: '1', CODEX_HOME: '/named/codex-home' })
+    vi.unstubAllEnvs()
   })
 })
 

@@ -130,7 +130,7 @@ class Host {
       this.record(CARD_CONTINUED, { session: SESSION, worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: PID, pgid: PID, contour: 'cheap', continuation: used, from: SESSION }, start)
       start = `${CARD_CONTINUED}:${start}`
     }
-    this.record(CARD_WAITING, { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: SESSION, detail: usageLimitDetail(CARD, SESSION, this.now().toISOString()) }, `${USAGE_LIMIT}:${start}`)
+    this.record(CARD_WAITING, { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: SESSION, detail: usageLimitDetail(CARD, SESSION, this.now().toISOString(), this.now()) }, `${USAGE_LIMIT}:${start}`)
     return this.later(MINUTE)
   }
 

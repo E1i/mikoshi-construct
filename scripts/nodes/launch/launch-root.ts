@@ -61,7 +61,7 @@ import { confinementIn, gitChangedPaths, killQuietly, psIdentity, psPgid, Sessio
 import { LEGACY_REASON, WITHDRAW_LEGACY_FLAG, withdrawLegacyLaunchTasks } from './launch-withdraw.js'
 import { LaunchDuty } from './launch-worker.js'
 import { renderPrompt } from './prompt.js'
-import { collectReport, missingReportDetail, recordedExitCode, usageLimitResetOf } from './report-collect.js'
+import { collectReport, missingReportDetail, recordedExitCode, usageLimitAtTheEnd } from './report-collect.js'
 
 export { LAUNCH_BUS } from '../../supervisor/composition.js'
 export const PREFIX = LAUNCH_LOG_PREFIX
@@ -151,7 +151,7 @@ export function launchPlaces(home: string, repo: string, busPath: string = machi
 
 export interface LaunchRun {
   busPath: string
-  client: SessionMeter
+  client: SessionReader
   starter: CardStarter
   ladder?: CardStarter
   continuer?: SessionContinuer
@@ -233,6 +233,7 @@ function treeDiffOf(card: StartedCard): string {
 }
 
 type SessionMeter = Pick<ClientAdapter, 'measure'>
+type SessionReader = SessionMeter & Pick<ClientAdapter, 'reading'>
 
 function measuresOf(client: SessionMeter, card: StartedCard): SessionMeasures {
   return client.measure({ session: card.session, cwd: card.worktree, env: process.env })
@@ -318,7 +319,7 @@ export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeP
   const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
   const build = (db: BusConnection, mode: DetectionMode, repository: NodeRepository): LaunchNode => {
     const waits = launcherWaitsOn(db, `worker:launch:${run.session}`)
-    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, filler: run.filler?.(db), clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, clientRefusal: run.clientRefusal, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), usageLimitedUntil: card => usageLimitResetOf(measuresOf(run.client, card).usageLimit), buildHandoff: handoffBuilder(run.launchDir, run.client), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, checkCatalogsOf(LAUNCH_BUS), run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over }, repository)
+    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, filler: run.filler?.(db), clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, clientRefusal: run.clientRefusal, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), usageLimitedUntil: usageLimitAtTheEnd(run.launchDir, run.client, process.env), buildHandoff: handoffBuilder(run.launchDir, run.client), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, checkCatalogsOf(LAUNCH_BUS), run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over }, repository)
     return node
   }
   return { build, built: () => node }

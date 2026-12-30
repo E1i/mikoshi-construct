@@ -19,7 +19,9 @@ window build `claude` argv at several points, and the same flags are written in 
 3. `Invocation.env` is what the client adds to the environment the core prepares, not a whole environment. The
    card variable, the removal of the owner's bus path and the colour variables stay with the core.
 4. `session` in a `SessionSpec` is the core's id, the one the bus and the journal see. `identity: 'assigned'`
-   means the client takes that id; with `'reported'` the adapter keeps the mapping to the client's own id.
+   means the client takes that id; with `'reported'` the client names its own id in its stream, and the caller hands
+   the last one recorded back as `clientSession` on a resume. With none recorded the resume is refused, and never a
+   fresh session in its place.
 5. `null` in a `SessionReading` means the client does not report the value, never zero.
 6. An operation the client cannot do is an explicit `Refusal` with a reason. `invocation` refuses a resume of the
    `window` role, because the miko loop starts a fresh session from the handoff and no code resumes a window. A
@@ -54,11 +56,31 @@ window build `claude` argv at several points, and the same flags are written in 
     tree asked for first, else the newest. Whether it exists there for a resume, its text, its carry to another
     tree, its start overhead and its journal are the operations of `transcripts`. The spend arithmetic stays in the
     Eddies hook, and only the Claude adapter loads it. `contextSource` is a label the adapter gives, not a path.
-16. Codex measures its context from the rollout. Its spend has no basis in the Eddies arithmetic, and its usage limit
-    waits for the Codex card, so both are unmeasured with that reason.
+16. Codex measures its context from the rollout. Its spend has no basis in the Eddies arithmetic and is unmeasured
+    with that reason. Its usage limit stands in the result stream, so `reading` carries it as `usageLimit` and
+    `measure` says so. The reset is read in the time zone of the machine; a date that cannot be read is a limit with
+    an unknown reset, never a guess. Launch, answer and review wait for the reset, or look again after an hour where
+    none is known, and count no failure. Several sessions append to one launch log, so the starter writes a line that
+    names each session before its client runs, and the limit is read from that line on (`stdoutFrom`).
+    The usage of a resumed Codex thread is the total of the thread (`usageAfterResume`), so an answer round takes the
+    last total of a thread and does not sum its steps. The recorded streams show it: the resumed turn adds 25552 input
+    tokens to the 37861 before it, and a turn of the same shape costs 25401 in the thread resumed after a kill.
 17. What the window reads of its client comes from the adapter: `projectRoot(env)`, `isHeadless(env)`, the mark that
     a session is no tab window, and `wakeWords`, the tools a window sets its own wake-up with. A client that states
     none returns `null` or `false`. A question with no client at hand asks every known adapter, as in point 10.
+18. Codex writes a tree only inside our fence, with its own sandbox off: a session of the `sandboxed` profile whose
+    start site wraps it. There the fence stands in for the command allowlist: it limits what a session writes, reads
+    and reaches, not which commands it runs, so the `allowlist` guarantee of Codex stays false and an ask for it
+    outside the fence is refused. MCP off is kept by reading `config.toml` of the client home: a config that names a
+    server, or cannot be read, is refused. A review keeps the read-only sandbox of Codex, is never resumed, and gives
+    its verdict as its last message (`readOnlyVerdict`), because it can write no file. What a session wrote is read
+    from the tree and not from the stream.
+19. The home folder of a client is a fact of one machine, so it stands neither in `construct.json` nor in the
+    repository. The Codex adapter resolves it in one function: `CODEX_HOME` of the environment, then `clients.json` in
+    the machine directory, beside `limit.json`, of the shape `{ "codex": { "home": "<absolute folder>" } }` keyed by
+    the adapter id, then the default folder of Codex. A malformed file or a home that is not absolute is a refusal.
+    The invocation, the fence and the measure take the same folder. The file holds a path only, never a login or a
+    token. `scripts/ports/machine-client-file.ts` reads it and names no client.
 
 ## Selection of the client and the model
 
@@ -158,5 +180,6 @@ starts each owner door inside a session of either client and compares the enviro
 unmeasured, and `scripts/tests/contract/no-second-transcript-reader.test.ts` holds the closed list of files outside
 the Claude adapter that read a transcript. `scripts/tests/policy/model-policy.test.ts` holds the model of each role
 and compares the subagent rows with their files, and `scripts/tests/client/models.test.ts` holds the refusals of both
-adapters. L1 review for the rest of the selection design. The rule that a
+adapters. `scripts/tests/client/codex-writes.test.ts`, `codex-resume.test.ts` and `codex-usage-limit.test.ts` beside it
+hold points 4, 16, 18 and 19 on recorded streams. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

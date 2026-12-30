@@ -73,6 +73,9 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
       return opened().wakeWords
     },
     reading: place => opened().reading(place),
+    get streamedCommand() {
+      return opened().streamedCommand
+    },
     get transcripts() {
       return opened().transcripts
     },

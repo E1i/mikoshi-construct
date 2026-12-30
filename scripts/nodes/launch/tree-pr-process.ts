@@ -6,6 +6,7 @@ import type { LaunchWaitAsk } from './launch-executor.js'
 import type { ReportCollection } from './report-collect.js'
 import type { OwnerWaitOpener, Refusal, RefusalReason, TreeCard, TreePr, TreePrPorts } from './tree-pr.js'
 import { existsSync, readFileSync } from 'node:fs'
+import os from 'node:os'
 import process from 'node:process'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -23,9 +24,10 @@ import { cardDecisionCommand } from '../../policy/shards.js'
 import { processPrograms } from '../../ports/child-process.js'
 import { clientInvocation, FENCE_STOP_SIGNAL, sessionEnv, withAccountToken } from '../../ports/session.js'
 import { sessionFence } from '../../ports/shift-settings.js'
+import { launchDirOf } from '../../ports/tree-publish.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
-import { missingReportDetail, REPORT_MISSING } from './report-collect.js'
+import { missingReportDetail, REPORT_MISSING, threadInTheLaunchLog } from './report-collect.js'
 import { CONCEPT_WIDENING_REASON, followedLine } from './tree-pr-widening.js'
 import { refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 
@@ -163,7 +165,8 @@ export function claudeResume(bus: TreePullRequests, client: ClientAdapter, busPa
     const { session, cardText } = bus.read<ReturnedSession>(busPath, NO_SESSION, repository => ({ session: cardSessionOf(repository.sessionReads(), cardId)?.session, cardText: cardTextOf(repository, cardId) }))
     if (session === undefined)
       return false
-    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: modelPickOf(client, 'launch'), policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs }), binary })
+    const clientSession = client.capabilities.identity === 'reported' ? threadInTheLaunchLog(client, launchDirOf(os.homedir(), busPath), cardId) : null
+    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, clientSession, cwd: worktree, prompt, addDirs: [], pick: modelPickOf(client, 'launch'), policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs }), binary })
     const endSignal = client.confinement(policyOf('launch')) === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
     const { exitCode, startError, runError } = programs.runInTerminal(invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal })
     return startError === null && runError === null && exitCode === 0

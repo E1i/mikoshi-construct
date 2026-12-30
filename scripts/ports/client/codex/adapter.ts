@@ -1,20 +1,34 @@
-import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec, ToolUse, Usage } from '../contract.js'
+import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec } from '../contract.js'
+import type { RawEntry } from './stream.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { machineClientHome } from '../../machine-client-file.js'
+import { machineDirOf } from '../../machine-limit-file.js'
 import { CLIENT_DEFAULT, isUnmeasured, NO_TRANSCRIPT } from '../contract.js'
+import { codexSpendBasis, entriesOf, isObject, streamedCommandOf, streamReadingOf, textOf } from './stream.js'
 
 const CODEX_COMMAND = 'codex'
 const THREAD_VARIABLE = 'CODEX_THREAD_ID'
+const HOME_VARIABLE = 'CODEX_HOME'
+const DEFAULT_HOME = '.codex'
+const CONFIG_FILE = 'config.toml'
+const NAMES_AN_MCP_SERVER = /^(?!\s*#).*mcp_servers/m
+const MODEL_HOSTS = ['chatgpt.com'] as const
 const ARGV_HEAD_NAMING_THE_PROGRAM = 2
 const READ_ONLY_HEADLESS = ['exec', '--json', '-s', 'read-only'] as const
+const WRITING_HEADLESS = ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox'] as const
+const RESUME_WORD = 'resume'
 const TREE_FLAG = '-C'
 const MODEL_FLAG = '-m'
-const FAILED_WITH_NO_TEXT = 'the client reported a failed turn and no text'
 
-const ONLY_READ_ONLY_REVIEW = 'this client runs only a read-only review session (Q167)'
-const NO_RESUME_OF_REVIEW = 'this client starts a read-only review session and never resumes one: resume takes neither the tree nor the sandbox flag (Q167)'
+const WRITES_ONLY_SANDBOXED = 'this client writes a tree only in a session of the sandboxed profile, inside our fence'
+const NO_RESUME_BY_POLICY = 'the policy of this session allows no resume'
+const NO_RESUME_READ_ONLY = 'a read-only session of this client is never resumed: no recorded run shows its sandbox holding after a resume'
+const NO_THREAD = 'the session cannot be resumed: no thread id of this client is recorded for it, and it is not started anew in its place'
+const NO_HOME = `this client has no home folder: neither ${HOME_VARIABLE}, nor the machine file, nor HOME names one`
 const NOT_READ_YET = { unmeasured: 'the adapter of this client does not read it yet' }
+const LIMIT_IN_THE_STREAM = { unmeasured: 'the usage limit of this client stands in its result stream, not in its rollout' }
 const NO_SPEND_BASIS = { unmeasured: 'the token counts of this client have no spend basis' }
 const NO_TOKEN_COUNT = { unmeasured: 'the rollout of the session holds no token count' }
 const CONTEXT_SOURCE = 'the rollout of the session'
@@ -27,16 +41,14 @@ const ROLE_TEXTS_BY_PATH: Readonly<Record<RoleTextName, string>> = {
 }
 const NO_ADD_DIRS = 'a read-only review reads only its tree: a further directory under it was never witnessed, so addDirs is refused and not dropped'
 
-const GUARANTEES: ClientGuarantees = { allowlist: false, writeConfinement: true, mcpOff: false, toolNarrowing: false, guardFailsClosed: false }
+const GUARANTEES: ClientGuarantees = { allowlist: false, writeConfinement: true, mcpOff: true, toolNarrowing: false, guardFailsClosed: false }
 
 const WHAT_A_POLICY_ASKS: readonly { guarantee: keyof ClientGuarantees, asks: (policy: SessionPolicy) => boolean }[] = [
-  { guarantee: 'allowlist', asks: policy => policy.gateCommands.length > 0 },
+  { guarantee: 'allowlist', asks: policy => policy.gateCommands.length > 0 && confinementOf(policy) !== 'fence' },
   { guarantee: 'writeConfinement', asks: policy => policy.profile === 'sandboxed' },
   { guarantee: 'mcpOff', asks: policy => policy.mcpOff },
   { guarantee: 'toolNarrowing', asks: policy => (policy.tools ?? []).length > 0 },
 ]
-
-type RawEntry = Record<string, unknown>
 
 function refused(reason: string): Refusal {
   return { kind: 'refused', reason }
@@ -50,18 +62,23 @@ function effortRefused(effort: Effort): Refusal {
   return refused(`the effort ${effort} is not carried by this client: its exec command documents no effort option`)
 }
 
-function reviewInvocation(spec: SessionSpec): Invocation | Refusal {
-  const missing = missingGuarantees(spec.policy)
-  if (missing.length > 0)
-    return refused(`the policy asks for what this client does not guarantee: ${missing.join(', ')}`)
-  if (spec.policy.writePaths.length > 0)
-    return refused(NO_WRITE_PATHS)
-  if (spec.addDirs.length > 0)
-    return refused(NO_ADD_DIRS)
-  if (spec.pick.effort != null)
-    return effortRefused(spec.pick.effort)
-  const model = spec.pick.model === null ? [] : [MODEL_FLAG, spec.pick.model]
-  return { command: CODEX_COMMAND, args: [...READ_ONLY_HEADLESS, TREE_FLAG, spec.cwd, ...model, spec.prompt], env: {}, stdin: null }
+function codexHome(env: NodeJS.ProcessEnv): string | Refusal {
+  const named = env[HOME_VARIABLE]
+  if (named)
+    return path.isAbsolute(named) ? named : refused(`${HOME_VARIABLE} names ${named}, which is not an absolute folder`)
+  if (!env.HOME)
+    return refused(NO_HOME)
+  return machineClientHome(machineDirOf(env, env.HOME), CODEX_COMMAND) ?? path.join(env.HOME, DEFAULT_HOME)
+}
+
+function mcpServerRefusal(home: string): Refusal | null {
+  const config = path.join(home, CONFIG_FILE)
+  try {
+    return existsSync(config) && NAMES_AN_MCP_SERVER.test(readFileSync(config, 'utf8')) ? refused(`the policy asks for MCP off, and ${config} names an MCP server`) : null
+  }
+  catch (error) {
+    return refused(`the policy asks for MCP off, and ${config} cannot be read: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 export const WINDOW_CENSUS_GAPS: readonly { row: number, lacks: string }[] = [
@@ -74,49 +91,51 @@ export const WINDOW_CENSUS_GAPS: readonly { row: number, lacks: string }[] = [
 
 const NO_WINDOW = `this client opens no window: the census of the window on this client (#2108) finds no witnessed mechanism for ${WINDOW_CENSUS_GAPS.map(gap => `row ${gap.row} (${gap.lacks})`).join(', ')}`
 
-function invocationOf(spec: SessionSpec): Invocation | Refusal {
-  if (spec.policy.form === 'window')
+function askRefusal({ policy, role, addDirs, pick }: SessionSpec): Refusal | null {
+  if (policy.form === 'window')
     return refused(NO_WINDOW)
-  if (spec.policy.writesTree)
-    return refused(`${ONLY_READ_ONLY_REVIEW}: the session of the role ${spec.role} writes its tree`)
-  return spec.kind === 'start' ? reviewInvocation(spec) : refused(NO_RESUME_OF_REVIEW)
+  if (policy.writesTree && policy.profile !== 'sandboxed')
+    return refused(`${WRITES_ONLY_SANDBOXED}: the session of the role ${role} writes its tree under the profile ${policy.profile}`)
+  const missing = missingGuarantees(policy)
+  if (missing.length > 0)
+    return refused(`the policy asks for what this client does not guarantee: ${missing.join(', ')}`)
+  if (!policy.writesTree && policy.writePaths.length > 0)
+    return refused(NO_WRITE_PATHS)
+  if (!policy.writesTree && addDirs.length > 0)
+    return refused(NO_ADD_DIRS)
+  return pick.effort == null ? null : effortRefused(pick.effort)
+}
+
+function resumeWords({ kind, policy, clientSession }: SessionSpec): string[] | Refusal {
+  if (kind === 'start')
+    return []
+  if (!policy.resumable)
+    return refused(NO_RESUME_BY_POLICY)
+  if (!policy.writesTree)
+    return refused(NO_RESUME_READ_ONLY)
+  return clientSession ? [RESUME_WORD, clientSession] : refused(NO_THREAD)
+}
+
+function invocationOf(spec: SessionSpec): Invocation | Refusal {
+  const refusal = askRefusal(spec)
+  if (refusal !== null)
+    return refusal
+  const resume = resumeWords(spec)
+  if ('kind' in resume)
+    return resume
+  const home = codexHome(process.env)
+  if (typeof home !== 'string')
+    return home
+  const withMcp = spec.policy.mcpOff ? mcpServerRefusal(home) : null
+  if (withMcp !== null)
+    return withMcp
+  const headless = spec.policy.writesTree ? WRITING_HEADLESS : READ_ONLY_HEADLESS
+  const model = spec.pick.model === null ? [] : [MODEL_FLAG, spec.pick.model]
+  return { command: CODEX_COMMAND, args: [...headless, TREE_FLAG, spec.cwd, ...model, ...resume, spec.prompt], env: { [HOME_VARIABLE]: home }, stdin: null, fenceNeeds: { home, hosts: MODEL_HOSTS } }
 }
 
 function confinementOf({ writesTree, writePaths }: SessionPolicy): Confinement {
   return writesTree || writePaths.length > 0 ? 'fence' : 'own'
-}
-
-function isObject(value: unknown): value is RawEntry {
-  return value !== null && typeof value === 'object'
-}
-
-function entriesOf(text: string): RawEntry[] {
-  return text.split('\n').flatMap((line) => {
-    try {
-      const entry = JSON.parse(line) as unknown
-      return isObject(entry) ? [entry] : []
-    }
-    catch {
-      return []
-    }
-  })
-}
-
-function textOf(file: string | null): string | null {
-  return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : null
-}
-
-function streamOf(stdoutPath: string | null): RawEntry[] {
-  return entriesOf(textOf(stdoutPath) ?? '')
-}
-
-function codexSpendBasis(raw: unknown): Usage | null {
-  if (!isObject(raw))
-    return null
-  const { input_tokens: inputWithCached, cached_input_tokens: cached, cache_write_input_tokens: cacheWrite, output_tokens: output, reasoning_output_tokens: reasoning } = raw
-  if (typeof inputWithCached !== 'number' || typeof cached !== 'number' || typeof cacheWrite !== 'number' || typeof output !== 'number' || typeof reasoning !== 'number')
-    return null
-  return { input: inputWithCached - cached, cached, cacheWrite, output, reasoning }
 }
 
 function lastTokenCountOf(entries: RawEntry[]): RawEntry | null {
@@ -133,14 +152,8 @@ function rolloutSessionOf(entries: RawEntry[]): string | null {
   return isObject(meta) && typeof meta.id === 'string' ? meta.id : null
 }
 
-function codexHome(env: NodeJS.ProcessEnv): string | null {
-  const home = env.CODEX_HOME ?? (env.HOME === undefined ? undefined : path.join(env.HOME, '.codex'))
-  return home === undefined || home === '' ? null : home
-}
-
-function rolloutOf(env: NodeJS.ProcessEnv, session: string): string | null {
-  const home = codexHome(env)
-  if (session.trim() === '' || home === null)
+function rolloutOf(home: string | Refusal, session: string): string | null {
+  if (session.trim() === '' || typeof home !== 'string')
     return null
   const sessions = path.join(home, 'sessions')
   if (!existsSync(sessions))
@@ -162,67 +175,17 @@ function windowMeasureOf(rollout: string | null): Pick<SessionReading, 'usage' |
   }
 }
 
-function failureOf(failed: RawEntry): string {
-  const message = isObject(failed.error) ? failed.error.message : undefined
-  return typeof message === 'string' && message.trim() !== '' ? message.trim() : FAILED_WITH_NO_TEXT
-}
-
-function failedStart(place: SessionPlace, exitCode: number): string {
-  const text = textOf(place.stderrPath)?.trim()
-  return text === undefined || text === '' ? `the client exited ${exitCode} with no stream and no error text` : text
-}
-
-function endOf(entries: RawEntry[], place: SessionPlace): Pick<SessionReading, 'end' | 'failure'> {
-  if (entries.length === 0 && place.exitCode !== null && place.exitCode !== 0)
-    return { end: 'failed', failure: failedStart(place, place.exitCode) }
-  const last = entries.filter(entry => entry.type === 'turn.completed' || entry.type === 'turn.failed').at(-1)
-  if (last === undefined)
-    return { end: 'missing', failure: null }
-  return last.type === 'turn.failed' ? { end: 'failed', failure: failureOf(last) } : { end: 'completed', failure: null }
-}
-
-function threadOf(entries: RawEntry[]): string | null {
-  const thread = entries.find(entry => entry.type === 'thread.started')?.thread_id
-  return typeof thread === 'string' ? thread : null
-}
-
-function toolUsesOf(entries: RawEntry[]): ToolUse[] {
-  return entries.flatMap((entry) => {
-    const item = entry.type === 'item.completed' ? entry.item : null
-    if (!isObject(item) || item.type !== 'command_execution')
-      return []
-    return [{ kind: 'exec', command: typeof item.command === 'string' ? item.command : null, path: null }]
-  })
-}
-
 function readingOf(place: SessionPlace): SessionReading {
   const reading = streamReadingOf(place)
-  return place.stdoutPath === null ? { ...reading, ...windowMeasureOf(rolloutOf(process.env, place.session)) } : reading
-}
-
-function streamReadingOf(place: SessionPlace): SessionReading {
-  const entries = streamOf(place.stdoutPath)
-  return {
-    ...endOf(entries, place),
-    usage: codexSpendBasis(entries.filter(entry => entry.type === 'turn.completed').at(-1)?.usage),
-    costUsd: null,
-    turns: null,
-    durationMs: null,
-    model: null,
-    denials: null,
-    toolUses: toolUsesOf(entries),
-    journal: 'unreadable',
-    lastSteps: null,
-    contextTokens: null,
-    clientSession: threadOf(entries),
-    resultText: null,
-    reportedUsage: null,
-  }
+  return place.stdoutPath === null ? { ...reading, ...windowMeasureOf(rolloutOf(codexHome(process.env), place.session)) } : reading
 }
 
 function contextOf({ env, session }: MeasurePlace): Measured<number> {
   try {
-    const rollout = rolloutOf(env, session)
+    const home = codexHome(env)
+    if (typeof home !== 'string' && home.reason !== NO_HOME)
+      return { unmeasured: home.reason }
+    const rollout = rolloutOf(home, session)
     return rollout === null ? { unmeasured: NO_TRANSCRIPT } : windowMeasureOf(rollout).contextTokens ?? NO_TOKEN_COUNT
   }
   catch (error) {
@@ -248,7 +211,7 @@ function measureOf(place: MeasurePlace): SessionMeasures {
     skills: NOT_READ_YET,
     stoppedTasks: NOT_READ_YET,
     lastSteps: NOT_READ_YET,
-    usageLimit: NOT_READ_YET,
+    usageLimit: LIMIT_IN_THE_STREAM,
     ownerMessages: NOT_READ_YET,
   }
 }
@@ -278,6 +241,8 @@ export const codexAdapter: ClientAdapter = {
   capabilities: {
     identity: 'reported',
     ladder: false,
+    readOnlyVerdict: 'last-message',
+    usageAfterResume: 'total-of-the-thread',
     reports: { cost: false, turns: false, model: false, denials: false, journal: false },
     guarantees: { ...GUARANTEES },
   },
@@ -286,6 +251,7 @@ export const codexAdapter: ClientAdapter = {
   window: () => refused(NO_WINDOW),
   wakeWords: null,
   reading: readingOf,
+  streamedCommand: streamedCommandOf,
   measure: measureOf,
   transcripts: NO_TRANSCRIPTS,
   models: () => null,

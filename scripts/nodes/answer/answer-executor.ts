@@ -268,6 +268,8 @@ export class AnswerExecutor {
       return await this.settled(lease, answering, widened, card, answered, minutesSince(sessionStart, this.parts.clock().getTime()), prove)
     }
     catch (error) {
+      if (this.outcomes.isUsageLimit(error))
+        return this.outcomes.waitingForTheUsageLimit(lease, error)
       if (this.answers.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       throw error
@@ -378,6 +380,8 @@ export class AnswerExecutor {
       round = answered.steps === undefined ? answered : { ...answered, steps: { ...beforeTheSession, ...answered.steps } }
     }
     catch (error) {
+      if (this.outcomes.isUsageLimit(error))
+        throw error
       round = { kind: 'technical', reason: reasonOfFailure(error), detail: messageOf(error) }
     }
     finally {

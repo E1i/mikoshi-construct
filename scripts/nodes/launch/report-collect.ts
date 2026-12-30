@@ -1,12 +1,13 @@
 import type { BusEvent } from '../../ports/bus-shapes.js'
-import type { Measured, UsageLimit } from '../../ports/client/contract.js'
-import type { LaunchBus } from './launch-executor.js'
+import type { ClientAdapter, Measured, UsageLimit } from '../../ports/client/contract.js'
+import type { LaunchBus, StartedCard } from './launch-executor.js'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
-import { isUnmeasured } from '../../ports/client/contract.js'
+import { isUnmeasured, undatedLimitRecheckAt, USAGE_LIMIT } from '../../ports/client/contract.js'
+import { launchLogPath, startInTheLaunchLog } from './session-journal.js'
 
 export const REPORT_MISSING = 'report-missing'
 
@@ -107,9 +108,30 @@ export function missingReportDetail(cardId: number, collection: Exclude<ReportCo
   return `${REPORT_MISSING}: card #${cardId}: the shift report ${collection.tree}: ${what}; ${exit}`
 }
 
-export const USAGE_LIMIT = 'usage-limit'
+export { USAGE_LIMIT } from '../../ports/client/contract.js'
+export { launchLogPath, threadInTheLaunchLog } from './session-journal.js'
 
-const RESETS_AT = /\bresets at (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/
+export interface UndatedLimit { undated: string }
+
+export type LimitWait = string | UndatedLimit
+
+const WAITS_UNTIL = /\b(?:resets|looked at again) at (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/
+
+export function limitWaitOf(limit: Measured<UsageLimit>): Measured<LimitWait | null> {
+  const reset = usageLimitResetOf(limit)
+  return !isUnmeasured(limit) && isUnmeasured(reset) ? { undated: reset.unmeasured } : reset
+}
+
+export function usageLimitAtTheEnd(launchDir: string, client: Pick<ClientAdapter, 'measure' | 'reading'>, env: NodeJS.ProcessEnv): (card: Pick<StartedCard, 'session' | 'worktree'>, start: { cardId: number }) => Measured<LimitWait | null> {
+  return ({ session, worktree: cwd }, { cardId }) => {
+    const inTheStream = client.reading({ session, cwd, stdoutPath: launchLogPath(launchDir, cardId), stdoutFrom: startInTheLaunchLog(launchDir, cardId, session), stderrPath: null, exitCode: null }).usageLimit
+    return limitWaitOf(inTheStream ?? client.measure({ session, cwd, env }).usageLimit)
+  }
+}
+
+export function isLimitWait(limit: Measured<LimitWait | null>): limit is LimitWait {
+  return limit !== null && !isUnmeasured(limit)
+}
 
 export function usageLimitResetOf(limit: Measured<UsageLimit>): Measured<string | null> {
   if (isUnmeasured(limit))
@@ -117,10 +139,11 @@ export function usageLimitResetOf(limit: Measured<UsageLimit>): Measured<string 
   return limit.kind === 'reached' ? limit.resetsAt : null
 }
 
-export function usageLimitDetail(cardId: number, session: string, reset: string): string {
-  return `${USAGE_LIMIT}: card #${cardId} session ${session} hit the account's usage limit and left no shift report; the limit resets at ${reset}, no session starts before then, and the card is launched again after it with no fault and nothing taken from its requeue budget`
+export function usageLimitDetail(cardId: number, session: string, wait: LimitWait, now: Date): string {
+  const until = typeof wait === 'string' ? `the limit resets at ${wait}` : `its reset is not known (${wait.undated}), and the card is looked at again at ${undatedLimitRecheckAt(now)}`
+  return `${USAGE_LIMIT}: card #${cardId} session ${session} ended on the account's usage limit; ${until}, no session starts before then, and the card is launched again after it with no fault and nothing taken from its requeue budget`
 }
 
 export function usageLimitResetIn(detail: string): string | null {
-  return RESETS_AT.exec(detail)?.[1] ?? null
+  return WAITS_UNTIL.exec(detail)?.[1] ?? null
 }
