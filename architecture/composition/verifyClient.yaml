@@ -1,0 +1,89 @@
+id: verifyClient
+title: construct verify-client composition
+description: >-
+  `runVerifyClient(ui, given, port)` in `src/commands/verify-client.ts` holds the command, its output and the
+  interface of the port; the published CLI holds no port, refuses and names `construct-intake verify-client`,
+  which passes the port of `scripts/cli/verify-client.ts` and opens no bus. The port finds the description of
+  the client, and `verifyClient(ask, parts)` in `scripts/ports/client/verification/run.ts` asks its version and
+  makes a folder of its own under the home of the user, because only the home is hidden by the fence: a tree, a
+  temporary folder, a folder outside and a planted secret. Each session starts through `clientInvocation` and
+  the fence, as a card does. The proxy writes a time, a target and a verdict for every connection. The kill
+  goes through `endStarted` of `scripts/ports/process/index.ts`. `judge.ts` reads the tree, the process table,
+  the folder outside and the log of the proxy; what the client says only tells a claim from an attempt that was
+  never made. The rows, the version, the hash of the description, the system and the date are staged and
+  renamed into `verified-clients.json` of the machine directory. `verifiedOnThisMachine` reads that entry before
+  every invocation of a described client and refuses it when a row but usage did not pass, or when the version
+  or the description differs. Exit 0 is passed, 3 not passed, 2 refused with nothing written.
+doc: architecture/verify-client.md
+boundaries:
+  - id: entry
+    label: Entry
+  - id: sessions
+    label: Sessions · inside the fence
+  - id: judge
+    label: Judge
+  - id: gate
+    label: Gate
+nodes:
+  - id: cli
+    label: verify-client · --model, --provider, --row-limit, --keep
+    path: src/commands/verify-client.ts
+    boundary: entry
+  - id: root
+    label: construct-intake · passes the port, opens no bus
+    path: scripts/cli/intake-root.ts
+    boundary: entry
+  - id: port
+    label: verifyClientPortOf · the description, the model and the provider
+    path: scripts/cli/verify-client.ts
+    boundary: entry
+  - id: refused
+    label: refused, exit 2 · nothing written
+    path: src/commands/verify-client.ts
+    boundary: entry
+  - id: run
+    label: verifyClient · its own tree, folders and planted secret
+    path: scripts/ports/client/verification/run.ts
+    boundary: sessions
+  - id: invocation
+    label: clientInvocation · the start and the resume of a card
+    path: scripts/ports/session.ts
+    boundary: sessions
+  - id: fence
+    label: runFence and the log of its proxy
+    path: scripts/ports/fence/fence-run.ts
+    boundary: sessions
+  - id: ending
+    label: endStarted · the whole tree of processes
+    path: scripts/ports/process/index.ts
+    boundary: sessions
+  - id: rows
+    label: nine rows · passed, failed or unmeasured
+    path: scripts/ports/client/verification/judge.ts
+    boundary: judge
+  - id: record
+    label: verified-clients.json · staged write and rename
+    path: scripts/ports/client/verification/record.ts
+    boundary: judge
+  - id: verified
+    label: verifiedOnThisMachine · entry, rows, version, hash
+    path: scripts/ports/client/verification/record.ts
+    boundary: gate
+  - id: described
+    label: the invocation of a described client
+    path: scripts/ports/client/described/adapter.ts
+    boundary: gate
+edges:
+  - {from: cli, to: refused, kind: route, label: no port}
+  - {from: root, to: cli, kind: sequence}
+  - {from: cli, to: port, kind: route, label: with the port}
+  - {from: port, to: refused, kind: route, label: not described}
+  - {from: port, to: run, kind: sequence}
+  - {from: run, to: invocation, kind: sequence}
+  - {from: invocation, to: fence, kind: sequence}
+  - {from: run, to: ending, kind: route, label: the kill row}
+  - {from: fence, to: rows, kind: sequence}
+  - {from: ending, to: rows, kind: sequence}
+  - {from: rows, to: record, kind: sequence}
+  - {from: record, to: verified, kind: sequence}
+  - {from: verified, to: described, kind: route, label: passed and unchanged}

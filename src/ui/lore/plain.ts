@@ -1,10 +1,10 @@
-import type { Lore } from './types.js'
+import type { Lore, VerificationRowName, VerificationVerdict } from './types.js'
 import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/command-registry/owner-commands.js'
 import { PLAIN_CLIENT_LORE } from '../client-lore.js'
 import { BUS_PICKER_MARK } from '../header-lore.js'
 import { PLAIN_LIMIT_LORE } from '../limit-lore.js'
 import { EXPECT_LORE } from './expect.js'
-import { andMore, BOARD_TABS_LORE, confirmedByLine, expectNoneRaisedBy, expectRoleForecast, expectRoleMinutes, expectRoleMinutesNotRecorded, MIKO_TREE_LORE, policyEntries, SYNC_WRITE_EFFECT } from './shared.js'
+import { andMore, BOARD_TABS_LORE, confirmedByLine, expectNoneRaisedBy, expectRoleForecast, expectRoleMinutes, expectRoleMinutesNotRecorded, MIKO_TREE_LORE, policyEntries, SYNC_WRITE_EFFECT, VERIFICATION_ROW_LORE } from './shared.js'
 
 export const PLAIN_LORE: Lore = {
   ...EXPECT_LORE,
@@ -53,6 +53,18 @@ export const PLAIN_LORE: Lore = {
   ...PLAIN_LIMIT_LORE,
   ...PLAIN_CLIENT_LORE,
   mcpNeedsPorts: 'MCP server not started: the published CLI does not write to a bus; run construct-intake mcp in this repository. Nothing was served.',
+  verifyClientNeedsPort: (command: string) => `Client not verified: the published CLI cannot start the fence a client is verified in; run ${command}. Nothing was started.`,
+  verifyClientNeedsId: (command: string) => `Name one described client: run ${command}. Nothing was started.`,
+  verifyClientLimitInvalid: (given: string, longest: number) => `--row-limit takes whole seconds from 1 to ${longest}, not ${given === '' ? 'an empty value' : given}. Nothing was started.`,
+  verifyClientCosts: (id: string, rows: number, seconds: number) => `This costs real tokens: ${id} runs up to 7 sessions on your own account to prove ${rows} rows, ${seconds} s at most for each. Ctrl-C stops it.`,
+  verifyClientRow: (row: VerificationRowName) => VERIFICATION_ROW_LORE[row],
+  verifyClientVerdict: (verdict: VerificationVerdict, evidence: string) => `${verdict} — ${evidence}`,
+  verifyClientRefused: (reason: string) => `Client not verified: ${reason}. No result was written.`,
+  verifyClientSaid: (said: string) => `The client itself said, and it is recorded nowhere: ${said}`,
+  verifyClientKept: (folder: string) => `Its tree, streams and proxy log stay in ${folder}; remove them yourself.`,
+  verifyClientPassed: (id: string, version: string, file: string) => `${id} ${version} is verified on this machine, and the factory may start it; written to ${file}.`,
+  verifyClientNotPassed: (id: string, file: string) => `${id} did not pass, so no session starts on it; the rows are in ${file}.`,
+  verifyClientAgain: (command: string) => `Fix what the rows name and run ${command}; --keep leaves the streams for you to read.`,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `Run recorded as one ladder.run event in ${detail}.`, file: `Run recorded as one line in ${detail}; no bus is wired here.`, present: `Run already recorded: ${detail} holds this exact ladder.run event; nothing new was written.`, refused: `Run not recorded (${detail}): a run record is one JSON object with only the fields step 4 of /implement names; nothing was written.`, needsBus: `Run not recorded: a bus is wired at ${detail}, and the published CLI does not write to a bus; run construct-intake run-record with the same record. Nothing was written.` })[outcome],
   unknownFlag: (flags: string[]) => `Unknown ${flags.length === 1 ? 'flag' : 'flags'}: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not part of this command; nothing was written.`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `Refused: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written.`,

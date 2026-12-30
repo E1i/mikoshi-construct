@@ -508,6 +508,31 @@
           "type": "boolean"
         }
       }
+    },
+    "verify-client": {
+      "flags": {
+        "dir": {
+          "type": "string"
+        },
+        "johnny": {
+          "type": "boolean"
+        },
+        "keep": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        },
+        "plain": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "rowLimit": {
+          "type": "string"
+        }
+      }
     }
   },
   "contours": {
@@ -632,6 +657,12 @@
       "noManifest": 1,
       "refused": 2,
       "written": 0
+    },
+    "verify-client": {
+      "failed": 1,
+      "notPassed": 3,
+      "passed": 0,
+      "refused": 2
     }
   },
   "formats": {
@@ -3128,6 +3159,7 @@
     "run-record": 1,
     "say": 1,
     "soulkill": 1,
-    "sync": 1
+    "sync": 1,
+    "verify-client": 1
   }
 }

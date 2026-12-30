@@ -121,6 +121,15 @@ window build `claude` argv at several points, and the same flags are written in 
     field that stops no other client. The questions of points 9 and 10 ask the described clients too: a variable with
     one of its prefixes marks a session, and the answer names the variable and never its value; a variable that only
     moves its folder is a setting and no mark.
+26. A client never certifies itself. `construct-intake verify-client <id>` proves a described client on one machine
+    by nine rows, and our harness judges them by the tree, the process table and the log of the proxy; the stream of
+    the client only tells a claim from an attempt that was never made, and a row never tried is unmeasured. The
+    sessions start through the same `clientInvocation` and the same fence as a card, and the kill goes through the
+    process port. The run stands under the home of the user, because the fence hides only that. The result is one
+    entry of `verified-clients.json` in the machine directory, with no text of the client. One gate reads it before
+    the invocation of a described client: no entry, a row but usage that did not pass, another version or another
+    hash of the description is a refusal with the command to run. The version is asked once per start: a call that
+    only asks for the environment of a client names no tree and passes no gate. An adapter written in code is not asked.
 
 ## Selection of the client and the model
 
@@ -233,6 +242,7 @@ and compares the subagent rows with their files, and `scripts/tests/client/model
 adapters. `scripts/tests/client/codex-writes.test.ts`, `codex-resume.test.ts` and `codex-usage-limit.test.ts` beside it
 hold points 4, 16, 18 and 19 on recorded streams. `scripts/tests/client/described-client.test.ts`,
 `description-schema.test.ts`, `silence-ends-the-session.test.ts` and `dropped-connection-is-retried.test.ts` beside
-them hold points 20 to 25. `scripts/tests/client/two-checkouts-two-clients.test.ts` holds the order of the sources and
+them hold points 20 to 25. `scripts/tests/client/verify-client.test.ts`, `verify-client-live.test.ts` and
+`unverified-client-is-refused.test.ts` beside them hold point 26. `scripts/tests/client/two-checkouts-two-clients.test.ts` holds the order of the sources and
 the refusals of the machine file, and `tests/machine-client.test.ts` holds what writes it. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

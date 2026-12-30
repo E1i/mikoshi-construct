@@ -1,7 +1,5 @@
 import type { BusPorts } from '../../src/command-tree.js'
 import type { IntakeRepository, IntakeWrites } from '../intake/intake-repository.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
-import type { LimitEvent } from '../window/requests/limit.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { runMain } from 'citty'
@@ -28,6 +26,7 @@ import { intakeOpenedBy, intakeRepositoryOf, intakeWritesOf } from '../intake/in
 import * as run from '../intake/intake.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
+import { policyOf } from '../policy/role-contract.js'
 import { endStarted } from '../ports/process/index.js'
 import { cardHeadOf } from '../ports/witnesses.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
@@ -35,18 +34,22 @@ import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
 import { BOARD_BUS, launchesOf } from './board-page/board-bus.js'
 import { defaultClient } from './default-client.js'
+import { verifyClientPortOf } from './verify-client.js'
 
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
 const LIMIT_SUBCOMMAND = 'limit'
 const MCP_SUBCOMMAND = 'mcp'
-const OWN_SUBCOMMANDS: readonly (string | undefined)[] = [RUN_RECORD_SUBCOMMAND, LIMIT_SUBCOMMAND, MCP_SUBCOMMAND]
+const VERIFY_CLIENT_SUBCOMMAND = 'verify-client'
+const OWN_SUBCOMMANDS: readonly (string | undefined)[] = [RUN_RECORD_SUBCOMMAND, LIMIT_SUBCOMMAND, MCP_SUBCOMMAND, VERIFY_CLIENT_SUBCOMMAND]
 const LIMIT_ACTOR = `${INTAKE_ACTOR_PREFIX}${LIMIT_SUBCOMMAND}`
 const EXPORT_FLAG = '--export'
 const PLAIN_FLAG = '--plain'
 const JOHNNY_FLAG = '--johnny'
 
 type BusConnection = ReturnType<typeof BUS_CONTRACT.open>
+type DefaultClient = Awaited<ReturnType<typeof defaultClient>>
+type LimitEvent = Parameters<typeof limitEventKey>[0]
 
 export const busLadderRun = run.busLadderRun(intakeOpenedBy(BUS_CONTRACT))
 
@@ -138,7 +141,7 @@ async function runLimit(argv: readonly string[]): Promise<void> {
 }
 
 interface McpRoot {
-  mcpPortsAt: (busPath: string, client: ClientAdapter) => BusPorts['mcp']
+  mcpPortsAt: (busPath: string, client: DefaultClient) => BusPorts['mcp']
 }
 
 async function runMcp(argv: readonly string[]): Promise<void> {
@@ -148,6 +151,10 @@ async function runMcp(argv: readonly string[]): Promise<void> {
   const { mcpPortsAt } = await import(builtEntry(new URL('../supervisor/mcp-root.ts', import.meta.url), import.meta.url).url.href) as McpRoot
   const mcp = mcpPortsAt(busPath, await defaultClient())
   await runMain(createMain(() => BOARD_BUS, { mcp }), { rawArgs: [...argv] })
+}
+
+async function runVerifyClient(argv: readonly string[]): Promise<void> {
+  await runMain(createMain(() => BOARD_BUS, { verifyClient: verifyClientPortOf(policyOf('launch'), process.env) }), { rawArgs: [...argv] })
 }
 
 async function printHelp(argv: readonly string[]): Promise<void> {
@@ -169,6 +176,10 @@ export async function intakeMain(argv: readonly string[]): Promise<void> {
   }
   if (argv[0] === MCP_SUBCOMMAND) {
     await runMcp(argv)
+    return
+  }
+  if (argv[0] === VERIFY_CLIENT_SUBCOMMAND) {
+    await runVerifyClient(argv)
     return
   }
   const busPath = intakeBusPath()

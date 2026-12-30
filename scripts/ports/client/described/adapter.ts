@@ -2,6 +2,7 @@ import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Effort, Invoca
 import type { ClientDescription, DescribedWord, FolderDescription, Place, StreamDescription } from './schema.js'
 import path from 'node:path'
 import process from 'node:process'
+import { VERIFY_CLIENT_COMMAND } from '../../../../src/client-record.js'
 import { machineClientHome } from '../../machine-client-file.js'
 import { machineDirOf } from '../../machine-limit-file.js'
 import { CLIENT_DEFAULT, CLIENT_SILENT_MS, isUnmeasured, measuredOr } from '../contract.js'
@@ -23,13 +24,13 @@ const ROLE_TEXTS_BY_PATH: Readonly<Record<RoleTextName, string>> = {
   'review-agent': '.claude/agents/review.md',
 }
 
-export type VerifiedHere = (description: ClientDescription) => Refusal | null
+export type VerifiedHere = (description: ClientDescription, folder: NodeJS.ProcessEnv) => Refusal | null
 
 function refused(reason: string): Refusal {
   return { kind: 'refused', reason }
 }
 
-export const notVerifiedHere: VerifiedHere = ({ id }) => refused(`the client ${id} is not verified on this machine, so no session starts on it`)
+export const notVerifiedHere: VerifiedHere = ({ id }) => refused(`the client ${id} is not verified on this machine, so no session starts on it; run ${VERIFY_CLIENT_COMMAND} ${id}`)
 
 function effortRefused(effort: Effort): Refusal {
   return refused(`the effort ${effort} is not carried by this client: a description names no words for an effort`)
@@ -100,8 +101,12 @@ function isRefusal(value: object | string): value is Refusal {
   return typeof value === 'object' && 'kind' in value && value.kind === 'refused'
 }
 
+function asksOnlyForTheEnvironment({ cwd, prompt }: SessionSpec): boolean {
+  return cwd === '' && prompt === ''
+}
+
 function invocationOf(description: ClientDescription, verified: VerifiedHere, spec: SessionSpec): Invocation | Refusal {
-  const refusal = askRefusal(spec) ?? verified(description)
+  const refusal = askRefusal(spec)
   if (refusal !== null)
     return refusal
   const start = measuredStart(description, spec.kind)
@@ -118,6 +123,9 @@ function invocationOf(description: ClientDescription, verified: VerifiedHere, sp
   if (isRefusal(home))
     return home
   const env = Object.fromEntries(start.folder.variables.map(({ name, subfolder }) => [name, path.join(home, subfolder)]))
+  const unverified = asksOnlyForTheEnvironment(spec) ? null : verified(description, env)
+  if (unverified !== null)
+    return unverified
   return { command: description.program, args, env, stdin: null, fenceNeeds: { home, hosts: start.hosts, silentMs: CLIENT_SILENT_MS } }
 }
 

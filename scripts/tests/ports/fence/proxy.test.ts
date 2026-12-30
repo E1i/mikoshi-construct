@@ -1,5 +1,5 @@
 import type { AddressInfo, Server, Socket } from 'node:net'
-import type { FenceProxy } from '../../../ports/fence/proxy.js'
+import type { FenceProxy, ProxySighting } from '../../../ports/fence/proxy.js'
 import { once } from 'node:events'
 import { connect, createServer } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -51,6 +51,37 @@ describe('the proxy of the fence', () => {
     ['', null],
   ])('the target %s is read as %s', (authority, host) => {
     expect(allowedTarget(authority, [LISTED])).toBe(host)
+  })
+
+  it('tells its observer the time, the target and the verdict, and no header, path or body', async () => {
+    const seen: ProxySighting[] = []
+    const observed = await openProxy([LISTED], () => connect(upstreamPort, LOOPBACK), sighting => seen.push(sighting))
+    try {
+      for (const request of [
+        `CONNECT ${LISTED}:443 HTTP/1.1\r\nProxy-Authorization: hidden\r\n\r\n`,
+        'CONNECT Other.example.com:443 HTTP/1.1\r\n\r\n',
+        'CONNECT user:hidden@other.example.com:443 HTTP/1.1\r\n\r\n',
+        'POST http://user:hidden@plain.example.com/hidden?hidden=1 HTTP/1.1\r\nHost: plain.example.com\r\nX-Key: hidden\r\nContent-Length: 6\r\n\r\nhidden',
+        'GET /hidden HTTP/1.1\r\nHost: plain.example.com\r\n\r\n',
+      ]) {
+        const client = connect(observed.port, LOOPBACK)
+        client.write(request)
+        await once(client, 'data')
+        client.destroy()
+      }
+    }
+    finally {
+      await observed.close()
+    }
+    expect(seen.map(({ target, verdict }) => [target, verdict])).toEqual([
+      [`${LISTED}:443`, 'allowed'],
+      ['other.example.com:443', 'refused'],
+      ['a target that names no host and port', 'refused'],
+      ['plain.example.com:80', 'refused'],
+      ['a target that names no host and port', 'refused'],
+    ])
+    expect(seen.map(sighting => Object.keys(sighting))).toEqual(seen.map(() => ['at', 'target', 'verdict']))
+    expect(JSON.stringify(seen)).not.toContain('hidden')
   })
 
   it('an empty list allows nothing', () => {

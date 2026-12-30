@@ -17,6 +17,9 @@ The loop is `scripts/window/loop.ts`; its siblings in `scripts/window/` are `pnp
 - `construct client` shows which client, provider and model this checkout runs on and where each comes from.
   `construct client --id <client>` writes the choice to `clients.json` of this machine, never to the
   repository ([CLI reference](/cli#construct-client)).
+- `construct-intake verify-client <id>` proves a client you described yourself on this machine before the
+  factory starts it. It costs tokens of your own account; `construct verify-client` names that command
+  ([CLI reference](/cli#construct-verify-client)).
 - The window's rules are `architecture/window.md` and `architecture/window-core.md`.
 - In a repository only attached, the window hooks are described under
   [the window hooks](/cli#the-window-hooks).

@@ -1,10 +1,10 @@
-import type { Lore } from './types.js'
+import type { Lore, VerificationRowName, VerificationVerdict } from './types.js'
 import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/command-registry/owner-commands.js'
 import { CLIENT_LORE } from '../client-lore.js'
 import { BUS_PICKER_MARK } from '../header-lore.js'
 import { LIMIT_LORE } from '../limit-lore.js'
 import { EXPECT_LORE } from './expect.js'
-import { andMore, BOARD_TABS_LORE, confirmedByLine, expectNoneRaisedBy, expectRoleForecast, expectRoleMinutes, expectRoleMinutesNotRecorded, policyEntries, SYNC_WRITE_EFFECT } from './shared.js'
+import { andMore, BOARD_TABS_LORE, confirmedByLine, expectNoneRaisedBy, expectRoleForecast, expectRoleMinutes, expectRoleMinutesNotRecorded, policyEntries, SYNC_WRITE_EFFECT, VERIFICATION_ROW_LORE } from './shared.js'
 
 export const LORE: Lore = {
   ...EXPECT_LORE,
@@ -53,6 +53,18 @@ export const LORE: Lore = {
   ...LIMIT_LORE,
   ...CLIENT_LORE,
   mcpNeedsPorts: 'NO GUEST DOOR HERE // the published CLI holds no port to the bus; run construct-intake mcp in this repository; nothing was served',
+  verifyClientNeedsPort: (command: string) => `NO FENCE BEHIND THIS DOOR // the published CLI cannot raise the fence a client is proven in; run ${command}; nothing was started`,
+  verifyClientNeedsId: (command: string) => `BAD SIGNAL // one described client at a time: ${command}; nothing was started`,
+  verifyClientLimitInvalid: (given: string, longest: number) => `BAD SIGNAL // --row-limit takes whole seconds from 1 to ${longest}, not ${given === '' ? 'an empty value' : given}; nothing was started`,
+  verifyClientCosts: (id: string, rows: number, seconds: number) => `THIS BURNS REAL TOKENS // ${id} runs up to 7 sessions on your own account to prove ${rows} rows, ${seconds} s at most for each; Ctrl-C cuts the line`,
+  verifyClientRow: (row: VerificationRowName) => VERIFICATION_ROW_LORE[row],
+  verifyClientVerdict: (verdict: VerificationVerdict, evidence: string) => `${{ passed: 'HELD', failed: 'BREACHED', unmeasured: 'NO SIGNAL' }[verdict]} // ${evidence}`,
+  verifyClientRefused: (reason: string) => `NOT PROVEN // ${reason}; no result was written`,
+  verifyClientSaid: (said: string) => `The client itself said, and it is recorded nowhere: ${said}`,
+  verifyClientKept: (folder: string) => `Its tree, streams and proxy log stay in ${folder}; jack them out yourself.`,
+  verifyClientPassed: (id: string, version: string, file: string) => `CLIENT PROVEN // ${id} ${version} may run the factory on this machine; written to ${file}`,
+  verifyClientNotPassed: (id: string, file: string) => `CLIENT NOT PROVEN // no session starts on ${id}; the rows are in ${file}`,
+  verifyClientAgain: (command: string) => `Fix what the rows name and run ${command}: --keep leaves the streams for you to read.`,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `RUN BURNED INTO THE BUS // one ladder.run event in ${detail}`, file: `RUN BURNED INTO THE LEDGER // one line in ${detail}; no bus is wired here`, present: `RUN ALREADY ON THE BUS // ${detail} holds this exact ladder.run; nothing new was written`, refused: `RUN REJECTED // ${detail}; a run record is one JSON object with only the fields step 4 of /implement names; nothing was written`, needsBus: `RUN HELD // a bus is wired at ${detail} and only the factory writes to it; run construct-intake run-record with the same record; nothing was written` })[outcome],
   unknownFlag: (flags: string[]) => `BREACH FAILED // UNKNOWN ICE: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not wired into this command; nothing was written`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `BREACH FAILED // WRONG CHROME: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written`,
