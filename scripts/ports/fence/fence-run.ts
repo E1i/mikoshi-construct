@@ -2,7 +2,7 @@ import type { Programs, StreamTarget } from '../child-process.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace, FenceProfile } from './profile.js'
 import type { FenceProxy } from './proxy.js'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,7 +24,11 @@ const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 const NOT_PRINTABLE = /\p{Cc}/u
 const QUOTED_IN_GIT_CONFIG = /[\\"]/g
 const DIRECT_HOSTS = 'localhost,127.0.0.1'
+const PACKAGES_FOLDER = 'node_modules'
+const QUIET_LOOKS = 30
+const STANDARD_OUTPUT = 1
 
+export const SILENT_CLIENT_EXIT = 123
 export const TIME_LIMIT_EXIT = 124
 export const NOT_STARTED_EXIT = 125
 
@@ -33,12 +37,20 @@ export interface GitIdentity {
   email: string
 }
 
+export interface SilenceWatch {
+  silentMs: number
+  output: string | null
+  startLine: string
+  silentLine: string
+}
+
 export interface FenceSpec {
   policy: FencePolicy
   clientHome: string
   tools: readonly string[]
   identity: GitIdentity
   limitMs: number
+  watch?: SilenceWatch
   command: string
   args: readonly string[]
 }
@@ -95,10 +107,17 @@ function outsideTheWholeHome(file: string, home: string, what: string): string {
   return folder
 }
 
+function outermostPackagesFolder(program: string): string | null {
+  const parts = path.dirname(program).split(path.sep)
+  const at = parts.indexOf(PACKAGES_FOLDER)
+  return at === -1 ? null : parts.slice(0, at + 1).join(path.sep)
+}
+
 export function toolFolder(tool: string, home: string): string {
   if (!path.isAbsolute(tool))
     throw new Error(`the tool ${tool} is not an absolute path`)
-  return outsideTheWholeHome(path.dirname(path.dirname(realpathSync.native(tool))), home, 'the tool folder')
+  const program = realpathSync.native(tool)
+  return outsideTheWholeHome(outermostPackagesFolder(program) ?? path.dirname(path.dirname(program)), home, 'the tool folder')
 }
 
 function bothSpellings(entry: ProtectedPath, tree: string, realTree: string): ProtectedPath[] {
@@ -145,7 +164,9 @@ function fencedEnv(base: FenceParts['env'], temporary: string, gitConfig: string
   }
 }
 
-function refuseUnfit({ limitMs }: FenceSpec, platform: string): void {
+function refuseUnfit({ limitMs, watch }: FenceSpec, platform: string): void {
+  if (watch !== undefined && !(watch.silentMs >= 1 && watch.silentMs <= LONGEST_TIMER_MS))
+    throw new Error(`the time a client may be silent, ${watch.silentMs} ms, is not between 1 and ${LONGEST_TIMER_MS}`)
   if (platform !== FENCED_PLATFORM)
     throw new Error(`the fence needs ${SANDBOX_EXEC} of macOS, and this machine is ${platform}`)
   if (!(limitMs >= 1 && limitMs <= LONGEST_TIMER_MS))
@@ -156,7 +177,33 @@ function exitOfSignal(signal: string | null): number {
   return SIGNAL_EXIT_BASE + (os.constants.signals[signal as NodeJS.Signals] ?? 0)
 }
 
-async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: number | null, signal: string | null }>, limitMs: number, parts: FenceParts): Promise<number> {
+function markInTheOutput(line: string, output: StreamTarget): void {
+  const target = output === 'terminal' ? STANDARD_OUTPUT : output
+  if (typeof target === 'number')
+    writeSync(target, `\n${line}\n`)
+}
+
+function sizeOf(file: string): number {
+  return statSync(file, { throwIfNoEntry: false })?.size ?? 0
+}
+
+function onSilence({ silentMs, output }: SilenceWatch, silent: () => void): () => void {
+  if (output === null)
+    return () => {}
+  let [size, quietLooks] = [sizeOf(output), 0]
+  const looking = setInterval(() => {
+    const now = sizeOf(output)
+    quietLooks = now === size ? quietLooks + 1 : 0
+    size = now
+    if (quietLooks < QUIET_LOOKS)
+      return
+    clearInterval(looking)
+    silent()
+  }, Math.ceil(silentMs / QUIET_LOOKS))
+  return () => clearInterval(looking)
+}
+
+async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: number | null, signal: string | null }>, { limitMs, watch }: FenceSpec, parts: FenceParts): Promise<number> {
   let cutShort: number | null = null
   const stop = (exit: number): void => {
     cutShort ??= exit
@@ -167,8 +214,15 @@ async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: nu
     stop(TIME_LIMIT_EXIT)
   }, limitMs)
   const release = parts.onStop(signal => stop(exitOfSignal(signal)))
+  const stopLooking = watch === undefined
+    ? () => {}
+    : onSilence(watch, () => {
+        markInTheOutput(watch.silentLine, parts.output)
+        stop(SILENT_CLIENT_EXIT)
+      })
   const { exitCode, signal } = await exited
   clearTimeout(timer)
+  stopLooking()
   parts.stopGroup(leader)
   release()
   return cutShort ?? exitCode ?? exitOfSignal(signal)
@@ -195,10 +249,12 @@ async function runBehind(proxy: FenceProxy, { policy, folders, gitConfig }: Fenc
   const rehearsal = parts.programs.run(SANDBOX_EXEC, sandboxArguments(profile, REHEARSED_COMMAND, []), place)
   if (rehearsal.exitCode !== 0)
     throw new Error(`${SANDBOX_EXEC} did not start: ${rehearsal.startError?.message ?? (rehearsal.errors.trim() || `exit ${rehearsal.exitCode}`)}`)
+  if (spec.watch !== undefined)
+    markInTheOutput(spec.watch.startLine, parts.output)
   const client = parts.programs.start(SANDBOX_EXEC, sandboxArguments(profile, spec.command, spec.args), { ...place, detached: true, input: 'terminal', output: parts.output, errors: parts.output })
   if (client.pid === null)
     throw new Error(`the client did not start: ${(await client.exited).startError?.message ?? 'no process'}`)
-  return untilTheClientEnds(client.pid, client.exited, spec.limitMs, parts)
+  return untilTheClientEnds(client.pid, client.exited, spec, parts)
 }
 
 function removeTemporaryFolder(temporary: string, say: FenceParts['say']): void {

@@ -11,7 +11,7 @@ import path from 'node:path'
 import { readShiftGate } from '../../../src/manifest.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { pickedStartOf, policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { measuredOr, unmeasuredNote, usageLimitReachedIn } from '../../ports/client/contract.js'
+import { measuredOr, unmeasuredNote, waitWithNoFailureIn } from '../../ports/client/contract.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, withAccountToken } from '../../ports/session.js'
@@ -242,9 +242,9 @@ class AnswerRound {
     return client.capabilities.identity === 'reported' ? this.steps.map(step => streamReading(client, this.stdoutOf(step)).clientSession).filter(thread => thread !== null).at(-1) ?? null : null
   }
 
-  private invocationOf(kind: 'start' | 'resume', prompt: string): Invocation {
+  private invocationOf(kind: 'start' | 'resume', prompt: string, step: string): Invocation {
     const { request, session, gate, ownerQuestion, prove, proofs, cardBody } = this.plan
-    return clientInvocation(this.tools.client, { kind, role: 'answer', session, clientSession: kind === 'resume' ? this.clientSession() : null, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: this.pick, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence() })
+    return clientInvocation(this.tools.client, { kind, role: 'answer', session, clientSession: kind === 'resume' ? this.clientSession() : null, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: this.pick, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence({ output: this.stdoutOf(step) }) })
   }
 
   private beat(): void {
@@ -294,11 +294,11 @@ class AnswerRound {
 
   private async run(kind: 'start' | 'resume', prompt: string, step: string): Promise<number> {
     const { request, session } = this.plan
-    const invocation = this.invocationOf(kind, prompt)
+    const invocation = this.invocationOf(kind, prompt, step)
     const code = await beatingWhileRunning(async () => this.spawnUnlessWithdrawn(invocation, step), () => this.beat(), ANSWER_BEAT_MS)
     if (this.withdrawn.signal.aborted)
       throw this.scope.editedOutside.length > 0 ? new AnswerOutsideTouches(request.lease, this.scope.editedOutside) : new AnswerWithdrawn(request.lease, session)
-    const limit = usageLimitReachedIn(session, streamReading(this.tools.client, this.stdoutOf(step)))
+    const limit = waitWithNoFailureIn(session, streamReading(this.tools.client, this.stdoutOf(step)))
     if (limit !== null)
       throw limit
     return code

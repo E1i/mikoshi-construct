@@ -9,7 +9,7 @@ import type { MarkerReading } from './provenance.js'
 import type { CheckVerdict } from './verdict.js'
 import type { VersionGap } from './version-gap.js'
 import { repositoryFilesAt } from '../../detect/repository-files.js'
-import { clientIdsWithNoAdapter, readManifest, recordedShas } from '../../manifest.js'
+import { CLIENT_DESCRIPTIONS_DIR, clientIdsWithNoAdapter, readManifest, recordedShas } from '../../manifest.js'
 import { authoredByOwner } from '../../model/ownership.js'
 import { readModel } from '../../model/write.js'
 import { VERSION } from '../../version.js'
@@ -79,6 +79,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
   const model = readModel(repositoryFilesAt(root))
   const knowledge = projectKnowledge(model, root, authoredByOwner, { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) })
   const harnessState = harnessReading(manifest.harness.command, knowledge.stages[HARNESS_COVERAGE_CLAIM]?.verification)
+  const unknownClients = clientIdsWithNoAdapter(manifest.client, readings.entries(CLIENT_DESCRIPTIONS_DIR) ?? [])
   const unreadableFiles = readings.files
   const intact: ProvenanceEvidence = {
     missingFiles: baseline.missingFiles,
@@ -92,7 +93,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
     uncollectedTests: uncollected,
     warnings: typecheckWarnings(manifest.preset, harness),
     versionGap: versionGap(root, manifest, version),
-    unknownClients: clientIdsWithNoAdapter(manifest.client),
+    unknownClients,
   }
 
   return {
@@ -112,7 +113,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
     youAreHere: knowledge.youAreHere,
     notCarried: claimsNotCarried(root, manifest, model),
     versionGap: versionGap(root, manifest, version),
-    unknownClients: clientIdsWithNoAdapter(manifest.client),
+    unknownClients,
   }
 }
 

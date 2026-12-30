@@ -6,7 +6,7 @@ import path from 'node:path'
 import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
-import { isUnmeasured, undatedLimitRecheckAt, USAGE_LIMIT } from '../../ports/client/contract.js'
+import { DROPPED_CONNECTION, isUnmeasured, undatedLimitRecheckAt, USAGE_LIMIT } from '../../ports/client/contract.js'
 import { launchLogPath, startInTheLaunchLog } from './session-journal.js'
 
 export const REPORT_MISSING = 'report-missing'
@@ -111,7 +111,7 @@ export function missingReportDetail(cardId: number, collection: Exclude<ReportCo
 export { USAGE_LIMIT } from '../../ports/client/contract.js'
 export { launchLogPath, threadInTheLaunchLog } from './session-journal.js'
 
-export interface UndatedLimit { undated: string }
+export interface UndatedLimit { undated: string, dropped?: string }
 
 export type LimitWait = string | UndatedLimit
 
@@ -124,9 +124,19 @@ export function limitWaitOf(limit: Measured<UsageLimit>): Measured<LimitWait | n
 
 export function usageLimitAtTheEnd(launchDir: string, client: Pick<ClientAdapter, 'measure' | 'reading'>, env: NodeJS.ProcessEnv): (card: Pick<StartedCard, 'session' | 'worktree'>, start: { cardId: number }) => Measured<LimitWait | null> {
   return ({ session, worktree: cwd }, { cardId }) => {
-    const inTheStream = client.reading({ session, cwd, stdoutPath: launchLogPath(launchDir, cardId), stdoutFrom: startInTheLaunchLog(launchDir, cardId, session), stderrPath: null, exitCode: null }).usageLimit
-    return limitWaitOf(inTheStream ?? client.measure({ session, cwd, env }).usageLimit)
+    const { usageLimit, mayBeTriedAgain, failure } = client.reading({ session, cwd, stdoutPath: launchLogPath(launchDir, cardId), stdoutFrom: startInTheLaunchLog(launchDir, cardId, session), stderrPath: null, exitCode: null })
+    if (mayBeTriedAgain)
+      return { undated: 'a dropped connection names no time to come back', dropped: failure ?? 'the client gave no text' }
+    return limitWaitOf(usageLimit ?? client.measure({ session, cwd, env }).usageLimit)
   }
+}
+
+export function waitCodeOf(wait: LimitWait): typeof USAGE_LIMIT | typeof DROPPED_CONNECTION {
+  return typeof wait !== 'string' && wait.dropped !== undefined ? DROPPED_CONNECTION : USAGE_LIMIT
+}
+
+export function waitsForTheConnection(detail: string): boolean {
+  return detail.startsWith(`${DROPPED_CONNECTION}: `)
 }
 
 export function isLimitWait(limit: Measured<LimitWait | null>): limit is LimitWait {
@@ -140,6 +150,8 @@ export function usageLimitResetOf(limit: Measured<UsageLimit>): Measured<string 
 }
 
 export function usageLimitDetail(cardId: number, session: string, wait: LimitWait, now: Date): string {
+  if (typeof wait !== 'string' && wait.dropped !== undefined)
+    return `${DROPPED_CONNECTION}: card #${cardId} session ${session} lost its connection (${wait.dropped}); the card is looked at again at ${undatedLimitRecheckAt(now)}, and is launched again then with no fault and nothing taken from its requeue budget`
   const until = typeof wait === 'string' ? `the limit resets at ${wait}` : `its reset is not known (${wait.undated}), and the card is looked at again at ${undatedLimitRecheckAt(now)}`
   return `${USAGE_LIMIT}: card #${cardId} session ${session} ended on the account's usage limit; ${until}, no session starts before then, and the card is launched again after it with no fault and nothing taken from its requeue budget`
 }

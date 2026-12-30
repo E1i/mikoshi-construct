@@ -1,15 +1,35 @@
 import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, ModelPick, Refusal, Role, WindowCommand } from './contract.js'
+import type { DescribedClient } from './described/descriptions.js'
+import process from 'node:process'
 import { DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
 import { claudeIdentity } from './claude/adapter.js'
 import { codexAdapter } from './codex/adapter.js'
+import { describedClientsIn } from './described/descriptions.js'
 
 export { CLIENT_SANDBOX_DIRECTORY } from './claude/adapter.js'
 
 const OTHER_ADAPTERS: readonly ClientAdapter[] = [codexAdapter]
 const PREFIX_JOINER = /_$/
 
+export type DescribedClientsReader = (root: string) => readonly DescribedClient[]
+
+export const describedClientsOf: DescribedClientsReader = root => describedClientsIn(root, [claudeIdentity.id, ...OTHER_ADAPTERS.map(({ id }) => id)])
+
+function adaptersOf(described: readonly DescribedClient[]): ClientAdapter[] {
+  return described.flatMap(({ client }) => 'kind' in client ? [] : [client])
+}
+
+function describedHere(): ClientAdapter[] {
+  try {
+    return adaptersOf(describedClientsOf(process.cwd()))
+  }
+  catch {
+    return []
+  }
+}
+
 function knownClients(): readonly ClientIdentity[] {
-  return [claudeIdentity, ...OTHER_ADAPTERS]
+  return [claudeIdentity, ...OTHER_ADAPTERS, ...describedHere()]
 }
 
 export function sessionOfAnyClient(env: NodeJS.ProcessEnv): string | null {
@@ -111,14 +131,18 @@ export function recordedClient(read: RecordedAdapter): RecordedClient {
 }
 
 export class ClientPort {
-  constructor(private readonly defaultAdapter: ClientAdapter, private readonly configOf: ClientConfigReader, private readonly otherAdapters: readonly ClientAdapter[] = OTHER_ADAPTERS) {}
+  constructor(private readonly defaultAdapter: ClientAdapter, private readonly configOf: ClientConfigReader, private readonly otherAdapters: readonly ClientAdapter[] = OTHER_ADAPTERS, private readonly describedIn: DescribedClientsReader = () => []) {}
 
-  clientAdapterById(id: string): ClientAdapter | Refusal {
-    return this.adapters().find(adapter => adapter.id === id) ?? this.noAdapterFor(id)
+  clientAdapterById(id: string, root?: string): ClientAdapter | Refusal {
+    const own = this.ownAdapters().find(adapter => adapter.id === id)
+    if (own !== undefined)
+      return own
+    const described = this.described(root)
+    return described.find(client => client.id === id)?.client ?? this.noAdapterFor(id, [...this.ownAdapters(), ...adaptersOf(described)])
   }
 
-  clientFor({ id, model }: ClientConfig): ClientChoice | Refusal {
-    const adapter = id == null ? this.defaultAdapter : this.clientAdapterById(id)
+  clientFor({ id, model }: ClientConfig, root?: string): ClientChoice | Refusal {
+    const adapter = id == null ? this.defaultAdapter : this.clientAdapterById(id, root)
     if ('kind' in adapter)
       return adapter
     return { adapter: model === DEFAULT_CLIENT_MODEL ? adapter : { ...adapter, recordedModel: model }, model }
@@ -126,13 +150,13 @@ export class ClientPort {
 
   clientForRoleIn(root: string, role: Role): ClientChoice | Refusal {
     const config = this.configIn(root, role)
-    return 'kind' in config ? config : this.clientFor(config)
+    return 'kind' in config ? config : this.clientFor(config, root)
   }
 
   processNamesIn(root: string): ClientProcesses['processNames'] {
     const recorded = RECORDED_ROLES.map(role => this.clientForRoleIn(root, role))
     const named = recorded.flatMap(choice => 'kind' in choice ? [] : [choice.adapter])
-    const clients = named.length < recorded.length ? this.adapters() : [this.defaultAdapter, ...named]
+    const clients = named.length < recorded.length ? [...this.ownAdapters(), ...adaptersOf(this.described(root))] : [this.defaultAdapter, ...named]
     return [...new Set(clients.flatMap(client => client.processes.processNames))]
   }
 
@@ -159,16 +183,20 @@ export class ClientPort {
     return window
   }
 
-  private adapters(): readonly ClientAdapter[] {
+  private ownAdapters(): readonly ClientAdapter[] {
     return [this.defaultAdapter, ...this.otherAdapters]
+  }
+
+  private described(root: string | undefined): readonly DescribedClient[] {
+    return root === undefined ? [] : this.describedIn(root)
   }
 
   private windowCure(): string {
     return `to open the window, record roles.window: ${this.defaultAdapter.id} in the client branch of construct.json`
   }
 
-  private noAdapterFor(id: string): Refusal {
-    return { kind: 'refused', reason: `no client adapter for id ${JSON.stringify(id)}; known: ${this.adapters().map(adapter => adapter.id).join(', ')}` }
+  private noAdapterFor(id: string, known: readonly ClientAdapter[]): Refusal {
+    return { kind: 'refused', reason: `no client adapter for id ${JSON.stringify(id)}; known: ${known.map(adapter => adapter.id).join(', ')}` }
   }
 
   private configIn(root: string, role: Role): ClientConfig | Refusal {

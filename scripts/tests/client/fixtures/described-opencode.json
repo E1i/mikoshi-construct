@@ -1,0 +1,36 @@
+{
+  "id": "described-opencode",
+  "program": "opencode",
+  "start": ["run", "--format", "json", "--auto", "--dir", "{tree}", ["-m", "{provider}/{model}"], "{prompt}"],
+  "resume": ["run", "--format", "json", "--auto", "--dir", "{tree}", ["-m", "{provider}/{model}"], "-s", "{session}", "{prompt}"],
+  "version": ["--version"],
+  "sandboxOff": [],
+  "folder": {
+    "path": ".opencode-factory",
+    "variables": [
+      { "name": "XDG_CONFIG_HOME", "subfolder": "config" },
+      { "name": "XDG_DATA_HOME", "subfolder": "data" },
+      { "name": "XDG_CACHE_HOME", "subfolder": "cache" },
+      { "name": "XDG_STATE_HOME", "subfolder": "state" }
+    ]
+  },
+  "hosts": ["opencode.ai"],
+  "prefixes": ["OPENCODE_"],
+  "stream": {
+    "session": { "when": {}, "path": "sessionID" },
+    "end": [{ "type": "step_finish", "part.reason": "stop" }],
+    "failure": { "when": { "type": "error" }, "text": "error.data.message", "retryable": { "error.data.isRetryable": true } },
+    "commands": [{ "when": { "type": "tool_use", "part.tool": "bash" }, "path": "part.state.input.command", "id": "part.callID", "exit": "part.state.metadata.exit", "output": "part.state.output" }],
+    "writes": [
+      { "when": { "type": "tool_use", "part.tool": "write" }, "path": "part.state.input.filePath" },
+      { "when": { "type": "tool_use", "part.tool": "edit" }, "path": "part.state.input.filePath" }
+    ],
+    "usage": {
+      "when": { "type": "step_finish" },
+      "take": "sum",
+      "cached": "beside",
+      "counts": { "input": "part.tokens.input", "cached": "part.tokens.cache.read", "cacheWrite": "part.tokens.cache.write", "output": "part.tokens.output", "reasoning": "part.tokens.reasoning" }
+    },
+    "message": { "when": { "type": "text" }, "path": "part.text" }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "described-codex",
+  "program": "codex",
+  "start": ["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-C", "{tree}", ["-m", "{model}"], "{prompt}"],
+  "resume": ["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-C", "{tree}", ["-m", "{model}"], "resume", "{session}", "{prompt}"],
+  "version": ["--version"],
+  "sandboxOff": ["--dangerously-bypass-approvals-and-sandbox"],
+  "folder": { "path": ".codex", "variables": [{ "name": "CODEX_HOME", "subfolder": "" }] },
+  "hosts": ["chatgpt.com"],
+  "prefixes": ["CODEX_"],
+  "stream": {
+    "session": { "when": { "type": "thread.started" }, "path": "thread_id" },
+    "end": [{ "type": "turn.completed" }],
+    "failure": { "when": { "type": "turn.failed" }, "text": "error.message" },
+    "commands": [{ "when": { "type": "item.completed", "item.type": "command_execution" }, "path": "item.command", "id": "item.id", "exit": "item.exit_code", "output": "item.aggregated_output" }],
+    "writes": [],
+    "usage": {
+      "when": { "type": "turn.completed" },
+      "take": "last",
+      "cached": "inside",
+      "counts": { "input": "usage.input_tokens", "cached": "usage.cached_input_tokens", "cacheWrite": "usage.cache_write_input_tokens", "output": "usage.output_tokens", "reasoning": "usage.reasoning_output_tokens" }
+    },
+    "message": { "when": { "type": "item.completed", "item.type": "agent_message" }, "path": "item.text" },
+    "limit": { "openings": ["You’ve hit your usage limit", "You've hit your usage limit"], "reset": "try-again-at" }
+  }
+}

@@ -81,6 +81,38 @@ window build `claude` argv at several points, and the same flags are written in 
     the adapter id, then the default folder of Codex. A malformed file or a home that is not absolute is a refusal.
     The invocation, the fence and the measure take the same folder. The file holds a path only, never a login or a
     token. `scripts/ports/machine-client-file.ts` reads it and names no client.
+20. A client joins by a description, which is data, and one generic adapter carries out the contract from it
+    (`scripts/ports/client/described/`). A description may say: its id; the bare name of its program; the words of a
+    start and of a resume with the places `{tree}`, `{provider}`, `{model}`, `{session}` and `{prompt}`; the words
+    that print its version and those that switch its own sandbox off; its folder with the variables that move it, each
+    with its subfolder; its hosts; the prefixes of its variables; and how its stream reads, by field paths and
+    equal-to conditions, with no expression and no regular expression. A word that holds the model stands in a group,
+    a nested list, which is left out when no model is named. A value it does not give is unmeasured, and a start that
+    needs one is refused by its name. Any other field, a word with a shell character, a path or a shell for a program
+    and a folder that leaves its place are refused by the name of the field.
+21. What stays with the core: the fence, which holds every described client in every role; the lifecycle; the end of
+    the process tree, which is the duty of the port and no line of a description; the time a client may be silent;
+    the bounds of one start; and whether a client is verified on this machine, without which no start is made. The
+    fence stands in for the command allowlist, as in point 18, and for MCP off: a server the client starts is held
+    by the same fence, so both guarantees stay false and neither ask is refused. A described client reports its
+    session id and is assigned none, opens no window and runs no ladder. A review runs in a tree the fence keeps
+    from writing, with the verdict as its one file.
+22. A client that needs code of its own is a limit to report. The generic adapter gets no branch for one client and
+    the schema gets no field that only one client reads: such a client keeps an adapter written in code, or waits.
+23. The fence prints one fixed line into the output when it starts a described client, and the reading takes what
+    stands after the last one, because such a client may have no event that begins a run and its log is appended to.
+    The fence ends a client whose output did not grow for `CLIENT_SILENT_MS`, by the exit code 123 and a second fixed
+    line. That is read as a limit with an unknown reset, since a refused request may give no event at all. The time
+    is longer than the longest command of a session, because a client may print a command only after it ended.
+24. An error the client itself calls retryable is a dropped connection. Launch, answer and review wait for the next
+    look as for a limit with no date, count no failure and say `dropped-connection`; it holds no other card. An
+    error with a later end of the same start is no failure.
+25. Built-in descriptions ship with the package in `described/descriptions.ts`. A person's own stand in
+    `construct.clients/<id>.json` beside `construct.json` and are read from the main checkout, never from a card
+    tree. None may take the id of an adapter or of a built-in one, and a malformed one is a refusal by its file and
+    field that stops no other client. The questions of points 9 and 10 ask the described clients too: a variable with
+    one of its prefixes marks a session, and the answer names the variable and never its value; a variable that only
+    moves its folder is a setting and no mark.
 
 ## Selection of the client and the model
 
@@ -181,5 +213,7 @@ unmeasured, and `scripts/tests/contract/no-second-transcript-reader.test.ts` hol
 the Claude adapter that read a transcript. `scripts/tests/policy/model-policy.test.ts` holds the model of each role
 and compares the subagent rows with their files, and `scripts/tests/client/models.test.ts` holds the refusals of both
 adapters. `scripts/tests/client/codex-writes.test.ts`, `codex-resume.test.ts` and `codex-usage-limit.test.ts` beside it
-hold points 4, 16, 18 and 19 on recorded streams. L1 review for the rest of the selection design. The rule that a
+hold points 4, 16, 18 and 19 on recorded streams. `scripts/tests/client/described-client.test.ts`,
+`description-schema.test.ts`, `silence-ends-the-session.test.ts` and `dropped-connection-is-retried.test.ts` beside
+them hold points 20 to 25. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

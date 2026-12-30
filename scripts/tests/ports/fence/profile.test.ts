@@ -222,6 +222,19 @@ describe('the starter of the fence', () => {
     expect(gitConfigOf({ name: 'back\\slash', email: 'e' })).toContain('"back\\\\slash"')
   })
 
+  it('takes the outermost packages folder that holds the program, and still never the whole home', () => {
+    const home = path.join(root, 'home')
+    const nested = path.join(home, 'lib/node_modules/client/node_modules/client-darwin/bin')
+    mkdirSync(nested, { recursive: true })
+    writeFileSync(path.join(nested, 'client'), '')
+    symlinkSync(path.join(nested, 'client'), path.join(home, 'bin/client'))
+    expect(toolFolder(path.join(home, 'bin/client'), home)).toBe(path.join(home, 'lib/node_modules'))
+    const inPackages = path.join(root, 'node_modules/somebody')
+    mkdirSync(path.join(inPackages, 'a/bin'), { recursive: true })
+    writeFileSync(path.join(inPackages, 'a/bin/client'), '')
+    expect(() => toolFolder(path.join(inPackages, 'a/bin/client'), inPackages)).toThrow('would hold the whole home')
+  })
+
   it('is built into the package, and its built twin starts without a loader', async () => {
     const outDir = path.join(root, 'dist')
     const graph = factoryGraph([])

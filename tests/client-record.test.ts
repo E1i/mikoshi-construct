@@ -1,5 +1,5 @@
 import type { ClientRecord } from '../src/client-record.js'
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { clientIdFor, clientModelOf } from '../src/client-record.js'
 import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
 import { applySync } from '../src/commands/sync/index.js'
-import { CLIENT_IDS, clientIdsNamed, MANIFEST_FILE, MANIFEST_VERSION, readManifest, upgradeManifest } from '../src/manifest.js'
+import { CLIENT_DESCRIPTIONS_DIR, CLIENT_IDS, clientIdsNamed, MANIFEST_FILE, MANIFEST_VERSION, readManifest, upgradeManifest } from '../src/manifest.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -116,5 +116,23 @@ describe('the client branch of construct.json', () => {
     const lines: string[] = []
     printDoctor(createUi(resolveTheme({ plain: true }), text => lines.push(text)), named)
     expect(lines.join('')).toContain(PLAIN_LORE.clientsWithNoAdapter(['adapter-b'], CLIENT_IDS))
+    expect(lines.join('')).toContain('construct.clients/adapter-b.json')
+  })
+
+  it('doctor says nothing of an id a description beside construct.json names, and still names one described elsewhere', async () => {
+    const dir = scratch()
+    await init(dir)
+    withClient(dir, RECORD)
+    mkdirSync(path.join(dir, CLIENT_DESCRIPTIONS_DIR))
+    writeFileSync(path.join(dir, CLIENT_DESCRIPTIONS_DIR, 'adapter-b.json'), '{}')
+    writeFileSync(path.join(dir, 'adapter-a.json'), '{}')
+    expect(runDoctor(dir)).toMatchObject({ unknownClients: ['adapter-a'] })
+  })
+
+  it('doctor names a descriptions folder it cannot list among the unreadable files', async () => {
+    const dir = scratch()
+    await init(dir)
+    writeFileSync(path.join(dir, CLIENT_DESCRIPTIONS_DIR), '')
+    expect(runDoctor(dir)).toMatchObject({ ok: false, unreadableFiles: [expect.stringContaining(CLIENT_DESCRIPTIONS_DIR)] })
   })
 })

@@ -1,5 +1,7 @@
 export const DEFAULT_CLIENT_MODEL = 'auto'
 
+export const CLIENT_DESCRIPTIONS_DIR = 'construct.clients'
+
 export function projectKey(cwd: string): string {
   return cwd.replace(/[/.]/g, '-')
 }

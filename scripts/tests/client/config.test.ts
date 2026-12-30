@@ -7,6 +7,7 @@ import { modelPickOf } from '../../policy/model-policy.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { ClientPort, recordedClient } from '../../ports/client/index.js'
 import { claudeClient } from './claude-client.js'
+import { verifiedClient } from './described-clients.js'
 
 const claudeAdapter = claudeClient
 
@@ -60,9 +61,18 @@ describe('client choice is configuration (D-323)', () => {
     expect(modelPickOf(atEachUse, 'launch')).toEqual({ model: 'opus', effort: null })
   })
 
-  it('the adapters carry exactly the ids the record and doctor know', () => {
+  it('the adapters written in code carry exactly the ids doctor knows without a description', () => {
     expect([claudeAdapter.id, codexAdapter.id]).toEqual([...CLIENT_IDS])
     expect(clientAdapterById(UNKNOWN)).toEqual({ kind: 'refused', reason: expect.stringContaining(`known: ${CLIENT_IDS.join(', ')}`) })
+  })
+
+  it('the list of clients is open: a described one joins it at the root that describes it, and never replaces an adapter', () => {
+    const described = verifiedClient('described-opencode')
+    const open = new ClientPort(claudeAdapter, () => ({ id: described.id, model: 'a/b' }), undefined, root => root === '/a-repository' ? [{ id: described.id, client: described }, { id: codexAdapter.id, client: described }] : [])
+    expect(open.clientForRoleIn('/a-repository', 'launch')).toEqual({ adapter: { ...described, recordedModel: 'a/b' }, model: 'a/b' })
+    expect(open.clientAdapterById(codexAdapter.id, '/a-repository')).toBe(codexAdapter)
+    expect(open.clientForRoleIn('/another-repository', 'launch')).toEqual({ kind: 'refused', reason: expect.stringContaining(`known: ${CLIENT_IDS.join(', ')}`) as string })
+    expect(open.clientAdapterById(UNKNOWN, '/a-repository')).toEqual({ kind: 'refused', reason: expect.stringContaining(`known: ${CLIENT_IDS.join(', ')}, ${described.id}`) as string })
   })
 
   it('an id with no adapter is a Refusal naming the id and the known ones', () => {

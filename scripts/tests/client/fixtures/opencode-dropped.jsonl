@@ -1,0 +1,1 @@
+{"type":"error","timestamp":1798618254196,"sessionID":"ses_d3a00e0feffejP2yvPMeb40huA","error":{"name":"APIError","data":{"message":"Cannot connect to API: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()","isRetryable":true,"metadata":{"url":"https://api.openai.com/v1/responses"}}}}
