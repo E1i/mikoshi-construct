@@ -1,0 +1,107 @@
+[
+  {
+    "id": "a50a2288e6a93f42832a922591b649960c75b3ef5523b9e967af8e0da3bd928b",
+    "file": "scripts/cli/board-page/timer.ts",
+    "operator": "code:boolean",
+    "source": "export async function runBoardTimer(bus: BoardPageFile, memory: BoardMemory, busPath: string, periodMs: number, running: () => boolean = () => true, log: (line: string) => void = console.log): Promise<void> {",
+    "replacement": "export async function runBoardTimer(bus: BoardPageFile, memory: BoardMemory, busPath: string, periodMs: number, running: () => boolean = () => false, log: (line: string) => void = console.log): Promise<void> {"
+  },
+  {
+    "id": "ea247ea7d8ad7da9cca6edc529da47df21adefa6ea652c6babc2023faa077ddc",
+    "file": "scripts/cli/board-page/timer.ts",
+    "operator": "code:drop-statement",
+    "source": "    await runBoardTimer(bus, memory, started[BOARD_TIMER_BUS_PATH], Number(started[BOARD_TIMER_PERIOD]))",
+    "replacement": "    ;"
+  },
+  {
+    "id": "d45178fd74bf67daa4ea0add6c56670b228e3f7a71f3d2428fa432b9e1946266",
+    "file": "scripts/cli/board-root.ts",
+    "operator": "code:drop-statement",
+    "source": "await timer.runBoardTimerOfThisThread(BOARD_PAGE_BUS, BOARD_MEMORY)",
+    "replacement": ";"
+  },
+  {
+    "id": "80c4dd48ecd6f51f5b1485fcdc763cc188156494c8d68394f6322108caf2c27e",
+    "file": "scripts/cli/board-warnings.ts",
+    "operator": "code:number",
+    "source": "  return readOr(() => board.openPasses().filter(({ pr, head }) => underOlderRules(recordedVerdictOn(board.events, pr, head))).length, 0)",
+    "replacement": "  return readOr(() => board.openPasses().filter(({ pr, head }) => underOlderRules(recordedVerdictOn(board.events, pr, head))).length, 1)"
+  },
+  {
+    "id": "2e9dfbed4c438f2ae8b3012c973a43c7b72ede9734f47563b9cb80a576d8250f",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:swap-call",
+    "source": "  return Array.isArray(value) && value.every(entry => Number.isSafeInteger(entry)) ? value as number[] : null",
+    "replacement": "  return Array.isArray(value) && value.some(entry => Number.isSafeInteger(entry)) ? value as number[] : null"
+  },
+  {
+    "id": "afdf8d354252e296c6de3083caf32f324c007d55d5352595d6e1f4319fc612c9",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-true",
+    "source": "  return Array.isArray(value) && value.every(entry => Number.isSafeInteger(entry)) ? value as number[] : null",
+    "replacement": "  return true ? value as number[] : null"
+  },
+  {
+    "id": "516c9266d0df1244d3dd14d1087529093e9ec1ad01b54dd254909c0fd361baf1",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:&&",
+    "source": "  return row.type === CARD_WAITING && payload.reason === SLOT_WAIT ? text(payload.detail) ?? SLOT_WAIT : null",
+    "replacement": "  return row.type === CARD_WAITING || payload.reason === SLOT_WAIT ? text(payload.detail) ?? SLOT_WAIT : null"
+  },
+  {
+    "id": "cf6911d7dbeb08b73c4774f75fc5ad07a01bad1f68043f464e124aa98ac13f2e",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  const waits = events.of(CARD_WAITING).filter(row => slotWaitOf(row) !== null)",
+    "replacement": "  const waits = events.of(CARD_WAITING)"
+  },
+  {
+    "id": "156577de89a3fa41cb39fc6603df0dc5550976e71fb2acbd6e64ebffcf7db17c",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  return [...[...SESSION_STARTS, ...SESSION_ENDS].flatMap(type => events.of(type)), ...waits].filter(row => row.legacy === 0 && row.card_id !== null).sort((a, b) => a.id - b.id)",
+    "replacement": "  return [...[...SESSION_STARTS, ...SESSION_ENDS].flatMap(type => events.of(type)), ...waits].sort((a, b) => a.id - b.id)"
+  },
+  {
+    "id": "c39ab7e2e96e7e3f45af9111c8321a3ce9d976e1440f472b48367bf0eacc1a47",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:&&",
+    "source": "  return [...[...SESSION_STARTS, ...SESSION_ENDS].flatMap(type => events.of(type)), ...waits].filter(row => row.legacy === 0 && row.card_id !== null).sort((a, b) => a.id - b.id)",
+    "replacement": "  return [...[...SESSION_STARTS, ...SESSION_ENDS].flatMap(type => events.of(type)), ...waits].filter(row => row.legacy === 0 || row.card_id !== null).sort((a, b) => a.id - b.id)"
+  },
+  {
+    "id": "fdfcbe377a95bce2f9cd3119a75d21ccc34bd6bfb9cc5bede5d101287984eea2",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  return new Map(bus.tasksInStates(db, states).filter(row => STAGE_OF_QUEUE[row.queue] !== undefined).map(row => [row.card_id, row.queue] as const))",
+    "replacement": "  return new Map(bus.tasksInStates(db, states).map(row => [row.card_id, row.queue] as const))"
+  },
+  {
+    "id": "79a463bf246ddcbcd23c32d334688477724f9030af168b109744b3db56e5c5f9",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-false",
+    "source": "  return (queue === undefined ? undefined : STAGE_OF_QUEUE[queue]) ?? STAGE_OF_STATE[state ?? ''] ?? 'planned'",
+    "replacement": "  return (false ? undefined : STAGE_OF_QUEUE[queue]) ?? STAGE_OF_STATE[state ?? ''] ?? 'planned'"
+  },
+  {
+    "id": "c893b24d151a7c72200ebbb5941f7af44863f5bc367f7b278ea625e39fc8792a",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:||",
+    "source": "  return card === null || part === null || of === null || part > of ? null : { card, part, of }",
+    "replacement": "  return card === null || part === null && of === null || part > of ? null : { card, part, of }"
+  },
+  {
+    "id": "08a724aff4d56b73c575b75df69112d3c2aaf7a9306accf5d0752b411d92eb6a",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:boolean",
+    "source": "  const backfill = bus.events(db, { types: [SLICE_PARENTS_BACKFILLED], valid: true, limit: 1 })[0]",
+    "replacement": "  const backfill = bus.events(db, { types: [SLICE_PARENTS_BACKFILLED], valid: false, limit: 1 })[0]"
+  },
+  {
+    "id": "4ecef75f45da409636b994ea5e638282b3b1af8864181a1e901c257c4bb4d405",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:number",
+    "source": "  const backfill = bus.events(db, { types: [SLICE_PARENTS_BACKFILLED], valid: true, limit: 1 })[0]",
+    "replacement": "  const backfill = bus.events(db, { types: [SLICE_PARENTS_BACKFILLED], valid: true, limit: 2 })[0]"
+  }
+]
