@@ -1,20 +1,22 @@
 import type { LaunchRepository, LaunchRules } from '../../core/repositories/launch-repository.js'
+import type { Measured } from '../../ports/client/contract.js'
 import type { BodyAmend } from './body-amend.js'
 import type { EndedWithQuestions } from './ended-with-questions.js'
 import type { LatestSessionStart } from './launch-candidates.js'
 import type { LaunchDutyParts } from './launch-duty-contract.js'
 import type { StartedCard } from './launch-executor.js'
+import type { LimitWait } from './report-collect.js'
 import type { SessionContinuation, SessionStart } from './session-continuation.js'
 import type { SessionPublication } from './session-publication.js'
 import type { SessionStops } from './session-stops.js'
 import { CARD_SESSION_ENDED, CARD_STOPPED, CARD_WAITING, LADDER_APPROVAL } from '../../core/events/events.js'
-import { isUnmeasured, unmeasuredNote } from '../../ports/client/contract.js'
+import { unmeasuredNote } from '../../ports/client/contract.js'
 import { gitRefusalIn } from '../../ports/git.js'
 import { lacksItsPackages } from '../../ports/prepare-tree.js'
 import { readmission } from '../../supervisor/readmission.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { stopsWithCode } from './launch-candidates.js'
-import { REPORT_MISSING } from './report-collect.js'
+import { isLimitWait, REPORT_MISSING } from './report-collect.js'
 import { asksNothing } from './session-questions.js'
 
 export const GIT_DENIED = 'git-denied'
@@ -65,16 +67,19 @@ export class EndedSession {
     const missing = card.contour === 'cheap' ? this.parts.collected?.(card, session) ?? null : null
     const atLine = card.contour === 'cheap' && (this.parts.atContextLine?.(card) ?? false)
     if (missing !== null && !atLine) {
-      const reset = this.parts.usageLimitedUntil?.(card) ?? null
-      if (reset !== null && !isUnmeasured(reset))
-        return this.continuation.waitForTheReset(start, card, reset)
-      return this.stops.faultStop(this.ts(), start, { dedupeKey: `${CARD_STOPPED}:${REPORT_MISSING}:${start.dedupe_key}`, detail: `${missing}${unmeasuredNote('the usage limit', reset)}`, code: REPORT_MISSING })
+      const limit = this.limitAtTheEnd(card, session)
+      if (isLimitWait(limit))
+        return this.continuation.waitForTheReset(start, card, limit)
+      return this.stops.faultStop(this.ts(), start, { dedupeKey: `${CARD_STOPPED}:${REPORT_MISSING}:${start.dedupe_key}`, detail: `${missing}${unmeasuredNote('the usage limit', limit)}`, code: REPORT_MISSING })
     }
     const handedOff = this.parts.handedOff?.(card, session) ?? false
     if ((atLine || handedOff) && !asksNothing(this.questions.askedIn(start, card, session)))
       return this.stopAsking(start, card, session, startsHeld)
     if (atLine)
       return !continuationHeld && this.continuation.continueAtContextLine(start, card, handedOff)
+    const limitBeforeTheNext = card.contour === 'cheap' && handedOff ? this.limitAtTheEnd(card, session) : null
+    if (isLimitWait(limitBeforeTheNext))
+      return this.continuation.waitForTheReset(start, card, limitBeforeTheNext)
     const amend = this.amendSince(start)
     if (card.contour === 'cheap' && this.parts.continuer !== undefined && amend !== null && (handedOff || (this.parts.resulted?.(card, session) ?? false)))
       return !continuationHeld && this.continuation.continueSession(start, card, this.parts.continuer, `card #${start.card_id} session ${card.session} ended on body ${shortSha(amend.started)}, amended since to ${shortSha(amend.amended)}`)
@@ -98,6 +103,12 @@ export class EndedSession {
     if (published === true)
       return false
     return this.stopWithoutPullRequest(start, card, session, published === false ? null : published)
+  }
+
+  private limitAtTheEnd(card: StartedCard, session: SessionStart): Measured<LimitWait | null> {
+    const limit = this.parts.usageLimitedUntil?.(card, session) ?? null
+    const ofAnEarlierSession = typeof limit === 'string' && Date.parse(limit) <= Date.parse(session.ts)
+    return ofAnEarlierSession ? null : limit
   }
 
   amendSince(start: LatestSessionStart): BodyAmend | null {

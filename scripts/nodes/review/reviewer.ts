@@ -1,6 +1,6 @@
 import type { MachineGate } from '../../core/quality/machine-sessions.js'
 import type { ReviewChildLog, ReviewReadings, ReviewStartRecords } from '../../core/repositories/review-repository.js'
-import type { ClientAdapter, ReportedGauges, SessionReading, SessionStamp } from '../../ports/client/contract.js'
+import type { ClientAdapter, ReportedGauges, SessionReading, SessionStamp, UsageLimitReached } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
@@ -16,7 +16,7 @@ import { SESSION_HEARTBEAT } from '../../core/events/events.js'
 import { busNameOf, machineGate, machineSessions } from '../../core/quality/machine-sessions.js'
 import { askedModelOf } from '../../policy/model-policy.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
+import { readGauges, reportedGauges, UNREAD_GAUGES, usageLimitReachedIn } from '../../ports/client/contract.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { sessionSpawner, streamReading } from '../../ports/session.js'
@@ -57,9 +57,14 @@ export interface CacheTokens {
 }
 
 export class ReviewFailed extends Error {
-  constructor(message: string, readonly held: HeldTree, readonly ceiling = false) {
+  constructor(message: string, readonly held: HeldTree, readonly ceiling = false, readonly limit: UsageLimitReached | null = null) {
     super(message)
   }
+}
+
+export interface LimitedReview {
+  kind: 'limited'
+  limit: UsageLimitReached
 }
 
 export const REVIEW_CEILING = 'review_ceiling'
@@ -181,9 +186,22 @@ export function reviewConfinement(client: ClientAdapter): ReturnType<ClientAdapt
   return client.confinement(policyOf('review'))
 }
 
-function writtenVerdict(verdictPath: string, session: string): Review | null {
+export function lastMessageVerdictLine(verdictPath: string): string {
+  return `This session can write no file. Where the lines above ask for ${verdictPath}, end with that JSON as your last message and nothing else in it: the bus reads the verdict there.`
+}
+
+const FENCED_JSON = /^```(?:json)?\n([\s\S]*)\n```$/
+
+function verdictInTheLastMessage({ resultText }: SessionReading, session: string): string {
+  const text = resultText?.trim() ?? ''
+  if (text === '')
+    throw new Error(`the review session ${session} ended with no last message, where its verdict belongs`)
+  return FENCED_JSON.exec(text)?.[1] ?? text
+}
+
+function writtenVerdict(verdictText: () => string, session: string): Review | null {
   try {
-    return reviewOf(readFileSync(verdictPath, 'utf8'), session)
+    return reviewOf(verdictText(), session)
   }
   catch {
     return null
@@ -192,11 +210,11 @@ function writtenVerdict(verdictPath: string, session: string): Review | null {
 
 type SessionEnd = { code: number } | { error: unknown } | { review: Review }
 
-async function verdictOfTheSession(run: () => Promise<number>, verdictPath: string, session: string, pollMs: number): Promise<Review> {
+async function verdictOfTheSession(run: () => Promise<number>, verdictText: () => string, session: string, pollMs: number): Promise<Review> {
   let poll: ReturnType<typeof setInterval> | undefined
   const written = new Promise<SessionEnd>((resolve) => {
     poll = setInterval(() => {
-      const review = writtenVerdict(verdictPath, session)
+      const review = writtenVerdict(verdictText, session)
       if (review !== null)
         resolve({ review })
     }, pollMs)
@@ -217,7 +235,7 @@ async function verdictOfTheSession(run: () => Promise<number>, verdictPath: stri
     throw end.error
   if (end.code !== 0)
     throw new Error(`the review session ${session} exited ${end.code}`)
-  return reviewOf(readFileSync(verdictPath, 'utf8'), session)
+  return reviewOf(verdictText(), session)
 }
 
 function renewedWhileHeld(records: ReviewStartRecords, now: () => number): (lease: Lease) => boolean {
@@ -266,7 +284,11 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
     const { tree, verdictPath, ...asked } = reviewSession(client, trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
-    const params: SpawnSessionParams = reviewConfinement(client) === 'fence' ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) } : asked
+    const byLastMessage = reviewConfinement(client) === 'own' && client.capabilities.readOnlyVerdict === 'last-message'
+    const params: SpawnSessionParams = reviewConfinement(client) === 'fence'
+      ? { ...asked, cwd: tree, fence: sessionFence({ writes: [verdictPath], env: start.env }) }
+      : byLastMessage ? { ...asked, cwd: tree, addDirs: asked.addDirs?.filter(dir => dir !== trees.dir), prompt: `${asked.prompt}\n${lastMessageVerdictLine(verdictPath)}` } : asked
+    const verdictText = (): string => byLastMessage ? verdictInTheLastMessage(streamReading(client, params.stdoutPath), session) : readFileSync(verdictPath, 'utf8')
     const stamp = { ...roleStampOf('review', factoryText), ...askedModelOf(params) }
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)
@@ -295,7 +317,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
       if (before.status.length > 0)
         throw new Error(`the review tree ${tree} is not clean before the review: ${before.status.join('; ')}`)
       announceBegan(start, lease, session, stamp)
-      const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session, stamp), beatMs, error => console.error(missedBeatLine(session, error)))
+      const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictText, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session, stamp), beatMs, error => console.error(missedBeatLine(session, error)))
       const after = trees.state(tree)
       const mutated = mutatedPaths(before, after)
       const reading = streamReading(client, params.stdoutPath)
@@ -308,7 +330,9 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
     catch (error) {
       if (!trees.holds(tree))
         throw error
-      throw new ReviewFailed(error instanceof Error ? error.message : String(error), held)
+      const limit = usageLimitReachedIn(session, streamReading(client, params.stdoutPath))
+      const failure = limit ?? error
+      throw new ReviewFailed(failure instanceof Error ? failure.message : String(failure), held, false, limit)
     }
     finally {
       clearTimeout(ceiling)

@@ -1,3 +1,4 @@
+import type { StreamedCommand } from '../../ports/client/contract.js'
 import { existsSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { admittedBySource } from '../../core/layout/generated-files.js'
@@ -21,6 +22,12 @@ export function blocksOf(line: string): { type: unknown, blocks: StreamBlock[] }
 }
 
 const SHELL_TOOL = 'Bash'
+
+export function streamLineOf({ id, command, ended }: StreamedCommand): string {
+  return JSON.stringify(ended === null
+    ? { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: SHELL_TOOL, input: { command } }] } }
+    : { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: ended.failed, content: ended.output }] } })
+}
 
 const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'MultiEdit', 'NotebookEdit', 'Write'])
 

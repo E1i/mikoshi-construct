@@ -5,6 +5,7 @@ import type { HostGate } from './host-gate.js'
 import type { LatestSessionStart } from './launch-candidates.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
+import type { LimitWait } from './report-collect.js'
 import { CARD_CONTINUED, CARD_WAITING } from '../../core/events/events.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { latestAdmission } from '../../supervisor/readmission.js'
@@ -60,8 +61,8 @@ export class SessionContinuation {
     return reset !== null && this.parts.clock().getTime() < Date.parse(reset) ? reset : null
   }
 
-  waitForTheReset(start: LatestSessionStart, card: StartedCard, reset: string): false {
-    const detail = usageLimitDetail(start.card_id, card.session, reset)
+  waitForTheReset(start: LatestSessionStart, card: StartedCard, wait: LimitWait): false {
+    const detail = usageLimitDetail(start.card_id, card.session, wait, this.parts.clock())
     this.launches.append({ ts: this.ts(), type: CARD_WAITING, actor: this.parts.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`, payload: { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: card.session, detail }, legacy: false })
     return false
   }
@@ -69,7 +70,7 @@ export class SessionContinuation {
   relaunchAfterTheReset(start: LatestSessionStart, card: StartedCard, reset: string): boolean {
     if (this.parts.clock().getTime() < Date.parse(reset))
       return false
-    const exited = `card #${start.card_id} session ${card.session} ended on the account's usage limit, which reset at ${reset}`
+    const exited = `card #${start.card_id} session ${card.session} ended on the account's usage limit, and its wait ended at ${reset}`
     const { continuer } = this.parts
     if (continuer === undefined)
       return this.stopUnwired(start, CONTINUATION_REFUSED, exited)

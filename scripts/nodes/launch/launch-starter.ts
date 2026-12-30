@@ -29,7 +29,7 @@ import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/workt
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
 import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
-import { journalDoubt } from './session-journal.js'
+import { journalDoubt, launchLogPath, threadInTheLaunchLog } from './session-journal.js'
 
 export interface DetachedSpawn {
   command: string
@@ -84,6 +84,7 @@ export interface ChainedClient {
 }
 
 const LAUNCH_POSITIONAL_WORDS = 4
+const NO_INPUT = '</dev/null'
 
 export function confinementIn(client: ClientAdapter, role: 'launch' | 'ladder'): ReturnType<ClientAdapter['confinement']> {
   return client.confinement(policyOf(role))
@@ -93,7 +94,8 @@ export function chainedClient(client: ClientAdapter, spec: SessionSpec, position
   const invocation = clientInvocation(client, spec, { fence, binary })
   const split = Math.max(0, invocation.args.length - positionalWords)
   const program = invocation.command === binary ? binary : shellWord(invocation.command)
-  return { command: [program, ...invocation.args.slice(0, split).map(shellWord)].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
+  const input = client.confinement(spec.policy) === 'fence' && invocation.stdin === null ? [NO_INPUT] : []
+  return { command: [program, ...invocation.args.slice(0, split).map(shellWord), ...input].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
 }
 
 export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string }, positional: readonly string[]): string[] {
@@ -262,7 +264,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       if (unnamed.length === 0)
         return null
       const sessions = this.sessionsOf(cardId, ended)
-      const doubts = this.journalDoubts(worktree, sessions, unnamed)
+      const doubts = this.ports.client.capabilities.reports.journal ? this.journalDoubts(worktree, sessions, unnamed) : this.threadDoubts(cardId, unnamed)
       if (doubts.length === 0)
         return null
       const detail = `card #${cardId} is not continued in ${worktree}: neither its report nor the journal of any of its sessions ${sessions.join(', ') || '-'} owns the changed paths ${doubts.map(doubt => `${doubt.path} (${doubt.reason})`).join(', ')}`
@@ -271,6 +273,12 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     catch (error) {
       return { kind: 'refused', denial: technical('start_failed', messageOf(error)) }
     }
+  }
+
+  private threadDoubts(cardId: number, unnamed: string[]): { path: string, reason: string }[] {
+    if (threadInTheLaunchLog(this.ports.client, this.places.launchDir, cardId) !== null)
+      return []
+    return unnamed.map(each => ({ path: each, reason: `the client keeps no journal, and the launch log of card #${cardId} names no thread that held the tree` }))
   }
 
   private journalDoubts(worktree: string, sessions: string[], unnamed: string[]): { path: string, reason: string }[] {
@@ -344,7 +352,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
         cwd: worktree,
         env: { ...launchEnv(this.ports.envOf(card.cardId, stamp), this.launching), ...client.env },
         input: client.input,
-        log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
+        log: launchLogPath(this.places.launchDir, card.cardId),
         ended,
       })
       return { kind: 'started', card: { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), input: { prompt, stamp } } }

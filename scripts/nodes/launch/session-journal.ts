@@ -1,4 +1,13 @@
-import type { JournalChange, SessionJournal } from '../../ports/client/contract.js'
+import type { ClientAdapter, JournalChange, SessionJournal } from '../../ports/client/contract.js'
+import path from 'node:path'
+
+export function launchLogPath(launchDir: string, cardId: number): string {
+  return path.join(launchDir, `log-${cardId}.txt`)
+}
+
+export function threadInTheLaunchLog(client: Pick<ClientAdapter, 'reading'>, launchDir: string, cardId: number): string | null {
+  return client.reading({ session: '', cwd: '', stdoutPath: launchLogPath(launchDir, cardId), stderrPath: null, exitCode: null }).clientSession
+}
 
 export interface TreeFile {
   content: string

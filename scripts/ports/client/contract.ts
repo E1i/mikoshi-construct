@@ -67,6 +67,7 @@ export interface ClientAdapter extends ClientIdentity {
   window: (pick?: ModelPick) => WindowCommand | Refusal
   readonly wakeWords: WakeWords | null
   reading: (place: SessionPlace) => SessionReading
+  readonly streamedCommand?: (line: string) => StreamedCommand | null
   measure: (place: MeasurePlace) => SessionMeasures
   transcripts: ClientTranscripts
   models: () => ModelOffer[] | null
@@ -109,6 +110,7 @@ export interface SessionSpec {
   kind: 'start' | 'resume'
   role: Role
   session: string
+  clientSession?: string | null
   cwd: string
   prompt: string
   addDirs: string[]
@@ -195,6 +197,12 @@ export interface ToolUse {
   path: string | null
 }
 
+export interface StreamedCommand {
+  id: string
+  command: string
+  ended: { failed: boolean, output: string } | null
+}
+
 export type JournalChange = { kind: 'write', content: string, at: number } | { kind: 'edit', oldString: string, newString: string, replaceAll: boolean, at: number }
 
 export interface CommandRun {
@@ -225,6 +233,7 @@ export interface SessionReading {
   clientSession: string | null
   resultText: string | null
   reportedUsage: unknown | null
+  usageLimit?: UsageLimit
 }
 
 export interface TokenCounters {
@@ -255,6 +264,28 @@ export interface WindowCrawler {
 }
 
 export type UsageLimit = { kind: 'not-reached' } | { kind: 'reached', resetsAt: Measured<string> }
+
+export const USAGE_LIMIT = 'usage-limit'
+
+export const UNDATED_LIMIT_RECHECK_MS = 60 * 60_000
+
+export function undatedLimitRecheckAt(now: Date): string {
+  return new Date(now.getTime() + UNDATED_LIMIT_RECHECK_MS).toISOString()
+}
+
+export class UsageLimitReached extends Error {
+  constructor(session: string, said: string | null, private readonly resetsAt: Measured<string>) {
+    super(`${USAGE_LIMIT}: session ${session} ended on the usage limit of its account: ${said ?? 'the client gave no text'}`)
+  }
+
+  waitUntil(now: Date): string {
+    return isUnmeasured(this.resetsAt) || Date.parse(this.resetsAt) <= now.getTime() ? undatedLimitRecheckAt(now) : this.resetsAt
+  }
+}
+
+export function usageLimitReachedIn(session: string, { usageLimit, failure }: Pick<SessionReading, 'usageLimit' | 'failure'>): UsageLimitReached | null {
+  return usageLimit?.kind === 'reached' ? new UsageLimitReached(session, failure, usageLimit.resetsAt) : null
+}
 
 export interface SessionMeasures {
   startedAt: Measured<string>
@@ -337,6 +368,7 @@ export interface ClientGuarantees {
 export interface Capabilities {
   identity: 'assigned' | 'reported'
   ladder: boolean
+  readOnlyVerdict?: 'last-message'
   reports: {
     cost: boolean
     turns: boolean

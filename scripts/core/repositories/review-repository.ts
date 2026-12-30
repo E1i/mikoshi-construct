@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardEvent } from '../../../src/card/grammar.js'
 import type { EitherJournal } from '../card/card-reads.js'
 import type { EventType, PayloadKey } from '../events/events.js'
-import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusIdentityReader, BusInTransaction, BusLease, BusQueueName, BusTaskContract } from '../ports/bus-contract.js'
+import type { BusAfterFailure, BusCardTransitions, BusContract, BusDelay, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusIdentityReader, BusInTransaction, BusLease, BusQueueName, BusTaskContract } from '../ports/bus-contract.js'
 import type { RoundLimitAsk } from '../pr/pull-request-records.js'
 import { existsSync } from 'node:fs'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -99,7 +99,7 @@ export interface ReviewReadPort extends ReviewSourceBus {
   rules: ReviewRules
 }
 
-export interface ReviewTaskBus extends Pick<BusTaskContract<BusQueueName, never>, 'completeTask' | 'failTask' | 'releaseTask' | 'isStaleLease'> {
+export interface ReviewTaskBus extends Pick<BusTaskContract<BusQueueName, never>, 'completeTask' | 'delayTask' | 'failTask' | 'releaseTask' | 'isStaleLease'> {
   openOwnerWait: (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: RoundLimitAsk) => string
   supersedeLease: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: ReviewLease, context: BusEventDraft[]) => 'superseded'
 }
@@ -138,6 +138,7 @@ export interface ReviewReadings extends ReviewSourceReadings {
 
 export interface ReviewRepository extends ReviewReadings {
   completeTask: (ts: string, lease: ReviewLease, outcome: BusEventDraft[]) => void
+  delayTask: (ts: string, lease: ReviewLease, wait: BusDelay) => void
   failTask: (ts: string, lease: ReviewLease, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
   releaseTask: (ts: string, lease: ReviewLease, reason: string, context?: BusEventDraft[]) => void
   supersedeLease: (ts: string, lease: ReviewLease, context: BusEventDraft[]) => 'superseded'
@@ -277,6 +278,7 @@ export function reviewRepositoryOf(db: DatabaseSync, port: ReviewPort): ReviewRe
   return {
     ...reviewReadingsOf(db, port),
     completeTask: (ts, lease, outcome) => port.completeTask(db, cards, ts, lease, outcome),
+    delayTask: (ts, lease, wait) => void port.delayTask(db, cards, ts, lease, wait),
     failTask: (ts, lease, failure, silentMs, context) => port.failTask(db, cards, ts, lease, failure, silentMs, context),
     releaseTask: (ts, lease, reason, context) => port.releaseTask(db, cards, ts, lease, reason, context),
     supersedeLease: (ts, lease, context) => port.supersedeLease(db, cards, ts, lease, context),

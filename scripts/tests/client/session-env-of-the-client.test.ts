@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
 import { OWNER_CHANNEL_HOME } from '../../owner/channel.js'
 import { REFUSED_EXIT } from '../../owner/say.js'
@@ -38,6 +38,7 @@ const OWNER_DOORS: readonly { file: string, args: string[] }[] = [
 const homes: string[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const home of homes.splice(0))
     rmSync(home, { recursive: true, force: true })
 })
@@ -47,10 +48,11 @@ function namesOf(env: NodeJS.ProcessEnv): string[] {
 }
 
 describe('the environment of a session belongs to its client', () => {
-  it('a Codex session carries its own names and none of Claude', () => {
+  it('a Codex session carries its own names, the home its adapter resolved and none of Claude', () => {
+    vi.stubEnv(CODEX_HOME, '/named/codex-home')
     const env = sessionEnv(codexAdapter, LAUNCHER)
     expect(namesOf(env)).toEqual(['NO_COLOR', 'PATH', ...NAMES_OF_CODEX].sort())
-    expect(env[CODEX_HOME]).toBe(LAUNCHER[CODEX_HOME])
+    expect(env[CODEX_HOME]).toBe('/named/codex-home')
   })
 
   it('a Claude session carries its own names and none of Codex', () => {

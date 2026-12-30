@@ -11,7 +11,7 @@ import path from 'node:path'
 import { readShiftGate } from '../../../src/manifest.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { pickedStartOf, policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
+import { measuredOr, unmeasuredNote, usageLimitReachedIn } from '../../ports/client/contract.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, withAccountToken } from '../../ports/session.js'
@@ -28,7 +28,7 @@ import { asksAboutRedCi, mergePrompt, unresolvedImportQuestion } from './duties/
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { WitnessUnselected } from './duties/tree.js'
 import { missingProofsPrompt, proofsIn, proofsPath, unprovedFindings } from './finding-proofs.js'
-import { RoundTimer } from './round-timer.js'
+import { readableLine, RoundTimer } from './round-timer.js'
 
 export const ANSWER_BEAT_MS = 60_000
 
@@ -231,9 +231,14 @@ class AnswerRound {
     return this.stepFile(step, '.out.jsonl')
   }
 
+  private clientSession(): string | null {
+    const { client } = this.tools
+    return client.capabilities.identity === 'reported' ? this.steps.map(step => streamReading(client, this.stdoutOf(step)).clientSession).filter(thread => thread !== null).at(-1) ?? null : null
+  }
+
   private invocationOf(kind: 'start' | 'resume', prompt: string): Invocation {
     const { request, session, gate, ownerQuestion, prove, proofs, cardBody } = this.plan
-    return clientInvocation(this.tools.client, { kind, role: 'answer', session, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: this.pick, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence() })
+    return clientInvocation(this.tools.client, { kind, role: 'answer', session, clientSession: kind === 'resume' ? this.clientSession() : null, cwd: request.card.worktree, prompt, addDirs: [this.dir], pick: this.pick, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: this.tools.cardTools?.(request.lease.cardId, cardBody) }) }, { fence: sessionFence() })
   }
 
   private beat(): void {
@@ -266,8 +271,9 @@ class AnswerRound {
         env: { ...withAccountToken(sessionEnv(tools.client, env, lease.cardId, cardSessionOverlay(tools.client, projectRoot(env), env, this.plan.size)), env), ...roleStampEnv(this.sessionStamp), ...invocation.env },
         signal: withdrawn.signal,
         onLine: (line) => {
-          timer.line(line)
-          scope.atTheEdit(line)
+          const read = readableLine(tools.client, line)
+          timer.line(read)
+          scope.atTheEdit(read)
         },
         ...(started === undefined ? {} : { started }),
       })
@@ -286,6 +292,9 @@ class AnswerRound {
     const code = await beatingWhileRunning(async () => this.spawnUnlessWithdrawn(invocation, step), () => this.beat(), ANSWER_BEAT_MS)
     if (this.withdrawn.signal.aborted)
       throw this.scope.editedOutside.length > 0 ? new AnswerOutsideTouches(request.lease, this.scope.editedOutside) : new AnswerWithdrawn(request.lease, session)
+    const limit = usageLimitReachedIn(session, streamReading(this.tools.client, this.stdoutOf(step)))
+    if (limit !== null)
+      throw limit
     return code
   }
 

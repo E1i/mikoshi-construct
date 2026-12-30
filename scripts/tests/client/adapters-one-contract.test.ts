@@ -9,6 +9,7 @@ import { clientHome, transcriptFile } from '../../ports/client/claude/transcript
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { isUnmeasured } from '../../ports/client/contract.js'
 import { isVariableOfAnyClient } from '../../ports/client/index.js'
+import { MACHINE_DIR_NAME_VARIABLE } from '../../ports/machine-limit-file.js'
 import { claudeClient } from './claude-client.js'
 import { fakeClient, fakeStream } from './fake-client.js'
 
@@ -96,6 +97,7 @@ beforeEach(() => {
   for (const variable of Object.keys(process.env).filter(isVariableOfAnyClient))
     vi.stubEnv(variable, undefined)
   vi.stubEnv('HOME', path.join(root, 'home'))
+  vi.stubEnv(MACHINE_DIR_NAME_VARIABLE, path.join(root, 'machine'))
 })
 
 afterEach(() => {
@@ -162,20 +164,21 @@ it('the table holds both adapters, the selected one and codex, and the fake of t
   expect(new Set(ROWS.map(row => row.adapter.id)).size).toBe(ROWS.length)
 })
 
-it('the second client runs and refuses the same role contracts as before', () => {
-  const refusals: Record<Role, string> = {
-    launch: 'the role launch writes its tree',
-    answer: 'the role answer writes its tree',
-    review: 'does not guarantee: mcpOff',
+it('the second client runs launch, answer and review, and refuses the other role contracts by name', () => {
+  const refusals: Record<Role, string | null> = {
+    launch: null,
+    answer: null,
+    review: null,
     ladder: 'the role ladder writes its tree',
     ghost: 'the role ghost writes its tree',
     window: 'opens no window',
   }
-  for (const [role, reason] of Object.entries(refusals) as [Role, string][]) {
-    const asked = aSpec(aSpot(), { role, policy: policyOf(role) })
-    expect(codexAdapter.invocation(asked), role).toEqual({ kind: 'refused', reason: expect.stringContaining(reason) })
-    const withMcp = codexAdapter.invocation({ ...asked, policy: { ...asked.policy, mcpOff: false } })
-    expect(isRefusal(withMcp), role).toBe(role !== 'review')
+  for (const [role, reason] of Object.entries(refusals) as [Role, string | null][]) {
+    const answered = codexAdapter.invocation(aSpec(aSpot(), { role, policy: policyOf(role, { gateCommands: role === 'review' ? [] : ['pnpm run gate'] }) }))
+    if (reason === null)
+      expectInvocation(answered, role)
+    else
+      expect(answered, role).toEqual({ kind: 'refused', reason: expect.stringContaining(reason) })
   }
 })
 

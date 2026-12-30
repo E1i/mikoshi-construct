@@ -11,6 +11,7 @@ import { QUEUED } from '../../../core/events/stored-event.js'
 import { stoppedCardQuestion } from '../../../core/ports/bus-questions.js'
 import { TICK_MS } from '../../../core/session/cadence.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
+import { UsageLimitReached } from '../../../ports/client/contract.js'
 import { CLIENT_REFUSED } from '../../../ports/client/index.js'
 import { NO_ISOLATION } from '../../../ports/isolation.js'
 import { askedText, wideningAsked } from '../answer-questions.js'
@@ -166,8 +167,19 @@ export class AnswerOutcomes {
     return this.delayed(lease, FAILS_ONLY_WITH_MAIN, TICKS_BETWEEN_LOOKS_AT_MAIN * TICK_MS)
   }
 
+  isUsageLimit(error: unknown): error is UsageLimitReached {
+    return error instanceof UsageLimitReached
+  }
+
+  waitingForTheUsageLimit(lease: Lease, limit: UsageLimitReached): AnswerOutcome {
+    return this.delayedUntil(lease, limit.message, limit.waitUntil(this.parts.clock()))
+  }
+
   private delayed(lease: Lease, reason: string, ms: number): AnswerOutcome {
-    const until = new Date(this.parts.clock().getTime() + ms).toISOString()
+    return this.delayedUntil(lease, reason, new Date(this.parts.clock().getTime() + ms).toISOString())
+  }
+
+  private delayedUntil(lease: Lease, reason: string, until: string): AnswerOutcome {
     this.answers.delayTask(this.ts(), lease, { reason, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }

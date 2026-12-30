@@ -38,6 +38,7 @@ function reviewsInMemory() {
   const writes = {
     append: vi.fn<ReviewRepository['append']>(() => true),
     completeTask: vi.fn<ReviewRepository['completeTask']>(),
+    delayTask: vi.fn<ReviewRepository['delayTask']>(),
     failTask: vi.fn<ReviewRepository['failTask']>(() => 'queued'),
     releaseTask: vi.fn<ReviewRepository['releaseTask']>(),
     supersedeLease: vi.fn<ReviewRepository['supersedeLease']>(() => 'superseded'),

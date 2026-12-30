@@ -14,7 +14,7 @@ import type { RecutOutcome, RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
 import type { Denial, VerdictWord } from './record-verdict.js'
 import type { EarlierVerdict, ReviewDepth, ReviewPlan, ReviewPlanner } from './review-depth.js'
-import type { HeldTree, LeftoverTree, Review, Reviewer } from './reviewer.js'
+import type { HeldTree, LeftoverTree, LimitedReview, Review, Reviewer } from './reviewer.js'
 import type { LimitWait, TailIntake } from './tail-card.js'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
@@ -162,7 +162,7 @@ function isolationFields(isolation: Held | null): EventPayload<typeof REVIEW_REC
 const RELEASE_REASONS: ReadonlySet<string> = new Set([NO_ISOLATION, CLIENT_REFUSED])
 
 interface Attempt {
-  outcome: Reviewed | ReviewDenial
+  outcome: Reviewed | ReviewDenial | LimitedReview
   held: HeldTree | null
 }
 
@@ -399,7 +399,8 @@ export class ReviewExecutor {
     try {
       const attempt = await this.reviewed(lease, isolation)
       held = attempt.held
-      return this.settle(lease, attempt.outcome)
+      const { outcome } = attempt
+      return 'kind' in outcome && outcome.kind === 'limited' ? this.waitingForTheUsageLimit(lease, outcome) : this.settle(lease, outcome)
     }
     catch (error) {
       if (this.parts.reviews.isStaleLease(error))
@@ -450,6 +451,8 @@ export class ReviewExecutor {
       return { outcome: { review, plan, ms: clock().getTime() - started, isolation, card, unreached }, held: review.tree ?? null }
     }
     catch (error) {
+      if (error instanceof ReviewFailed && error.limit !== null)
+        return { outcome: { kind: 'limited', limit: error.limit }, held: error.held }
       const reason = error instanceof ReviewFailed && error.ceiling ? REVIEW_CEILING : REVIEW_FAILED
       return { outcome: { kind: 'technical', reason, detail: error instanceof Error ? error.message : String(error) }, held: error instanceof ReviewFailed ? error.held : null }
     }
@@ -742,6 +745,12 @@ export class ReviewExecutor {
   private waiting(lease: Lease, detail: string): Step {
     this.parts.reviews.releaseTask(this.ts(), lease, CI_NOT_READY)
     return { kind: 'waiting', taskKey: lease.taskKey, detail }
+  }
+
+  private waitingForTheUsageLimit(lease: Lease, { limit }: LimitedReview): Step {
+    const until = limit.waitUntil(this.parts.clock())
+    this.parts.reviews.delayTask(this.ts(), lease, { reason: limit.message, until })
+    return { kind: 'waiting', taskKey: lease.taskKey, detail: `${limit.message}; it waits until ${until}` }
   }
 
   private denied(lease: Lease, denial: ReviewDenial): Step {
