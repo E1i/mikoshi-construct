@@ -186,7 +186,7 @@ describe('the checks a change reaches follow the layers of the dependency graph'
     ])
     const run = selectRun(['scripts/notes/print.ts'], graph, () => '')
     expect(run).toMatchObject({ kind: 'layers', tests: [...EVERY_CHANGE_READERS].sort() })
-    expect(TRACED_TREE_WALKERS).toHaveLength(26)
+    expect(TRACED_TREE_WALKERS).toHaveLength(27)
     expect(TRACED_TREE_SPAWNERS).toHaveLength(45)
   })
 

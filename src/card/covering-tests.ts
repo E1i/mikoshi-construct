@@ -48,6 +48,7 @@ export const TRACED_TREE_WALKERS: readonly string[] = [
   FACTORY_NAMED.noParkingReadsTest,
   'scripts/tests/bus/supervisor-liveness.test.ts',
   'scripts/tests/ci/card-runs-session.test.ts',
+  'scripts/tests/ci/contract-records-select-their-readers.test.ts',
   FACTORY_NAMED.layersTest,
   'scripts/tests/ci/scanned-trees.test.ts',
   FACTORY_NAMED.clientSealTest,
