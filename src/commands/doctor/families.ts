@@ -1,4 +1,4 @@
-import type { DoctorResult } from './index.js'
+import type { DoctorResult } from './result.js'
 
 export const RESULT_FAMILIES = ['knowledge', 'provenance'] as const
 export type ResultFamily = (typeof RESULT_FAMILIES)[number]

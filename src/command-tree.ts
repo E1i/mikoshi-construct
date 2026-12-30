@@ -18,7 +18,7 @@ import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttac
 import { busReaderAt } from './commands/board/bus.js'
 import { BOARD_EXIT, boardJson, exitOnceYielded, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
-import { CLIENT_ROLE_NAMES, printClient, runClient } from './commands/client.js'
+import { CLIENT_EXIT, CLIENT_ROLE_NAMES, printClient, runClient } from './commands/client.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
 import { DOCTOR_EXIT, doctorJson, factoryChecklist, factoryChecklistExit, factoryChecklistJson, printDoctor, printFactoryChecklist, runDoctor } from './commands/doctor/index.js'
@@ -39,7 +39,6 @@ import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
 import { AI_TARGETS, DEFAULT_REVIEW_MODEL, MUTATIONS_RUNS, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
-import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
 import { LORE, PLAIN_LORE } from './ui/lore/index.js'
 
 import { createClackPrompter } from './ui/prompts.js'
@@ -426,7 +425,7 @@ function limitCommand(machineLimit: MachineLimitPort | undefined) {
     run({ args }) {
       const console = ui(args)
       const failed = reported(console, () => {
-        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: LIMIT_WRITER_COMMAND, env: process.env, home: homedir() })
+        process.exitCode = runLimitCommand(console, args, { machineLimit, env: process.env, home: homedir() })
       })
       if (failed !== 0)
         process.exitCode = failed
@@ -475,7 +474,7 @@ function runRecordCommand(ladderRun: BusPorts['ladderRun']) {
   }), ROOT_META)
 }
 
-export { MCP_EXIT }
+export { CLIENT_EXIT, MCP_EXIT }
 
 function mcpCommand(ports: BusPorts['mcp']) {
   return withKnownFlags(defineCommand({

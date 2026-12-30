@@ -288,6 +288,7 @@
     "src/commands/doctor/provenance.ts",
     "src/commands/doctor/readings.ts",
     "src/commands/doctor/report.ts",
+    "src/commands/doctor/result.ts",
     "src/commands/doctor/runner.ts",
     "src/commands/doctor/typecheck.ts",
     "src/commands/doctor/uncollected-tests.ts",

@@ -1,4 +1,3 @@
-import type { MutationsRecord } from '../../manifest.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore, Notice } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
@@ -209,7 +208,7 @@ function checkedHarness(ui: Ui, command: string, searchPath: string): AttachRefu
 
 const WHOLE_FROM_ONE = /^[1-9]\d*$/
 
-function mutationsFromFlags(run: string | undefined, minutes: string | undefined, lore: Lore): Partial<MutationsRecord> {
+function mutationsFromFlags(run: string | undefined, minutes: string | undefined, lore: Lore) {
   if (run != null && !isMutationsRun(run))
     throw new Error(lore.mutationsRunUnknown(run))
   const count = minutes != null && WHOLE_FROM_ONE.test(minutes) ? Number(minutes) : undefined

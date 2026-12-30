@@ -1,15 +1,7 @@
-import type { DiscoveryMarker } from '../../manifest.js'
 import type { Ui } from '../../ui/console.js'
-import type { CarriersReading } from '../attach/record.js'
 import type { LimitPlace } from '../limit.js'
-import type { DoctorClient } from './client.js'
 import type { ProvenanceEvidence } from './families.js'
-import type { HarnessReading, NoHarnessReading } from './harness.js'
-import type { ClaimNotCarried } from './not-carried.js'
-import type { ClaimPlacement, HypothesisReading } from './projection.js'
-import type { MarkerReading } from './provenance.js'
-import type { CheckVerdict } from './verdict.js'
-import type { VersionGap } from './version-gap.js'
+import type { AttachedReport, DoctorResult } from './result.js'
 import { homedir } from 'node:os'
 import process from 'node:process'
 import { repositoryFilesAt } from '../../detect/repository-files.js'
@@ -31,36 +23,6 @@ import { printDoctor as printDoctorReport } from './report.js'
 import { typecheckWarnings } from './typecheck.js'
 import { uncollectedTests } from './uncollected-tests.js'
 import { versionGap } from './version-gap.js'
-
-export interface DoctorResult {
-  ok: boolean
-  missingFiles: string[]
-  movedFiles: string[]
-  modifiedFiles: string[]
-  unreadableFiles: string[]
-  missingDiscovery: DiscoveryMarker[]
-  provenance: MarkerReading[]
-  harness: HarnessReading
-  harnessProblems: string[]
-  uncollectedTests: string[]
-  warnings: string[]
-  checks: CheckVerdict[]
-  hypotheses: HypothesisReading[]
-  youAreHere: ClaimPlacement
-  notCarried: ClaimNotCarried[]
-  versionGap: VersionGap
-  unknownClients: string[]
-  client: DoctorClient
-}
-
-export interface AttachedReport {
-  state: 'attached'
-  client: DoctorClient
-  harness: HarnessReading | NoHarnessReading
-  attachedVersion: string | null
-  installedVersion: string
-  carriers: CarriersReading
-}
 
 export function runDoctor(root: string, version: string = VERSION, place: LimitPlace = { env: process.env, home: homedir() }): DoctorResult | AttachedReport | null {
   const manifest = readManifest(root)
@@ -165,6 +127,7 @@ export type { MarkerAuthorship, MarkerReading } from './provenance.js'
 export { discoveryProvenance, MARKER_AUTHORSHIP, markerAuthorship, readingsBy } from './provenance.js'
 export { FileReadings } from './readings.js'
 export { DOCTOR_EXIT, DOCTOR_JSON_SCHEMA_VERSION, doctorJson, factoryChecklistExit, factoryChecklistJson, printFactoryChecklist } from './report.js'
+export type { AttachedReport, DoctorResult } from './result.js'
 export type { CheckState, CheckVerdict, Level } from './verdict.js'
 export { LEVELS } from './verdict.js'
 export type { VersionGap } from './version-gap.js'
