@@ -1,0 +1,107 @@
+[
+  {
+    "id": "57228e4838864a1af569928817931e5b1c0bd4ad70bf256a5098e25191645346",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:<",
+    "source": "    trend.closed += inTheWeek && moved < 0 ? 1 : 0",
+    "replacement": "    trend.closed += inTheWeek && moved <= 0 ? 1 : 0"
+  },
+  {
+    "id": "e079b5b35d521b286d611f6d1a84da439495c9ca623832f9405202b187c53610",
+    "file": "src/commands/board/filler.ts",
+    "operator": "code:drop-call",
+    "source": "  const last = reads.busReads(db).events({ types: [CARD_ADMITTED], withCard: true }).filter(({ data }) => data?.source === FILLER_CARD_SOURCE).at(-1)",
+    "replacement": "  const last = reads.busReads(db).events({ types: [CARD_ADMITTED], withCard: true }).at(-1)"
+  },
+  {
+    "id": "abb9d35bdb61dc4d02426bde8bf9cbb95bc36c86fe72b04e79219f658b90c20a",
+    "file": "src/commands/board/index.ts",
+    "operator": "code:condition-false",
+    "source": "  const openings = waits.length === 0 ? [] : reads.events({ types: [OWNER_WAIT_OPENED], keys: waits.map(wait => `${OWNER_WAIT_OPENED}:${wait.id}`) })",
+    "replacement": "  const openings = false ? [] : reads.events({ types: [OWNER_WAIT_OPENED], keys: waits.map(wait => `${OWNER_WAIT_OPENED}:${wait.id}`) })"
+  },
+  {
+    "id": "4674d8ea198cbcdd3a9633d262f9b6975e94c4e7c2ac244b1871073d721f1a7b",
+    "file": "src/commands/board/index.ts",
+    "operator": "code:===",
+    "source": "  const drops = dropBus === undefined ? undefined : cardDropsOn(homedir(), dropBus)",
+    "replacement": "  const drops = dropBus !== undefined ? undefined : cardDropsOn(homedir(), dropBus)"
+  },
+  {
+    "id": "6f4f73839ea60540a8d4bb2cb57763c2bf1b5f561fb9b8e9239d41a06ce049dc",
+    "file": "src/commands/board/index.ts",
+    "operator": "code:condition-true",
+    "source": "  const drops = dropBus === undefined ? undefined : cardDropsOn(homedir(), dropBus)",
+    "replacement": "  const drops = true ? undefined : cardDropsOn(homedir(), dropBus)"
+  },
+  {
+    "id": "eb5271a6883e68285a0bf615cf8242bc4c3288143d560535348ce9e46cefe899",
+    "file": "src/commands/board/index.ts",
+    "operator": "code:condition-false",
+    "source": "  const drops = dropBus === undefined ? undefined : cardDropsOn(homedir(), dropBus)",
+    "replacement": "  const drops = false ? undefined : cardDropsOn(homedir(), dropBus)"
+  },
+  {
+    "id": "6b048e7601e31285960478fa6f7a712686ac2a277f07b5746a1431a3bf03d5c4",
+    "file": "src/commands/board/lane-chains.ts",
+    "operator": "code:>",
+    "source": "      tails: lanes.filter(({ old }) => old.length > 0).map(({ lane, old }) => ({ lane, rows: old })),",
+    "replacement": "      tails: lanes.filter(({ old }) => old.length >= 0).map(({ lane, old }) => ({ lane, rows: old })),"
+  },
+  {
+    "id": "d231b933741d9ec1fc6cfe53e84de0ebdd02fd4164fcee1c9953590f3ff65d68",
+    "file": "src/commands/board/lane-chains.ts",
+    "operator": "code:drop-call",
+    "source": "      tails: lanes.filter(({ old }) => old.length > 0).map(({ lane, old }) => ({ lane, rows: old })),",
+    "replacement": "      tails: lanes.map(({ lane, old }) => ({ lane, rows: old })),"
+  },
+  {
+    "id": "20681981d72e28b520c2a7e912015ab17af201ae7b2a672d1e408ddd96f84c5d",
+    "file": "src/commands/board/screens.ts",
+    "operator": "code:boolean",
+    "source": "export function boardScreens(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map(), asked: QuestionLines = NO_QUESTION_LINES): Screens {",
+    "replacement": "export function boardScreens(facts: BusFacts, lore: Lore, all = true, held: ReadonlyMap<number, string> = new Map(), asked: QuestionLines = NO_QUESTION_LINES): Screens {"
+  },
+  {
+    "id": "b6d499095c482ea8eba2181e48d986b5e43738aeef41a2cd9e2af235c01b0d17",
+    "file": "src/commands/board/screens.ts",
+    "operator": "code:boolean",
+    "source": "export function screenLines(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map(), asked: QuestionLines = NO_QUESTION_LINES): string[] {",
+    "replacement": "export function screenLines(facts: BusFacts, lore: Lore, all = true, held: ReadonlyMap<number, string> = new Map(), asked: QuestionLines = NO_QUESTION_LINES): string[] {"
+  },
+  {
+    "id": "24d15d119318bca7141656004db9286ee8af87a734db02637249ed3c635cc825",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:number",
+    "source": "const DROP_BODY_LIMIT = 16_384",
+    "replacement": "const DROP_BODY_LIMIT = 16385"
+  },
+  {
+    "id": "00b435bea6a77efb09aa5fa47f039ce92dfcb32c908c2801ad5c4250288e0f2d",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:number",
+    "source": "export const TERMINAL_STATUS = { admitted: 200, badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, conflict: 409, failed: 500, noShell: 501, noDrop: 501 }",
+    "replacement": "export const TERMINAL_STATUS = { admitted: 200, badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, conflict: 409, failed: 500, noShell: 502, noDrop: 501 }"
+  },
+  {
+    "id": "d629772b8b718523b3ad81f21acf27de7d64752fafd94e8b7479f9c240c43f75",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:number",
+    "source": "export const TERMINAL_STATUS = { admitted: 200, badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, conflict: 409, failed: 500, noShell: 501, noDrop: 501 }",
+    "replacement": "export const TERMINAL_STATUS = { admitted: 200, badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 405, methodNotAllowed: 405, conflict: 409, failed: 500, noShell: 501, noDrop: 501 }"
+  },
+  {
+    "id": "0f9653b62520acb005da190ef0929e95370034e0fe116356167f7b0c3192084e",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:number",
+    "source": "    let size = 0",
+    "replacement": "    let size = 1"
+  },
+  {
+    "id": "2101bac43f5752e4afe4fff462d2677681c653ae81c1ae733b2eb8453dc2c234",
+    "file": "src/commands/board/server.ts",
+    "operator": "code:<=",
+    "source": "      if (size <= DROP_BODY_LIMIT)",
+    "replacement": "      if (size < DROP_BODY_LIMIT)"
+  }
+]
