@@ -8,6 +8,7 @@
     "scripts/cli/mcp-ports.ts",
     "scripts/cli/mutate-root.ts",
     "scripts/cli/mutate.ts",
+    "scripts/cli/verify-client.ts",
     "src/commands/attach/carriers.ts",
     "src/commands/attach/constructed.ts",
     "src/commands/attach/earlier.ts",
@@ -37,6 +38,7 @@
     "src/commands/mcp/",
     "src/commands/soulkill.ts",
     "src/commands/mutate/index.ts",
+    "src/commands/verify-client.ts",
     "src/failure.ts",
     "src/known-flags.ts",
     "src/ui/prompts.ts"
@@ -48,6 +50,7 @@
     "scripts/cli/default-client.ts",
     "scripts/cli/mcp-ports.ts",
     "scripts/cli/mutate.ts",
+    "scripts/cli/verify-client.ts",
     "src/commands/attach/index.ts",
     "src/commands/client.ts",
     "src/commands/detach/index.ts",
@@ -59,6 +62,7 @@
     "src/commands/mutate/index.ts",
     "src/commands/soulkill.ts",
     "src/commands/sync/index.ts",
+    "src/commands/verify-client.ts",
     "src/failure.ts",
     "src/known-flags.ts",
     "src/ui/prompts.ts"

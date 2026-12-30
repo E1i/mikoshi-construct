@@ -2,9 +2,13 @@ import type { ClientLore } from '../client-lore.js'
 import type { BUS_PICKER_LORE } from '../header-lore.js'
 import type { LimitLore } from '../limit-lore.js'
 import type { ExpectLore } from './expect.js'
-import type { LEDGER_LORE, MIKO_TREE_LORE, QUEUE_LORE } from './shared.js'
+import type { LEDGER_LORE, MIKO_TREE_LORE, QUEUE_LORE, VERIFICATION_ROW_LORE } from './shared.js'
 
 export type BoardDaemonState = 'loaded' | 'sleep' | 'unread'
+
+export type VerificationRowName = keyof typeof VERIFICATION_ROW_LORE
+
+export type VerificationVerdict = 'passed' | 'failed' | 'unmeasured'
 
 export interface Notice {
   what: string
@@ -50,6 +54,18 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore,
   ownerSaid: (file: string) => string
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => string
   mcpNeedsPorts: string
+  verifyClientNeedsPort: (command: string) => string
+  verifyClientNeedsId: (command: string) => string
+  verifyClientLimitInvalid: (given: string, longest: number) => string
+  verifyClientCosts: (id: string, rows: number, seconds: number) => string
+  verifyClientRow: (row: VerificationRowName) => string
+  verifyClientVerdict: (verdict: VerificationVerdict, evidence: string) => string
+  verifyClientRefused: (reason: string) => string
+  verifyClientSaid: (said: string) => string
+  verifyClientKept: (folder: string) => string
+  verifyClientPassed: (id: string, version: string, file: string) => string
+  verifyClientNotPassed: (id: string, file: string) => string
+  verifyClientAgain: (command: string) => string
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => string
   initRefusedAttached: string
   confirm: string

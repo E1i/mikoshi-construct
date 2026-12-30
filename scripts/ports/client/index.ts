@@ -6,6 +6,7 @@ import { constructCommand } from '../../core/command-registry/owner-commands.js'
 import { claudeIdentity } from './claude/adapter.js'
 import { codexAdapter, HOME_VARIABLE } from './codex/adapter.js'
 import { describedClientsIn } from './described/descriptions.js'
+import { verifiedOnThisMachine } from './verification/record.js'
 
 export { CLIENT_SANDBOX_DIRECTORY } from './claude/adapter.js'
 
@@ -16,7 +17,7 @@ const PREFIX_JOINER = /_$/
 
 export type DescribedClientsReader = (root: string) => readonly DescribedClient[]
 
-export const describedClientsOf: DescribedClientsReader = root => describedClientsIn(root, [claudeIdentity.id, ...OTHER_ADAPTERS.map(({ id }) => id)])
+export const describedClientsOf: DescribedClientsReader = root => describedClientsIn(root, [claudeIdentity.id, ...OTHER_ADAPTERS.map(({ id }) => id)], { verified: verifiedOnThisMachine() })
 
 function adaptersOf(described: readonly DescribedClient[]): ClientAdapter[] {
   return described.flatMap(({ client }) => 'kind' in client ? [] : [client])

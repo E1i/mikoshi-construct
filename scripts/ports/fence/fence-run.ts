@@ -2,8 +2,8 @@ import type { Programs, StreamTarget } from '../child-process.js'
 import type { FollowedTree, TreeKnown } from '../process/index.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace, FenceProfile } from './profile.js'
-import type { FenceProxy } from './proxy.js'
-import { closeSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import type { FenceProxy, ProxyObserver } from './proxy.js'
+import { appendFileSync, closeSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -51,6 +51,7 @@ export interface FenceSpec {
   identity: GitIdentity
   limitMs: number
   watch?: SilenceWatch
+  proxyLog?: string
   command: string
   args: readonly string[]
 }
@@ -62,7 +63,7 @@ export interface FenceParts {
   home: string
   env: Readonly<Record<string, string | undefined>>
   programs: Programs
-  proxy: (hosts: readonly string[]) => Promise<FenceProxy>
+  proxy: (hosts: readonly string[], observe?: ProxyObserver) => Promise<FenceProxy>
   stopGroup: (leader: number, known: TreeKnown) => void
   follow?: (leader: number) => FollowedTree
   onStop: (stopped: (signal: StopSignal) => void) => () => void
@@ -70,7 +71,7 @@ export interface FenceParts {
   say: (line: string) => void
 }
 
-function onStopSignal(stopped: (signal: StopSignal) => void): () => void {
+export function onStopSignal(stopped: (signal: StopSignal) => void): () => void {
   STOP_SIGNALS.forEach(signal => process.on(signal, stopped))
   return () => STOP_SIGNALS.forEach(signal => process.off(signal, stopped))
 }
@@ -82,7 +83,7 @@ export function machineParts(): FenceParts {
     home: os.userInfo().homedir,
     env: process.env,
     programs: systemPrograms,
-    proxy: openProxy,
+    proxy: (hosts, observe) => openProxy(hosts, undefined, observe),
     stopGroup: (leader, known) => void endStarted(leader, 'SIGKILL', known, say),
     follow: leader => followTree(leader),
     onStop: onStopSignal,
@@ -296,12 +297,16 @@ async function intoTheOpenedOutput({ watch }: FenceSpec, parts: FenceParts, run:
   }
 }
 
+function writingTo(proxyLog: string | undefined): ProxyObserver | undefined {
+  return proxyLog === undefined ? undefined : ({ at, target, verdict }) => appendFileSync(proxyLog, `${JSON.stringify({ at, target, verdict })}\n`)
+}
+
 export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts()): Promise<number> {
   try {
     const sandbox = sandboxFor(spec, parts.platform)
     return await inATemporaryFolder(parts.say, async (temporary) => {
       const ground = groundOf(spec, temporary, parts)
-      const proxy = await parts.proxy(ground.policy.hosts)
+      const proxy = await parts.proxy(ground.policy.hosts, writingTo(spec.proxyLog))
       try {
         return await intoTheOpenedOutput(spec, parts, async into => runBehind(sandbox, proxy, ground, spec, into))
       }

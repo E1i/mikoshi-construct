@@ -3,7 +3,6 @@ import type { BoardPort, BoardReading } from './commands/board/index.js'
 import type { QuestionLines } from './commands/board/screens.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
-import type { MachineLimitPort } from './commands/limit.js'
 import type { MutationJudgedPort } from './commands/mutate/journal.js'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -34,6 +33,7 @@ import { applyExit, applyJson, applyMutation, judgeExit, judgeJson, printApply, 
 import { printRunRecord, runRecord } from './commands/run-record.js'
 import { printDetectReport, SOULKILL_EXIT, soulkillJson } from './commands/soulkill.js'
 import { applySync, printSync, printSyncApply, runSync, SYNC_NO_MANIFEST_JSON, syncApplyExit, syncApplyJson, syncExit, syncJson } from './commands/sync/index.js'
+import { DEFAULT_ROW_LIMIT_S, runVerifyClient, VERIFY_CLIENT_EXIT } from './commands/verify-client.js'
 import { detect } from './detect/index.js'
 import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
@@ -413,7 +413,7 @@ const say = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
-function limitCommand(machineLimit: MachineLimitPort | undefined) {
+function limitCommand(machineLimit: BusPorts['machineLimit']) {
   return withKnownFlags(defineCommand({
     meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory: --quiet on|off, and --sessions, --workers, --load-per-core and --review-model, each change an event on the bus' },
     args: {
@@ -455,6 +455,29 @@ const client = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
+function verifyClientCommand(port: BusPorts['verifyClient']) {
+  return withKnownFlags(defineCommand({
+    meta: { name: 'verify-client', description: 'Prove one described client on this machine, named by its id: real sessions inside the fence, judged by the tree, the processes and the log of the proxy. It costs tokens of your own account. Run by construct-intake verify-client, refused where the fence is not wired in' },
+    args: {
+      ...commonArgs,
+      model: { type: 'string', description: 'The model of the sessions; the client\'s own choice when not given' },
+      provider: { type: 'string', description: 'The provider of the model, for a client whose description has a place for it' },
+      rowLimit: { type: 'string', description: 'The longest each session may run, in whole seconds', default: String(DEFAULT_ROW_LIMIT_S) },
+      keep: { type: 'boolean', description: 'Leave the folders of the run, with its streams, instead of removing them', default: false },
+    },
+    async run({ args }) {
+      const console = ui(args)
+      try {
+        process.exitCode = await runVerifyClient(console, { words: args._, dir: path.resolve(args.dir), model: args.model, provider: args.provider, rowLimit: args.rowLimit, keep: args.keep }, port)
+      }
+      catch (error) {
+        flatlineFor(console, error)
+        process.exitCode = FAILED_EXIT
+      }
+    },
+  }), ROOT_META)
+}
+
 const RUN_RECORD_FROM_STDIN = '-'
 
 function runRecordCommand(ladderRun: BusPorts['ladderRun']) {
@@ -474,7 +497,7 @@ function runRecordCommand(ladderRun: BusPorts['ladderRun']) {
   }), ROOT_META)
 }
 
-export { CLIENT_EXIT, MCP_EXIT }
+export { CLIENT_EXIT, MCP_EXIT, VERIFY_CLIENT_EXIT }
 
 function mcpCommand(ports: BusPorts['mcp']) {
   return withKnownFlags(defineCommand({
@@ -685,7 +708,8 @@ export interface BusPorts {
   decisions?: AdmitOptions['decisions']
   cardWaits?: AdmitOptions['cardWaits']
   cardHead?: AdmitOptions['cardHead']
-  machineLimit?: MachineLimitPort
+  machineLimit?: Parameters<typeof runLimitCommand>[2]['machineLimit']
+  verifyClient?: Parameters<typeof runVerifyClient>[2]
   questionLines?: QuestionLines
 }
 
@@ -719,6 +743,7 @@ export function createMain(boardBus: BoardBusOfTheRoot, bus?: Partial<BusPorts>)
       'limit': limitCommand(bus?.machineLimit),
       'run-record': runRecordCommand(bus?.ladderRun),
       'mcp': mcpCommand(bus?.mcp),
+      'verify-client': verifyClientCommand(bus?.verifyClient),
     },
   })
 }

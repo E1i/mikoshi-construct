@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -187,6 +187,15 @@ describe.concurrent('every command exits with the code it exits with today, as a
     expect(await client()).toBe(0)
     expect(await client('--id', 'codex')).toBe(0)
     expect(await client('--id', 'no-such-client')).toBe(2)
+  })
+
+  it('verify-client: refused without the port 2, and with it for a client nothing describes 2, with no bus opened', async () => {
+    const w = world()
+    expect(await run(w, 'verify-client', 'some-client')).toBe(2)
+    const bus = path.join(w.home, 'bus.db')
+    const intake = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CONSTRUCT_INTAKE, 'verify-client', 'some-client', '--dir', w.dir], { cwd: REPO_ROOT, env: { ...cliEnv(w.home), CONSTRUCT_BUS_DB: bus, CONSTRUCT_MACHINE_DIR: path.join(w.home, 'machine') }, encoding: 'utf8' })
+    expect({ status: intake.status, said: intake.stdout }).toEqual({ status: 2, said: expect.stringContaining('some-client is no described client') as string })
+    expect(existsSync(bus)).toBe(false)
   })
 
   it('run-record: recorded 0, refused 2', async () => {

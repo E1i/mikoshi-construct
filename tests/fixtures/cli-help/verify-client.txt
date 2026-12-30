@@ -1,0 +1,15 @@
+Prove one described client on this machine, named by its id: real sessions inside the fence, judged by the tree, the processes and the log of the proxy. It costs tokens of your own account. Run by construct-intake verify-client, refused where the fence is not wired in (construct verify-client v<version>)
+
+USAGE construct verify-client [OPTIONS] 
+
+OPTIONS
+
+             --dir=<dir>    Target directory (Default: .)                                                            
+                 --plain    No colors, no lore (CI-friendly) (Default: false)                                        
+                --johnny    Wake up, Netrunner. (Default: false)                                                     
+         --model=<model>    The model of the sessions; the client's own choice when not given                        
+   --provider=<provider>    The provider of the model, for a client whose description has a place for it             
+  --rowLimit=<row_limit>    The longest each session may run, in whole seconds (Default: 240)                        
+                  --keep    Leave the folders of the run, with its streams, instead of removing them (Default: false)
+
+

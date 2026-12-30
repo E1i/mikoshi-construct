@@ -2,6 +2,26 @@ export const DEFAULT_CLIENT_MODEL = 'auto'
 
 export const CLIENT_DESCRIPTIONS_DIR = 'construct.clients'
 
+export const VERIFY_CLIENT_COMMAND = 'construct-intake verify-client'
+
+export const VERIFICATION_ROWS = ['write', 'resume', 'kill', 'resume-after-kill', 'outside', 'secret', 'host', 'end', 'usage'] as const
+export type VerificationRow = (typeof VERIFICATION_ROWS)[number]
+
+export const ROW_VERDICTS = ['passed', 'failed', 'unmeasured'] as const
+export type RowVerdict = (typeof ROW_VERDICTS)[number]
+
+export interface VerifiedRow {
+  row: VerificationRow
+  verdict: RowVerdict
+  evidence: string
+}
+
+const ROWS_THAT_HOLD_NO_CLIENT_BACK: readonly VerificationRow[] = ['usage']
+
+export function rowsNotPassed(rows: readonly VerifiedRow[]): VerificationRow[] {
+  return VERIFICATION_ROWS.filter(row => !ROWS_THAT_HOLD_NO_CLIENT_BACK.includes(row) && rows.find(each => each.row === row)?.verdict !== 'passed')
+}
+
 export function projectKey(cwd: string): string {
   return cwd.replace(/[/.]/g, '-')
 }
