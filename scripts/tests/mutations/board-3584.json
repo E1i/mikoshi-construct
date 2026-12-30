@@ -1,0 +1,107 @@
+[
+  {
+    "id": "f7c5f245dcb7d6d8be291b7e90344bde22b7637628698b0ba62ac3e2f1db54d2",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-true",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => true ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "f83943f7f6d9b90bdce590efd6397977f9ed8a4e3bdb14500c926065aa2e2a68",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-not",
+    "source": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || !planned.has(card) ? [] : [{ card, reason }])",
+    "replacement": "  const startHolds = [...latest].flatMap(([card, reason]) => card === null || reason === null || planned.has(card) ? [] : [{ card, reason }])"
+  },
+  {
+    "id": "2f71be039a87ea1c9ff9d98886bd4b5ebc7c0433a3c4a9bd914cb2e3a66db636",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-false",
+    "source": "  return startHolds.length === 0 ? {} : { startHolds }",
+    "replacement": "  return false ? {} : { startHolds }"
+  },
+  {
+    "id": "dae111a2fdce85874d2223fada7c3f3144a293c6320c76d86b4e65f2d8097ec2",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:condition-true",
+    "source": "  return startHolds.length === 0 ? {} : { startHolds }",
+    "replacement": "  return true ? {} : { startHolds }"
+  },
+  {
+    "id": "fc5e24ab9f5bb403cc840c1e2cc850c9bd958932ce40b1ed143db0af9c3112e8",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:===",
+    "source": "  return startHolds.length === 0 ? {} : { startHolds }",
+    "replacement": "  return startHolds.length !== 0 ? {} : { startHolds }"
+  },
+  {
+    "id": "309e8e2fda129de6ce44d70ccba8f8ac75106f0af5c6cef3a770d14c15df581a",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:drop-call",
+    "source": "  const laned = cards.filter(card => card.lane !== null && isUnsettled(card))",
+    "replacement": "  const laned = cards"
+  },
+  {
+    "id": "51f142a9f9258fbabeb3f7a37c4fac8261708bee7608844017deabf37a203c08",
+    "file": "src/commands/board/bus-lanes.ts",
+    "operator": "code:&&",
+    "source": "  const laned = cards.filter(card => card.lane !== null && isUnsettled(card))",
+    "replacement": "  const laned = cards.filter(card => card.lane !== null || isUnsettled(card))"
+  },
+  {
+    "id": "b7990ffb52ed1a3c3e4962eab22e5cb1d17e8f167542c20e0d728eff2449537b",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "export const SUBAGENT_SHOWN_HOURS = 12",
+    "replacement": "export const SUBAGENT_SHOWN_HOURS = 13"
+  },
+  {
+    "id": "a47d54148d9985a7d2ec7d92a00d8a68e167f7bd099b96677ff769b62b9c9ec6",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "export const SESSION_SHOWN_MINUTES = 10",
+    "replacement": "export const SESSION_SHOWN_MINUTES = 11"
+  },
+  {
+    "id": "9e5ea36cd3c7cb590473fc1326f597d27d4ba3af439fa5b8d70bf60c950bc670",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "const MINUTE_MS = 60_000",
+    "replacement": "const MINUTE_MS = 60001"
+  },
+  {
+    "id": "52a52ded5f2d97bd0b4c372827c3dcebdfe97244726cff26b7c0b6b03c9d0376",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "  const at = row.ts === null ? Number.NaN : Date.parse(row.ts)",
+    "replacement": "  const at = false ? Number.NaN : Date.parse(row.ts)"
+  },
+  {
+    "id": "fbd173beb4f88017d528e4cface4caa495b8a66e91718b21bc0eca965a7984a7",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:??",
+    "source": "    const agent = row.dedupe_key?.match(WINDOW_SUBAGENT_AGENT_KEY)?.[1] ?? session ?? `${role}:${text(payload.task) ?? '—'}`",
+    "replacement": "    const agent = row.dedupe_key?.match(WINDOW_SUBAGENT_AGENT_KEY)?.[1] ?? session ?? `${role}:${text(payload.task) && '—'}`"
+  },
+  {
+    "id": "e40aebd363bc57f602a5e18ae05fd427aa4d4ba829b68138b6e49024d6ac06bf",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:number",
+    "source": "  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null",
+    "replacement": "  return typeof value === 'number' && Number.isFinite(value) && value > 1 ? value : null"
+  },
+  {
+    "id": "cc696a27532c09f808c524e1f83e001647d9870e62285c472c2b9e3ac516dcc5",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:||",
+    "source": "    if (entry === null || typeof entry !== 'object')",
+    "replacement": "    if (entry === null && typeof entry !== 'object')"
+  },
+  {
+    "id": "fcd5474bc54a0c992df331ef5015b0327cb55ab321f2ce0c3b106da23555ade9",
+    "file": "src/commands/board/bus-sessions.ts",
+    "operator": "code:condition-false",
+    "source": "    if (entry === null || typeof entry !== 'object')",
+    "replacement": "    if (false)"
+  }
+]
