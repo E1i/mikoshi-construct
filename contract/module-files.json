@@ -1683,6 +1683,8 @@
     "scripts/tests/mutations/node-witness-3557.test.ts",
     "scripts/tests/mutations/node-witness-3615.json",
     "scripts/tests/mutations/node-witness-3615.test.ts",
+    "scripts/tests/mutations/node-witness-3617.json",
+    "scripts/tests/mutations/node-witness-3617.test.ts",
     "scripts/tests/mutations/quality-3576.json",
     "scripts/tests/mutations/quality-3576.test.ts",
     "scripts/tests/mutations/quality-3594.json",
