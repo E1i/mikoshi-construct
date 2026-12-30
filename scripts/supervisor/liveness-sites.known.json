@@ -1,8 +1,6 @@
 [
   { "file": "scripts/construct/browser-witness.mjs", "kind": "kill" },
   { "file": "scripts/core/ports/process-listing.ts", "kind": "ps" },
-  { "file": "scripts/nodes/launch/launch-starter.ts", "kind": "kill" },
-  { "file": "scripts/nodes/restart/chain-process.ts", "kind": "kill" },
   { "file": "scripts/nodes/review/review-session.ts", "kind": "kill" },
   { "file": "scripts/nodes/witness/witness-executor.ts", "kind": "kill" },
   { "file": "scripts/ports/mutant-process.ts", "kind": "kill" },
@@ -12,7 +10,6 @@
   { "file": "scripts/supervisor/composition.ts", "kind": "pid-file" },
   { "file": "scripts/supervisor/recorded-worker.ts", "kind": "imported-judge" },
   { "file": "scripts/supervisor/run.ts", "kind": "imported-judge" },
-  { "file": "scripts/supervisor/signal-sent.ts", "kind": "kill" },
   { "file": "scripts/supervisor/worker-keeper.ts", "kind": "pid-file" },
   { "file": "scripts/window/exit.ts", "kind": "kill" },
   { "file": "scripts/window/loop.ts", "kind": "kill" }

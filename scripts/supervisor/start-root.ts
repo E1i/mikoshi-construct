@@ -20,13 +20,13 @@ import { ownerChannelOfBus } from '../owner/channel.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
 import { decisionsAdderOpeningTheBus } from '../policy/decisions/projection.js'
 import { activeWindowShards } from '../policy/shards.js'
-import { processPrograms } from '../ports/child-process.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { OsProcessTable } from '../ports/process-table.js'
+import { systemPrograms, THIS_PLATFORM, thisSystem } from '../ports/process/index.js'
 import { installedPackage, printBg, psList } from './bg.js'
 import { busProjections, cardTransitions, decisionsOfTheBus, liveThenStoredMachineTable, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
-import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
+import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl, systemRun } from './launchd/install-process.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { BoardServerKeeper, bootTime, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE } from './start-process.js'
 import { startBusOn, supervisorProcessBusOf } from './supervisor-process.js'
@@ -41,7 +41,7 @@ const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(
   reviewLaunch,
 )
 
-const spawnChildProcess: ServerSpawner = (program, args, { cwd, env }) => serverChildOf(processPrograms.start(program, args, { cwd, env, output: 'dropped', errors: 'dropped' }))
+const spawnChildProcess: ServerSpawner = (program, args, { cwd, env }) => serverChildOf(systemPrograms.start(program, args, { cwd, env, output: 'dropped', errors: 'dropped' }))
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
@@ -59,13 +59,14 @@ async function main(): Promise<void> {
   }
   const busDb = factoryBusOf(process.env, os.homedir(), process.cwd())
   const keepAlive: KeepAliveParts = {
-    platform: process.platform,
+    platform: THIS_PLATFORM,
     home: os.homedir(),
     uid: process.getuid?.() ?? 0,
     path: process.env.PATH ?? '',
     busDb,
     busDir: busDirOf(busDb),
     launchctl: systemLaunchctl,
+    run: command => systemRun(command),
     env: process.env,
   }
   if (command === null) {
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
   const busDir = busDirOf(busDb)
   const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive, async () => startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, liveThenStoredMachineTable(), process.env))
   if (!command.hold) {
-    printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
+    printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env, thisSystem.keepAlive) ?? start()))
     return
   }
   const wait = async (ms: number): Promise<void> => {

@@ -1,5 +1,6 @@
 import type { ThermalAdapter, ThermalLevel } from '../host-thermal.js'
 import { spawnSync } from 'node:child_process'
+import { MACOS } from '../process/contract.js'
 
 const NOTIFY_TOOL = 'notifyutil'
 const PRESSURE_KEY = 'com.apple.system.thermalpressurelevel'
@@ -23,4 +24,4 @@ function readPressure(): ThermalLevel {
   return run.status === 0 ? macosThermalLevel(run.stdout) : 'unknown'
 }
 
-export const MACOS_THERMAL: ThermalAdapter = { platform: 'darwin', read: readPressure }
+export const MACOS_THERMAL: ThermalAdapter = { platform: MACOS, read: readPressure }

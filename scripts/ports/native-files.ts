@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { PLATFORM_NAMES, THIS_PLATFORM } from './process/contract.js'
 
 export type NativeLoader = (file: string) => string | null
 
@@ -19,17 +20,17 @@ const SCRIPT_START = '#!'
 const LOAD_MS = 60_000
 const REQUIRE_ONLY = 'require(process.argv[1]); process.exit(0)'
 const UNIVERSAL = 'universal'
-const NAMED_PLATFORM = /(?<![a-z0-9])(aix|android|darwin|freebsd|linux|linuxmusl|netbsd|openbsd|openharmony|sunos|win32)-((?:arm64|arm|ia32|loong64|mips64el|ppc64|riscv64|s390x|universal|x64)(?:\+(?:arm64|x64))*)(?![a-z0-9])/g
+const NAMED_PLATFORM = new RegExp(`(?<![a-z0-9])(${PLATFORM_NAMES.join('|')})-((?:arm64|arm|ia32|loong64|mips64el|ppc64|riscv64|s390x|universal|x64)(?:\\+(?:arm64|x64))*)(?![a-z0-9])`, 'g')
 
-const PLATFORMS = ['aix', 'android', 'darwin', 'freebsd', 'linux', 'linuxmusl', 'netbsd', 'openbsd', 'openharmony', 'sunos', 'win32']
+const PLATFORMS: readonly string[] = PLATFORM_NAMES
 const ARCHS = ['arm', 'arm64', 'ia32', 'loong64', 'mips64el', 'ppc64', 'riscv64', 's390x', 'x64']
 
 function isUnderAForeignDirectory(file: string): boolean {
-  return path.dirname(file).split(path.sep).some(name => (PLATFORMS.includes(name) && name !== process.platform) || (ARCHS.includes(name) && name !== process.arch))
+  return path.dirname(file).split(path.sep).some(name => (PLATFORMS.includes(name) && name !== THIS_PLATFORM) || (ARCHS.includes(name) && name !== process.arch))
 }
 
 function isForThisHost(file: string): boolean {
-  return !isUnderAForeignDirectory(file) && [...file.matchAll(NAMED_PLATFORM)].every(([, platform, archs]) => platform === process.platform && archs!.split('+').some(arch => arch === process.arch || arch === UNIVERSAL))
+  return !isUnderAForeignDirectory(file) && [...file.matchAll(NAMED_PLATFORM)].every(([, platform, archs]) => platform === THIS_PLATFORM && archs!.split('+').some(arch => arch === process.arch || arch === UNIVERSAL))
 }
 
 function isScript(file: string): boolean {

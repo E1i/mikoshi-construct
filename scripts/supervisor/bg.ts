@@ -12,6 +12,7 @@ import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { processPrograms } from '../ports/child-process.js'
 import { rowsOf } from '../ports/process-table.js'
+import { thisSystem } from '../ports/process/index.js'
 import { REVIEW_MODEL_VARIABLE } from '../ports/session.js'
 import { killedAgainLine, repairedStep } from '../ports/tree-publish.js'
 import { pidAlive } from '../quality/pid-alive.js'
@@ -111,7 +112,7 @@ export function handedIdentity(env: NodeJS.ProcessEnv, instance: string = random
 }
 
 export function runsBusEntryItself(argv: readonly string[]): boolean {
-  return argv[0] === 'nohup' && argv[1] === process.execPath
+  return thisSystem.outliving([process.execPath]).every((word, at) => argv[at] === word)
 }
 
 export const SPAWNED_KIND = 'spawned'
@@ -135,8 +136,8 @@ export function launchArgv(launch: DetachedLaunch = BUS_RUN_LAUNCH, installed: s
   const stamped = [...launch.args, ...agentEnvStamp(AGENT_ENV, env)]
   const args = bus === undefined ? stamped : [...stamped, BUS_FLAG, path.resolve(bus)]
   if (installed === null)
-    return ['nohup', 'pnpm', '--silent', launch.script, ...args]
-  return ['nohup', process.execPath, builtEntryOf(installed, launch.script), ...args]
+    return thisSystem.outliving(['pnpm', '--silent', launch.script, ...args])
+  return thisSystem.outliving([process.execPath, builtEntryOf(installed, launch.script), ...args])
 }
 
 export function carriesMarker(args: string, markers: readonly string[]): boolean {

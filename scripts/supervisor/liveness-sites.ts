@@ -10,7 +10,8 @@ export const KNOWN_LIVENESS_SITES = FACTORY_RUNTIME.knownLivenessSites
 export const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
 export const LIVENESS_RULE = FACTORY_NAMED.livenessSites
 export const SESSION_LIVENESS = 'scripts/ports/session-liveness.ts'
-const LIVENESS_OWNERS = new Set([LIVENESS_JUDGE, LIVENESS_RULE, SESSION_LIVENESS, PID_ALIVE])
+const PROCESS_PORT = ['scripts/ports/process/posix.ts', 'scripts/ports/process/windows.ts']
+const LIVENESS_OWNERS = new Set([LIVENESS_JUDGE, LIVENESS_RULE, SESSION_LIVENESS, PID_ALIVE, ...PROCESS_PORT])
 
 const SCANNED_ROOTS = [FACTORY_ROOT, 'src']
 const UNSCANNED = `${FACTORY_FOLDERS.tests[0]}/`

@@ -669,6 +669,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ports/native-files.ts`,
     `${FACTORY_ROOT}/ports/prediction-journal.ts`,
     `${FACTORY_ROOT}/ports/process-table.ts`,
+    `${FACTORY_ROOT}/ports/process/index.ts`,
     `${FACTORY_ROOT}/ports/prompt-size.ts`,
     `${FACTORY_ROOT}/ports/repository-text.ts`,
     `${FACTORY_ROOT}/ports/review-planner.ts`,

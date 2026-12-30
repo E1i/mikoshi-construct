@@ -1,7 +1,7 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter, Measured, SessionJournal, SessionSpec, SessionStamp } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
+import type { Programs } from '../../ports/process/index.js'
 import type { FreshTree, UnfinishedMerge } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
@@ -9,18 +9,17 @@ import type { PromptPlaces } from './prompt.js'
 import type { TreeFile } from './session-journal.js'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync, writeSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE } from '../../core/layout/bus-path.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
 import { pickedStartOf, policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { isUnmeasured, measuredOr, unmeasuredNote } from '../../ports/client/contract.js'
 import { cardLineIn } from '../../ports/eddies-config.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity } from '../../ports/process-table.js'
+import { endTarget, everythingOf, systemPrograms, thisSystem, unlessRefused } from '../../ports/process/index.js'
 import { startContextOver, startOverLineDetail } from '../../ports/prompt-size.js'
 import { factoryText } from '../../ports/repository-text.js'
 import { clientInvocation, FENCE_STOP_SIGNAL, withAccountToken } from '../../ports/session.js'
@@ -348,7 +347,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const { pick, stamp } = pickedStartOf(this.ports.client, roleStampOf('launch', factoryText))
       const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude, this.ports.fence)
       const pid = this.ports.spawnDetached({
-        command: 'sh',
+        command: thisSystem.shell,
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
         env: { ...launchEnv(this.ports.envOf(card.cardId, stamp), this.launching), ...client.env },
@@ -387,13 +386,13 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       return this.ports.pgidOf(pid)
     }
     catch (error) {
-      this.ports.kill(-pid, this.stopSignal())
+      this.ports.kill(everythingOf(pid), this.stopSignal())
       throw error
     }
   }
 
   stop(card: StartedCard): void {
-    this.ports.kill(card.pgid === card.pid ? -card.pid : card.pid, this.stopSignal())
+    this.ports.kill(card.pgid === card.pid ? everythingOf(card.pid) : card.pid, this.stopSignal())
   }
 
   private stopSignal(): NodeJS.Signals {
@@ -464,13 +463,10 @@ export class SessionTaking implements CardStarter, SessionContinuer {
 }
 
 export function killQuietly(target: number, signal: NodeJS.Signals = 'SIGKILL'): void {
-  try {
-    process.kill(target, signal)
-  }
-  catch {}
+  endTarget(target, signal === 'SIGTERM' ? signal : 'SIGKILL')
 }
 
-export function spawnDetached(run: DetachedSpawn, programs: Programs = processPrograms): number {
+export function spawnDetached(run: DetachedSpawn, programs: Programs = systemPrograms): number {
   mkdirSync(path.dirname(run.log), { recursive: true })
   const fd = openSync(run.log, 'a')
   try {

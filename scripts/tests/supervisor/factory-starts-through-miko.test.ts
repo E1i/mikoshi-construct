@@ -36,7 +36,7 @@ const TESTS = path.join(SCRIPTS, 'tests')
 const SECURITY_INVARIANTS = path.join(SCRIPTS, '..', 'architecture', 'security-invariants.md')
 const START_SOURCES = ['start-root.ts', 'start.ts'].map(name => path.join(SCRIPTS, 'supervisor', name))
 const START_HANDS_THE_SNAPSHOT_TABLE = /startBusOn\(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, liveThenStoredMachineTable\(\), process\.env\)/
-const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'supervisor', 'launchd', 'install-process.ts')
+const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'ports', 'process', 'macos.ts')
 const OWNER_TEMPLATE = path.join(SCRIPTS, 'supervisor', 'launchd', 'dev.mikoshi.bus.plist')
 const MIKO_SOURCE = path.join(SCRIPTS, 'window', 'miko.ts')
 const BUS_DIR = '/factory/home/.construct/bus'
@@ -50,7 +50,7 @@ afterEach(() => {
 })
 
 const RENDERERS: Record<string, () => string> = {
-  [KEEP_ALIVE_SOURCE]: () => keepAlivePlist({ label: 'dev.mikoshi.factory.shop-0', repository: '/work/shop', path: '/usr/bin:/bin', busDb: '/factory/home/.construct/bus.db', log: '/factory/home/.construct/bus/launchd.log', account: null, startedMark: startedMarkOf(BUS_DIR) }),
+  [KEEP_ALIVE_SOURCE]: () => keepAlivePlist({ label: 'dev.mikoshi.factory.shop-0', repository: '/work/shop', home: '/factory/home', path: '/usr/bin:/bin', busDb: '/factory/home/.construct/bus.db', log: '/factory/home/.construct/bus/launchd.log', account: null, startedMark: startedMarkOf(BUS_DIR) }),
   [OWNER_TEMPLATE]: () => renderAgent(readFileSync(OWNER_TEMPLATE, 'utf8'), { factoryDir: '/work/factory', tokenSource: 'echo token', startedMark: startedMarkOf(BUS_DIR) }),
 }
 
@@ -172,7 +172,7 @@ describe('the start mark is bound to the boot of the machine', () => {
 
     expect(run.starts).toBe(1)
     expect(KEEP_ALIVE_PROGRAM).toEqual(['/usr/bin/env', START_BIN, HOLD_FLAG])
-    const plist = keepAlivePlist({ label: 'dev.mikoshi.factory.shop-0', repository: '/work/shop', path: '/usr/local/bin:/usr/bin', busDb: path.join(busDir, 'bus.db'), log: path.join(busDir, 'launchd.log'), account: null, startedMark: startedMarkOf(busDir) })
+    const plist = keepAlivePlist({ label: 'dev.mikoshi.factory.shop-0', repository: '/work/shop', home: '/factory/home', path: '/usr/local/bin:/usr/bin', busDb: path.join(busDir, 'bus.db'), log: path.join(busDir, 'launchd.log'), account: null, startedMark: startedMarkOf(busDir) })
     const program = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(plist)?.[1] ?? ''
     expect([...program.matchAll(/<string>([^<]*)<\/string>/g)].map(found => found[1])).toEqual(KEEP_ALIVE_PROGRAM)
   })

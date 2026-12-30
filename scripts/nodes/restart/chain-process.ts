@@ -1,7 +1,7 @@
 import type { ChainRow, ChainState } from '../../core/session/chain.js'
 import type { ProcessTable, StoredProcessTable } from '../../ports/process-table.js'
-import process from 'node:process'
 import { rowOf } from '../../ports/process-table.js'
+import { endStarted } from '../../ports/process/index.js'
 
 export type ChainProcess = 'gone' | 'foreign' | 'live' | 'unknown'
 
@@ -73,7 +73,8 @@ export function commandLineOf(pid: number, table: ProcessTable): string | null {
 }
 
 function signalGroup(leader: number): void {
-  process.kill(-leader, 'SIGTERM')
+  if (endStarted(leader, 'SIGTERM').kind === 'gone')
+    throw new Error(`process ${leader} and everything it started were gone before the signal reached them`)
 }
 
 export function realProcesses(table: ProcessTable): ProcessControl {

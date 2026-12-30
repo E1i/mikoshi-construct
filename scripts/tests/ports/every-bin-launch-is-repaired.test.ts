@@ -48,6 +48,9 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'scripts/ports/child-process.ts#run': { reason: PORT },
   'scripts/ports/child-process.ts#runInTerminal': { reason: PORT },
   'scripts/ports/child-process.ts#start': { reason: PORT },
+  'scripts/ports/process/index.ts#start': { reason: PORT },
+  'scripts/ports/fence/fence-run.ts#runBehind': { reason: 'starts the sandbox program the port names, which is installed with the system', starts: 2 },
+  'scripts/supervisor/launchd/install-process.ts#systemRun': { reason: 'starts the program that keeps the factory alive, which is installed with the system' },
   'scripts/ports/gh-account.ts#spawnGh': { reason: 'starts gh, which is installed outside the tree' },
   'scripts/ports/process-table.ts#snapshot': { reason: 'starts ps of the system' },
   'scripts/supervisor/host-vitals.ts#commandNumber': { reason: 'starts sysctl of the system' },
@@ -174,6 +177,8 @@ describe('the reader of the starts', () => {
     [`import { processPrograms } from '../ports/child-process.js'\nfunction f({ tools = processPrograms }) { tools.start('pnpm', ['x']) }`, 'pnpm'],
     [`import { processPrograms } from '../ports/child-process.js'\nconst { run: go } = processPrograms\nfunction f() { go('pnpm', ['x']) }`, 'pnpm'],
     [`import type { Programs } from '../ports/child-process.js'\nfunction f({ start }: Programs) { start(program, []) }`, 'program'],
+    [`import { systemPrograms } from '../ports/process/index.js'\nfunction f() { systemPrograms.start('tsx', ['a.ts']) }`, 'tsx'],
+    [`import type { Programs } from '../ports/process/index.js'\nfunction f(programs: Programs) { programs.start('eslint', ['.']) }`, 'eslint'],
   ])('%s is a start through the port of any other program', (code, program) => {
     expect(startsIn('a.ts', code)).toEqual([{ place: 'a.ts#f', program, repaired: false }])
   })

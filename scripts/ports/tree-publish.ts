@@ -9,6 +9,7 @@ import { messageOf } from '../core/layout/errors.js'
 import { FACTORY_RUNTIME, reportPath, treeReportPath } from '../core/layout/factory-paths.js'
 import { repeatedAfterAKill, shellWord } from './bin-launcher.js'
 import { processGit } from './git.js'
+import { thisSystem } from './process/index.js'
 
 export type { KilledLauncher, LauncherAsk, LauncherWaits, StepEnd } from './bin-launcher.js'
 export { killedAgainLine, killedLauncherPath, launcherWait, launchLine, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedRun, repairedStep, shellRepeatedAfterAKill, shellWord } from './bin-launcher.js'
@@ -68,7 +69,7 @@ interface TreePrEnd extends StepEnd { error: unknown }
 
 function treePrEnd(command: string, env: NodeJS.ProcessEnv): TreePrEnd {
   try {
-    execFileSync('sh', ['-c', command], { env: { ...env, ...HTTPS_ORIGIN_ENV }, stdio: 'ignore' })
+    execFileSync(thisSystem.shell, ['-c', command], { env: { ...env, ...HTTPS_ORIGIN_ENV }, stdio: 'ignore' })
     return { status: 0, signal: null, error: null }
   }
   catch (error) {

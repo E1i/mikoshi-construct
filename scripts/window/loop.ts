@@ -21,6 +21,7 @@ import { modelAskOf } from '../policy/model-policy.js'
 import { roleStampOf } from '../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../ports/child-process.js'
 import { ClientPort } from '../ports/client/index.js'
+import { thisSystem } from '../ports/process/index.js'
 import { factoryText } from '../ports/repository-text.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
@@ -421,7 +422,7 @@ function askToEnd(pid: number | null): void {
 
 export async function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, readTable: ReadTable, pollMs: number = EXIT_POLL_MS, stampOf: () => RoleStamp = windowRoleStamp, programs: Programs = processPrograms): Promise<SessionEnd> {
   rmSync(request, { force: true })
-  const client = unlessRefused(programs.start('sh', claudeArgv(command, prompt), { input: 'terminal', output: 'terminal', errors: 'terminal', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env), [LOADED_ROLE_VARIABLE]: JSON.stringify(stampOf()) } }))
+  const client = unlessRefused(programs.start(thisSystem.shell, claudeArgv(command, prompt), { input: 'terminal', output: 'terminal', errors: 'terminal', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env), [LOADED_ROLE_VARIABLE]: JSON.stringify(stampOf()) } }))
   const watcher = setInterval(() => {
     const requester = requesterOf(request)
     if (!takeExitRequest(request))
@@ -437,7 +438,7 @@ export async function runSession(command: string, prompt: string | undefined, re
 }
 
 export function runTabSession(command: string, args: readonly string[], env: NodeJS.ProcessEnv, programs: Programs = processPrograms): number {
-  return programs.runInTerminal('sh', ['-c', sessionScript(command), 'miko', ...args], { env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [LOADED_ROLE_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } }).exitCode ?? 1
+  return programs.runInTerminal(thisSystem.shell, ['-c', sessionScript(command), 'miko', ...args], { env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [LOADED_ROLE_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } }).exitCode ?? 1
 }
 
 export const HANGUPS = ['SIGHUP', 'SIGTERM'] as const

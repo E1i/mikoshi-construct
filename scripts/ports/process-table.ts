@@ -1,7 +1,8 @@
 import type { ClientProcesses, ProcessCwds } from './client/contract.js'
+import type { ProcessMark } from './process/contract.js'
 import { execFileSync } from 'node:child_process'
 import process from 'node:process'
-import { LISTING_COLUMNS, LISTING_PROGRAM } from '../core/ports/process-listing.js'
+import { LISTING_COLUMNS, LISTING_PROGRAM, sameStart } from '../core/ports/process-listing.js'
 
 export const TECHNOLOGY_WORDS = ['lsof', 'ps', 'top'] as const
 
@@ -70,6 +71,31 @@ export function rowsOf(snapshot: ProcessSnapshot): readonly ProcessRow[] {
   return snapshot.rows
 }
 
+export function markOf({ pid, started }: ProcessMark): ProcessMark {
+  return { pid, started }
+}
+
+export function sameProcess(recorded: ProcessMark, running: ProcessMark): boolean {
+  return recorded.pid === running.pid && sameStart(recorded.started, running.started)
+}
+
+export function leaderIsReused(rows: readonly ProcessRow[], leader: number, known: readonly ProcessMark[]): boolean {
+  const row = rows.find(each => each.pid === leader)
+  const marks = known.filter(mark => mark.pid === leader)
+  return row !== undefined && marks.length > 0 && !marks.some(mark => sameProcess(mark, row))
+}
+
+export function treeRows(rows: readonly ProcessRow[], leader: number, known: readonly ProcessMark[] = []): ProcessRow[] {
+  const reused = leaderIsReused(rows, leader, known)
+  const tree = new Map<number, ProcessRow>()
+  let fresh = rows.filter(row => (!reused && (row.pid === leader || row.pgid === leader)) || known.some(mark => sameProcess(mark, row)))
+  while (fresh.length > 0) {
+    fresh.forEach(row => tree.set(row.pid, row))
+    fresh = rows.filter(row => !tree.has(row.pid) && (tree.has(row.ppid) || tree.has(row.pgid)))
+  }
+  return [...tree.values()]
+}
+
 export type ClientProcessNames = Pick<ClientProcesses, 'processNames'>
 
 const NO_CLIENT_NAMED: ClientProcessNames = { processNames: [] }
@@ -84,6 +110,18 @@ export function clientCwdsCommand(client: ClientProcessNames): string {
 
 function cwdsIn(output: string): string[] {
   return output.split('\n').filter(line => line.startsWith(CWD_FIELD)).map(line => line.slice(CWD_FIELD.length))
+}
+
+export type ListedFolder = { kind: 'folder', folder: string } | { kind: 'unread', reason: string }
+
+export function listedWorkingFolder(pid: number): ListedFolder {
+  try {
+    const [folder] = cwdsIn(execFileSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-F', CWD_FIELD], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+    return folder === undefined ? { kind: 'unread', reason: `lsof named no working folder of ${pid}` } : { kind: 'folder', folder }
+  }
+  catch (error) {
+    return { kind: 'unread', reason: firstLine(error) }
+  }
 }
 
 const USER_COUNT_TIMEOUT_MS = 2_000

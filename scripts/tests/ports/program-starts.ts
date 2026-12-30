@@ -10,9 +10,10 @@ export const MODULE_BODY = '(module)'
 export const HANDED_ON = '(handed on)'
 const PROCESS_MODULES: readonly string[] = ['node:child_process', 'child_process']
 const STARTERS: readonly string[] = ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync']
-const PORT_MODULE = /\/child-process\.js$/
+const PORT_MODULE = /\/(?:child-process|process\/index)\.js$/
 const PORT_TYPE = 'Programs'
-const PORT_VALUE = 'processPrograms'
+const PORT_VALUES: readonly string[] = ['processPrograms', 'systemPrograms']
+const SHELLS_OF_THE_SYSTEM: readonly string[] = ['thisSystem.shell', 'thisSystem.commandShell']
 const PORT_STARTER = 'outputOf'
 const PORT_FORMS: readonly string[] = ['run', 'runInTerminal', 'start']
 const REPAIR_MODULE = /\/(?:tree-publish|bin-launcher)\.js$/
@@ -41,7 +42,7 @@ function importedNames(source: ts.SourceFile): Names {
     if (PORT_MODULE.test(from)) {
       named.filter(({ name }) => name === PORT_STARTER).forEach(({ local }) => names.starters.add(local))
       named.filter(({ name }) => name === PORT_TYPE).forEach(({ local }) => names.portTypes.add(local))
-      named.filter(({ name }) => name === PORT_VALUE).forEach(({ local }) => names.ports.add(local))
+      named.filter(({ name }) => PORT_VALUES.includes(name)).forEach(({ local }) => names.ports.add(local))
     }
     if (REPAIR_MODULE.test(from))
       named.filter(({ name }) => REPAIRS.includes(name)).forEach(({ local }) => names.repairs.add(local))
@@ -130,7 +131,7 @@ function mayBeALauncher(program: ts.Expression | undefined, constants: ReadonlyM
   const text = ts.isStringLiteralLike(program) ? program.text : ts.isIdentifier(program) ? constants.get(program.text) : undefined
   const written = program.getText()
   if (text === undefined)
-    return written === 'process.execPath' ? null : written
+    return written === 'process.execPath' || SHELLS_OF_THE_SYSTEM.includes(written) ? null : written
   const [name = ''] = text.split(' ')
   return name === 'pnpm' || LAUNCHER_NAMES.includes(name) || text.includes(`${LAUNCHERS}/`) ? text : null
 }

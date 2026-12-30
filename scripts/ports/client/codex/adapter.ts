@@ -10,7 +10,7 @@ import { codexSpendBasis, entriesOf, isObject, streamedCommandOf, streamReadingO
 
 const CODEX_COMMAND = 'codex'
 const THREAD_VARIABLE = 'CODEX_THREAD_ID'
-const HOME_VARIABLE = 'CODEX_HOME'
+export const HOME_VARIABLE = 'CODEX_HOME'
 const DEFAULT_HOME = '.codex'
 const CONFIG_FILE = 'config.toml'
 const NAMES_AN_MCP_SERVER = /^(?!\s*#).*mcp_servers/m

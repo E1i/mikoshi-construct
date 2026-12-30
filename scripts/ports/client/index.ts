@@ -1,9 +1,11 @@
 import type { ClientAdapter, ClientIdentity, ClientProcesses, ModelChoice, ModelPick, Refusal, Role, WindowCommand } from './contract.js'
 import { DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
 import { claudeIdentity } from './claude/adapter.js'
-import { codexAdapter } from './codex/adapter.js'
+import { codexAdapter, HOME_VARIABLE } from './codex/adapter.js'
 
 export { CLIENT_SANDBOX_DIRECTORY } from './claude/adapter.js'
+
+export const CLIENT_HOME_VARIABLES: readonly string[] = [HOME_VARIABLE]
 
 const OTHER_ADAPTERS: readonly ClientAdapter[] = [codexAdapter]
 const PREFIX_JOINER = /_$/

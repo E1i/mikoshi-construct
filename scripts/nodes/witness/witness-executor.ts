@@ -15,10 +15,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events/events.js'
 import { GREEN, RED, UNCHECKED } from '../../policy/witness-denial.js'
-import { processPrograms, unlessRefused } from '../../ports/child-process.js'
+import { unlessRefused } from '../../ports/child-process.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { killedByTheHost } from '../../ports/host-fault.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
+import { endProgram, systemPrograms, thisSystem } from '../../ports/process/index.js'
 import { serveRecordAt } from '../../ports/serve-record.js'
 import { witnessEnv } from '../../ports/session.js'
 import { launcherWait, repairedLauncher } from '../../ports/tree-publish.js'
@@ -36,23 +37,6 @@ const VERIFIED_BY_RUNNING_WITNESSES: typeof VERIFICATION_WORDS[number] = 'run'
 export interface TimedShellResult extends ShellResult { timedOut: boolean, signal?: string | null }
 export type TimedShell = (command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void) => Promise<TimedShellResult>
 
-const GROUP_KILL_GRACE_MS = 10_000
-const GROUP_RUNNER = [
-  `const { spawn } = require('node:child_process')`,
-  `const { constants } = require('node:os')`,
-  `const [budget, command] = process.argv.slice(1)`,
-  `const child = spawn('bash', ['-c', command], { detached: true, stdio: 'inherit' })`,
-  `const timer = setTimeout(() => {`,
-  `  try { process.kill(-child.pid, 'SIGKILL') } catch {}`,
-  `  process.kill(process.pid, 'SIGKILL')`,
-  `}, Number(budget))`,
-  `child.on('error', () => process.exit(127))`,
-  `child.on('exit', (code, signal) => {`,
-  `  clearTimeout(timer)`,
-  `  process.exit(code ?? 128 + (constants.signals[signal] ?? 0))`,
-  `})`,
-].join('\n')
-
 function signalQuietly(target: number, signal: NodeJS.Signals): void {
   try {
     process.kill(target, signal)
@@ -60,18 +44,22 @@ function signalQuietly(target: number, signal: NodeJS.Signals): void {
   catch {}
 }
 
-export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void, programs: Programs = processPrograms): Promise<TimedShellResult> {
+export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void, programs: Programs = systemPrograms): Promise<TimedShellResult> {
   const limitMs = Math.max(1, Math.floor(timeoutMs))
   const startedAt = performance.now()
-  const { pid, output, errors, exited, ended } = unlessRefused(programs.start(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, output: 'piped', errors: 'piped' }))
+  const { pid, output, errors, exited, ended, end } = unlessRefused(programs.start(process.execPath, thisSystem.limitedByNode(command, limitMs), { cwd, env: witnessEnv(), detached: true, output: 'piped', errors: 'piped' }))
   const said = { output: '', errors: '' }
   let overBuffer = false
   let running = true
   const kill = (): void => {
-    if (running && pid !== null)
+    if (!running || pid === null)
+      return
+    if (end === undefined)
       signalQuietly(pid, 'SIGKILL')
+    else
+      end('SIGKILL')
   }
-  const deadline = setTimeout(kill, timeoutMs + GROUP_KILL_GRACE_MS)
+  const deadline = setTimeout(kill, limitMs)
   for (const [name, stream] of [['output', output], ['errors', errors]] as const) {
     stream?.setEncoding('utf8')
     stream?.on('data', (chunk: string) => {
@@ -284,7 +272,7 @@ interface RunningServer {
 }
 
 function startServer(command: string, cwd: string, programs: Programs): RunningServer {
-  const program = unlessRefused(programs.start('bash', ['-c', command], { cwd, env: witnessEnv(), detached: true, errors: 'piped' }))
+  const program = unlessRefused(programs.start(thisSystem.commandShell, ['-c', command], { cwd, env: witnessEnv(), detached: true, errors: 'piped' }))
   let exited = false
   let stderr = ''
   program.errors?.on('data', (chunk) => {
@@ -309,15 +297,10 @@ async function notAnswering(server: RunningServer, serve: ServeRecord, patienceM
   return `${serve.url} did not answer within ${patienceMs} ms of the serve command "${serve.command}" starting`
 }
 
-function signalGroup({ pid }: StartedProgram, signal: NodeJS.Signals): void {
-  if (pid !== null)
-    signalQuietly(-pid, signal)
-}
-
 async function stopServer({ program }: RunningServer): Promise<void> {
-  signalGroup(program, 'SIGTERM')
+  endProgram(program, 'SIGTERM')
   await Promise.race([program.exited, sleep(SERVE_STOP_GRACE_MS)])
-  signalGroup(program, 'SIGKILL')
+  endProgram(program, 'SIGKILL')
   program.errors?.destroy()
 }
 
@@ -594,7 +577,7 @@ export class WitnessExecutor {
     const patienceMs = Math.min(serve.readyTimeoutMs, leftOf(command))
     if (await answers(serve.url))
       throw new ServeAddressTaken(serve.url)
-    const server = startServer(serve.command, cwd, this.parts.programs ?? processPrograms)
+    const server = startServer(serve.command, cwd, this.parts.programs ?? systemPrograms)
     try {
       const notReady = await notAnswering(server, serve, patienceMs, this.parts.clock)
       if (notReady === null)

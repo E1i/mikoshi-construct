@@ -1,9 +1,9 @@
 import type { BeatRecorder } from '../core/repositories/session-beat-repository.js'
 import type { WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { ProcessList, RunningProcess } from './bg.js'
-import process from 'node:process'
 import { SIGNAL_SENT } from '../core/events/events.js'
 import { QUEUE_ACTOR } from '../core/events/stored-event.js'
+import { thisSystem } from '../ports/process/index.js'
 
 const STOP_WAIT_MS = 10_000
 const STOP_POLL_MS = 100
@@ -59,15 +59,7 @@ export function recordedThenSent(recorded: SignalSent, send: SignalSent): Signal
 }
 
 export function signal(pid: number, name: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, name)
-  }
-  catch {
-    try {
-      process.kill(pid, name)
-    }
-    catch {}
-  }
+  thisSystem.signalGroup(pid, name)
 }
 
 export async function stopSending(running: RunningProcess, processes: ProcessList, pause: (ms: number) => Promise<unknown>, send: SignalSent): Promise<void> {

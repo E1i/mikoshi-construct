@@ -10,6 +10,7 @@ import { FACTORY_RUNTIME } from '../core/layout/factory-paths.js'
 import { technical } from '../nodes/launch/launch-executor.js'
 import { chainedClient, shellWord, unreadableCard } from '../nodes/launch/launch-starter.js'
 import { pickedStartOf, policyOf, roleStampOf } from '../policy/role-contract.js'
+import { everythingOf, thisSystem } from '../ports/process/index.js'
 import { factoryText } from '../ports/repository-text.js'
 
 export type LadderStep
@@ -127,7 +128,7 @@ export class LadderCardStarter implements CardStarter {
     const stamp = prompt === '' ? undefined : sessionStamp
     const input = stamp === undefined ? {} : { input: { prompt, stamp } }
     const pid = this.ports.spawnDetached({
-      command: 'sh',
+      command: thisSystem.shell,
       args: ['-c', chain.script, 'shift', ...client.positional],
       cwd: worktree,
       env: { ...this.ports.envOf(card.cardId, stamp), ...client.env },
@@ -149,6 +150,6 @@ export class LadderCardStarter implements CardStarter {
   }
 
   stop(card: StartedCard): void {
-    this.ports.kill(card.pgid === card.pid ? -card.pid : card.pid)
+    this.ports.kill(card.pgid === card.pid ? everythingOf(card.pid) : card.pid)
   }
 }

@@ -15,11 +15,11 @@ import { messageOf } from '../core/layout/errors.js'
 import { EITHER_JOURNAL } from '../core/ports/bus-contract.js'
 import { spendStopOf } from '../core/session/eddies.js'
 import { processGit } from '../ports/git.js'
+import { endStarted } from '../ports/process/index.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
 import { beatsOfLeaseOn, heartbeatsOfLeaseOn } from './heartbeat.js'
 import { minutesSince, withinReviewRound } from './review-round.js'
 import { transcriptActionIn } from './session-view.js'
-import { signal } from './signal-sent.js'
 import { undrivenStop } from './undriven-stop.js'
 
 type Lease = BusLease<SupervisedQueue>
@@ -288,7 +288,7 @@ export function pulseIn(table: ProcessTable): PulseOf {
   }
 }
 
-export function stopSessionIn(table: ProcessTable, end: (pid: number) => void = pid => signal(pid, 'SIGTERM')): StopSession {
+export function stopSessionIn(table: ProcessTable, end: (pid: number) => void = pid => void endStarted(pid, 'SIGTERM')): StopSession {
   return (session) => {
     for (const pid of sessionPids(table, session))
       end(pid)
