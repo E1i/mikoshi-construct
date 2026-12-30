@@ -1,0 +1,51 @@
+[
+  {
+    "id": "baab7d65129e9b4674c5bf7d92937d9177d717aef8e109b3cf6aa08e7a68918b",
+    "file": "src/commands/cost/daemon.ts",
+    "operator": "code:condition-false",
+    "source": "    ...(agent == null ? [] : [{ step: 'observe', label: agent }]),",
+    "replacement": "    ...(false ? [] : [{ step: 'observe', label: agent }]),"
+  },
+  {
+    "id": "2e6d86aab07e6380c683afb43083d781c6a036d6aefc4d907b9bafa7c4cc6a5e",
+    "file": "src/commands/cost/daemon.ts",
+    "operator": "code:condition-false",
+    "source": "    return [{ run, object, verdict: evidence.verdict, agent: evidence.agent, tokens: evidence.agent == null ? null : labelledAgentTokens(index, evidence.agent), steps: stepsOfObject(index, run, object, evidence.agent) }]",
+    "replacement": "    return [{ run, object, verdict: evidence.verdict, agent: evidence.agent, tokens: false ? null : labelledAgentTokens(index, evidence.agent), steps: stepsOfObject(index, run, object, evidence.agent) }]"
+  },
+  {
+    "id": "225d9d8593dda5866baf1f7cacb3c4ead30c660fe2848b242908e73d6228b324",
+    "file": "src/commands/cost/report.ts",
+    "operator": "code:condition-true",
+    "source": "  ui.line(ui.theme.dim(sessions.length === 0 ? ui.lore.eddiesNoSessions(EDDIES_JOURNAL_FILE) : ui.lore.eddiesSessions(sessions.length)))",
+    "replacement": "  ui.line(ui.theme.dim(true ? ui.lore.eddiesNoSessions(EDDIES_JOURNAL_FILE) : ui.lore.eddiesSessions(sessions.length)))"
+  },
+  {
+    "id": "08dff1cea6c25cdaff809d9bd24cf855063a7a282a086ec07913fb5c9822205f",
+    "file": "src/commands/cost/report.ts",
+    "operator": "code:condition-true",
+    "source": "  if (unreadStates > 0)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "7a21054890fcf36d658ce69b308e12a73838d9fcde115d26c6a3f9803639c4bf",
+    "file": "src/commands/cost/report.ts",
+    "operator": "code:>",
+    "source": "  if (unreadStates > 0)",
+    "replacement": "  if (unreadStates >= 0)"
+  },
+  {
+    "id": "18d1eb8c5a89bd12371c3ef63c915790705e482f06bf767397b5cef9d0b6627c",
+    "file": "src/commands/cost/report.ts",
+    "operator": "code:condition-true",
+    "source": "  if (malformed.length > 0)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "6a70a1d6e68495f9e4cd0e1aa8fcf82986a0ec8f0662661c326dd04ffc454a97",
+    "file": "src/commands/cost/report.ts",
+    "operator": "code:>",
+    "source": "  if (malformed.length > 0)",
+    "replacement": "  if (malformed.length >= 0)"
+  }
+]
