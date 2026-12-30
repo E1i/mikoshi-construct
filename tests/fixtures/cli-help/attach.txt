@@ -16,6 +16,7 @@ OPTIONS
                   --mutations=<ci|off>    Mutation testing in the CI: ci | off; ci writes one workflow a person commits (default: off)                                             
   --mutationMinutes=<mutation_minutes>    How many minutes the mutations of a pull request may take (default: 15)                                                                  
                                  --mcp    Register the MCP server construct-intake mcp in an untracked .mcp.json; your own servers stay; detach cuts the entry out (Default: false)
+                     --client=<client>    The client of this checkout, written to clients.json of this machine                                                                     
                              -y, --yes    Non-interactive: skip the confirmation; needs --harness (Default: false)                                                                 
                                --entry    Print the entry protocol the agent follows to propose one harness; reads and writes nothing (Default: false)                             
                              --upgrade    Rewrite the carriers to this version and add the browser lab exclusion to the local settings; data, handoff and bus stay (Default: false)

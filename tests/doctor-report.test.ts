@@ -19,6 +19,8 @@ const STOPPING_FINDINGS: StoppingFinding[] = [
 const EMOJI = /[\u2600-\u27BF\u2B00-\u2BFF\u{1F000}-\u{1FAFF}]/u
 const LORE_VOCABULARY = ['GLITCH', 'FLATLINED', 'CONSTRUCT STABLE', 'SOULKILLER', 'Netrunner', 'ARASAKA', 'ENFORCEMENT TRACE', 'STANDING HYPOTHESES', 'YOU ARE HERE', 'NOTHING HERE IS EXECUTED']
 
+const DEFAULT_CLIENT: DoctorResult['client'] = { kind: 'read', name: 'claude', from: 'default', model: 'auto', modelFrom: 'default', file: '/machine/clients.json' }
+
 function result(overrides: Partial<DoctorResult> = {}): DoctorResult {
   return {
     ok: true,
@@ -43,6 +45,7 @@ function result(overrides: Partial<DoctorResult> = {}): DoctorResult {
     notCarried: [],
     versionGap: { materializedBy: '0.1.0', readBy: '0.2.0', pending: 0 },
     unknownClients: [],
+    client: DEFAULT_CLIENT,
     ...overrides,
   }
 }
@@ -188,6 +191,31 @@ describe('the doctor report', () => {
   })
 })
 
+describe('the client of this checkout in the report', () => {
+  for (const [from, words] of [['machine', 'machine file'], ['repository', 'construct.json'], ['default', 'the default']] as const) {
+    it(`names the client and that it comes from the ${from}, with the command that changes it`, () => {
+      const { output, code } = render(result({ client: { kind: 'read', name: 'some-client', from, model: 'auto', modelFrom: 'default', file: '/machine/clients.json' } }))
+      const line = nonEmptyLines(output).find(candidate => candidate.includes('some-client'))
+      expect(line).toContain(words)
+      expect(line).toContain('construct client')
+      expect(code).toBe(0)
+    })
+  }
+
+  it('says that no session starts when the record is refused, with the reason and no move of the exit code', () => {
+    const { output, code } = render(result({ client: { kind: 'refused', reason: 'the machine file /machine/clients.json is refused: checkouts[/a].modle is not a field' } }))
+    expect(output).toContain('No session starts here')
+    expect(output).toContain('checkouts[/a].modle')
+    expect(code).toBe(0)
+  })
+
+  it('an unknown client is cured by the command and by no edit of construct.json', () => {
+    const { output } = render(result({ unknownClients: ['some-client'] }))
+    expect(output).toContain('construct client --id <id>')
+    expect(output).not.toContain('client branch of construct.json')
+  })
+})
+
 describe('a verdict that is not held cannot be rendered without what it knows', () => {
   const MECHANISM = 'the mechanism the claim expects'
 
@@ -284,7 +312,7 @@ describe('the you-are-here line names the fact that stopped matching', () => {
 })
 
 describe('an attached repository whose record names no harness', () => {
-  const versions = { attachedVersion: null, installedVersion: '1.0.0', carriers: 'unknown' } as const
+  const versions = { client: DEFAULT_CLIENT, attachedVersion: null, installedVersion: '1.0.0', carriers: 'unknown' } as const
   const none: AttachedReport = { state: 'attached', harness: NO_HARNESS_READING, ...versions }
 
   for (const theme of ['plain', 'arasaka', 'johnny'] as const) {

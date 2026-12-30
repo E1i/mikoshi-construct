@@ -18,6 +18,7 @@ import { DEFAULT_LANES, isMutationMinutes, isMutationsRun, mutationsOf, sha256 }
 import { AI_TARGETS } from '../../presets/index.js'
 import { parseLaneCount } from '../../ui/prompts.js'
 import { VERSION } from '../../version.js'
+import { withClientChoice } from '../client.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
 import { deployFactoryBeside } from './beside.js'
 import { browserEntriesHeldAtAttach, directoriesToCreate, planCarriers, runtimeHeldAtAttach } from './carriers.js'
@@ -57,6 +58,7 @@ export interface AttachOptions {
   mutations?: string
   mutationMinutes?: string
   mcp?: boolean
+  client?: string
   yes: boolean
   env?: NodeJS.ProcessEnv
 }
@@ -216,7 +218,15 @@ function mutationsFromFlags(run: string | undefined, minutes: string | undefined
   return { run, minutes: count }
 }
 
-export async function runAttach(ui: Ui, options: AttachOptions, prompter?: Prompter): Promise<AttachResult> {
+function withTheClientOf(ui: Ui, { dir, client, env = process.env }: AttachOptions, run: () => Promise<AttachResult>): Promise<AttachResult> {
+  return withClientChoice(ui, { dir: path.resolve(dir), client, env, home: homedir() }, run)
+}
+
+export function runAttach(ui: Ui, options: AttachOptions, prompter?: Prompter): Promise<AttachResult> {
+  return withTheClientOf(ui, options, () => attachCarriers(ui, options, prompter))
+}
+
+async function attachCarriers(ui: Ui, options: AttachOptions, prompter: Prompter | undefined): Promise<AttachResult> {
   const root = path.resolve(options.dir)
   if (options.ai != null && !(AI_TARGETS as readonly string[]).includes(options.ai))
     throw new Error(`unknown AI target "${options.ai}" (claude | cursor | both)`)
@@ -411,7 +421,11 @@ function upgradedSettingsHook(ui: Ui, root: string, hook: SettingsHook | undefin
   return withExclusionRecorded(recordable, exclusion)
 }
 
-export async function runAttachUpgrade(ui: Ui, options: AttachOptions, prompter?: Prompter): Promise<AttachResult> {
+export function runAttachUpgrade(ui: Ui, options: AttachOptions, prompter?: Prompter): Promise<AttachResult> {
+  return withTheClientOf(ui, options, () => upgradeCarriers(ui, options, prompter))
+}
+
+async function upgradeCarriers(ui: Ui, options: AttachOptions, prompter: Prompter | undefined): Promise<AttachResult> {
   const root = path.resolve(options.dir)
   const held = flagsTheRecordHolds(options)
   if (held.length > 0)

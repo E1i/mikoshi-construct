@@ -28,7 +28,7 @@ const CENSUS_ROWS_THE_PROBE_FOUND_MISSING = [8, 9, 15, 16, 18]
 const CLIENT_INDEX_FILE = path.join(import.meta.dirname, '..', '..', 'ports', 'client', 'index.ts')
 const CHILD_LIMIT_MS = 60_000
 const WINDOW = path.join(import.meta.dirname, '..', '..', 'window')
-const WINDOW_CURE = 'roles.window: claude'
+const WINDOW_CURE = 'construct client --role window=claude'
 
 interface WindowRoot {
   file: string

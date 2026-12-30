@@ -10,6 +10,7 @@ import type { VersionGap } from './version-gap.js'
 import { constructCommand } from '../../../scripts/core/command-registry/owner-commands.js'
 import { FACTORY_MANIFEST } from '../../../scripts/policy/touch-scope.js'
 import { CLIENT_IDS } from '../../manifest.js'
+import { printDoctorClient } from './client.js'
 import { MARKER_AUTHORSHIP, readingsBy } from './provenance.js'
 
 const FACTORY_TARGETS = new Set(FACTORY_MANIFEST)
@@ -210,6 +211,7 @@ export function printDoctor(ui: Ui, result: DoctorResult | AttachedReport | null
       ui.glitch(ui.lore.doctorAttachedNoHarness)
     else
       ui.line(ui.theme.dim(`  ${ui.lore.doctorAttachedHarness(result.harness.command, result.harness.state)}`))
+    printDoctorClient(ui, result.client)
     return DOCTOR_EXIT.ok
   }
   if (result.harnessProblems.length > 0)
@@ -233,6 +235,7 @@ export function printDoctor(ui: Ui, result: DoctorResult | AttachedReport | null
     ui.glitch(ui.lore.typecheckCaveat, result.warnings)
   if (result.unknownClients.length > 0)
     ui.glitch(ui.lore.clientsWithNoAdapter(result.unknownClients, CLIENT_IDS))
+  printDoctorClient(ui, result.client)
   if (result.movedFiles.length > 0)
     ui.line(ui.theme.dim(`  ${ui.lore.baselineMovedToSuccessor(result.movedFiles)}`))
   if (result.modifiedFiles.length > 0)

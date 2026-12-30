@@ -48,6 +48,7 @@
     "scripts/ports/github.ts",
     "scripts/ports/identifier-shapes.ts",
     "scripts/ports/isolation.ts",
+    "scripts/ports/machine-client-file.ts",
     "scripts/ports/machine-limit-file.ts",
     "scripts/ports/main-merge.ts",
     "scripts/ports/meter.ts",

@@ -1,0 +1,78 @@
+id: client
+title: construct client composition
+description: >-
+  `runClient(dir, given, place)` in `src/commands/client.ts` shows which client this checkout runs on and
+  writes that choice. It reads `clients.json` in the machine directory through `machineClientsIn` in
+  `src/client-record.ts`, the one check of its shape, and the `client` branch of `construct.json` through
+  `repositoryClientIn` in `src/manifest.ts`. `clientInForce` joins them for one role: the entry of this
+  checkout, then that branch, then the default. A session asks the same function through `clientConfigIn` in
+  `scripts/window/loop.ts`, so the command shows what a session gets. With no flag nothing is written. With
+  one, the new entry is checked, staged and renamed over the file, and entries of other checkouts, clients
+  and providers survive. `--carry-over` copies the branch where the checkout has no entry yet and leaves
+  `construct.json` as it is. `init` and `attach` reach the same write through `withClientChoice` and only
+  with `--client`: the choice is checked before they write anything and written after they are done.
+  `accessGaps` in `src/commands/client-access.ts` reads the configuration files of git and gh and runs
+  neither; it names what is missing under this HOME. A malformed file or value is refused by its path and
+  field, exit 2, and nothing is written.
+doc: architecture/client.md
+boundaries:
+  - id: entry
+    label: Entry
+  - id: sources
+    label: Sources · read only
+  - id: choice
+    label: Choice
+  - id: report
+    label: Report
+nodes:
+  - id: cli
+    label: construct client · --id, --provider, --model, --role, --home, --carry-over
+    path: src/command-tree.ts
+    boundary: entry
+  - id: others
+    label: init and attach --client · withClientChoice
+    path: src/commands/client.ts
+    boundary: entry
+  - id: session
+    label: clientConfigIn · every session of the factory
+    path: scripts/window/loop.ts
+    boundary: entry
+  - id: machine
+    label: clients.json of the machine · machineClientsIn
+    path: src/client-record.ts
+    boundary: sources
+  - id: repository
+    label: client branch of construct.json · repositoryClientIn
+    path: src/manifest.ts
+    boundary: sources
+  - id: inforce
+    label: clientInForce · entry, then construct.json, then the default
+    path: src/client-record.ts
+    boundary: choice
+  - id: write
+    label: staged write and rename · foreign entries survive
+    path: src/commands/client.ts
+    boundary: choice
+  - id: gaps
+    label: accessGaps · git name and email, gh login
+    path: src/commands/client-access.ts
+    boundary: report
+  - id: print
+    label: printClient · each value with its source, each gap with its step
+    path: src/commands/client.ts
+    boundary: report
+  - id: refused
+    label: refused by path and field, exit 2
+    path: src/commands/client.ts
+    boundary: report
+edges:
+  - {from: cli, to: machine, kind: sequence}
+  - {from: others, to: machine, kind: sequence}
+  - {from: session, to: machine, kind: sequence}
+  - {from: machine, to: refused, kind: route, label: malformed}
+  - {from: machine, to: repository, kind: sequence}
+  - {from: repository, to: inforce, kind: sequence}
+  - {from: inforce, to: write, kind: route, label: a flag is given}
+  - {from: inforce, to: gaps, kind: route, label: no flag}
+  - {from: write, to: gaps, kind: sequence}
+  - {from: gaps, to: print, kind: sequence}

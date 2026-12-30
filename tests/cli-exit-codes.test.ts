@@ -181,6 +181,14 @@ describe.concurrent('every command exits with the code it exits with today, as a
     expect(await limit('--quiet', 'maybe')).toBe(2)
   })
 
+  it('client: shown 0, written 0, refused 2', async () => {
+    const w = world()
+    const client = async (...args: string[]): Promise<number | null> => (await runCli(['client', ...args, '--dir', w.dir], w.home, { CONSTRUCT_MACHINE_DIR: path.join(w.home, 'machine') })).status
+    expect(await client()).toBe(0)
+    expect(await client('--id', 'codex')).toBe(0)
+    expect(await client('--id', 'no-such-client')).toBe(2)
+  })
+
   it('run-record: recorded 0, refused 2', async () => {
     const w = world()
     const record = async (text: string): Promise<number | null> => (await runCli(['run-record', text, '--dir', w.dir], w.home, { CONSTRUCT_BUS_DB: path.join(w.home, 'no-bus.db') })).status

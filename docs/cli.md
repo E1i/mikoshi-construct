@@ -63,6 +63,7 @@ it changed other files, and nothing at all where it changed none.
 | `--mutations <ci\|off>` | `ci` in a new project | `ci` adds the workflow that runs the mutations, `off` leaves it out. Never asked. See [Mutations in the CI](#mutations-in-the-ci). |
 | `--mutation-minutes <n>` | `15` | How many minutes the mutations of one pull request may take, a whole number from 1 up. |
 | `--mcp` | off | Register the MCP server `construct-intake mcp` with the agents of `--ai`. Never asked. See [Registering the MCP server](#registering-the-mcp-server). |
+| `--client <id>` | — | The client this checkout runs its sessions on, written to `clients.json` of this machine and never to the repository. Never asked. See [construct client](#construct-client). |
 | `--yes`, `-y` | `false` | Ask nothing. Take the defaults and skip the confirmation. |
 | `--dry-run` | `false` | Print the plan and write nothing. |
 
@@ -370,6 +371,7 @@ that claim stands on, and where you are is the model's own path selection.
 | `notCarried` | knowledge |
 | `versionGap` | provenance |
 | `unknownClients` | provenance |
+| `client` | provenance |
 
 `harnessProblems` carries provenance only: `package.json` is gone, it has no script under the name
 `construct.json` recorded, or a contract path that manifest points at is absent. Each of those goes
@@ -723,13 +725,20 @@ end, and a verdict there would pronounce on a file its owner owns, so the list s
 nothing. A non-literal include leaves it empty for the same reason, and a runner config that cannot be read
 leaves it empty and is named in `unreadableFiles`.
 
+### The client of this checkout
+
+`client` names the client this checkout runs on, its model, and where each comes from: `machine` (the entry
+of this checkout in `clients.json`), `repository` (the `client` branch of `construct.json`) or `default`.
+Where the machine file or that branch is malformed it holds the refusal, with the file and the field, and no
+session starts until it is corrected. Neither moves `ok`: this is a fact of the machine and not of the
+repository. [`construct client`](#construct-client) shows more and changes it.
+
 ### A client the record names and no adapter carries
 
-`unknownClients` names each id the optional `client` branch of `construct.json` names — `client.id`
-or a `client.roles` entry — that no client adapter carries and no description beside it names, with the
-known ones in the line it prints. With no `client` branch it is empty, and the default client is used.
-It is provenance, read off `construct.json` and the file names of `construct.clients/`, and it does not
-move `ok`.
+`unknownClients` names each id that the entry of this checkout or the optional `client` branch of
+`construct.json` names, for every role or for one, that no client adapter carries and no description beside
+it names, with the known ones in the line it prints. Where neither names one it is empty, and the default
+client is used. It does not move `ok`.
 
 A person's own description of a client stands in the folder `construct.clients/` beside
 `construct.json`, one JSON file per client, named by its id: `construct.clients/<id>.json`. It is read
@@ -862,7 +871,8 @@ never changes the exit code.
   "youAreHere": { "at": "stop", "stop": { "claimId": "every-change-passes-the-harness", "stage": "enforcement", "state": "unsupported", "doesNotHold": [".github/workflows/ci.yml"] } },
   "notCarried": [{ "claimId": "lint-policy", "reading": "does-not-hold", "path": "scripts/tests/lint/syntax-policy.test.ts" }],
   "versionGap": { "materializedBy": "0.1.0", "readBy": "0.2.0", "pending": 3 },
-  "unknownClients": []
+  "unknownClients": [],
+  "client": { "kind": "read", "name": "claude", "from": "default", "model": "auto", "modelFrom": "default", "file": "/machine/clients.json" }
 }
 ```
 
@@ -1248,6 +1258,69 @@ identity, even when it relays the owner's chat words.
 Exit `0` when the file was written; `1` when it ran in a window or card session, or the write failed; `2`
 when no words were given. On a refusal and on `2` nothing is written.
 
+## construct client
+
+Which client, provider and model this checkout runs its sessions on. That is true for one machine, so it
+stands in `clients.json` of the machine directory (`~/.construct/machine`, or the directory
+`CONSTRUCT_MACHINE_DIR` names) and never in the repository. Two checkouts of one repository may name
+different clients, and `git status` stays clean in both.
+
+With no flag it writes nothing. It prints the machine file it read, the checkout, and each value with its
+source. The order is the entry of this checkout, then the `client` branch of `construct.json`, then the
+default; a role is resolved the same way. The model of `construct.json` goes with the client it stands
+beside: a checkout that names another client starts from `auto`. A card tree reads the entry of its main
+checkout.
+
+```bash
+construct client
+construct client --id codex --role window=claude
+construct client --carry-over
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `--id <client>` | — | The client of this checkout. Naming another client than the one in force drops the model and provider of the earlier entry, unless they are given too. |
+| `--provider <name>` | — | The provider of the model, by its name under `providers`. It needs a model, and reaches the session as `<provider>/<model>`. |
+| `--model <model>` | `auto` | The model of this checkout. |
+| `--role <role>=<client>` | — | A client for one role: `launch`, `answer`, `review` or `window`. Several are comma-separated. |
+| `--home <folder>` | the client's own | The absolute home folder of the client on this machine, for every checkout. Sessions of `codex` and of described clients read it; `claude` keeps its own setting for that. |
+| `--carry-over` | `false` | Copy the `client` branch of `construct.json` into the entry of this checkout. |
+
+`--carry-over` does not overwrite an entry that stands there, and leaves `construct.json` as it is, because
+that change is a commit for everybody: it prints the lines a person may remove. Until then the branch is
+still read, so nobody else's checkout changes.
+
+[`init`](#construct-init) and [`attach`](#construct-attach) take `--client <id>` and write the same entry.
+Without the flag they write nothing there and ask nothing.
+
+The file has an entry per client, and two branches:
+
+```json
+{
+  "codex": { "home": "/absolute/folder" },
+  "checkouts": {
+    "/absolute/checkout": { "id": "codex", "provider": "example", "model": "a-model", "roles": { "window": "claude" } }
+  },
+  "providers": {
+    "example": { "host": "example.com", "keyVariable": "EXAMPLE_API_KEY" }
+  }
+}
+```
+
+A provider is added there by hand. `keyVariable` is the name of an environment variable; the file holds no
+key, login or token. An unknown or malformed field is refused with the path of the file and the name of the
+field, the value is not printed, and no session starts on the default client in its place.
+
+The command then names what is missing here, each with your next step: a client nothing carries, a provider
+the file does not hold, its variable when it is not set, the name and email of git, and the login of gh. The
+machine directory follows `HOME`, so under another `HOME` the file is a different one and git and gh have
+no identity there. It reads their configuration files and runs neither: a conditional include counts as in
+force, and a system configuration outside `/etc/gitconfig` is not seen. It takes no login, copies none and
+changes no git configuration.
+
+Exit `0` when it showed or wrote; `1` when the write failed; `2` when a value or a file is refused, and
+nothing is written.
+
 ## construct limit
 
 The machine-wide limits every bus on this machine reads, kept in `limit.json` in the machine directory
@@ -1419,6 +1492,7 @@ mutations workflow, for the answer `ci`. Alias: `jack-in`.
 | `--mutations <ci\|off>` | asked, `off` | Whether the CI of the repository runs the mutations. `ci` writes `.github/workflows/mutations.yml`, which git sees and a person commits. Recorded as `run` under `mutations` in `.construct/attach.json`; under `--yes` without it, `off`. See [The mutations workflow](#the-mutations-workflow). |
 | `--mutation-minutes <n>` | `15` | How many minutes the mutations of a pull request may take, a whole number from 1 up, recorded as `minutes` beside it. It does not answer the question by itself. |
 | `--mcp` | `false` | Register the MCP server `construct-intake mcp` in an untracked `.mcp.json`. Never asked. See [The MCP server of an attached repository](#the-mcp-server-of-an-attached-repository). |
+| `--client <id>` | — | The client this checkout runs its sessions on, written to `clients.json` of this machine and never to the repository; also with `--upgrade`. Never asked. See [construct client](#construct-client). |
 | `--yes`, `-y` | `false` | Skip the confirmation. Without `--harness`, nothing is proposed and the harness is recorded as `none`. |
 | `--entry` | `false` | Print the entry protocol and exit `0`; nothing else runs, whatever other flags are given. |
 | `--upgrade` | `false` | Rewrite the carriers of a repository already attached to the installed version, and add the browser lab exclusion to `.claude/settings.local.json`. See [Upgrading the carriers](#upgrading-the-carriers). `--harness`, `--required-check`, `--ai`, `--lanes`, `--serve`, `--serve-url`, `--mutations`, `--mutation-minutes` and `--mcp` are refused with it: the record holds them. |

@@ -21,6 +21,7 @@ export const DOCTOR_FIELD_FAMILY = {
   notCarried: 'knowledge',
   versionGap: 'provenance',
   unknownClients: 'provenance',
+  client: 'provenance',
 } as const satisfies Record<keyof DoctorResult, ResultFamily>
 
 export const RETIRED_IDENTIFIERS = ['red-gate', 'hook', 'construct-tests', 'weakestLink'] as const
