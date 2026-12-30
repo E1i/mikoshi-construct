@@ -145,6 +145,7 @@ export interface SessionPlace {
   cwd: string
   stdoutPath: string | null
   stdoutFrom?: number
+  stdoutTo?: number
   stderrPath: string | null
   exitCode: number | null
 }

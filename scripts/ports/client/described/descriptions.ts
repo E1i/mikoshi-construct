@@ -1,10 +1,10 @@
 import type { ClientAdapter, Refusal } from '../contract.js'
 import type { VerifiedHere } from './adapter.js'
 import type { ClientDescription } from './schema.js'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { CLIENT_DESCRIPTIONS_DIR } from '../../../../src/client-record.js'
-import { repositoryRoot } from '../../../core/layout/bus-path.js'
+import { checkoutOfLinkedTree, repositoryRoot } from '../../../core/layout/bus-path.js'
 import { describedAdapter } from './adapter.js'
 import { parsedDescription } from './schema.js'
 
@@ -21,24 +21,10 @@ export interface DescriptionSources {
 }
 
 const DESCRIPTION_FILE = '.json'
-const GIT_ENTRY = '.git'
-const GITDIR_POINTER = /^gitdir:(.+)$/m
 
 function mainCheckoutOf(place: string): string {
   const root = repositoryRoot(place)
-  if (root === null)
-    return place
-  const entry = path.join(root, GIT_ENTRY)
-  if (!statSync(entry).isFile())
-    return root
-  const gitDir = path.resolve(root, GITDIR_POINTER.exec(readFileSync(entry, 'utf8'))?.[1]?.trim() ?? GIT_ENTRY)
-  try {
-    const common = path.resolve(gitDir, readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim())
-    return path.basename(common) === GIT_ENTRY ? path.dirname(common) : root
-  }
-  catch {
-    return root
-  }
+  return root === null ? place : checkoutOfLinkedTree(root) ?? root
 }
 
 function because(error: unknown): string {

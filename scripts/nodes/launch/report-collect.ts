@@ -135,6 +135,12 @@ export function waitCodeOf(wait: LimitWait): typeof USAGE_LIMIT | typeof DROPPED
   return typeof wait !== 'string' && wait.dropped !== undefined ? DROPPED_CONNECTION : USAGE_LIMIT
 }
 
+export function limitWaitWords(wait: LimitWait): string {
+  if (typeof wait === 'string')
+    return `${USAGE_LIMIT}: the limit resets at ${wait}`
+  return wait.dropped === undefined ? `${USAGE_LIMIT}: its reset is not known (${wait.undated})` : `${DROPPED_CONNECTION}: ${wait.dropped}`
+}
+
 export function waitsForTheConnection(detail: string): boolean {
   return detail.startsWith(`${DROPPED_CONNECTION}: `)
 }

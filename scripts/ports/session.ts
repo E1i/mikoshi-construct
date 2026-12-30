@@ -39,6 +39,7 @@ export interface SessionFence {
   limitMs?: number
   silentMs?: number
   output?: string
+  opensOutput?: true
   env?: NodeJS.ProcessEnv
 }
 
@@ -70,7 +71,7 @@ function toolsInHome(tools: readonly string[]): string[] {
   return tools.filter(tool => holds(home, realPlace(tool)))
 }
 
-function inTheFence({ cwd: tree, addDirs, policy }: SessionSpec, invocation: Invocation, { policyOf, writes = [], limitMs = FENCED_SESSION_LIMIT_MS, silentMs, output, env = process.env }: SessionFence): Invocation {
+function inTheFence({ cwd: tree, addDirs, policy }: SessionSpec, invocation: Invocation, { policyOf, writes = [], limitMs = FENCED_SESSION_LIMIT_MS, silentMs, output, opensOutput, env = process.env }: SessionFence): Invocation {
   if (invocation.fenceNeeds === undefined)
     throw new Error(`the command ${invocation.command} names neither its home nor its hosts, so the fence cannot hold it`)
   const { home, hosts, silentMs: mayBeSilentMs } = invocation.fenceNeeds
@@ -89,7 +90,7 @@ function inTheFence({ cwd: tree, addDirs, policy }: SessionSpec, invocation: Inv
     tools: toolsInHome([program, process.execPath]),
     identity: { name: gitSetting(tree, 'user.name'), email: gitSetting(tree, 'user.email') },
     limitMs,
-    ...(mayBeSilentMs === undefined ? {} : { watch: { silentMs: silentMs ?? mayBeSilentMs, output: output ?? null, startLine: FENCE_STARTS_THE_CLIENT, silentLine: FENCE_ENDED_A_SILENT_CLIENT } }),
+    ...(mayBeSilentMs === undefined ? {} : { watch: { silentMs: silentMs ?? mayBeSilentMs, output: output ?? null, ...(opensOutput === undefined ? {} : { opensOutput }), startLine: FENCE_STARTS_THE_CLIENT, silentLine: FENCE_ENDED_A_SILENT_CLIENT } }),
     command: program,
     args: invocation.args,
   })

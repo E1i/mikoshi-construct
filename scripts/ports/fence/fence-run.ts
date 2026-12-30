@@ -2,7 +2,7 @@ import type { Programs, StreamTarget } from '../child-process.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace, FenceProfile } from './profile.js'
 import type { FenceProxy } from './proxy.js'
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,6 +40,7 @@ export interface GitIdentity {
 export interface SilenceWatch {
   silentMs: number
   output: string | null
+  opensOutput?: true
   startLine: string
   silentLine: string
 }
@@ -276,6 +277,18 @@ async function inATemporaryFolder(say: FenceParts['say'], run: (temporary: strin
   }
 }
 
+async function intoTheOpenedOutput({ watch }: FenceSpec, parts: FenceParts, run: (parts: FenceParts) => Promise<number>): Promise<number> {
+  if (watch?.opensOutput !== true || watch.output === null)
+    return run(parts)
+  const output = openSync(watch.output, 'a')
+  try {
+    return await run({ ...parts, output })
+  }
+  finally {
+    closeSync(output)
+  }
+}
+
 export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts()): Promise<number> {
   try {
     refuseUnfit(spec, parts.platform)
@@ -283,7 +296,7 @@ export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts
       const ground = groundOf(spec, temporary, parts)
       const proxy = await parts.proxy(ground.policy.hosts)
       try {
-        return await runBehind(proxy, ground, spec, parts)
+        return await intoTheOpenedOutput(spec, parts, async into => runBehind(proxy, ground, spec, into))
       }
       finally {
         await proxy.close()

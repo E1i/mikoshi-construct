@@ -32,6 +32,10 @@ export function textOf(file: string | null): string | null {
   return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : null
 }
 
+export function streamTextOf({ stdoutPath, stdoutFrom = 0, stdoutTo }: SessionPlace): string {
+  return textOf(stdoutPath)?.slice(stdoutFrom, stdoutTo) ?? ''
+}
+
 export function failedStart(place: SessionPlace, exitCode: number): string {
   const text = textOf(place.stderrPath)?.trim()
   return text === undefined || text === '' ? `the client exited ${exitCode} with no stream and no error text` : text
@@ -55,8 +59,8 @@ function meets(entry: RawEntry, conditions: Conditions): boolean {
   return Object.entries(conditions).every(([path, equal]) => valueAt(entry, path) === equal)
 }
 
-function linesOfTheLastStart({ stdoutPath, stdoutFrom = 0 }: SessionPlace): string[] {
-  const lines = (textOf(stdoutPath) ?? '').slice(stdoutFrom).split('\n')
+function linesOfTheLastStart(place: SessionPlace): string[] {
+  const lines = streamTextOf(place).split('\n')
   return lines.slice(lines.lastIndexOf(FENCE_STARTS_THE_CLIENT) + 1)
 }
 

@@ -52,8 +52,8 @@ describe('the reading of an error event', () => {
 })
 
 describe('a launched session that lost its connection', () => {
-  it('waits, says dropped connection and not limit, and is continued after the next look with no failure', () => {
-    const launched = nodes.launched(DROPPED)
+  it('waits, says dropped connection and not limit, and is continued by the real starter after the next look with no failure', () => {
+    const launched = nodes.launched(DROPPED, { changed: ['src/shared.ts'] })
     expect(launched.pass()).toEqual([])
     const [wait] = eventsOf(launched.made.db, CARD_WAITING)
     expect(wait).toMatchObject({ reason: 'dropped-connection', code: 'dropped-connection', detail: expect.stringContaining(SAID) as string })
@@ -63,6 +63,7 @@ describe('a launched session that lost its connection', () => {
     launched.made.clock.advance(UNDATED_LIMIT_RECHECK_MS + 1000)
     launched.pass()
     expect(launched.continued).toEqual([SESSION])
+    expect(launched.spawned).toMatchObject([{ session: `${SESSION}-next`, cwd: nodes.tree }])
     expect([...eventsOf(launched.made.db, CARD_STOPPED), ...eventsOf(launched.made.db, BOARD_ALARM)]).toEqual([])
   })
 

@@ -27,7 +27,7 @@ import { sessionFence } from '../../ports/shift-settings.js'
 import { launchDirOf } from '../../ports/tree-publish.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
-import { missingReportDetail, REPORT_MISSING, threadInTheLaunchLog } from './report-collect.js'
+import { isLimitWait, launchLogPath, limitWaitWords, missingReportDetail, REPORT_MISSING, threadInTheLaunchLog, usageLimitAtTheEnd } from './report-collect.js'
 import { CONCEPT_WIDENING_REASON, followedLine } from './tree-pr-widening.js'
 import { refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 
@@ -61,6 +61,7 @@ export interface TreePrCliPorts extends TreePrPorts {
   lastRefusal: (cardId: number) => string | null
   returned: (cardId: number, code: string, why: string) => void
   resume: (cardId: number, worktree: string, prompt: string) => boolean
+  waitOfTheReturned?: (cardId: number, worktree: string) => string | null
   collect?: (worktree: string, saved: string) => ReportCollection
   atContextLine?: (cardId: number, worktree: string) => boolean
   greenGate?: (cardId: number, worktree: string) => string | null
@@ -165,11 +166,20 @@ export function claudeResume(bus: TreePullRequests, client: ClientAdapter, busPa
     const { session, cardText } = bus.read<ReturnedSession>(busPath, NO_SESSION, repository => ({ session: cardSessionOf(repository.sessionReads(), cardId)?.session, cardText: cardTextOf(repository, cardId) }))
     if (session === undefined)
       return false
-    const clientSession = client.capabilities.identity === 'reported' ? threadInTheLaunchLog(client, launchDirOf(os.homedir(), busPath), cardId) : null
-    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, clientSession, cwd: worktree, prompt, addDirs: [], pick: modelPickOf(client, 'launch'), policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs }), binary })
+    const launchDir = launchDirOf(os.homedir(), busPath)
+    const clientSession = client.capabilities.identity === 'reported' ? threadInTheLaunchLog(client, launchDir, cardId) : null
+    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, clientSession, cwd: worktree, prompt, addDirs: [], pick: modelPickOf(client, 'launch'), policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) }, { fence: sessionFence({ limitMs: ceilingMs, output: launchLogPath(launchDir, cardId), opensOutput: true }), binary })
     const endSignal = client.confinement(policyOf('launch')) === 'fence' ? FENCE_STOP_SIGNAL : 'SIGKILL'
     const { exitCode, startError, runError } = programs.runInTerminal(invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal })
     return startError === null && runError === null && exitCode === 0
+  }
+}
+
+export function waitOfTheReturned(bus: TreePullRequests, client: ClientAdapter, busPath: string, env: NodeJS.ProcessEnv): NonNullable<TreePrCliPorts['waitOfTheReturned']> {
+  return (cardId, worktree) => {
+    const session = bus.read(busPath, undefined, repository => cardSessionOf(repository.sessionReads(), cardId)?.session)
+    const wait = session === undefined ? null : usageLimitAtTheEnd(launchDirOf(os.homedir(), busPath), client, env)({ session, worktree }, { cardId })
+    return isLimitWait(wait) ? limitWaitWords(wait) : null
   }
 }
 
@@ -302,7 +312,9 @@ function settleTree(cardId: number, card: TreeCard, places: TreePlaces, ports: T
       return wait(`${outcome.why}; ${refusal.code} came back right after the card was returned to its session for it, so the card waits for the window`, [])
     ports.returned(cardId, refusal.code, outcome.why)
     out(`${PREFIX}card #${cardId}: returned to its session for ${refusal.code}: ${outcome.why}`)
-    if (!ports.resume(cardId, places.worktree, returnPrompt(cardId, outcome.why, refusal, places)))
-      return wait(`${outcome.why}; the session the card was returned to for ${refusal.code} did not run to its end, so the card waits for the window`, [])
+    if (!ports.resume(cardId, places.worktree, returnPrompt(cardId, outcome.why, refusal, places))) {
+      const endedOn = ports.waitOfTheReturned?.(cardId, places.worktree) ?? null
+      return wait(`${outcome.why}; the session the card was returned to for ${refusal.code} did not run to its end${endedOn === null ? '' : ` (${endedOn})`}, so the card waits for the window`, [])
+    }
   }
 }

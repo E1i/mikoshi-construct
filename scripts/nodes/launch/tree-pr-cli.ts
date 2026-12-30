@@ -14,7 +14,7 @@ import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { pnpmRerun, processGit } from '../../ports/git.js'
 import { cardAllowances, clientAdapterOfTheBus, LAUNCH_BUS, PROCESS_ENVIRONMENT } from '../../supervisor/composition.js'
 import { collectReport } from './report-collect.js'
-import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busScopeWidened, busTouchesFollowed, claudeResume, PREFIX, runTreePr } from './tree-pr-process.js'
+import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busScopeWidened, busTouchesFollowed, claudeResume, PREFIX, runTreePr, waitOfTheReturned } from './tree-pr-process.js'
 
 const TREES = treePullRequestsOf({ ...LAUNCH_BUS, allowancesOf: cardAllowances })
 
@@ -31,6 +31,11 @@ export const resumeOnTheRecordedClient: TreePrCliPorts['resume'] = (cardId, work
     return false
   }
   return claudeResume(TREES, client, REAL_BUS.busPath, PROCESS_ENVIRONMENT)(cardId, worktree, prompt)
+}
+
+const waitOnTheRecordedClient: NonNullable<TreePrCliPorts['waitOfTheReturned']> = (cardId, worktree) => {
+  const client = clientAdapterOfTheBus('launch')
+  return 'kind' in client ? null : waitOfTheReturned(TREES, client, REAL_BUS.busPath, PROCESS_ENVIRONMENT)(cardId, worktree)
 }
 
 function realPorts(): TreePrCliPorts {
@@ -51,6 +56,7 @@ function realPorts(): TreePrCliPorts {
     lastRefusal: busLastRefusal(TREES, REAL_BUS.busPath),
     returned: busCardReturned(REAL_BUS),
     resume: resumeOnTheRecordedClient,
+    waitOfTheReturned: waitOnTheRecordedClient,
     collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved),
     atContextLine: busAtContextLine(TREES, REAL_BUS.busPath),
     greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, CATALOGS, REAL_BUS.busPath),

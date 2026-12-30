@@ -1,5 +1,6 @@
 import type { AnswererTools } from '../../nodes/answer/answerer-contract.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
+import type { DetachedSpawn, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { MergeBench } from '../bus/merge-bench.js'
@@ -17,6 +18,7 @@ import { Rejection } from '../../core/events/stored-event.js'
 import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { MachineSessions } from '../../core/quality/machine-sessions.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { launchLogPath, usageLimitAtTheEnd } from '../../nodes/launch/report-collect.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -27,6 +29,7 @@ import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { isVariableOfAnyClient } from '../../ports/client/index.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { MACHINE_DIR_NAME_VARIABLE } from '../../ports/machine-limit-file.js'
+import { sessionFence } from '../../ports/shift-settings.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from '../bus/answer-detection.js'
@@ -43,6 +46,7 @@ export interface Launched {
   made: MergeBench
   pass: () => number[]
   continued: string[]
+  spawned: DetachedSpawn[]
 }
 
 export interface Stepped {
@@ -102,22 +106,32 @@ export class NodesOnAStream {
     return Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(type) as { id: number }).id)
   }
 
-  launched(log: string, { missing = MISSING, handedOff = false }: { missing?: string | null, handedOff?: boolean } = {}): Launched {
+  private starter(text: string, changed: string[], spawned: DetachedSpawn[]): ShiftCardStarter {
+    const ports: Partial<StarterPorts> = { client: this.client, fence: sessionFence(), read: () => text, base: () => sha('f'), spawnDetached: (run) => {
+      spawned.push(run)
+      return 4343
+    }, pgidOf: pid => pid, kill: () => {}, uuid: () => `${this.session}-next`, envOf: () => ({}), prompt: () => 'go on', cardSessions: () => [this.session], changedPaths: () => changed, readReport: () => null, readTranscript: () => null, treeFile: () => null, unfinishedMerge: () => null }
+    return new ShiftCardStarter({ launchDir: this.root, treePr: 'true' }, ports as StarterPorts, {})
+  }
+
+  launched(log: string, { missing = MISSING, handedOff = false, changed = [] }: { missing?: string | null, handedOff?: boolean, changed?: string[] } = {}): Launched {
     const made = this.bench()
     const text = `card: #${this.card} a-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/a-card\ntouches: src/shared.ts\ncontinue: auto\nwho: shift\n\nDo the thing.\n`
     this.recorded(made, CARD_ADMITTED, { card: `#${this.card}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) })
     this.recorded(made, CARD_STARTED, { session: this.session, worktree: this.tree, branch: 'feat/a-card', base: sha('f'), pid: 4242, pgid: 4242, contour: 'cheap' })
     writeFileSync(launchLogPath(this.root, this.card), log)
     const continued: string[] = []
+    const spawned: DetachedSpawn[] = []
+    const starter = this.starter(text, changed, spawned)
     const node = new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, {
       silentMs: SILENT_MS,
       db: made.db,
       starter: { start: () => {
         throw new Error('no new card starts here')
       }, stop: () => {} },
-      continuer: { continueFrom: (_card, from) => {
+      continuer: { continueFrom: (card, from, ended) => {
         continued.push(from.session)
-        return { kind: 'started', card: { ...from, session: `${this.session}-next` } }
+        return starter.continueFrom(card, from, ended)
       } },
       clock: made.clock.now,
       session: 'node-1',
@@ -139,7 +153,7 @@ export class NodesOnAStream {
       reduce(made.db, 'pending', projectionsOnTheFake())
       return stopped
     }
-    return { made, pass, continued }
+    return { made, pass, continued, spawned }
   }
 
   async answered(stream: string): Promise<Stepped> {

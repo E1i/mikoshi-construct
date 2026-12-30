@@ -1,17 +1,19 @@
 import type { ClientAdapter, Refusal } from '../../ports/client/contract.js'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CLIENT_DESCRIPTIONS_DIR, DEFAULT_CLIENT_MODEL } from '../../../src/client-record.js'
 import { MANIFEST_FILE } from '../../../src/manifest.js'
+import { checkoutOfLinkedTree } from '../../core/layout/bus-path.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { BUILT_IN_DESCRIPTIONS, describedClientsIn } from '../../ports/client/described/descriptions.js'
 import { ENV_NAMES_OF_THE_CORE, parsedDescription } from '../../ports/client/described/schema.js'
 import { ClientPort, describedClientsOf, isVariableOfAnyClient, sessionOfAnyClient } from '../../ports/client/index.js'
 import { PREPARE_ENV_KEYS } from '../../ports/session.js'
+import { shiftFencePolicy } from '../../ports/shift-settings.js'
 import { clientPortOf } from '../../window/loop.js'
 import { claudeClient } from './claude-client.js'
 import { descriptionOf, rawDescription } from './described-clients.js'
@@ -151,6 +153,14 @@ describe('where a description stands', () => {
     described(main, 'mine.json', own('mine'))
     expect(clientOf('mine')).toMatchObject({ id: 'mine' })
     expect(clientOf('mine', cardTree)).toMatchObject({ id: 'mine' })
+  })
+
+  it('the settings of a session and the descriptions take the main checkout from one reading of the linked tree', () => {
+    expect(checkoutOfLinkedTree(cardTree)).toBe(main)
+    expect(checkoutOfLinkedTree(main)).toBeNull()
+    expect(shiftFencePolicy(cardTree).reads).toContain(path.join(main, '.git', 'config'))
+    for (const reader of ['shift-settings.ts', 'client/described/descriptions.ts'])
+      expect(readFileSync(path.join(import.meta.dirname, '../../ports', reader), 'utf8'), reader).not.toMatch(/commondir|gitdir/)
   })
 
   it('is never read from a card tree', () => {

@@ -104,6 +104,8 @@ window build `claude` argv at several points, and the same flags are written in 
     The fence ends a client whose output did not grow for `CLIENT_SILENT_MS`, by the exit code 123 and a second fixed
     line. That is read as a limit with an unknown reset, since a refused request may give no event at all. The time
     is longer than the longest command of a session, because a client may print a command only after it ended.
+    When a card returns to its session, the fence opens the launch log itself, because the step that starts it may drop
+    its output. A session is looked for back through the starts of that log, since a silent one names none.
 24. An error the client itself calls retryable is a dropped connection. Launch, answer and review wait for the next
     look as for a limit with no date, count no failure and say `dropped-connection`; it holds no other card. An
     error with a later end of the same start is no failure.

@@ -1,6 +1,6 @@
 import type { SessionPlace, SessionReading, StreamedCommand, ToolUse, Usage } from '../contract.js'
 import type { RawEntry } from '../described/reader.js'
-import { entriesOf, entryOf, FAILED_WITH_NO_TEXT, failedStart, isObject, textOf } from '../described/reader.js'
+import { entriesOf, entryOf, FAILED_WITH_NO_TEXT, failedStart, isObject, streamTextOf } from '../described/reader.js'
 import { usageLimitIn } from './limit.js'
 
 export type { RawEntry } from '../described/reader.js'
@@ -57,7 +57,7 @@ function lastMessageOf(entries: RawEntry[]): string | null {
 }
 
 export function streamReadingOf(place: SessionPlace): SessionReading {
-  const entries = ofTheLastThread(entriesOf(textOf(place.stdoutPath)?.slice(place.stdoutFrom ?? 0) ?? ''))
+  const entries = ofTheLastThread(entriesOf(streamTextOf(place)))
   const ended = endOf(entries, place)
   return {
     ...ended,

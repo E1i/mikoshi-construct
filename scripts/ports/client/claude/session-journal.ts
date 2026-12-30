@@ -184,7 +184,7 @@ function clientSessionOf(entries: RawEntry[], place: SessionPlace): string | nul
 
 export function readingOf(place: SessionPlace): SessionReading {
   const transcript = clientTranscript({ env: process.env, cwd: place.cwd, session: place.session })
-  const source = place.stdoutPath === null ? transcript : textOf(place.stdoutPath)?.slice(place.stdoutFrom ?? 0)
+  const source = place.stdoutPath === null ? transcript : textOf(place.stdoutPath)?.slice(place.stdoutFrom ?? 0, place.stdoutTo)
   const entries = rawEntriesOf(source ?? '')
   const result = resultLineOf(entries)
   return {
