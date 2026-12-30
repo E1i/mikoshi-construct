@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import path from 'node:path'
 import process from 'node:process'
 import { checkoutKeyOf, checkoutRootOf, repositoryRoot } from '../../scripts/core/layout/bus-path.js'
-import { CLIENT_DESCRIPTIONS_DIR, CLIENT_ROLES, clientInForce, CLIENTS_FILE_NAME, machineClientsIn, machineClientsText, machineFileRefused, modelWithProvider, ownEntry, RESERVED_CLIENT_IDS } from '../client-record.js'
+import { CLIENT_DESCRIPTIONS_DIR, CLIENT_ROLES, clientInForce, CLIENTS_FILE_NAME, machineClientsIn, machineClientsText, modelWithProvider, ownEntry, RESERVED_CLIENT_IDS } from '../client-record.js'
 import { CLIENT_IDS, clientIdsNamed, clientIdsWithNoAdapter, MANIFEST_FILE, repositoryClientIn } from '../manifest.js'
 import { accessGaps } from './client-access.js'
 import { limitDirOf } from './limit.js'
@@ -81,7 +81,7 @@ function refusedBy<T>(file: string, read: () => T, reasonOf: (error: unknown) =>
 }
 
 function machineClientsAt(file: string): MachineClients {
-  return refusedBy(file, () => existsSync(file) ? machineClientsIn(readFileSync(file, 'utf8')) : NO_CLIENTS, error => () => machineFileRefused(file, error))
+  return refusedBy(file, () => existsSync(file) ? machineClientsIn(readFileSync(file, 'utf8')) : NO_CLIENTS, error => lore => lore.clientMachineFileRefused(file, messageOf(error)))
 }
 
 function repositoryClientAt(root: string): ClientRecord | undefined {

@@ -190,7 +190,11 @@ describe('construct client writes only the entry of this checkout', () => {
   it('takes the sentence of every refusal from the lore it prints with, and both twins hold it', () => {
     const given = REFUSED.map(([, value]) => client(value))
     repositoryNames({ clientId: 'codex' })
-    for (const result of [...given, client()]) {
+    const malformedBranch = client()
+    machineHolds('{')
+    const malformedMachineFile = client()
+    expect(reasonOf(malformedMachineFile)).toContain(`${file()} is refused: it is not valid JSON`)
+    for (const result of [...given, malformedBranch, malformedMachineFile]) {
       const asked: string[] = []
       const watched = new Proxy(PLAIN_LORE, {
         get: (lore, key, receiver) => {

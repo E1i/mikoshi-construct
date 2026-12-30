@@ -26,6 +26,7 @@ export interface ClientLore {
   clientNothingToCarry: string
   clientRefused: (reason: string) => string
   clientBranchRefused: (file: string, why: string) => string
+  clientMachineFileRefused: (file: string, why: string) => string
   clientRoleInvalid: (roles: string) => string
   clientValueEmpty: (flag: string) => string
   clientHomeNotAbsolute: string
@@ -68,6 +69,7 @@ const SHARED = {
   clientProvider: (provider, reached) => reached === null ? provider : `${provider} at ${reached.host}, key in $${reached.keyVariable}`,
   clientHome: home => `${home} — from the client's entry in the machine file`,
   clientBranchRefused: (file, why) => `the client branch of ${file} is refused: ${why}`,
+  clientMachineFileRefused: (file, why) => `the machine file ${file} is refused: ${why}`,
   clientRoleInvalid: roles => `--role takes <role>=<client>, and the roles are ${roles}`,
   clientValueEmpty: flag => `--${flag} takes a value, and it is empty`,
   clientHomeNotAbsolute: '--home takes an absolute folder',
