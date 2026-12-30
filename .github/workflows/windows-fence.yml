@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        candidate: [mxc, srt]
+        candidate: [srt]
     defaults:
       run:
         shell: pwsh

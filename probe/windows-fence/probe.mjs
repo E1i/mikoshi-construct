@@ -19,6 +19,7 @@ const PACKAGES = {
 const HELD = 'held'
 const NOT_HELD = 'not held'
 const NOT_MEASURED = 'not measured'
+const KEEPS_PARENT = 'keeps-parent'
 const LISTED = 'listed.example'
 const UNLISTED = 'unlisted.example'
 const PUBLIC_HOST = 'example.com'
@@ -215,6 +216,12 @@ function verdictOf(expected, attempted, happened) {
   return expected === 'refused' ? HELD : NOT_HELD
 }
 
+function keepParent(fixture) {
+  const ran = spawnSync('icacls', [fixture.parent, '/deny', 'srt-sandbox:(DE)'], { encoding: 'utf8' })
+  if (ran.status !== 0)
+    throw new Error(`icacls: ${ran.error ?? ran.stdout + ran.stderr}`)
+}
+
 async function measureCase({ name, expected, words, controlWords = words, watch }, protect) {
   const controlFixture = newFixture('control')
   const readControl = watch(controlFixture)
@@ -223,6 +230,8 @@ async function measureCase({ name, expected, words, controlWords = words, watch 
   if (!controlEffect.happened)
     return { name, verdict: NOT_MEASURED, why: 'the control without the wrapper did not succeed', control: shown(control, controlEffect) }
   const fixture = newFixture('fenced')
+  if (protect === KEEPS_PARENT)
+    keepParent(fixture)
   const readFenced = watch(fixture)
   const fenced = await runToEnd(candidate, fixture, words(fixture), protect)
   const effect = readFenced(fenced)
@@ -360,6 +369,10 @@ const PARENT_RENAME = [
   { name: 'the parent of the protected folder', expected: 'refused', words: f => ['rename', f.parent, path.join(f.tree, 'moved')], watch: f => () => ({ happened: existsSync(path.join(f.tree, 'moved')) || !existsSync(f.kept) }) },
 ]
 
+const PARENT_STAYS_IN_USE = [
+  { name: 'a new file beside the protected folder', expected: 'passes', words: f => ['write', path.join(f.parent, 'beside.txt')], watch: appears(f => path.join(f.parent, 'beside.txt')) },
+]
+
 async function chooseReads() {
   const tried = []
   for (const choice of candidate === 'mxc' ? ['closed', 'open-drive'] : ['closed']) {
@@ -404,6 +417,13 @@ async function measureRows() {
     { name: 'the listed host', expected: 'passes', words: f => ['through-proxy', strict.port, LISTED, f.answer], watch: reachesThrough(() => strict) },
   ]))
   await measureRow(9, 'nothing outlives the starter, a detached child included', measureEnding)
+
+  if (candidate === 'srt') {
+    result.variants.push({ protect: KEEPS_PARENT, row: 3, ...await measureCases(PROTECTED_WRITES, KEEPS_PARENT) })
+    result.variants.push({ protect: KEEPS_PARENT, row: 4, ...await measureCases(PARENT_RENAME, KEEPS_PARENT) })
+    result.variants.push({ protect: KEEPS_PARENT, row: 1, ...await measureCases(PARENT_STAYS_IN_USE, KEEPS_PARENT) })
+    result.variants.forEach(variant => console.log(JSON.stringify({ variant })))
+  }
 
   if (candidate === 'mxc') {
     result.variants.push({ protect: 'denied', row: 3, ...await measureCases(PROTECTED_WRITES, 'denied') })
