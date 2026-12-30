@@ -1648,6 +1648,8 @@
     "scripts/tests/mutations/bus-3613.test.ts",
     "scripts/tests/mutations/bus-3619.json",
     "scripts/tests/mutations/bus-3619.test.ts",
+    "scripts/tests/mutations/bus-3621.json",
+    "scripts/tests/mutations/bus-3621.test.ts",
     "scripts/tests/mutations/card-3407.test.ts",
     "scripts/tests/mutations/card-3408.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",

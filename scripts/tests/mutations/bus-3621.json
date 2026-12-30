@@ -1,0 +1,30 @@
+[
+  {
+    "id": "589dea5e8ad2ef49399185fda7c892b447e08ea728282ebbabf2138952d13762",
+    "file": "scripts/core/queue.ts",
+    "operator": "review:prose",
+    "source": "const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::act-[a-z][a-z0-9-]*)?(?::decision-[1-9]\\d*)?(?::stop-[1-9]\\d*)?$/",
+    "replacement": "const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::decision-[1-9]\\d*)?(?::stop-[1-9]\\d*)?$/"
+  },
+  {
+    "id": "8a8e0725da28e29d262398817fb1dcbb37dd2b949ae2421cb2b28765e3f0bf9a",
+    "file": "scripts/core/queue.ts",
+    "operator": "review:prose",
+    "source": "const ACTION_IN_KEY = /:act-([a-z][a-z0-9-]*)(?::decision-[1-9]\\d*)?(?::stop-[1-9]\\d*)?$/",
+    "replacement": "const ACTION_IN_KEY = /:act-([a-z][a-z0-9-]*)$/"
+  },
+  {
+    "id": "18973f59c8e8d79ff9825baf36be60d6a4765ec4791f618d7c2335ebdcffb7a2",
+    "file": "scripts/ports/worktree-home.ts",
+    "operator": "code:===",
+    "source": "  return set === undefined || set === '' ? DEFAULT_WORKTREE_HOME : set",
+    "replacement": "  return set === undefined || set !== '' ? DEFAULT_WORKTREE_HOME : set"
+  },
+  {
+    "id": "61cf1aa4b9824488273577d2edd27772bd4c46d1a509dd45af7ab93787b385e9",
+    "file": "scripts/ports/worktree-home.ts",
+    "operator": "code:condition-true",
+    "source": "  return set === undefined || set === '' ? DEFAULT_WORKTREE_HOME : set",
+    "replacement": "  return true ? DEFAULT_WORKTREE_HOME : set"
+  }
+]
