@@ -948,5 +948,15 @@
     "target": ".claude/skills/daemon/SKILL.md",
     "sha256": "46754033d9fae5f8fa89e6a894cec4a568a0dff95e88f597f4344862b2d4577a",
     "date": "2026-12-29"
+  },
+  {
+    "target": ".agents/skills/add-client/SKILL.md",
+    "sha256": "61d20fcb522901aa65c716f6650369d272bebe84989dc1029ae529727940a3ab",
+    "date": "2026-12-31"
+  },
+  {
+    "target": ".claude/skills/add-client/SKILL.md",
+    "sha256": "bd905f8030b48f9dfb63efe9adcc53f174860f784eff31c3683852a27fe6cc77",
+    "date": "2026-12-31"
   }
 ]

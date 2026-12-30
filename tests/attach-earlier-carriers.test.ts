@@ -14,7 +14,7 @@ import { resolveTheme } from '../src/ui/theme.js'
 
 const TEMPLATES = path.join(import.meta.dirname, '../templates/ai/claude')
 const SHARED_TEMPLATES = path.join(import.meta.dirname, '../templates/ai/shared')
-const ATTACH_TEMPLATES =path.join(import.meta.dirname, '../templates/attach')
+const ATTACH_TEMPLATES = path.join(import.meta.dirname, '../templates/attach')
 const ATTACH_ONLY = '.claude/commands/attached-discover.md'
 const HARNESS = 'true'
 const PLAN = '.claude/commands/plan.md'
