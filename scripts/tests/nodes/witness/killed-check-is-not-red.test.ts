@@ -33,6 +33,7 @@ const PR = 4027
 const NOW = '2026-12-21T10:02:00.000Z'
 const DONE_FILE = 'done.txt'
 const COMMAND = `test -f ${DONE_FILE}`
+const OUTLASTS_THE_KILL = 'sleep 2'
 const KILLED_TOOL: TimedShellResult = { status: 137, output: '', signal: null, timedOut: false }
 const KILLED_RUNNER: TimedShellResult = { status: null, output: '', signal: 'SIGKILL', timedOut: false }
 const roots: string[] = []
@@ -191,11 +192,11 @@ describe('a check the host kills is not a red one', () => {
   it('an outside kill of the runner is recorded as SIGKILL and its second run as its own end', async () => {
     const w = world()
     let killed = false
-    await witnessRun(w, (command, cwd, timeoutMs, started) => realTimedShell(command, cwd, timeoutMs, (pid) => {
-      started?.(pid)
+    await witnessRun(w, (command, cwd, timeoutMs, started) => realTimedShell(killed ? command : OUTLASTS_THE_KILL, cwd, timeoutMs, (pid) => {
       if (!killed)
         process.kill(pid, 'SIGKILL')
       killed = true
+      started?.(pid)
     }))
     expect(payloadsOf(w, WITNESS_RECORDED).map(payload => payload.verdict)).toEqual([GREEN])
     expect(payloadsOf(w, CHILD_ENDED).map(({ exit, signal }) => ({ exit, signal }))).toEqual([{ exit: null, signal: 'SIGKILL' }, { exit: 1, signal: null }, { exit: 0, signal: null }])
