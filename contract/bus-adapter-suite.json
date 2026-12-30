@@ -53,6 +53,7 @@
   "scripts/tests/mutations/bus-3598.test.ts",
   "scripts/tests/mutations/bus-3613.test.ts",
   "scripts/tests/mutations/bus-3619.test.ts",
+  "scripts/tests/mutations/bus-3621.test.ts",
   "scripts/tests/nodes/merge/merge-mutations.test.ts",
   "scripts/tests/nodes/merge/merge-node-mutations.test.ts",
   "scripts/tests/nodes/node-laws.test.ts",
