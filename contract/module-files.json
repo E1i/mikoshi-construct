@@ -1648,6 +1648,8 @@
     "scripts/tests/mutations/quality-3576.test.ts",
     "scripts/tests/mutations/quality-3594.json",
     "scripts/tests/mutations/quality-3594.test.ts",
+    "scripts/tests/mutations/quality-3610.json",
+    "scripts/tests/mutations/quality-3610.test.ts",
     "scripts/tests/mutations/rules-3390.test.ts",
     "scripts/tests/mutations/rules-3554.test.ts",
     "scripts/tests/mutations/rules-3563.json",
