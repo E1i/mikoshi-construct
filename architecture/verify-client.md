@@ -21,7 +21,8 @@ A client never certifies itself. What each row is judged by:
 | `usage` | whole counts where the description looks for them |
 
 A row the client never tried is `unmeasured` with that reason, not passed. When its stream says that it did try
-and nothing shows it, the row is `failed`. A failed or unmeasured row other than `usage` means not passed.
+and nothing shows it, the row is `failed`. A resume the description has no words for, or cannot carry the model on, leaves both resume rows
+`unmeasured`, and the other rows are still judged. A failed or unmeasured row other than `usage` means not passed.
 
 What stays out of the record: a key, a prompt, a stream and any text of the client. The failure text of the
 first session is printed and not written.

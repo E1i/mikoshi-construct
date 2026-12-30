@@ -123,6 +123,25 @@ describe.concurrent('what stops a verification before it is judged', () => {
   }, ROW_MS)
 
   it.each([
+    ['no words for a resume', { description: { ...fakeDescription(), resume: { unmeasured: 'no resume was measured' } } }, 'no resume was measured'],
+    ['a resume with no place for the model', { description: fakeDescription({ resume: ['resume', '{session}', '{prompt}'] }), model: 'a-provider/a-model' }, 'holds no word with {model}'],
+  ] as [string, Partial<VerificationAsk>, string][])('a description with %s leaves both resume rows unmeasured, and the other rows are judged', async (_what, ask, reason) => {
+    const { result } = await verified('', ask)
+    expect(notPassed(result)).toEqual({ 'resume': 'unmeasured', 'resume-after-kill': 'unmeasured' })
+    for (const row of ['resume', 'resume-after-kill'] as const)
+      expect(evidenceOf(result, row)).toContain(reason)
+  }, ROW_MS)
+
+  it('a fence that starts no client ends the verification at once with the line of the fence', async () => {
+    const world = newWorld()
+    const parts = world.parts({}, { proxy: async () => {
+      throw new Error('listen EPERM 127.0.0.1')
+    } })
+    const result = await verifyClient({ description: fakeDescription(), policy: policyOf('launch'), fenceOf: sessionFence, model: null, rowLimitMs: LIMIT_MS, keep: false, env: world.env() }, parts)
+    expect(result).toEqual({ kind: 'refused', reason: expect.stringContaining('no client was started: listen EPERM 127.0.0.1') as string })
+  }, LIMIT_MS / 4)
+
+  it.each([
     ['a system with no fence', {}, { sandboxed: false }, 'this system has none'],
     ['a client that is not installed', { description: fakeDescription({ program: 'no-such-client' }) }, {}, 'printed no version'],
     ['a description with no version', { description: { ...fakeDescription(), version: { unmeasured: 'the description gives no version' } } }, {}, 'gives no version'],
@@ -148,6 +167,38 @@ describe.concurrent('what stops a verification before it is judged', () => {
     expect(await running).toEqual({ kind: 'refused', reason: expect.stringContaining('was stopped') as string })
     expect(readdirSync(world.runsFolder)).toEqual([])
     expect(world.liveRows()).toEqual([])
+  }, ROW_MS)
+
+  it('a stop between two sessions starts no further client', async () => {
+    let stop = (): void => {}
+    let [started, killedHasEnded] = [0, false]
+    const world = newWorld()
+    const parts = world.parts({ onStop: (stopped) => {
+      stop = stopped
+      return () => {}
+    } })
+    const KILLED_SESSION = 3
+    const result = await verifyClient({ description: fakeDescription(), policy: policyOf('launch'), fenceOf: sessionFence, model: null, rowLimitMs: LIMIT_MS, keep: false, env: world.env() }, {
+      ...parts,
+      start: async (invocation, place) => {
+        started += 1
+        const program = await parts.start(invocation, place)
+        if (started === KILLED_SESSION) {
+          void (async () => {
+            await program.exited
+            killedHasEnded = true
+          })()
+        }
+        return program
+      },
+      table: { snapshot: () => {
+        if (killedHasEnded)
+          stop()
+        return parts.table.snapshot()
+      } },
+    })
+    expect(result).toEqual({ kind: 'refused', reason: expect.stringContaining('was stopped') as string })
+    expect(started).toBe(KILLED_SESSION)
   }, ROW_MS)
 })
 

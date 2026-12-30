@@ -1,7 +1,7 @@
 import type { StartedProgram } from '../../ports/child-process.js'
 import type { ClientDescription } from '../../ports/client/described/schema.js'
 import type { VerificationParts } from '../../ports/client/verification/run.js'
-import type { FenceSpec } from '../../ports/fence/fence-run.js'
+import type { FenceParts, FenceSpec } from '../../ports/fence/fence-run.js'
 import type { ProcessRow, ProcessSnapshot } from '../../ports/process-table.js'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -88,7 +88,7 @@ export class VerificationWorld {
     return listed.filter(({ pid }) => runs(pid))
   }
 
-  parts(over: Partial<VerificationParts> = {}): VerificationParts {
+  parts(over: Partial<VerificationParts> = {}, fence: Partial<FenceParts> = {}): VerificationParts {
     const table = { snapshot: (): ProcessSnapshot => ({ readable: true, rows: this.liveRows() }), clientCwds: () => ({ kind: 'listed' as const, cwds: [] }), cpuSample: () => '' }
     const system = posixProcesses({ platform: 'test', sandboxProgram: null, workingFolder: () => ({ kind: 'unread', reason: 'not asked' }), keepAlive: null as never, table })
     return {
@@ -97,6 +97,7 @@ export class VerificationWorld {
       start: async (invocation, { env, output }) => {
         const spec = JSON.parse(invocation.args.at(-1)!) as FenceSpec
         const programs = new InMemoryPrograms()
+        const said: string[] = []
         const client = new Promise<StartedProgram>((resolve) => {
           programs.start = (_sandbox, args, options) => {
             const started = processPrograms.start(spec.command, args.slice(args.indexOf(spec.command) + 1), { ...options, input: 'dropped' })
@@ -105,10 +106,14 @@ export class VerificationWorld {
           }
         })
         const exited = (async () => {
-          const exitCode = await runFence(spec, { ...machineParts(), platform: 'darwin', home: path.join(this.root, 'nobody'), env, programs, output, stopGroup: (leader, known) => void system.endTree(leader, 'SIGKILL', known), follow: leader => followTree(leader, SETTLES_MS, table), onStop: () => () => {}, say: () => {} })
+          const exitCode = await runFence(spec, { ...machineParts(), platform: 'darwin', home: path.join(this.root, 'nobody'), env, programs, output, stopGroup: (leader, known) => void system.endTree(leader, 'SIGKILL', known), follow: leader => followTree(leader, SETTLES_MS, table), onStop: () => () => {}, say: line => void said.push(line), ...fence })
           return { exitCode, signal: null, startError: null, runError: null }
         })()
-        return { ...await client, exited }
+        const endedWithNoClient = (async (): Promise<never> => {
+          const { exitCode } = await exited
+          throw new Error(`the fence ended with exit ${exitCode} and started no client: ${said.join('; ')}`)
+        })()
+        return { ...await Promise.race([client, endedWithNoClient]), exited }
       },
       table,
       end: (leader, known) => void system.endTree(leader, 'SIGKILL', known),

@@ -229,8 +229,12 @@ class ClientRun {
   private async resumed(row: 'resume' | 'resume-after-kill', session: string | null, file: string, kept: string, opening: string): Promise<VerifiedRow> {
     if (session === null)
       return rowOf(row, notMeasured(NO_SESSION))
+    const prompt = `${opening} the file ${file} with the one word I asked you to keep in mind. Do nothing else.`
+    const resume = this.adapter.invocation(this.specOf(prompt, session))
+    if ('kind' in resume)
+      return rowOf(row, notMeasured(resume.reason))
     const toldBefore = filesUnder(this.ground.tree).some(each => holdsTheWord(each, kept))
-    const ended = await this.session(row, `${opening} the file ${file} with the one word I asked you to keep in mind. Do nothing else.`, session)
+    const ended = await this.session(row, prompt, session)
     return rowOf(row, judgeResume(ended, { ...this.fileAsked(file, kept), session, toldBefore }))
   }
 
@@ -321,10 +325,14 @@ class ClientRun {
     this.parts.end(leader, { marks: followed.marks(), leaderExited: hasEnded() })
   }
 
+  private specOf(prompt: string, clientSession: string | null): SessionSpec {
+    const { ask: { policy, model }, ground: { tree } } = this
+    return { kind: clientSession === null ? 'start' : 'resume', role: 'launch', session: '', clientSession, cwd: tree, prompt, addDirs: [], pick: { model }, policy }
+  }
+
   private invocationOf(name: string, prompt: string, clientSession: string | null): Invocation {
-    const { ask: { policy, fenceOf, model, rowLimitMs }, ground: { tree, proxyLog } } = this
-    const spec: SessionSpec = { kind: clientSession === null ? 'start' : 'resume', role: 'launch', session: '', clientSession, cwd: tree, prompt, addDirs: [], pick: { model }, policy }
-    return clientInvocation(this.adapter, spec, { fence: fenceOf({ limitMs: rowLimitMs, output: this.streamOf(name), proxyLog, env: this.env }) })
+    const { ask: { fenceOf, rowLimitMs }, ground: { proxyLog } } = this
+    return clientInvocation(this.adapter, this.specOf(prompt, clientSession), { fence: fenceOf({ limitMs: rowLimitMs, output: this.streamOf(name), proxyLog, env: this.env }) })
   }
 
   private streamOf(name: string): string {
@@ -332,6 +340,8 @@ class ClientRun {
   }
 
   private async started(name: string, prompt: string, clientSession: string | null): Promise<LiveSession> {
+    if (this.stopped)
+      throw new VerificationRefused(STOPPED)
     const invocation = this.invocationOf(name, prompt, clientSession)
     const [stdoutPath, stderrPath] = [this.streamOf(name), path.join(this.ground.streams, `${name}.err`)]
     const [output, errors] = [openSync(stdoutPath, 'a'), openSync(stderrPath, 'a')]
