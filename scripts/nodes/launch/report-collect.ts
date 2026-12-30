@@ -7,7 +7,7 @@ import { defaultBusPath } from '../../core/layout/bus-path.js'
 import { messageOf } from '../../core/layout/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/session/places.js'
 import { isUnmeasured, undatedLimitRecheckAt, USAGE_LIMIT } from '../../ports/client/contract.js'
-import { launchLogPath } from './session-journal.js'
+import { launchLogPath, startInTheLaunchLog } from './session-journal.js'
 
 export const REPORT_MISSING = 'report-missing'
 
@@ -124,7 +124,7 @@ export function limitWaitOf(limit: Measured<UsageLimit>): Measured<LimitWait | n
 
 export function usageLimitAtTheEnd(launchDir: string, client: Pick<ClientAdapter, 'measure' | 'reading'>, env: NodeJS.ProcessEnv): (card: Pick<StartedCard, 'session' | 'worktree'>, start: { cardId: number }) => Measured<LimitWait | null> {
   return ({ session, worktree: cwd }, { cardId }) => {
-    const inTheStream = client.reading({ session, cwd, stdoutPath: launchLogPath(launchDir, cardId), stderrPath: null, exitCode: null }).usageLimit
+    const inTheStream = client.reading({ session, cwd, stdoutPath: launchLogPath(launchDir, cardId), stdoutFrom: startInTheLaunchLog(launchDir, cardId, session), stderrPath: null, exitCode: null }).usageLimit
     return limitWaitOf(inTheStream ?? client.measure({ session, cwd, env }).usageLimit)
   }
 }

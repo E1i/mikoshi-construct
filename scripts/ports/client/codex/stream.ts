@@ -83,7 +83,7 @@ function lastMessageOf(entries: RawEntry[]): string | null {
 }
 
 export function streamReadingOf(place: SessionPlace): SessionReading {
-  const entries = ofTheLastThread(entriesOf(textOf(place.stdoutPath) ?? ''))
+  const entries = ofTheLastThread(entriesOf(textOf(place.stdoutPath)?.slice(place.stdoutFrom ?? 0) ?? ''))
   const ended = endOf(entries, place)
   return {
     ...ended,

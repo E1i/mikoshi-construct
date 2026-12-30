@@ -14,6 +14,7 @@ import { Rejection } from '../../../core/events/stored-event.js'
 import { all as pullRequests } from '../../../core/pr/pr-readings.js'
 import { MachineSessions } from '../../../core/quality/machine-sessions.js'
 import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
+import { spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../../nodes/launch/launch-worker.js'
 import { launchLogPath, REPORT_MISSING, usageLimitAtTheEnd } from '../../../nodes/launch/report-collect.js'
 import { fullReview } from '../../../nodes/review/review-depth.js'
@@ -179,6 +180,21 @@ describe('a launched session that ended on the limit', () => {
   it('a limit an earlier session of the log hit, whose reset has passed, holds nothing', () => {
     const launched = launchedWith(LIMIT.replaceAll(RESET_SAID, 'Jan 9th, 2020 1:49 AM'))
     expect(launched.pass()).toEqual([CARD])
+    expect(eventsOf(launched.made.db, CARD_STOPPED)).toMatchObject([{ code: REPORT_MISSING }])
+  })
+
+  it.each([RESET_SAID, 'some time soon'])('a session that never started after one the limit (%s) ended is a fault, and waits for nothing', async (said) => {
+    const log = launchLogPath(root, CARD)
+    const session = async (id: string, prints: string): Promise<void> => new Promise((resolve) => {
+      spawnDetached({ command: 'sh', args: ['-c', 'cat'], cwd: root, env: { PATH: process.env.PATH }, input: prints, log, session: id, ended: () => resolve() })
+    })
+    await session('s-earlier', LIMIT.replaceAll(RESET_SAID, said))
+    const limitOf = usageLimitAtTheEnd(root, codexAdapter, process.env)
+    expect(limitOf({ session: 's-earlier', worktree: tree }, { cardId: CARD })).toEqual(said === RESET_SAID ? RESET : { undated: expect.stringContaining(said) as string })
+    await session(SESSION, 'error: not logged in\n')
+    const launched = launchedWith(readFileSync(log, 'utf8'))
+    expect(launched.pass()).toEqual([CARD])
+    expect(eventsOf(launched.made.db, CARD_WAITING)).toEqual([])
     expect(eventsOf(launched.made.db, CARD_STOPPED)).toMatchObject([{ code: REPORT_MISSING }])
   })
 

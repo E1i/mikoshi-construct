@@ -53,7 +53,7 @@ function textOf(file: string | null): string {
 }
 
 function linesOf(place: SessionPlace): StreamLine[] {
-  return textOf(place.stdoutPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as StreamLine)
+  return textOf(place.stdoutPath).slice(place.stdoutFrom ?? 0).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as StreamLine)
 }
 
 function endOf(place: SessionPlace, ended: boolean): Pick<SessionReading, 'end' | 'failure'> {

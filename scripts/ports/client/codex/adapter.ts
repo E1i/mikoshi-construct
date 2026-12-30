@@ -242,6 +242,7 @@ export const codexAdapter: ClientAdapter = {
     identity: 'reported',
     ladder: false,
     readOnlyVerdict: 'last-message',
+    usageAfterResume: 'total-of-the-thread',
     reports: { cost: false, turns: false, model: false, denials: false, journal: false },
     guarantees: { ...GUARANTEES },
   },

@@ -1,6 +1,6 @@
 import type { ShiftGate } from '../../../src/manifest.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
-import type { ClientAdapter, Invocation, ModelPick, RoleStamp, SessionStamp, Usage } from '../../ports/client/contract.js'
+import type { ClientAdapter, Invocation, ModelPick, RoleStamp, SessionReading, SessionStamp, Usage } from '../../ports/client/contract.js'
 import type { FreshBaseGap } from '../launch/tree-pr.js'
 import type { QuestionOrigin } from './answer-questions.js'
 import type { CardSession, Lease } from './answer-source.js'
@@ -78,11 +78,17 @@ const VIOLATION_STEP = '.violation'
 const PROOFS_STEP = '.proofs'
 const WITNESS_STEP = '.witness'
 
+function lastTotals(results: readonly SessionReading[]): SessionReading[] {
+  const withUsage = results.filter(result => result.usage !== null)
+  return withUsage.filter(({ clientSession }, at) => clientSession === null || !withUsage.slice(at + 1).some(later => later.clientSession === clientSession))
+}
+
 function measuredOf(client: ClientAdapter, stdoutPaths: readonly string[]): { tokens?: number | null } {
   const results = stdoutPaths.map(stdoutPath => streamReading(client, stdoutPath)).filter(result => result.end !== 'missing')
   if (results.length === 0)
     return {}
-  const counts = results.map(result => tokensOf(result.usage)).filter((count): count is number => count !== null)
+  const counted = client.capabilities.usageAfterResume === 'total-of-the-thread' ? lastTotals(results) : results
+  const counts = counted.map(result => tokensOf(result.usage)).filter((count): count is number => count !== null)
   return { tokens: counts.length === 0 ? null : counts.reduce((sum, count) => sum + count, 0) }
 }
 

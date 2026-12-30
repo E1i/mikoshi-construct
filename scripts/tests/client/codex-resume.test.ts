@@ -128,14 +128,14 @@ describe('the reading of a log that holds several sessions', () => {
 describe('the next step of an answer round', () => {
   const lease = { taskKey: `answer:${CARD}:1`, queue: 'answer' as const, cardId: CARD, pr: 1, head: sha('a'), leaseGen: 1, actor: 'worker:answer:1' }
 
-  function answering(stream: string): { runs: AnswerRun[], round: () => Promise<unknown> } {
+  function answering(...streams: string[]): { runs: AnswerRun[], round: () => Promise<{ tokens?: number | null }> } {
     const runs: AnswerRun[] = []
     const answerer = claudeAnswerer(path.join(root, 'answers'), { client: codexAdapter, cardText: () => null, available: () => false, remoteHead: () => null, newSession: () => 'core-session', now: Date.now, publish: () => {}, spawn: async (run) => {
       runs.push(run)
-      writeFileSync(run.stdoutPath, stream)
+      writeFileSync(run.stdoutPath, streams[runs.length - 1] ?? streams.at(-1)!)
       return 0
     } })
-    const round = async (): Promise<unknown> => answerer({ lease, source: { kind: 'changes', findings: ['a.ts:1 x'], events: [], decisions: [] }, widened: null, card: { session: 'an-earlier-session', worktree: tree, branch: 'feat/a-card' }, findingsToProve: ['a.ts:1 x'] })
+    const round = async (): Promise<{ tokens?: number | null }> => answerer({ lease, source: { kind: 'changes', findings: ['a.ts:1 x'], events: [], decisions: [] }, widened: null, card: { session: 'an-earlier-session', worktree: tree, branch: 'feat/a-card' }, findingsToProve: ['a.ts:1 x'] })
     return { runs, round }
   }
 
@@ -146,6 +146,26 @@ describe('the next step of an answer round', () => {
     expect(steps).toHaveLength(2)
     expect(steps[0]).not.toContain('resume')
     expect(steps[1]!.slice(WRITING.length + 1, -1)).toEqual(['resume', WRITTEN_THREAD])
+  })
+
+  it('counts the tokens of a resumed thread once, because its usage is the total of the thread', async () => {
+    const { runs, round } = answering(recorded('codex-write'), recorded('codex-resume'))
+    expect((await round()).tokens).toBe(63413 + 164)
+    expect(runs).toHaveLength(2)
+  })
+
+  it('keeps the total of the first step when the resumed one ended with no usage', async () => {
+    const failed = `{"type":"thread.started","thread_id":"${WRITTEN_THREAD}"}\n{"type":"turn.failed","error":{"message":"it broke"}}\n`
+    expect((await answering(recorded('codex-write'), failed).round()).tokens).toBe(37861 + 110)
+  })
+
+  it('the recorded totals grow by one turn: a turn of the same shape costs the same in a thread of its own', () => {
+    const inputOf = (name: string): number => {
+      const { usage } = codexAdapter.reading({ session: '', cwd: tree, stdoutPath: path.join(import.meta.dirname, 'fixtures', `${name}.jsonl`), stderrPath: null, exitCode: 0 })
+      return usage!.input + usage!.cached
+    }
+    const ofTheResumedTurn = inputOf('codex-resume') - inputOf('codex-write')
+    expect(Math.abs(ofTheResumedTurn - inputOf('codex-resume-after-kill'))).toBeLessThan(500)
   })
 
   it('refuses when the first step reported none, and starts no second session', async () => {

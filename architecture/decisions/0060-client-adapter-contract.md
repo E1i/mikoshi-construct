@@ -60,7 +60,11 @@ window build `claude` argv at several points, and the same flags are written in 
     with that reason. Its usage limit stands in the result stream, so `reading` carries it as `usageLimit` and
     `measure` says so. The reset is read in the time zone of the machine; a date that cannot be read is a limit with
     an unknown reset, never a guess. Launch, answer and review wait for the reset, or look again after an hour where
-    none is known, and count no failure.
+    none is known, and count no failure. Several sessions append to one launch log, so the starter writes a line that
+    names each session before its client runs, and the limit is read from that line on (`stdoutFrom`).
+    The usage of a resumed Codex thread is the total of the thread (`usageAfterResume`), so an answer round takes the
+    last total of a thread and does not sum its steps. The recorded streams show it: the resumed turn adds 25552 input
+    tokens to the 37861 before it, and a turn of the same shape costs 25401 in the thread resumed after a kill.
 17. What the window reads of its client comes from the adapter: `projectRoot(env)`, `isHeadless(env)`, the mark that
     a session is no tab window, and `wakeWords`, the tools a window sets its own wake-up with. A client that states
     none returns `null` or `false`. A question with no client at hand asks every known adapter, as in point 10.

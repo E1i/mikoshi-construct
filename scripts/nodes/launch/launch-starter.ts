@@ -7,7 +7,7 @@ import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, Queu
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
 import type { TreeFile } from './session-journal.js'
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync, writeSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
@@ -29,7 +29,7 @@ import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/workt
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
 import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
-import { journalDoubt, launchLogPath, threadInTheLaunchLog } from './session-journal.js'
+import { journalDoubt, launchLogPath, sessionStartLine, threadInTheLaunchLog } from './session-journal.js'
 
 export interface DetachedSpawn {
   command: string
@@ -38,6 +38,7 @@ export interface DetachedSpawn {
   env: NodeJS.ProcessEnv
   input: string
   log: string
+  session?: string
   ended?: ChildExit
 }
 
@@ -353,6 +354,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
         env: { ...launchEnv(this.ports.envOf(card.cardId, stamp), this.launching), ...client.env },
         input: client.input,
         log: launchLogPath(this.places.launchDir, card.cardId),
+        session,
         ended,
       })
       return { kind: 'started', card: { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), input: { prompt, stamp } } }
@@ -472,6 +474,8 @@ export function spawnDetached(run: DetachedSpawn, programs: Programs = processPr
   mkdirSync(path.dirname(run.log), { recursive: true })
   const fd = openSync(run.log, 'a')
   try {
+    if (run.session !== undefined)
+      writeSync(fd, sessionStartLine(run.session))
     const { pid, input, exited } = unlessRefused(programs.start(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, input: 'piped', output: fd, errors: fd }))
     if (pid === null)
       throw new Error(`${run.command} did not start`)

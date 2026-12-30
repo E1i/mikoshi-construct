@@ -137,6 +137,7 @@ export interface SessionPlace {
   session: string
   cwd: string
   stdoutPath: string | null
+  stdoutFrom?: number
   stderrPath: string | null
   exitCode: number | null
 }
@@ -369,6 +370,7 @@ export interface Capabilities {
   identity: 'assigned' | 'reported'
   ladder: boolean
   readOnlyVerdict?: 'last-message'
+  usageAfterResume?: 'total-of-the-thread'
   reports: {
     cost: boolean
     turns: boolean
