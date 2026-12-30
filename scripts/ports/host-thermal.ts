@@ -1,5 +1,5 @@
-import process from 'node:process'
 import { MACOS_THERMAL } from './host/macos-thermal.js'
+import { THIS_PLATFORM } from './process/contract.js'
 
 export const THERMAL_LEVELS = ['nominal', 'moderate', 'heavy', 'unknown'] as const
 
@@ -8,7 +8,7 @@ export type ThermalLevel = typeof THERMAL_LEVELS[number]
 export const HOST_HOT = 'host-hot'
 
 export interface ThermalAdapter {
-  platform: NodeJS.Platform
+  platform: string
   read: () => ThermalLevel
 }
 
@@ -20,7 +20,7 @@ export const THERMAL_ADAPTERS: readonly ThermalAdapter[] = [MACOS_THERMAL]
 
 export const THERMAL_READING_MS = 30_000
 
-export function hostThermal(platform: NodeJS.Platform = process.platform, adapters: readonly ThermalAdapter[] = THERMAL_ADAPTERS, now: () => number = Date.now): HostThermal {
+export function hostThermal(platform: string = THIS_PLATFORM, adapters: readonly ThermalAdapter[] = THERMAL_ADAPTERS, now: () => number = Date.now): HostThermal {
   const adapter = adapters.find(each => each.platform === platform)
   if (adapter === undefined)
     return { level: () => 'unknown' }

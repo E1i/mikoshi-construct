@@ -59,6 +59,7 @@ export interface StartedProgram {
   exited: Promise<ProgramEnd>
   ended: Promise<ProgramEnd>
   refusedAtOnce?: ProgramFailure
+  end?: (signal: 'SIGTERM' | 'SIGKILL') => void
 }
 
 export interface Programs {

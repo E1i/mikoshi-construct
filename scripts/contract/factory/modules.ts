@@ -59,7 +59,7 @@ const INTAKE_COMMAND = 'src/commands/intake'
 
 const INTAKE_PORTS = factory('intake/intake-ports.ts')
 
-const PORTS_ADAPTERS = ['src/client-record.ts', ...within(factory('ports'), 'git.ts', 'gh-account.ts', 'disk.ts', 'prompt-store.ts', 'client/contract.ts', 'client/role-policy.ts', 'client/codex/adapter.ts', 'client/codex/limit.ts', 'client/codex/stream.ts', 'client/described/adapter.ts', 'client/described/reader.ts', 'client/described/schema.ts', 'client/reset-date.ts', 'machine-client-file.ts', 'machine-limit-file.ts', 'host-fault.ts', 'host-thermal.ts', 'host/macos-thermal.ts')]
+const PORTS_ADAPTERS = ['src/client-record.ts', ...within(factory('ports'), 'git.ts', 'gh-account.ts', 'disk.ts', 'prompt-store.ts', 'client/contract.ts', 'client/role-policy.ts', 'client/codex/adapter.ts', 'client/codex/limit.ts', 'client/codex/stream.ts', 'client/described/adapter.ts', 'client/described/reader.ts', 'client/described/schema.ts', 'client/reset-date.ts', 'machine-client-file.ts', 'machine-limit-file.ts', 'host-fault.ts', 'host-thermal.ts', 'host/macos-thermal.ts', 'process/contract.ts')]
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 

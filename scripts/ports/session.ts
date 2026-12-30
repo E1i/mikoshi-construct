@@ -18,6 +18,7 @@ import { processGit } from './git.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
 import { wordsLiftingTheOwnSandbox } from './isolation.js'
 import { machineDirOf, storedReviewModel } from './machine-limit-file.js'
+import { thisSystem } from './process/index.js'
 
 export { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../core/layout/session-marks.js'
 export type { WindowMode } from '../core/layout/session-marks.js'
@@ -171,12 +172,12 @@ export interface BoundedRun { status: number | null, output: string, timedOut: b
 const RUN_BUFFER = 1 << 28
 const GROUP_PIPE = 3
 const COMMAND_STDERR = 4
-const NAMES_ITS_GROUP = `exec ${COMMAND_STDERR}>&2 2>/dev/null; set -m; bash -c "$1" 2>&${COMMAND_STDERR} ${GROUP_PIPE}>&- ${COMMAND_STDERR}>&- & echo "$!" >&${GROUP_PIPE}; exec ${GROUP_PIPE}>&-; wait "$!"`
+const NAMES_ITS_GROUP = `exec ${COMMAND_STDERR}>&2 2>/dev/null; set -m; "$0" -c "$1" 2>&${COMMAND_STDERR} ${GROUP_PIPE}>&- ${COMMAND_STDERR}>&- & echo "$!" >&${GROUP_PIPE}; exec ${GROUP_PIPE}>&-; wait "$!"`
 
-export type StopGroup = (group: number, name: NodeJS.Signals) => void
+export type StopGroup = (group: number, name: 'SIGKILL') => void
 
 export function boundedShell(command: string, cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, stopGroup: StopGroup): BoundedRun {
-  const result = spawnSync('bash', ['-c', NAMES_ITS_GROUP, 'bash', command], { cwd, env, encoding: 'utf8', maxBuffer: RUN_BUFFER, timeout: Math.max(1, Math.floor(timeoutMs)), stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+  const result = spawnSync(thisSystem.commandShell, ['-c', NAMES_ITS_GROUP, thisSystem.commandShell, command], { cwd, env, encoding: 'utf8', maxBuffer: RUN_BUFFER, timeout: Math.max(1, Math.floor(timeoutMs)), stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
   const group = Number(result.output?.[GROUP_PIPE] ?? 0)
   if (result.error !== undefined && group > 0)
     stopGroup(group, 'SIGKILL')

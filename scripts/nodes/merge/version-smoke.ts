@@ -7,13 +7,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { MACHINE_SMOKE_FILE, machineDir, machineFileOf } from '../../core/quality/machine-sessions.js'
 import { VERSION_BRANCH } from '../../policy/version-branch.js'
-import { processPrograms, unlessRefused } from '../../ports/child-process.js'
+import { unlessRefused } from '../../ports/child-process.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { readThroughPort } from '../../ports/git.js'
 import { ghApiPost } from '../../ports/github.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter } from '../../ports/meter.js'
+import { systemPrograms } from '../../ports/process/index.js'
 import { OPEN_PULLS_PAGE } from '../../ports/snapshot.js'
 
 export const CONSUMER_SMOKE_CONTEXT = 'construct/consumer-smoke'
@@ -385,6 +386,6 @@ export function ghFailedJobsRerun(cwd: string, port: GhPort = PROCESS_GH_PORT): 
   }
 }
 
-export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv, now: () => number, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin, programs: Programs = processPrograms): VersionSmoke {
+export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv, now: () => number, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin, programs: Programs = systemPrograms): VersionSmoke {
   return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env, originOf, programs), rerun: ghFailedJobsRerun(cwd, port), now })
 }

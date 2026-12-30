@@ -3,6 +3,7 @@ import type { OpenSupervisor } from '../core/repositories/supervisor-repository.
 import type { WindowScope, WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { StartedProgram } from '../ports/child-process.js'
+import type { KeepAlive } from '../ports/process/index.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
 import type { KeepAliveParts } from './launchd/install-process.js'
 import type { BusWorker, FactoryMode } from './workers.js'
@@ -21,9 +22,9 @@ import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { DECISIONS_SCOPE, isWindowScope, printedTerm, WINDOW_SCOPES, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
+import { endProgram, LAUNCHD } from '../ports/process/index.js'
 import { instancesOf, printBg, provenOnBus } from './bg.js'
 import { failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf } from './launchd/install-process.js'
-import { signal } from './signal-sent.js'
 import { SUPERVISOR_LAUNCH } from './worker-keeper.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
@@ -90,13 +91,13 @@ export function restartRefusal(busDir: string, booted: BootTime): BgResult | nul
   return { stdout: [`${START_PREFIX}the start mark ${mark} (${text.split('\n')[0]!.trim() || 'no time'}) was written before this boot of the machine (${boot.toISOString()}), so the keep-alive starts nothing and the mark is cleared; ${MIKO_START} starts the factory`], stderr: [], exitCode: 0 }
 }
 
-export function leftToKeepAlive(repository: string, home: string, env: NodeJS.ProcessEnv): BgResult | null {
-  const plist = keepAliveFileOf(repository, home)
+export function leftToKeepAlive(repository: string, home: string, env: NodeJS.ProcessEnv, keepAlive: KeepAlive = LAUNCHD): BgResult | null {
+  const plist = keepAliveFileOf(repository, home, keepAlive)
   const inherited = `${START_PREFIX}${MIKO_START} runs inside a sandbox, and every process it starts inherits it: a supervisor started here could not read the process table and would write no snapshot, so nothing starts here`
   if ((env[SANDBOX_SIGNAL] ?? '') === '')
     return null
   return existsSync(plist)
-    ? { stdout: [`${inherited}; the start is left to the keep-alive ${plist}, which launchd runs outside the sandbox within ${RAISED_WITHIN_S} s of the start mark`], stderr: [], exitCode: 0 }
+    ? { stdout: [`${inherited}; the start is left to the keep-alive ${plist}, which ${keepAlive.keeper} runs outside the sandbox within ${RAISED_WITHIN_S} s of the start mark`], stderr: [], exitCode: 0 }
     : { stdout: [], stderr: [`${inherited}; no keep-alive is installed at ${plist} to start the factory outside the sandbox, so run ${START_BIN} ${MIKO_FLAG} in ${repository} once from a terminal`], exitCode: 1 }
 }
 
@@ -214,7 +215,8 @@ export interface ServerChild {
 
 export type ServerSpawner = (program: string, args: string[], options: { cwd: string, env: NodeJS.ProcessEnv, stdio: typeof BOARD_SERVER_STDIO }) => ServerChild
 
-export function serverChildOf({ pid, ended }: StartedProgram): ServerChild {
+export function serverChildOf(program: StartedProgram): ServerChild {
+  const { pid, ended } = program
   let running = pid
   const settled = (async () => {
     const end = await ended
@@ -231,7 +233,7 @@ export function serverChildOf({ pid, ended }: StartedProgram): ServerChild {
     },
     kill: () => {
       if (running !== null)
-        signal(running, 'SIGTERM')
+        endProgram(program, 'SIGTERM')
     },
   }
 }

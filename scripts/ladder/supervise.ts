@@ -16,8 +16,8 @@ import process from 'node:process'
 import { CARD_FELL } from '../core/events/events.js'
 import { builtEntry } from '../core/layout/built-entry.js'
 import { pickedStartOf, policyOf, roleStampOf } from '../policy/role-contract.js'
-import { processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
+import { systemPrograms } from '../ports/process/index.js'
 import { factoryText } from '../ports/repository-text.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
@@ -326,7 +326,7 @@ async function processHeldOpenUntil<T>(ended: Promise<T>): Promise<T> {
   }
 }
 
-export async function spawnSupervisor(payloadPath: string, logPath: string, programs: Programs = processPrograms): Promise<number> {
+export async function spawnSupervisor(payloadPath: string, logPath: string, programs: Programs = systemPrograms): Promise<number> {
   const logFd = openSync(logPath, 'w')
   try {
     const { ended } = programs.start(process.execPath, [...process.execArgv, SUPERVISE_PATH, payloadPath], supervisorStartOptions(logFd))

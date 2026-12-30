@@ -2,7 +2,6 @@ import type { ClientProcesses, ProcessCwds } from './client/contract.js'
 import type { ProcessRow } from './process-table.js'
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 
 export type SessionMarker = Pick<ClientProcesses, 'sessionMarker'>
 
@@ -19,13 +18,6 @@ export interface SessionTree {
 
 export function sessionGroupLives(exists: ProcessExists): <Session extends SessionGroup>(session: Session) => boolean {
   return session => exists(session.pgid ?? session.pid)
-}
-
-export function endGroup(leader: number): void {
-  try {
-    process.kill(-leader, 'SIGKILL')
-  }
-  catch {}
 }
 
 export function markedSessionRuns(client: SessionMarker, sessionId: string, rows: readonly ProcessRow[]): boolean {

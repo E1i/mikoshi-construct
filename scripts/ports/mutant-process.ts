@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { BuiltEntry } from '../core/layout/built-entry.js'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
-import { endGroup } from './session-liveness.js'
+import { endStarted } from './process/index.js'
 
 export const TECHNOLOGY_WORDS = ['spawn', 'stderr'] as const
 
@@ -28,7 +28,7 @@ function withoutTheOuterVitest(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 export function endGroupWithTheParent(): void {
-  const end = (): void => endGroup(process.pid)
+  const end = (): void => void endStarted(process.pid)
   process.on('disconnect', end)
   if (!process.connected)
     end()
@@ -83,7 +83,7 @@ class MutantProcessGroup implements MutantProcess {
 
   private kill(): void {
     if (this.ended === null)
-      endGroup(this.child.pid!)
+      endStarted(this.child.pid!)
   }
 }
 

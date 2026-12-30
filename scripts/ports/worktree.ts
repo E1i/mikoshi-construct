@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processGit } from './git.js'
 import { ownNativeFiles } from './native-files.js'
+import { thisSystem } from './process/index.js'
 import { witnessEnv } from './session.js'
 
 export const TECHNOLOGY_WORDS = ['git', 'pnpm', 'shell'] as const
@@ -38,7 +39,7 @@ const NEVER_INDEX_MARKER = '.metadata_never_index'
 export const FREE_TREE_CAPACITY = 8
 
 export function realShell(command: string, cwd: string): ShellResult {
-  const result = spawnSync('bash', ['-c', command], { cwd, env: witnessEnv(), encoding: 'utf8', maxBuffer: SHELL_BUFFER })
+  const result = spawnSync(thisSystem.commandShell, ['-c', command], { cwd, env: witnessEnv(), encoding: 'utf8', maxBuffer: SHELL_BUFFER })
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` }
 }
 

@@ -8,11 +8,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { build } from 'tsup'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { factoryBuild, factoryGraph } from '../../../../tsup.config.js'
 import { InMemoryPrograms } from '../../../ports/child-process.js'
-import { fenceInvocation, gitConfigOf, NOT_STARTED_EXIT, runFence, TIME_LIMIT_EXIT, toolFolder } from '../../../ports/fence/fence-run.js'
+import { fenceInvocation, gitConfigOf, machineParts, NOT_STARTED_EXIT, runFence, TIME_LIMIT_EXIT, toolFolder } from '../../../ports/fence/fence-run.js'
 import { holds, renderProfile } from '../../../ports/fence/profile.js'
+import { InMemoryProcessTable } from '../../../ports/process-table.js'
+import { thisSystem } from '../../../ports/process/index.js'
+import { posixProcesses } from '../../../ports/process/posix.js'
 
 const STARTER = 'scripts/ports/fence/fence-run.ts'
 const POLICY: FencePolicy = { tree: '/w/tree', treeWritable: true, writes: ['/w/git'], protectedPaths: [{ path: '/w/tree/a/b/c', kind: 'folder' }], reads: ['/h/store'], hosts: ['api.example.com'], sockets: [], localConnections: false }
@@ -116,7 +119,10 @@ describe('the starter of the fence', () => {
     }
   })
 
-  afterEach(() => rmSync(root, { recursive: true, force: true }))
+  afterEach(() => {
+    vi.restoreAllMocks()
+    rmSync(root, { recursive: true, force: true })
+  })
 
   function partsWith(programs: InMemoryPrograms, over: Partial<FenceParts> = {}): FenceParts {
     return {
@@ -203,6 +209,24 @@ describe('the starter of the fence', () => {
       return () => {}
     } })).toBe(143)
     expect(new Set(stopped)).toEqual(new Set([99]))
+  })
+
+  it('a client that exited is not signalled by its pid when the table cannot be read, and a running one is', async () => {
+    const unread = posixProcesses({ ...thisSystem, table: new InMemoryProcessTable({ rows: { unreadable: 'spawnSync ps EPERM' } }) })
+    vi.spyOn(thisSystem, 'endTree').mockImplementation(unread.endTree)
+    const kills: number[] = []
+    vi.spyOn(process, 'kill').mockImplementation((target) => {
+      kills.push(target)
+      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+    })
+    const { stopGroup } = machineParts()
+    const programs = new InMemoryPrograms()
+    expect(await runFence(spec, partsWith(programs, { stopGroup }))).toBe(0)
+    const client = programs.calls.length
+    expect(kills).toEqual([-client])
+    kills.length = 0
+    stopGroup(client, { leaderExited: false })
+    expect(kills).toEqual([-client, client])
   })
 
   it('protects a linked packages folder by its name in the tree and by its real place', async () => {

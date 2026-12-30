@@ -22,9 +22,9 @@ import { checkCatalogsOf } from '../core/repositories/check-catalog-repository.j
 import { treePullRequestsOf } from '../core/repositories/tree-pull-request-repository.js'
 import { pushPolicyOf } from '../core/rules/push-policy.js'
 import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busScopeWidened, busTouchesFollowed, runTreePr } from '../nodes/launch/tree-pr-process.js'
-import { processPrograms } from '../ports/child-process.js'
 import { execGh, stdoutOrThrow } from '../ports/gh.js'
 import { pnpmRerun, processGit } from '../ports/git.js'
+import { systemPrograms, thisSystem } from '../ports/process/index.js'
 import { attachedRoot } from '../ports/serve-record.js'
 import { witnessEnv } from '../ports/session.js'
 import { cardTree } from '../ports/worktree-home.js'
@@ -45,12 +45,12 @@ function attachedCommand(root: string): string | undefined {
 function checkOf(tree: string): CheckOfTree {
   const place = { cwd: tree, outputLimit: CHECK_OUTPUT_LIMIT }
   if (existsSync(path.join(tree, FACTORY_CHECK)))
-    return { run: () => processPrograms.run(process.execPath, FACTORY_CHECK_ARGS, place) }
+    return { run: () => systemPrograms.run(process.execPath, FACTORY_CHECK_ARGS, place) }
   const root = attachedRoot(tree)
   const command = (readManifest(tree)?.harness?.command ?? attachedCommand(root) ?? '').trim()
   return command === ''
     ? { missing: `no harness command is recorded for this repository: harness.command is named neither in ${path.join(tree, MANIFEST_FILE)} nor in ${path.join(root, ATTACH_RECORD_FILE)}; ${constructCommand('init')} and ${constructCommand('attach', '--harness')} record it` }
-    : { run: () => processPrograms.run('bash', ['-c', command], { ...place, env: witnessEnv() }) }
+    : { run: () => systemPrograms.run(thisSystem.commandShell, ['-c', command], { ...place, env: witnessEnv() }) }
 }
 
 function treePrPorts(busPath: string): TreePrCliPorts {

@@ -1,4 +1,5 @@
 import type { Programs, StreamTarget } from '../child-process.js'
+import type { FollowedTree, TreeKnown } from '../process/index.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace, FenceProfile } from './profile.js'
 import type { FenceProxy } from './proxy.js'
@@ -9,14 +10,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { builtEntry } from '../../core/layout/built-entry.js'
-import { processPrograms } from '../child-process.js'
-import { endGroup } from '../session-liveness.js'
+import { endStarted, followTree, systemNamed, systemPrograms, THIS_PLATFORM } from '../process/index.js'
 import { holds, renderProfile } from './profile.js'
 import { openProxy } from './proxy.js'
 
-const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
+const FENCE_PROGRAM = '/usr/bin/sandbox-exec'
 const REHEARSED_COMMAND = '/usr/bin/true'
-const FENCED_PLATFORM = 'darwin'
 const PREFIX = '[fence] '
 const LONGEST_TIMER_MS = 2 ** 31 - 1
 const SIGNAL_EXIT_BASE = 128
@@ -64,7 +63,8 @@ export interface FenceParts {
   env: Readonly<Record<string, string | undefined>>
   programs: Programs
   proxy: (hosts: readonly string[]) => Promise<FenceProxy>
-  stopGroup: (leader: number) => void
+  stopGroup: (leader: number, known: TreeKnown) => void
+  follow?: (leader: number) => FollowedTree
   onStop: (stopped: (signal: StopSignal) => void) => () => void
   output: StreamTarget
   say: (line: string) => void
@@ -76,16 +76,18 @@ function onStopSignal(stopped: (signal: StopSignal) => void): () => void {
 }
 
 export function machineParts(): FenceParts {
+  const say = (line: string): void => console.error(`${PREFIX}${line}`)
   return {
-    platform: process.platform,
+    platform: THIS_PLATFORM,
     home: os.userInfo().homedir,
     env: process.env,
-    programs: processPrograms,
+    programs: systemPrograms,
     proxy: openProxy,
-    stopGroup: endGroup,
+    stopGroup: (leader, known) => void endStarted(leader, 'SIGKILL', known, say),
+    follow: leader => followTree(leader),
     onStop: onStopSignal,
     output: 'terminal',
-    say: line => console.error(`${PREFIX}${line}`),
+    say,
   }
 }
 
@@ -165,13 +167,15 @@ function fencedEnv(base: FenceParts['env'], temporary: string, gitConfig: string
   }
 }
 
-function refuseUnfit({ limitMs, watch }: FenceSpec, platform: string): void {
+function sandboxFor({ limitMs, watch }: FenceSpec, platform: string): string {
   if (watch !== undefined && !(watch.silentMs >= 1 && watch.silentMs <= LONGEST_TIMER_MS))
     throw new Error(`the time a client may be silent, ${watch.silentMs} ms, is not between 1 and ${LONGEST_TIMER_MS}`)
-  if (platform !== FENCED_PLATFORM)
-    throw new Error(`the fence needs ${SANDBOX_EXEC} of macOS, and this machine is ${platform}`)
+  const sandbox = systemNamed(platform).sandboxProgram
+  if (sandbox === null)
+    throw new Error(`the fence needs ${FENCE_PROGRAM} of macOS, and this machine is ${platform}`)
   if (!(limitMs >= 1 && limitMs <= LONGEST_TIMER_MS))
     throw new Error(`the time limit ${limitMs} ms is not between 1 and ${LONGEST_TIMER_MS}`)
+  return sandbox
 }
 
 function exitOfSignal(signal: string | null): number {
@@ -205,10 +209,12 @@ function onSilence({ silentMs, output }: SilenceWatch, silent: () => void): () =
 }
 
 async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: number | null, signal: string | null }>, { limitMs, watch }: FenceSpec, parts: FenceParts): Promise<number> {
+  const followed = parts.follow?.(leader)
+  const endEverything = (leaderExited: boolean): void => parts.stopGroup(leader, { marks: followed?.marks() ?? [], leaderExited })
   let cutShort: number | null = null
   const stop = (exit: number): void => {
     cutShort ??= exit
-    parts.stopGroup(leader)
+    endEverything(false)
   }
   const timer = setTimeout(() => {
     parts.say(`the client ran past its limit of ${limitMs} ms and its process group was ended`)
@@ -224,7 +230,8 @@ async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: nu
   const { exitCode, signal } = await exited
   clearTimeout(timer)
   stopLooking()
-  parts.stopGroup(leader)
+  followed?.stop()
+  endEverything(true)
   release()
   return cutShort ?? exitCode ?? exitOfSignal(signal)
 }
@@ -244,15 +251,15 @@ function groundOf(spec: FenceSpec, temporary: string, parts: FenceParts): FenceG
   return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools }, gitConfig }
 }
 
-async function runBehind(proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {
+async function runBehind(sandbox: string, proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {
   const profile = renderProfile(policy, { ...folders, proxyPort: proxy.port })
   const place = { cwd: policy.tree, env: fencedEnv(parts.env, folders.temporary, gitConfig, proxy.port) }
-  const rehearsal = parts.programs.run(SANDBOX_EXEC, sandboxArguments(profile, REHEARSED_COMMAND, []), place)
+  const rehearsal = parts.programs.run(sandbox, sandboxArguments(profile, REHEARSED_COMMAND, []), place)
   if (rehearsal.exitCode !== 0)
-    throw new Error(`${SANDBOX_EXEC} did not start: ${rehearsal.startError?.message ?? (rehearsal.errors.trim() || `exit ${rehearsal.exitCode}`)}`)
+    throw new Error(`${sandbox} did not start: ${rehearsal.startError?.message ?? (rehearsal.errors.trim() || `exit ${rehearsal.exitCode}`)}`)
   if (spec.watch !== undefined)
     markInTheOutput(spec.watch.startLine, parts.output)
-  const client = parts.programs.start(SANDBOX_EXEC, sandboxArguments(profile, spec.command, spec.args), { ...place, detached: true, input: 'terminal', output: parts.output, errors: parts.output })
+  const client = parts.programs.start(sandbox, sandboxArguments(profile, spec.command, spec.args), { ...place, detached: true, input: 'terminal', output: parts.output, errors: parts.output })
   if (client.pid === null)
     throw new Error(`the client did not start: ${(await client.exited).startError?.message ?? 'no process'}`)
   return untilTheClientEnds(client.pid, client.exited, spec, parts)
@@ -291,12 +298,12 @@ async function intoTheOpenedOutput({ watch }: FenceSpec, parts: FenceParts, run:
 
 export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts()): Promise<number> {
   try {
-    refuseUnfit(spec, parts.platform)
+    const sandbox = sandboxFor(spec, parts.platform)
     return await inATemporaryFolder(parts.say, async (temporary) => {
       const ground = groundOf(spec, temporary, parts)
       const proxy = await parts.proxy(ground.policy.hosts)
       try {
-        return await intoTheOpenedOutput(spec, parts, async into => runBehind(proxy, ground, spec, into))
+        return await intoTheOpenedOutput(spec, parts, async into => runBehind(sandbox, proxy, ground, spec, into))
       }
       finally {
         await proxy.close()

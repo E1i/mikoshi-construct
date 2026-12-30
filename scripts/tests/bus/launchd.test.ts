@@ -70,8 +70,8 @@ describe('the bus agent keeps alive only a supervisor Miko started', () => {
     expect(keys.has('StandardOutPath')).toBe(false)
   })
 
-  it('asks for the owner\'s two values and the started mark through placeholders and names none of them', () => {
-    expect([...plist.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort()).toEqual(['factoryDir', 'startedMark', 'tokenSource'])
+  it('asks for the owner\'s two values, the shell and the started mark through placeholders and names none of them', () => {
+    expect([...plist.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort()).toEqual(['factoryDir', 'shell', 'startedMark', 'tokenSource'])
     expect(shellLine).toContain('cd {{factoryDir}} &&')
     expect(shellLine).toMatch(TOKEN_FROM_ITS_SOURCE)
     expect(shellLine).not.toMatch(/gh auth token|launchctl setenv/)

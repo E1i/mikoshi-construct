@@ -56,6 +56,7 @@
     "scripts/ports/native-files.ts",
     "scripts/ports/prediction-journal.ts",
     "scripts/ports/process-table.ts",
+    "scripts/ports/process/index.ts",
     "scripts/ports/prompt-size.ts",
     "scripts/ports/repository-text.ts",
     "scripts/ports/review-planner.ts",

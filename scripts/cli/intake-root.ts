@@ -28,8 +28,8 @@ import { intakeOpenedBy, intakeRepositoryOf, intakeWritesOf } from '../intake/in
 import * as run from '../intake/intake.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
+import { endStarted } from '../ports/process/index.js'
 import { cardHeadOf } from '../ports/witnesses.js'
-import { signal } from '../supervisor/signal-sent.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
@@ -56,7 +56,7 @@ function intakeOf(db: BusConnection): IntakeRepository {
 
 export function busIntakePorts(db: BusConnection, session?: string, release?: string, declarationsRoot?: string, intake: IntakeRepository = intakeOf(db)): BusPorts {
   const intakePorts = ports.busIntakePorts({ intake, decisions: decisionReadsOf(db) }, session, release, declarationsRoot)
-  const baseWitnesses = ports.baseWitnessesOn({ stopGroup: signal, log: line => process.stderr.write(`${line}\n`) })
+  const baseWitnesses = ports.baseWitnessesOn({ stopGroup: endStarted, log: line => process.stderr.write(`${line}\n`) })
   return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(launchesOf(db), Date.now), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
