@@ -1,0 +1,107 @@
+[
+  {
+    "id": "825b969e621c0e9db0e6844e613d8a9c3f637fe2fb7c933aea5ebc0043f3d22a",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:drop-statement",
+    "source": "      texts.set(file, text)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "ca249fb77a62fc03e3c0ce4147a50412a591f7754fb73f70318d422b4ab2f784",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:-",
+    "source": "  return ((Date.now() - started) / MS_IN_A_SECOND / SECONDS_IN_A_MINUTE).toFixed(1)",
+    "replacement": "  return ((Date.now() + started) / MS_IN_A_SECOND / SECONDS_IN_A_MINUTE).toFixed(1)"
+  },
+  {
+    "id": "63f153d48501e8a4f64c14b797608ecc91d7a093a6d960641bb7a5236d0c76aa",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:boolean",
+    "source": "  mkdirSync(path.dirname(out), { recursive: true })",
+    "replacement": "  mkdirSync(path.dirname(out), { recursive: false })"
+  },
+  {
+    "id": "3bd771105fd156b8d67b4e716e319aac556034b60d5ee9cf48a6b23b630dbfea",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:condition-false",
+    "source": "if (process.argv[1] === import.meta.filename) {",
+    "replacement": "if (false) {"
+  },
+  {
+    "id": "c72183c796a64d2602150825270f015de82a19fe506cc3c168b5c89509bc77cd",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "if (process.argv[1] === import.meta.filename) {",
+    "replacement": "if (process.argv[2] === import.meta.filename) {"
+  },
+  {
+    "id": "a02eef42e8daf4e3d4506738f783072b3a5a01f03e284d34c62e238b6505c11c",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:number",
+    "source": "  const directory = process.argv[2]",
+    "replacement": "  const directory = process.argv[3]"
+  },
+  {
+    "id": "58b8de8109e3415bec604a29164fed8725b162eb8247aa6dff101109032dc095",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:===",
+    "source": "  if (directory === undefined)",
+    "replacement": "  if (directory !== undefined)"
+  },
+  {
+    "id": "84828ab36e26daa838146f8dea9b9dca2339936548c2abbc2881e5c2fa78f901",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:condition-true",
+    "source": "  if (directory === undefined)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "922e07214f5b28ecbe1459abcf7a85ea647aa8f894cdeff9c49533b05a367fee",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:condition-false",
+    "source": "  if (directory === undefined)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "7a84f573a4fefa4677579daf7868d561e55bf7eaa72cb2ef601082289557c209",
+    "file": "scripts/ci/mutants/ci-run.ts",
+    "operator": "code:drop-statement",
+    "source": "  await runMutationsInCi({ read: args => processGit.read(REPO_ROOT, args), project: thisRepository(), log: line => console.log(line), out: path.join(directory, SURVIVORS_FILE) })",
+    "replacement": "  ;"
+  },
+  {
+    "id": "7fa2113869b8e61d379905d55b58025974e9b16e13d5ee4dfc065ea6577f4ab1",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:!==",
+    "source": "  return existsSync(path.join(folder, 'node_modules', name)) || (above !== folder && installedAtOrAbove(above, name))",
+    "replacement": "  return existsSync(path.join(folder, 'node_modules', name)) || (above === folder && installedAtOrAbove(above, name))"
+  },
+  {
+    "id": "4f03cff7effaee1ac48c08e78fb13a1e84902ea8ed473d97cebf7d151319ef22",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:number",
+    "source": "    throw new Error(`the ${name} of ${root} gives no ${module}: ${messageOf(error).split('\\n')[0]}`)",
+    "replacement": "    throw new Error(`the ${name} of ${root} gives no ${module}: ${messageOf(error).split('\\n')[1]}`)"
+  },
+  {
+    "id": "0d94dd6c41603369db83ed9760248c84db49fe65b9f0ce18ec1eb885f3254854",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:boolean",
+    "source": "    const { importedFiles } = this.ts.preProcessFile(readFileSync(from, 'utf8'), true, true)",
+    "replacement": "    const { importedFiles } = this.ts.preProcessFile(readFileSync(from, 'utf8'), true, false)"
+  },
+  {
+    "id": "3a00caa6516f7c1856f6ba6d2139f4028806902ef7238a5e1a47dc4db6f5322b",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:condition-true",
+    "source": "    const config = nearest?.startsWith(`${this.root}/`) === true ? nearest : undefined",
+    "replacement": "    const config = true ? nearest : undefined"
+  },
+  {
+    "id": "36be588e05dd604c13056de4e8cdb9eea690f19788deeea75056761ae7ce24f5",
+    "file": "scripts/ci/mutants/import-graph.ts",
+    "operator": "code:condition-false",
+    "source": "    if (known !== undefined)",
+    "replacement": "    if (false)"
+  }
+]
