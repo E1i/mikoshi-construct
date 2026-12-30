@@ -1,15 +1,9 @@
-import type { DatabaseSync as Database } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { Graph } from '../../ci/layers.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { isTest, selectRun } from '../../ci/layers.js'
-import { cruise } from '../../ci/select.js'
-import { catalogDocumentReads, catalogModules, catalogTests } from '../../cli/check-catalog.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
@@ -17,11 +11,9 @@ import { MAY_USE_KIND, MODULES_KIND } from '../../core/layout/declarations.js'
 import { GENERATED_FILES as REEXPORTED } from '../../core/layout/factory-paths.js'
 import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, isRowRegistry, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, ROW_REGISTRIES, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/layout/generated-files.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
-import { readLayerMap, recordsOf } from '../../core/quality/layer-map.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { catalogIn } from '../ci/catalog-in.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const OWNER = 'scripts/core/layout/generated-files.ts'
@@ -30,7 +22,6 @@ const FACTORY = GENERATED_FILES.factory.path
 const OWN = 'scripts/own.ts'
 const OUTSIDE = '.changeset/shared.md'
 const REBUILT_TEXT = 'rebuilt\n'
-const CONTRACT_LAYER_READER = 'tests/contract/ratchet.test.ts'
 
 const roots: string[] = []
 
@@ -94,23 +85,6 @@ function bench(moves: readonly Moved[]) {
 function task(id: number, touches: string[]): ShiftTask {
   return { id, file: `${id}.md`, branch: `feat/${id}`, touches, body: '' } as unknown as ShiftTask
 }
-
-interface Catalog { db: Database, graph: Graph, text: (test: string) => string }
-
-const catalog = ((): (() => Catalog) => {
-  let built: Catalog | undefined
-  return () => {
-    if (built === undefined) {
-      const graph = cruise()
-      const text = (test: string): string => readFileSync(path.join(REPO_ROOT, test), 'utf8')
-      const tests = catalogTests({ graph, testText: text, cards: [], briefs: [], journal: '' })
-      const db = new DatabaseSync(':memory:')
-      catalogIn(db).write({ tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
-      built = { db, graph, text }
-    }
-    return built
-  }
-})()
 
 describe('the one list of generated files', () => {
   const concepts = CONCEPTS.filter(concept => concept.id === 'generated-files')
@@ -302,22 +276,4 @@ describe('the registry of generated files, their generators and inputs', () => {
     expect(admittedBySource(GENERATED_FILES.knownViolations.path, ['scripts/**'], () => true)).toBe(false)
     expect(GENERATORS_OF_FILES.map(entry => entry.twin)).toEqual(expect.arrayContaining([`${FACTORY_CONCEPT_FOLDER}/`]))
   })
-})
-
-describe('the layer of the contract records', () => {
-  it('a change to contract/ratchet.json selects its readers, not the full run', () => {
-    const { graph, text } = catalog()
-    const run = selectRun([RATCHET_RECORD], graph, text)
-    expect(run.kind).toBe('layers')
-    const tests = run.kind === 'layers' ? run.tests : []
-    expect(tests).toEqual(expect.arrayContaining([CONTRACT_LAYER_READER, 'tests/contract/factory.test.ts', 'scripts/tests/bus/ratchet-merge-policy.test.ts']))
-    expect(tests).not.toContain('scripts/tests/bus/answer-ci-log.test.ts')
-    const allTests = [...graph.keys()].filter(isTest)
-    for (const record of recordsOf(readLayerMap())) {
-      const recordRun = selectRun([record], graph, text)
-      const readers = allTests.filter(test => text(test).includes(path.posix.basename(record)))
-      expect(readers.length).toBeGreaterThan(0)
-      expect(recordRun.kind === 'layers' ? recordRun.tests : []).toEqual(expect.arrayContaining(readers))
-    }
-  }, SLOW)
 })

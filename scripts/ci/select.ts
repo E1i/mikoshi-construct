@@ -13,7 +13,7 @@ import { repositoryRoot } from '../core/layout/built-entry.js'
 import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
-import { importingTests, narrowRun, NO_BASE, NO_JUDGES, readsEverything, registryTier, repositoryTests, sealsIn, selectRun, windowGate, withJudgesMet } from './layers.js'
+import { CI_JUDGE_TESTS, importingTests, narrowRun, NO_BASE, NO_JUDGES, readsEverything, registryTier, repositoryTests, sealsIn, selectRun, WIDE_CI_JUDGE_TESTS, windowGate, withJudgesMet } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
 import { WEIGHTS_PATH } from './weights-law.js'
@@ -153,6 +153,10 @@ export function hasNarrowGate(size: string | undefined): boolean {
   return size !== undefined && NARROW_GATE_SIZES.includes(size)
 }
 
+export function ciJudgesIn(graph: Graph, size: string | undefined): string[] {
+  return [...CI_JUDGE_TESTS, ...(hasNarrowGate(size) ? [] : WIDE_CI_JUDGE_TESTS)].filter(test => graph.has(test))
+}
+
 export function budgetOf(size: string | undefined): number {
   return (size === undefined ? undefined : SIZE_BUDGET_SECONDS[size]) ?? UNSIZED_BUDGET_SECONDS
 }
@@ -179,8 +183,8 @@ function tenths(seconds: number): number {
   return Math.round(seconds * 10) / 10
 }
 
-export function budgetPlan(tests: readonly string[], first: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS, next: readonly string[] = []): BudgetPlan {
-  const groups = [first, preferred, next].map(group => new Set(group))
+export function budgetPlan(tests: readonly string[], first: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS, next: readonly string[] = [], ciJudges: readonly string[] = []): BudgetPlan {
+  const groups = [first, ciJudges, preferred, next].map(group => new Set(group))
   const rank = (test: string): number => {
     const at = groups.findIndex(group => group.has(test))
     return at === -1 ? groups.length : at
@@ -205,10 +209,11 @@ export interface SealedPlan { tests: string[], budget: SizedBudget }
 
 export function planWithSeals(tests: readonly string[], graph: Graph, card: WindowCard, direct: readonly string[], weights: TestWeights, judges: Judges = NO_JUDGES): SealedPlan {
   const seals = sealsIn(graph)
+  const ciJudges = ciJudgesIn(graph, card.size)
   const limit = budgetOf(card.size)
   const judging = tests.filter(test => judges.has(test))
   const readingAll = judging.filter(test => readsEverything(judges, test))
-  const plan = budgetPlan([...new Set([...tests, ...seals])], [...card.witnesses, ...seals], [...direct, ...judging.filter(test => !readingAll.includes(test))], weights, limit, readingAll)
+  const plan = budgetPlan([...new Set([...tests, ...seals, ...ciJudges])], [...card.witnesses, ...seals], [...direct, ...judging.filter(test => !readingAll.includes(test))], weights, limit, readingAll, ciJudges)
   return { tests: plan.kept, budget: { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) } }
 }
 

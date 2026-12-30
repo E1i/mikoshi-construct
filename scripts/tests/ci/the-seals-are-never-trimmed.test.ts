@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { isSeal, NO_BASE, registryTier, SEAL_TESTS, sealsIn } from '../../ci/layers.js'
 import { gateSelection, leftOut, SESSION_SLOW_TESTS, sessionArgs, skippedLines } from '../../ci/prepush.js'
 import { SANDBOX_FAILING } from '../../ci/sandbox-failing.js'
-import { budgetLine, budgetOf, planWithSeals, readTestWeights, windowPlan } from '../../ci/select.js'
+import { budgetLine, budgetOf, ciJudgesIn, planWithSeals, readTestWeights, windowPlan } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -61,12 +61,13 @@ describe('the seals go first in the budget', () => {
   it('a narrow gate, an XS card and the window gate hold every seal too', () => {
     for (const { width, size, label } of EVERY_GATE)
       expect(selected(size, width).run.tests, `${width} ${label}`).toEqual(expect.arrayContaining([...SEAL_TESTS]))
-    expect(selected('S', 'narrow').run.tests).toEqual([NEAR, ...SEAL_TESTS].sort())
+    expect(selected('S', 'narrow').run.tests).toEqual([NEAR, ...SEAL_TESTS, ...ciJudgesIn(GRAPH, 'S')].sort())
     for (const size of SIZES) {
       const run = { kind: 'layers' as const, layers: [], tests: [NEAR] }
       const plan = windowPlan(run, [SUBJECT], GRAPH, { witnesses: [], ...(size === undefined ? {} : { size }) }, WEIGHTS, MAP)
-      expect(plan.run.tests, `window ${size ?? 'unsized'}`).toEqual([NEAR, ...SEAL_TESTS].sort())
-      expect(plan.budget.seconds).toBeCloseTo(secondsOf([NEAR, ...SEAL_TESTS]), 0)
+      const held = [NEAR, ...SEAL_TESTS, ...ciJudgesIn(GRAPH, size)].sort()
+      expect(plan.run.tests, `window ${size ?? 'unsized'}`).toEqual(held)
+      expect(plan.budget.seconds).toBeCloseTo(secondsOf(held), 0)
       expect(plan.budget.limit).toBe(budgetOf(size))
     }
   })

@@ -29,7 +29,7 @@ import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, mode
 import { importingTests, isSeal, isTest, NARROW_WHY, narrowRun, NO_BASE, NO_JUDGES, registryTier, repositoryTests, reverseGraph, sealsIn, sessionRun, touchesShared, withJudgesMet } from './layers.js'
 import { CAPABILITIES, normLine, outsideLine, outsideTheChange, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
-import { baseTextOf, budgetLine, cruise, hasNarrowGate, lastGreenMain, planWithSeals, readTest, readTestWeights, runSummary } from './select.js'
+import { baseTextOf, budgetLine, ciJudgesIn, cruise, hasNarrowGate, lastGreenMain, planWithSeals, readTest, readTestWeights, runSummary } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
 import { outcomesOf, testKey } from './vitest-report.js'
 
@@ -243,7 +243,7 @@ export function gateWidthOf(env: Readonly<Record<string, string | undefined>> = 
 
 export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf(), judges: Judges = repositoryTests(graph, testText)): Selection {
   const near = narrowRun(changed, graph, map)
-  const always = [...sealsIn(graph), ...card.witnesses]
+  const always = [...sealsIn(graph), ...ciJudgesIn(graph, card.size), ...card.witnesses]
   const judged = (selection: Selection, importers: readonly string[]): Selection => withWitnesses({ ...selection, run: withJudgesMet(selection.run, judges, changed, graph, importers) }, always, graph)
   if (width === 'narrow')
     return judged({ changed, run: near, why: NARROW_ONLY_WHY }, near.tests)
@@ -264,7 +264,7 @@ export function gateSelection(changed: readonly string[], graph: Graph, card: Se
 
 function selectionWithoutACard(selection: Selection, judges: Judges, graph: Graph, failing: readonly SandboxFailing[]): Selection {
   const { changed, run } = selection
-  const judged = withWitnesses({ ...selection, run: withJudgesMet(run, judges, changed, graph, importingTests(changed, graph)) }, sealsIn(graph), graph)
+  const judged = withWitnesses({ ...selection, run: withJudgesMet(run, judges, changed, graph, importingTests(changed, graph)) }, [...sealsIn(graph), ...ciJudgesIn(graph, undefined)], graph)
   const refused = refusedOf(judgesSelected(judged, judges), failing)
   return refused.length === 0 ? judged : { ...judged, skipped: { sandbox: [], slow: [], refused } }
 }
