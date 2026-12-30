@@ -269,6 +269,8 @@ export const ATTACH_CARRIERS = {
     'scripts/construct/daemon-run.mjs',
     'scripts/construct/daemon.workflow',
     '.claude/skills/daemon/SKILL.md',
+    '.agents/skills/add-client/SKILL.md',
+    '.claude/skills/add-client/SKILL.md',
   ],
 } as const
 

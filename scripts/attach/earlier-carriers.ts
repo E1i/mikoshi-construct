@@ -24,6 +24,7 @@ export interface Drift {
 const REPO_ROOT = repositoryRoot(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const KNOWN_SET_FILE = path.join(REPO_ROOT, GENERATED_FILES.earlierCarriers.path)
 const CLAUDE_SOURCE_ROOT = 'templates/ai/claude/'
+const SHARED_SOURCE_ROOT = 'templates/ai/shared/'
 const ATTACH_SOURCE_ROOT = 'templates/attach/'
 const ATTACH_ONLY_TARGETS = ['.claude/commands/attached-discover.md']
 
@@ -34,6 +35,8 @@ function pairOf(entry: KnownCarrier): string {
 export function sourceOf(target: string): string {
   if (ATTACH_ONLY_TARGETS.includes(target))
     return `${ATTACH_SOURCE_ROOT}_claude/${target.slice('.claude/'.length)}`
+  if (target.startsWith('.agents/'))
+    return `${SHARED_SOURCE_ROOT}_agents/${target.slice('.agents/'.length)}`
   return `${CLAUDE_SOURCE_ROOT}${target.startsWith('.claude/') ? `_claude/${target.slice('.claude/'.length)}` : target}`
 }
 

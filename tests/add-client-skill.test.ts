@@ -1,0 +1,141 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parsedDescription, PLACES } from '../scripts/ports/client/described/schema.js'
+import { RESET_FORMS } from '../scripts/ports/client/reset-date.js'
+import { EXCLUDE_FILE, readAttachRecord, runAttach } from '../src/commands/attach/index.js'
+import { runInit } from '../src/commands/init.js'
+import { AI_TARGETS, aiGroups } from '../src/presets/index.js'
+import { createUi, silentWriter } from '../src/ui/console.js'
+import { resolveTheme } from '../src/ui/theme.js'
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..')
+const SKILL = '.agents/skills/add-client/SKILL.md'
+const POINTER = '.claude/skills/add-client/SKILL.md'
+const SKILL_TEMPLATE = 'templates/ai/shared/_agents/skills/add-client/SKILL.md'
+const POINTER_TEMPLATE = 'templates/ai/claude/_claude/skills/add-client/SKILL.md'
+const ONE_CLIENT = /claude|codex|opencode|cursor|gemini/i
+const FIELDS_HEADING = '### The fields of a client description'
+const UNKNOWN = { nope: 1 }
+const WHEN = { type: 'x' }
+
+const ui = createUi(resolveTheme({ plain: true }), silentWriter)
+
+const PARENTS_WITH_AN_UNKNOWN_FIELD: Record<string, unknown> = {
+  '': UNKNOWN,
+  'folder': { folder: UNKNOWN },
+  'folder.variables': { folder: { path: 'x', variables: [UNKNOWN] } },
+  'stream': { stream: UNKNOWN },
+  'stream.session': { stream: { session: UNKNOWN } },
+  'stream.failure': { stream: { failure: UNKNOWN } },
+  'stream.commands': { stream: { commands: [UNKNOWN] } },
+  'stream.writes': { stream: { writes: [UNKNOWN] } },
+  'stream.usage': { stream: { usage: UNKNOWN } },
+  'stream.usage.counts': { stream: { usage: { when: WHEN, take: 'sum', cached: 'beside', counts: UNKNOWN } } },
+  'stream.message': { stream: { message: UNKNOWN } },
+  'stream.limit': { stream: { limit: UNKNOWN } },
+}
+
+function read(file: string): string {
+  return readFileSync(path.join(REPO_ROOT, file), 'utf8')
+}
+
+function fieldsTheSchemaKnows(parent: string, holder: unknown): string[] {
+  const raw = parent === '' ? holder : { id: 'x', program: 'x', ...holder as object }
+  const parsed = parsedDescription(raw)
+  const [, known] = /is not a field of a description; known: (.+)$/.exec('kind' in parsed ? parsed.reason : '') ?? []
+  if (known === undefined)
+    throw new Error(`the schema named no known fields under "${parent}"`)
+  return known.split(', ').map(field => parent === '' ? field : `${parent}.${field}`)
+}
+
+function fieldsSection(): string {
+  const [, section = ''] = read('docs/cli.md').split(`${FIELDS_HEADING}\n`)
+  return section.split('\n## ')[0] ?? ''
+}
+
+describe('the text of the add-client skill', () => {
+  const skill = read(SKILL_TEMPLATE)
+
+  it('names the verification command and the one file it writes', () => {
+    expect(skill).toContain('construct-intake verify-client <id> --model <model>')
+    expect(skill).toContain('construct.clients/<id>.json')
+  })
+
+  it('names no single client', () => {
+    expect(skill).not.toMatch(ONE_CLIENT)
+  })
+
+  it('links to the section of docs/cli.md that lists the fields', () => {
+    expect(skill).toContain('docs/cli.md#the-fields-of-a-client-description')
+    expect(fieldsSection()).not.toBe('')
+  })
+
+  it('is pointed to for the client that does not read .agents/skills', () => {
+    expect(read(POINTER_TEMPLATE)).toContain(`Read ${SKILL} and follow it.`)
+  })
+
+  it('is this repository\'s own copy, as the pointer is', () => {
+    expect(read(SKILL)).toBe(skill)
+    expect(read(POINTER)).toBe(read(POINTER_TEMPLATE))
+  })
+})
+
+describe('docs/cli.md explains every field of a client description', () => {
+  for (const [parent, holder] of Object.entries(PARENTS_WITH_AN_UNKNOWN_FIELD)) {
+    it(`under ${parent === '' ? 'the top' : parent}`, () => {
+      const section = fieldsSection()
+      for (const field of fieldsTheSchemaKnows(parent, holder))
+        expect(section, field).toContain(`| \`${field}\` |`)
+    })
+  }
+
+  it('and every place and form of a reset date', () => {
+    const section = fieldsSection()
+    for (const place of PLACES)
+      expect(section, place).toContain(`\`{${place}}\``)
+    for (const form of RESET_FORMS)
+      expect(section, form).toContain(`\`${form}\``)
+  })
+})
+
+describe('init and attach write the skill', () => {
+  for (const ai of AI_TARGETS) {
+    it(`init writes it for the ai target ${ai}`, async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'add-client-init-'))
+      try {
+        await runInit(ui, { dir, preset: 'node-library', name: 'scratch', ai, yes: true, dryRun: false })
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+        expect(existsSync(path.join(dir, POINTER))).toBe(aiGroups(ai).includes('ai/claude'))
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
+
+  it('attach writes both files as the templates are, records and hides them', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'add-client-attach-'))
+    const bin = mkdtempSync(path.join(tmpdir(), 'add-client-bin-'))
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      writeFileSync(path.join(dir, 'main.go'), 'package main\n')
+      writeFileSync(path.join(bin, 'make'), '#!/bin/sh\n', { mode: 0o755 })
+      const result = await runAttach(ui, { dir, harness: 'make check', requiredCheck: 'gate', yes: true, env: { PATH: bin } })
+      expect(result.status).toBe('done')
+      const recorded = Object.keys(readAttachRecord(dir)?.files ?? {})
+      const hidden = readFileSync(path.join(dir, EXCLUDE_FILE), 'utf8').split('\n')
+      for (const [target, template] of [[SKILL, SKILL_TEMPLATE], [POINTER, POINTER_TEMPLATE]] as const) {
+        expect(readFileSync(path.join(dir, target), 'utf8'), target).toBe(read(template))
+        expect(recorded, target).toContain(target)
+        expect(hidden, target).toContain(target)
+      }
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(bin, { recursive: true, force: true })
+    }
+  })
+})
