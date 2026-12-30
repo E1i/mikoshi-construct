@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { CARD_CLOSED, POLICY_DENIED } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
+import { ABSORBED_CLOSE } from '../../policy/witness-denial.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS } from './bus-fake.js'
@@ -44,8 +45,10 @@ function ownerMerges(bench: MergeBench): void {
   bench.tick()
 }
 
-function deniedOnWitness(bench: MergeBench, command: 'merge' | 'close', base: string): void {
-  appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${POLICY_DENIED}:${command}:${base}`, payload: { command, kind: 'technical', reason: 'witness', detail: 'no witness.recorded', base }, legacy: false })
+type DeniedCommand = 'merge' | 'close' | typeof ABSORBED_CLOSE
+
+function deniedOnWitness(bench: MergeBench, command: DeniedCommand, base?: string): void {
+  appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${POLICY_DENIED}:${command}:${base}`, payload: { command, kind: 'technical', reason: 'witness', detail: 'no witness.recorded', ...(base === undefined ? {} : { base }) }, legacy: false })
 }
 
 function cardClosed(bench: MergeBench): void {
@@ -117,13 +120,16 @@ describe('a merge task on a merged pull request', () => {
 })
 
 describe('a witness task on a merged pull request', () => {
-  const cases: { name: string, task: QueuedTask, denied?: { command: 'merge' | 'close', base: string }, after: string }[] = [
+  const cases: { name: string, task: QueuedTask, denied?: { command: DeniedCommand, base?: string }, after: string }[] = [
     { name: 'with no base and no close waiting is withdrawn', task: plainWitness, after: 'withdrawn' },
     { name: 'on a base nothing denied is withdrawn', task: witnessOn(MERGE_BASE), after: 'withdrawn' },
     { name: 'on a base only the merge was denied on is withdrawn: the merge is over', task: witnessOn(MERGE_BASE), denied: { command: 'merge', base: MERGE_BASE }, after: 'withdrawn' },
     { name: 'on a base other than the one the close was denied on is withdrawn', task: witnessOn(OTHER_BASE), denied: { command: 'close', base: MERGE_BASE }, after: 'withdrawn' },
     { name: 'with no base while a close was denied on a base is withdrawn', task: plainWitness, denied: { command: 'close', base: MERGE_BASE }, after: 'withdrawn' },
     { name: 'on the base the close was denied on stays: the close of the card needs its record', task: witnessOn(MERGE_BASE), denied: { command: 'close', base: MERGE_BASE }, after: 'queued' },
+    { name: 'on the base an absorbed close asked for stays', task: witnessOn(MERGE_BASE), denied: { command: ABSORBED_CLOSE, base: MERGE_BASE }, after: 'queued' },
+    { name: 'with no base stays while an absorbed close asked for a run on no base', task: plainWitness, denied: { command: ABSORBED_CLOSE }, after: 'queued' },
+    { name: 'with no base while a close was denied on no base is withdrawn', task: plainWitness, denied: { command: 'close' }, after: 'withdrawn' },
   ]
 
   it.each(cases)('$name', ({ task, denied, after }) => {

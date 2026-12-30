@@ -5,7 +5,7 @@ import type { EventPayload } from '../../core/events/events.js'
 import type { BusEventDraft, BusEventRow } from '../../core/ports/bus-contract.js'
 import type { CloseBusFile } from '../../core/repositories/close-repository.js'
 import type { Decision } from '../../policy/decisions/decisions.js'
-import type { WitnessDenial } from '../../policy/witness-denial.js'
+import type { AbsorbedDenial, WitnessDenial } from '../../policy/witness-denial.js'
 import type { GhCall, GhCaller, GhRead } from '../../ports/gh.js'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -21,6 +21,7 @@ import { CARD_VERIFIED } from '../../core/events/events.js'
 import { VERIFICATION_WORDS } from '../../core/quality/verification.js'
 import { cardStartedLines } from '../../core/session/tasks.js'
 import { inForceNumbered } from '../../policy/decisions/read.js'
+import { WITNESS_RUN_ASKED, witnessRunAsk } from '../../policy/witness-denial.js'
 import { readGhJson } from '../../ports/gh.js'
 
 export const PREFIX = '[task:close] '
@@ -63,6 +64,7 @@ export interface TaskSession {
 export interface TaskCloseDeps {
   bus: CloseBusFile
   witnessDenial: (cardId: number, pr: number) => WitnessDenial | null
+  absorbedDenial: (cardId: number, pr: number) => AbsorbedDenial | null
   cwd: string
   read: (file: string) => string | null
   now: () => Date
@@ -197,6 +199,23 @@ export function closingVerificationOf(history: readonly Record<string, unknown>[
 function witnessRefusal(deps: Pick<TaskCloseDeps, 'witnessDenial'>, id: string, pr: number): string | null {
   const denial = deps.witnessDenial(Number(id), pr)
   return denial === null ? null : `#${id} closes PR #${pr} only on a green witness record, not on a reported verification: ${denial.detail}; nothing written`
+}
+
+function absorbedRefusal(deps: TaskCloseDeps, id: string, pr: number): string | null {
+  const denial = deps.absorbedDenial(Number(id), pr)
+  if (denial === null)
+    return null
+  const refused = `#${id} closes PR #${pr} only on a green witness record, not on a reported verification: ${denial.detail}`
+  const ask = witnessRunAsk(deps.now().toISOString(), Number(id), pr, denial)
+  if (ask === null)
+    return `${refused}; nothing written`
+  try {
+    deps.bus.append(ask)
+    return `${refused}; ${WITNESS_RUN_ASKED}`
+  }
+  catch (error) {
+    return `${refused}; the witness node could not be asked to run them, the bus ${deps.busPath} was not written: ${firstLine(error)}; nothing written`
+  }
 }
 
 function hasCard(line: Record<string, unknown>): line is Record<string, unknown> & { card: Card } {
@@ -483,7 +502,8 @@ export function runTaskClose(argv: string[], deps: TaskCloseDeps): TaskCloseResu
   const ownership = outcome === '--pr' ? ownershipOf(deps, id, Number(value), reference) : { cardLine: null }
   if (typeof ownership === 'string')
     return refuse(ownership)
-  const unwitnessed = outcome === '--pr' ? witnessRefusal(deps, id, Number(value)) : null
+  const refusalOnWitnesses = ownership.sharedBy === undefined ? witnessRefusal : absorbedRefusal
+  const unwitnessed = outcome === '--pr' ? refusalOnWitnesses(deps, id, Number(value)) : null
   if (unwitnessed !== null)
     return refuse(unwitnessed)
   const shared = ownership.sharedBy === undefined ? {} : { sharedBy: ownership.sharedBy }

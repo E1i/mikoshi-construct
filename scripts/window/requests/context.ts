@@ -1,5 +1,5 @@
 import type { CardReads } from '../../core/card/card-reads.js'
-import type { RoundRulePort, WindowShardPort } from '../../core/repositories/rule-repository.js'
+import type { RoundRulePort, WindowShardPort, WitnessRecordPort } from '../../core/repositories/rule-repository.js'
 import type { OpenOwnerStop, WindowRequestReads, WindowRequestRepository, WindowRequestWrites } from '../../core/repositories/window-request-repository.js'
 import type { bodyNotFoldedYet, GitHub, HoldBus } from './reach.js'
 import type { Executed, RequestPayload, RequestTask, RequestTools } from './request.js'
@@ -21,7 +21,7 @@ export interface PrAsObserved {
 
 export type CardBodiesBus = Parameters<typeof bodyNotFoldedYet>[0]
 
-export interface RequestBusReads extends WindowRequestReads, RoundRulePort, WindowShardPort {}
+export interface RequestBusReads extends WindowRequestReads, RoundRulePort, WindowShardPort, WitnessRecordPort {}
 
 export type RequestBusWrites = WindowRequestWrites
 

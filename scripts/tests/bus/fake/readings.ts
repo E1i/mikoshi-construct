@@ -111,6 +111,16 @@ export function roundReadsOnFakeStore(rejection: RejectionClass): RoundRulePort 
   }
 }
 
+const TRUE_IN_JSON: readonly unknown[] = [1, true]
+
+export function mergeRecordOnFakeStore(rejection: RejectionClass): CardCloseBus['mergeRecordOf'] {
+  return (db, pr) => {
+    const ofThePr = new BusFakeStore(db, rejection).events({ types: [MERGE_DONE, PR_CLOSED], pr, legacy: EITHER_JOURNAL })
+    const record = ofThePr.find(event => event.type === MERGE_DONE) ?? ofThePr.find(event => event.type === PR_CLOSED && TRUE_IN_JSON.includes(event.data?.merged))
+    return record === undefined ? null : record.data ?? {}
+  }
+}
+
 export const READ_PROJECTIONS: Readonly<Record<string, { inOrder: readonly EventType[], onAppend?: readonly EventType[] }>> = {
   cards: {
     inOrder: ['card.admitted', 'card.answered', 'card.closed', 'card.deferred', 'card.dropped', 'card.fell', 'card.moved', 'card.started', 'card.stopped', 'decision.recorded', 'decisions.imported', 'merge.done', 'pr.closed', 'pr.observed', 'pr.opened', 'review.recorded'],

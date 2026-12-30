@@ -1,6 +1,6 @@
 import type { CostBus } from '../../src/commands/cost/bus.js'
 import type { TaskCloseDeps } from '../nodes/close/task-close.js'
-import type { WitnessDenial } from '../policy/witness-denial.js'
+import type { AbsorbedDenial, WitnessDenial } from '../policy/witness-denial.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
@@ -19,7 +19,7 @@ import { witnessRecordRulesOf } from '../core/repositories/rule-repository.js'
 import { ghInRepositoryOf } from '../core/session/places.js'
 import { openIssueOf, prBodyOf, prCardOf, realpathOrSelf, runTaskClose } from '../nodes/close/task-close.js'
 import { defaultDecisionsFile } from '../policy/decisions/read.js'
-import { closeWitnessDenial } from '../policy/witness-denial.js'
+import { absorbedWitnessDenial, closeWitnessDenial } from '../policy/witness-denial.js'
 import { execGh } from '../ports/gh.js'
 import { defaultClient } from './default-client.js'
 
@@ -36,6 +36,7 @@ function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
   return {
     bus,
     witnessDenial: (cardId, pr) => CLOSE_BUS.readOnlyPortAt(busPath)<WitnessDenial | null>(null, db => closeWitnessDenial(witnessRecordRulesOf(db, CLOSE_BUS), cardId, pr, headOf(db, pr))),
+    absorbedDenial: (cardId, pr) => CLOSE_BUS.readOnlyPortAt(busPath)<AbsorbedDenial | null>(null, db => absorbedWitnessDenial(witnessRecordRulesOf(db, CLOSE_BUS), cardId, pr, headOf(db, pr))),
     cwd: process.cwd(),
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => new Date(),

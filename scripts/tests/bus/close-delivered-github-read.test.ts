@@ -10,7 +10,7 @@ interface FakePull {
 }
 
 const ASK: DeliveredAsk = { request: 16538186, cardId: 2084, pr: 1953, reason: 'every item is on main', actor: 'worker:window:s936', ts: '2026-12-02T06:10:10.000Z' }
-const CARD_FACTS: Omit<DeliveredFacts, 'prState' | 'unreadPull'> = { cardState: 'stopped', held: true, ended: false, hasBody: true, openPr: null, liveSession: null, blocks: [] }
+const CARD_FACTS: Omit<DeliveredFacts, 'prState' | 'unreadPull'> = { cardState: 'stopped', held: true, ended: false, hasBody: true, openPr: null, liveSession: null, blocks: [], unwitnessed: null }
 const FAILED_GH = 'gh api repos/{owner}/{repo}/pulls/1953: error connecting to api.github.com'
 const NOT_RECORDED = 'not recorded by the bus'
 

@@ -16,6 +16,7 @@ import { all as pullRequests } from '../../core/pr/pr-readings.js'
 import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { WITNESS_RUN_ASKED } from '../../policy/witness-denial.js'
 import { closedPrOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
@@ -27,6 +28,7 @@ import { recordDecision } from './decisions-on.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
+import { witnessCandidatesOf } from './witness-detection.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -458,6 +460,26 @@ describe('a close-delivered request answered end to end by the bus', () => {
     expect(eventsOf(made.db, 'reducer.rejected')).toEqual([])
     expect(cardState(made)).toBe(CLOSED_CARD)
     expect(made.gitHub.calls.slice(callsBefore)).not.toContain(`${REPO}/pulls/${DELIVERED_BY}`)
+  })
+
+  it.each([
+    ['the bus observed merged', () => quietCard()],
+    ['only GitHub holds merged', () => unobservedCard('merged')],
+  ])('a card with witnesses waits for their run on the head of a PR %s, then closes', (_, cardOn) => {
+    const made = cardOn()
+    const head = sha('b')
+    const text = 'Do it.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main\n'
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:witnessed:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
+    const runs = (): object[] => witnessCandidatesOf(made.db, made.clock.now().toISOString()).filter(task => task.cardId === CARD && task.pr === DELIVERED_BY)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(WITNESS_RUN_ASKED) as unknown })
+    expect(closingEvents(made)).toEqual([])
+    expect(runs()).toEqual([expect.objectContaining({ queue: 'witness', head, cardBody: textSha(text) })])
+
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: WITNESS_RECORDED, actor: 'worker:witness:w', cardId: CARD, pr: DELIVERED_BY, head, dedupeKey: `${WITNESS_RECORDED}:${CARD}`, payload: { head, base: sha('1'), cardBody: textSha(text), verdict: 'green', detail: 'green' }, legacy: false })
+    expect(runs()).toEqual([])
+    expect(deliveredBy(made)).toMatchObject({ kind: 'done' })
+    expect(closingEvents(made)).toHaveLength(2)
   })
 
   it('a second request for the closed card is refused and appends nothing', () => {

@@ -1,10 +1,13 @@
 import type { CardEventRules, WitnessRecordRules } from '../core/decisions/rule-reads.js'
+import type { BusEventDraft } from '../core/ports/bus-contract.js'
 import type { Witness } from '../ports/witnesses.js'
 import { isChangeWitness, judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
-import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events/events.js'
+import { CARD_ADMITTED, POLICY_DENIED, WITNESS_RECORDED } from '../core/events/events.js'
 import { createdPaths } from './touch-scope.js'
 
 export const WITNESS_REASON = 'witness'
+export const ABSORBED_CLOSE = 'close-absorbed'
+export const WITNESS_RUN_ASKED = 'the witness node is asked to run them on that head, so close again once they are green'
 export const GREEN = 'green'
 export const RED = 'red'
 export const UNCHECKED = 'unchecked'
@@ -136,14 +139,33 @@ export function witnessDenial(reads: CardEventRules, cardId: number, head: strin
   return recordDenial(reads, subject, head, base)
 }
 
-export function closeWitnessDenial(reads: WitnessRecordRules, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
+export function closeWitnessDenial(reads: WitnessRecordRules, cardId: number, pr: number | null, head: string | null, absorbed = false): WitnessDenial | null {
   const subject = witnessSubjectOf(reads, cardId)
   if (subject === null)
     return null
   if (head === null)
     return noHeld(cardId, 'head')
   const merge = pr === null ? null : reads.mergeRecordOf(pr)
-  if (merge === null)
-    return recordDenial(reads, subject, head, null)
-  return typeof merge.witnessBase === 'string' ? recordDenial(reads, subject, head, merge.witnessBase) : null
+  if (typeof merge?.witnessBase === 'string')
+    return recordDenial(reads, subject, head, merge.witnessBase)
+  return merge === null || absorbed ? recordDenial(reads, subject, head, null) : null
+}
+
+export interface AbsorbedDenial extends WitnessDenial {
+  head: string | null
+  unrun: boolean
+}
+
+export function absorbedWitnessDenial(reads: WitnessRecordRules, cardId: number, pr: number, head: string | null): AbsorbedDenial | null {
+  const denial = closeWitnessDenial(reads, cardId, pr, head, true)
+  const subject = witnessSubjectOf(reads, cardId)
+  if (denial === null || subject === null)
+    return null
+  return { ...denial, head, unrun: head !== null && witnessRecordOf(reads, cardId, head, denial.base, subject.cardBody) === null }
+}
+
+export function witnessRunAsk(ts: string, cardId: number, pr: number, { head, base, detail, unrun }: AbsorbedDenial): BusEventDraft | null {
+  if (!unrun)
+    return null
+  return { ts, type: POLICY_DENIED, actor: 'policy', cardId, pr, head, dedupeKey: `${POLICY_DENIED}:${ABSORBED_CLOSE}:${cardId}:${pr}:${head}:${base ?? 'any-base'}`, payload: { command: ABSORBED_CLOSE, kind: 'technical', reason: WITNESS_REASON, detail, ...(base === null ? {} : { base }) }, legacy: false }
 }

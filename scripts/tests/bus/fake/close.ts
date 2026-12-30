@@ -11,11 +11,11 @@ import type { NodeStep, RejectionClass } from './store.js'
 import { cardJournalOnFakeStore, launchReadsOnFakeStore } from './cards.js'
 import { answerCardBodyOf } from './keys.js'
 import { nodeProcess } from './lease.js'
-import { LEASED, MERGE_DONE, PR_CLOSED } from './names.js'
+import { LEASED } from './names.js'
 import { QueueNodeOnFakeStore } from './node-base.js'
 import { taskBusOn, TaskQueueFake } from './queue.js'
-import { cardBodyIn, cardTreeRootsOnFake, FAKE_TREE_LEFT, GHOST_LINE, tasksOf } from './readings.js'
-import { BusFakeStore, EITHER_JOURNAL } from './store.js'
+import { cardBodyIn, cardTreeRootsOnFake, FAKE_TREE_LEFT, GHOST_LINE, mergeRecordOnFakeStore, tasksOf } from './readings.js'
+import { BusFakeStore } from './store.js'
 
 export interface FakeCloseWiring extends FakeNodeWiring {
   repositoriesOf: (db: DatabaseSync) => CloseRepositories
@@ -107,16 +107,11 @@ export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
     })
   }
 }
-const TRUE_IN_JSON: readonly unknown[] = [1, true]
 
 export function closeBusOnFakeStore(rejection: RejectionClass, { contract, readOnlyPortAt, worktreeHome, writtenBeforeHistoryEnds }: FakeCloseParts): CardCloseBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const { legacyHistory } = launchReadsOnFakeStore(rejection, contract, writtenBeforeHistoryEnds)
-  const mergeRecordOf: CardCloseBus['mergeRecordOf'] = (db, pr) => {
-    const ofThePr = storeOf(db).events({ types: [MERGE_DONE, PR_CLOSED], pr, legacy: EITHER_JOURNAL })
-    const record = ofThePr.find(event => event.type === MERGE_DONE) ?? ofThePr.find(event => event.type === PR_CLOSED && TRUE_IN_JSON.includes(event.data?.merged))
-    return record === undefined ? null : record.data ?? {}
-  }
+  const mergeRecordOf = mergeRecordOnFakeStore(rejection)
   return {
     ...contract,
     ...taskBusOn(db => new TaskQueueFake(storeOf(db), {})) as unknown as Pick<CardCloseBus, 'assertHeld' | 'completeTask' | 'failTask' | 'releaseTask'>,
