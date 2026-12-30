@@ -1,0 +1,86 @@
+[
+  {
+    "id": "a5b6178c0b18d2d99aaa4ad07f087ed774058d74599b9159a22a0deeff8258e4",
+    "file": "scripts/policy/policy.ts",
+    "operator": "code:condition-false",
+    "source": "  return { weightsAtHead: files.includes(WEIGHTS_PATH) ? textAtHead(WEIGHTS_PATH) : null, ...(suiteAtHead === undefined ? {} : { suiteAtHead }) }",
+    "replacement": "  return { weightsAtHead: files.includes(WEIGHTS_PATH) ? textAtHead(WEIGHTS_PATH) : null, ...(false ? {} : { suiteAtHead }) }"
+  },
+  {
+    "id": "e3cd23a3782e42d51ffaa9dd3550c1562de60f9ec08c656e4b0ae3d459dd19af",
+    "file": "scripts/policy/policy.ts",
+    "operator": "code:condition-true",
+    "source": "  return { weightsAtHead: files.includes(WEIGHTS_PATH) ? textAtHead(WEIGHTS_PATH) : null, ...(suiteAtHead === undefined ? {} : { suiteAtHead }) }",
+    "replacement": "  return { weightsAtHead: true ? textAtHead(WEIGHTS_PATH) : null, ...(suiteAtHead === undefined ? {} : { suiteAtHead }) }"
+  },
+  {
+    "id": "b73460c2e882b2d3b5e7b7636697a56772f4c6065850e094c876f3fe51330975",
+    "file": "scripts/policy/policy.ts",
+    "operator": "code:condition-false",
+    "source": "  return denied('ratchet_grows', `the diff of ${BUS_ADAPTER_SUITE} adds ${suite.added.join(', ')} to the adapter-contract suite, which gate:bus does not count: a file joins it only by the owner's decision${standing.why === null ? '' : `; ${standing.why}`}`)",
+    "replacement": "  return denied('ratchet_grows', `the diff of ${BUS_ADAPTER_SUITE} adds ${suite.added.join(', ')} to the adapter-contract suite, which gate:bus does not count: a file joins it only by the owner's decision${false ? '' : `; ${standing.why}`}`)"
+  },
+  {
+    "id": "8b6e0a355d979252e9341d7652b3378c3670a46e2d2724addef3261dd733cef9",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:condition-false",
+    "source": "  if (text === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "77f7bce6109643d43f7328343444ef59e3beeee71a2f60f2c8472a3e76823ced",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:condition-true",
+    "source": "  const files = edits.map((edit: unknown) => isRecord(edit) ? edit.file : null)",
+    "replacement": "  const files = edits.map((edit: unknown) => true ? edit.file : null)"
+  },
+  {
+    "id": "aae453b3e247c1ac0717f4e068d74a61b8ec0845b5a55eda41e3e0c15eee349f",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:swap-call",
+    "source": "  return files.every(file => typeof file === 'string') ? files : null",
+    "replacement": "  return files.some(file => typeof file === 'string') ? files : null"
+  },
+  {
+    "id": "fec312cd7d5efb490347a409f8f2e644b5355c058e0a2f1e86860893fc1c4635",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:condition-false",
+    "source": "  const added = patch === undefined ? [] : listEntriesAddedBy(patch)",
+    "replacement": "  const added = false ? [] : listEntriesAddedBy(patch)"
+  },
+  {
+    "id": "5422eb36131b83ec559aa550964ac8dd7308151232b98175a6ea26f5782acdf2",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:condition-false",
+    "source": "  if (added.length === 0)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "a700e5598990ef23f2b2159ba01d285b7caadafecfc11b94b6b7b4b0ced5c5df",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:drop-call",
+    "source": "  const files = [MODULE_FILES, ...added.filter(test => PACK_TEST.test(test)).flatMap(test => [test, editsBeside(test)])]",
+    "replacement": "  const files = [MODULE_FILES, ...added.flatMap(test => [test, editsBeside(test)])]"
+  },
+  {
+    "id": "b5c06ac9e797d6a6b21fc09476fad9334792a9df55d69e3d4bb53885b4d3286a",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:drop-call",
+    "source": "  const carried = new Set([BUS_ADAPTER_SUITE, MODULE_FILES, ...paths.filter(file => PACK_TEST.test(file)).map(editsBeside)])",
+    "replacement": "  const carried = new Set([BUS_ADAPTER_SUITE, MODULE_FILES, ...paths.map(editsBeside)])"
+  },
+  {
+    "id": "d445cf9f88ae73afdba1a50d618c53844647ebbd28703651168a4d117be4d878",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!isTheOwners(question))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "7075da44170511118d4b39d61e00ba4d6f8d41f35a9b20147b5301d6c652728d",
+    "file": "scripts/policy/standing-answers.ts",
+    "operator": "code:condition-false",
+    "source": "  const decision = isLeftToTheOwner(question, standing) ? null : standingDecisionOn(question, standing)",
+    "replacement": "  const decision = false ? null : standingDecisionOn(question, standing)"
+  }
+]
