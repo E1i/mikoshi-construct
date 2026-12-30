@@ -16,6 +16,7 @@
     "scripts/policy/shard.ts",
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/",
+    "scripts/policy/standing-answers.ts",
     "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts",
     "scripts/policy/witness-denial.ts",
@@ -42,6 +43,7 @@
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/glob.ts",
     "scripts/policy/shredder/reader.ts",
+    "scripts/policy/standing-answers.ts",
     "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts",
     "scripts/policy/witness-denial.ts"

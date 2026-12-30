@@ -22,7 +22,7 @@ import { unpatchedFileOf } from '../../core/ports/bus-contract.js'
 import { allowLiveQuestion, ownerMergeQuestion } from '../../core/ports/bus-questions.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/rules/push-policy.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { mainAdvanceToUpdateFirst, mergePolicy, OWNER_MERGES, OWNER_MERGES_RULES, underOwnerDecision } from '../../policy/policy.js'
+import { factsAtHead, mainAdvanceToUpdateFirst, mergePolicy, OWNER_MERGES, OWNER_MERGES_RULES, underOwnerDecision } from '../../policy/policy.js'
 import { followsTouches, pathsOutside, removesEntriesOnly, textBeforePatch } from '../../policy/touch-scope.js'
 import { VERSION_BRANCH } from '../../policy/version-branch.js'
 import { WITNESS_REASON } from '../../policy/witness-denial.js'
@@ -390,6 +390,7 @@ export class MergeExecutor {
       const runShard = this.parts.shards.activeForTheRun()
       const shard = runShard ? null : this.parts.shards.unspent(lease.cardId, lease.pr, decisions)
       const files = changedFiles(meter, lease.pr!)
+      const patched = patchedFiles(meter, lease.pr!)
       return {
         kind: 'ready',
         mergedCommit,
@@ -403,8 +404,8 @@ export class MergeExecutor {
           headRef: pull.head?.ref ?? '',
           title: pull.title ?? '',
           files,
-          patched: patchedFiles(meter, lease.pr!),
-          weightsAtHead: files.includes(WEIGHTS_PATH) ? contentAt(meter, WEIGHTS_PATH, lease.head!) : null,
+          patched,
+          ...factsAtHead(files, patched, file => contentAt(meter, file, lease.head!)),
           ownerMergesText: ownerMergesText(meter),
           shardActive: runShard || shard !== null,
           shardUnder: shard?.under ?? null,

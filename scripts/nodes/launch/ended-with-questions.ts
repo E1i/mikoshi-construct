@@ -1,4 +1,5 @@
 import type { LaunchRepository, LaunchRules } from '../../core/repositories/launch-repository.js'
+import type { StandingFacts } from '../../policy/standing-answers.js'
 import type { AskedPaths } from './asked-paths.js'
 import type { LatestSessionStart } from './launch-candidates.js'
 import type { LaunchDutyParts } from './launch-duty-contract.js'
@@ -10,13 +11,14 @@ import { cardHoldOn } from '../../core/card/card-hold.js'
 import { CARD_STOPPED, SCOPE_WIDENED } from '../../core/events/events.js'
 import { writeAgainLine } from '../../policy/session-question.js'
 import { lacksItsPackages } from '../../ports/prepare-tree.js'
+import { treeText } from '../../ports/worktree.js'
 import { splitByRepository } from './asked-paths.js'
 import { sessionWrittenPart } from './continuation.js'
 import { ruledOnTheAsked } from './launch-holds.js'
 import { askedPathsOf, asksNothing, leftAfterTheWidening, onlyLackAWiden, questionStop, questionWaits, sessionQuestions } from './session-questions.js'
 import { CONCEPT_WIDENING_REASON } from './tree-pr-widening.js'
 
-export interface EndedWithQuestionsParts extends Pick<LaunchDutyParts, 'launches' | 'clock' | 'continuer' | 'reportOf' | 'greenGate' | 'publish'> {
+export interface EndedWithQuestionsParts extends Pick<LaunchDutyParts, 'launches' | 'clock' | 'continuer' | 'reportOf' | 'greenGate' | 'publish' | 'decisionsInForce'> {
   actor: string
   rules: Pick<LaunchRules, 'timeoutUnderLoadOutside' | 'LAUNCH_STOP_WITH_NO_PULL_REQUEST'>
   stops: Pick<SessionStops, 'supersedeStoppedLaunch'>
@@ -34,6 +36,10 @@ export class EndedWithQuestions {
 
   private ts(): string {
     return this.parts.clock().toISOString()
+  }
+
+  private standingFor(card: StartedCard): StandingFacts {
+    return { decisions: this.parts.decisionsInForce?.() ?? [], textOf: file => treeText(card.worktree, file) }
   }
 
   askedIn(start: LatestSessionStart, card: StartedCard, session: SessionStart): AskedQuestions {
@@ -71,7 +77,7 @@ export class EndedWithQuestions {
       return false
     if (lacksItsPackages(card.worktree))
       return true
-    return card.contour === 'cheap' && (onlyLackAWiden(asked) || asksNothing(leftAfterTheWidening(asked, paths => this.ruledPaths(start, card, paths))))
+    return card.contour === 'cheap' && (onlyLackAWiden(asked, this.standingFor(card)) || asksNothing(leftAfterTheWidening(asked, paths => this.ruledPaths(start, card, paths))))
   }
 
   private ruledPaths(start: LatestSessionStart, card: StartedCard, paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> {
@@ -80,7 +86,7 @@ export class EndedWithQuestions {
 
   returnedToItsSession(start: LatestSessionStart, card: StartedCard, asked: AskedQuestions): boolean | null {
     const { continuer } = this.parts
-    if (!onlyLackAWiden(asked) || continuer === undefined || card.contour !== 'cheap' || !this.continuation.mayContinueAgain(start))
+    if (!onlyLackAWiden(asked, this.standingFor(card)) || continuer === undefined || card.contour !== 'cheap' || !this.continuation.mayContinueAgain(start))
       return null
     this.continuation.handoffBuilt(start, card)
     return this.continuation.continueSession(start, card, continuer, `card #${start.card_id} session ${card.session} asked about paths with no option that widens the card, so its question goes back to it`, undefined, asked.refused.map(writeAgainLine).join('\n'))
@@ -100,14 +106,15 @@ export class EndedWithQuestions {
   }
 
   private stopOnQuestions(start: LatestSessionStart, card: StartedCard, asked: AskedQuestions, paths: AskedPaths, refusal: string | null, reported: string | null): boolean {
-    const { payload, opensWaits } = questionStop({ ended: `card #${start.card_id} session ${card.session} ended with no pull request`, asked, paths, refusal, reported })
+    const standing = this.standingFor(card)
+    const { payload, opensWaits } = questionStop({ ended: `card #${start.card_id} session ${card.session} ended with no pull request`, asked, paths, refusal, reported, standing })
     return this.launches.inTransaction(() => {
       const ts = this.ts()
       const recorded = this.launches.append({ ts, type: CARD_STOPPED, actor: this.parts.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${this.parts.rules.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, payload: { ...payload }, legacy: false })
       if (recorded)
         this.parts.stops.supersedeStoppedLaunch(ts, start.card_id)
       if (recorded && opensWaits)
-        questionWaits(start.card_id, card.session, asked).forEach(wait => this.launches.ownerWait(ts, this.parts.actor, wait))
+        questionWaits(start.card_id, card.session, asked, standing).forEach(wait => this.launches.ownerWait(ts, this.parts.actor, wait))
       return recorded
     })
   }

@@ -18,7 +18,7 @@ import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { factoryMode } from '../../core/card/card-bodies.js'
 import * as holds from '../../core/card/card-hold.js'
 import { OWNER } from '../../core/decisions/inbox.js'
-import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events/events.js'
+import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events/events.js'
 import { Rejection } from '../../core/events/stored-event.js'
 import { BUS_DB_VARIABLE, busDirOf, defaultBusPath } from '../../core/layout/bus-path.js'
 import { stoppedCardQuestion } from '../../core/ports/bus-questions.js'
@@ -701,6 +701,22 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       shard(made)
       ask(made, WAIT)
       expect(made.requests().run()).toMatchObject([{ kind: 'done', detail: 'opened Q1' }])
+    })
+
+    it.each([
+      ['with D-1251 in force no wait opens', [1251], 0],
+      ['without the decision the wait opens', [], 1],
+    ] as [string, number[], number][])('with no live shard a mutation pack of the bus joins the adapter suite: %s', (_, decisions, waits) => {
+      const made = room()
+      const [suite, pack, edits, modules] = ['contract/bus-adapter-suite.json', 'scripts/tests/mutations/bus-9001.test.ts', 'scripts/tests/mutations/bus-9001.json', 'contract/module-files.json'] as const
+      for (const id of decisions)
+        appendEvent(made.bench.db, { ts: made.bench.clock.now().toISOString(), type: DECISION_RECORDED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${DECISION_RECORDED}:${id}`, payload: { source: 'owner', decision_id: id, text: 'a pack of the bus joins the suite', scope: [] }, legacy: false })
+      made.bench.gitHub.open({ number: PR, head: HEAD, review: 'failure', files: [suite], patches: { [suite]: `@@ -1,2 +1,3 @@\n [\n+  "${pack}",\n   "scripts/tests/bus/zz.test.ts"\n` }, contents: { [pack]: 'export {}\n', [edits]: '[{"file":"scripts/core/db.ts"}]', [modules]: '{"bus":["scripts/core/db.ts"]}' } })
+      made.bench.tick()
+      ask(made, WAIT)
+      const [outcome] = made.requests().run()
+      expect(outcome).toMatchObject(waits === 0 ? { kind: 'refused', detail: expect.stringContaining('the standing decisions') as unknown } : { kind: 'done' })
+      expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toHaveLength(waits)
     })
 
     it('a policy that cannot be read leaves the wait open', () => {

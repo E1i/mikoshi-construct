@@ -1787,6 +1787,7 @@
     "scripts/tests/policy/role-contract.test.ts",
     "scripts/tests/policy/rules-hold-no-connection.test.ts",
     "scripts/tests/policy/session-question.test.ts",
+    "scripts/tests/policy/standing-answers.test.ts",
     "scripts/tests/policy/the-shard-term-named-is-the-latest.test.ts",
     "scripts/tests/policy/touch-scope.test.ts",
     "scripts/tests/ports/a-skipped-witness-is-not-green.test.ts",
@@ -3733,6 +3734,7 @@
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/glob.ts",
     "scripts/policy/shredder/reader.ts",
+    "scripts/policy/standing-answers.ts",
     "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts",
     "scripts/policy/witness-denial.ts"
