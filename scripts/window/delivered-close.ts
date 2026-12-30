@@ -1,4 +1,7 @@
+import type { BusEventDraft } from '../core/ports/bus-contract.js'
+import type { AbsorbedDenial } from '../policy/witness-denial.js'
 import { CARD_CLOSED, CARD_VERIFIED } from '../core/events/events.js'
+import { WITNESS_RUN_ASKED, witnessRunAsk } from '../policy/witness-denial.js'
 
 export const DELIVERED_KIND = 'close-delivered'
 export const MERGED_PR_STATE = 'merged'
@@ -63,6 +66,7 @@ export interface DeliveredFacts {
   openPr: number | null
   liveSession: string | null
   blocks: readonly number[]
+  unwitnessed: AbsorbedDenial | null
 }
 
 export interface DeliveredEvent {
@@ -77,7 +81,7 @@ export interface DeliveredEvent {
   legacy: false
 }
 
-export type DeliveredVerdict = { done: false, why: string } | { done: true, why: string, events: DeliveredEvent[] }
+export type DeliveredVerdict = { done: false, why: string, ask?: BusEventDraft } | { done: true, why: string, events: DeliveredEvent[] }
 
 function refusalOf(ask: DeliveredAsk, facts: DeliveredFacts): string | null {
   const card = `#${ask.cardId}`
@@ -115,9 +119,17 @@ function freedLine(blocks: readonly number[]): string {
   return blocks.length === 0 ? 'it blocks no card' : `frees ${blocks.map(card => `#${card}`).join(', ')}`
 }
 
+function unwitnessedVerdict({ ts, cardId, pr }: DeliveredAsk, denial: AbsorbedDenial): DeliveredVerdict {
+  const why = `${DELIVERED_KIND} #${cardId} refused: PR #${pr} delivers it only on a green record of its own witnesses: ${denial.detail}`
+  const run = witnessRunAsk(ts, cardId, pr, denial)
+  return run === null ? { done: false, why } : { done: false, why: `${why}; ${WITNESS_RUN_ASKED}`, ask: run }
+}
+
 export function deliveredClose(ask: DeliveredAsk, facts: DeliveredFacts): DeliveredVerdict {
   const refusal = refusalOf(ask, facts)
   if (refusal !== null)
     return { done: false, why: `${DELIVERED_KIND} #${ask.cardId} refused: ${refusal}` }
+  if (facts.unwitnessed !== null)
+    return unwitnessedVerdict(ask, facts.unwitnessed)
   return { done: true, why: `${CARD_CLOSED} #${ask.cardId} as delivered by merged PR #${ask.pr}: ${ask.reason}; ${freedLine(facts.blocks)}`, events: closingEvents(ask) }
 }

@@ -25,7 +25,7 @@ export interface HeldTask {
   event_id: number
 }
 
-export type WitnessEventsQuery = BusEventsQuery & { head?: string, since?: number }
+export type WitnessEventsQuery = BusEventsQuery & { head?: string, since?: number, mentions?: string }
 
 export interface WitnessReads {
   cardBodyShaOf: (card: string) => string
