@@ -40,8 +40,6 @@
 {"file":"scripts/tests/miko/loop.test.ts","test":"pnpm miko restarts Miko in its own terminal while miko.md says STATUS: CONTINUE > a session that exits with STATUS: CONTINUE starts the next session in the same terminal after a pause","refused":"exec /bin/ps from a shell: Operation not permitted"}
 {"file":"scripts/tests/miko/loop.test.ts","test":"pnpm miko restarts Miko in its own terminal while miko.md says STATUS: CONTINUE > under pnpm miko, one Ctrl+C in the pause ends pnpm and the loop together, so no session starts orphaned from the terminal","refused":"spawnSync ps EPERM"}
 {"file":"scripts/tests/ports/process-table.test.ts","test":"the process table port > the in-memory adapter answers as the live one for an alive and a dead pid","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/ports/task-start-window.test.ts","test":"the bus tree.cut path still cuts the tree","refused":"store lock refused to pnpm"}
-{"file":"scripts/tests/ports/task-start-window.test.ts","test":"the launch cut from a bus a window raised still cuts the tree","refused":"store lock refused to pnpm"}
 {"file":"scripts/tests/privacy/package-files.test.ts","test":"published package > carries no run or findings data","refused":"open under ~/.npm/_cacache EPERM"}
 {"file":"scripts/tests/scratch/run-root.test.ts","test":"run.ts, the root quality runs in > passes and leaves nothing when the command creates temp directories inside the root","refused":"mkdtemp under $TMPDIR EPERM"}
 {"file":"scripts/tests/worlds.test.ts","test":"test worlds leave nothing in TMPDIR > a ghost world is removed once its test is done, with every temporary of its calls","refused":"mkdtemp under /tmp EPERM"}

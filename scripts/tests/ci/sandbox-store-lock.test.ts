@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
-import { outsideTheChange, SANDBOX_FAILING } from '../../ci/sandbox-failing.js'
+import { outsideTheChange } from '../../ci/sandbox-failing.js'
 import { lineCiJudges, REFUSALS_CI_JUDGES, refusalsIn, REFUSED_LINE } from '../../ci/sandbox-refusals.js'
 
 const STORE_LOCK_REFUSAL = 'store lock refused to pnpm'
@@ -81,13 +81,6 @@ it('a pnpm store lock the sandbox refuses is a refusal CI judges', () => {
   expect(REFUSALS_CI_JUDGES).toContain(STORE_LOCK_REFUSAL)
   expect(lineCiJudges(FAILED_INSTALL)).toBe(CODE_LINE)
   expect(readingOf(FAILED_INSTALL)).toEqual({ outside: [{ key: `${TREE_CUT_TESTS} > cuts`, line: CODE_LINE }], real: [] })
-})
-
-it('the two tree cut tests of task-start-window are listed with the store lock refusal', () => {
-  expect(SANDBOX_FAILING.filter(entry => entry.file === TREE_CUT_TESTS)).toEqual([
-    { file: TREE_CUT_TESTS, test: 'the bus tree.cut path still cuts the tree', refused: STORE_LOCK_REFUSAL },
-    { file: TREE_CUT_TESTS, test: 'the launch cut from a bus a window raised still cuts the tree', refused: STORE_LOCK_REFUSAL },
-  ])
 })
 
 it('another pnpm error stays a red of the card', () => {

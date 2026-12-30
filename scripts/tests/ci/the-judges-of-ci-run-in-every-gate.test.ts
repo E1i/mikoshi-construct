@@ -4,7 +4,7 @@ import type { LayerMap } from '../../core/quality/layer-map.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CI_JUDGE_TESTS, NO_BASE, SEAL_TESTS, WIDE_CI_JUDGE_TESTS } from '../../ci/layers.js'
+import { CI_JUDGE_TESTS, NO_BASE, registryTier, SEAL_TESTS, selectRun, WIDE_CI_JUDGE_TESTS } from '../../ci/layers.js'
 import { changesSince, gateBase, gateSelection, SESSION_SLOW_TESTS } from '../../ci/prepush.js'
 import { SANDBOX_FAILING } from '../../ci/sandbox-failing.js'
 import { budgetLine, budgetOf, ciJudgesIn, planWithSeals, readTestWeights, windowPlan } from '../../ci/select.js'
@@ -109,6 +109,18 @@ describe('the judges of the derived registries and contract seals run in every g
     const sandboxed = new Set(SANDBOX_FAILING.map(entry => entry.file))
     expect(EVERY_JUDGE.filter(test => sandboxed.has(test))).toEqual([])
     expect(EVERY_JUDGE.filter(test => SESSION_SLOW_TESTS.some(entry => entry.endsWith('/') ? test.startsWith(entry) : test === entry))).toEqual([])
+  })
+
+  it('both halves of the split generated-files test stay read by every change, the light half is a judge, and each has a weight of its own', () => {
+    const light = 'scripts/tests/core/generated-files.test.ts'
+    const heavy = 'scripts/tests/ci/contract-records-select-their-readers.test.ts'
+    const graph: Graph = new Map([light, heavy].map((file): [string, string[]] => [file, []]))
+    expect(CI_JUDGE_TESTS).toContain(light)
+    expect(EVERY_JUDGE).not.toContain(heavy)
+    expect(registryTier(graph, () => '')).toEqual([heavy, light])
+    for (const changed of ['.changeset/x.md', 'docs/cli.md'])
+      expect(selectRun([changed], graph, () => '', MAP), changed).toMatchObject({ kind: 'layers', tests: [heavy, light] })
+    expect([light, heavy].filter(test => WEIGHTS[test] === undefined)).toEqual([])
   })
 
   it('a judge the graph does not hold is not added', () => {

@@ -369,6 +369,7 @@ export const CI_JUDGE_TESTS: readonly string[] = [
   'scripts/tests/contract/queue-contour.test.ts',
   'scripts/tests/contract/reducer-contour.test.ts',
   'scripts/tests/contract/target-closed.test.ts',
+  'scripts/tests/core/generated-files.test.ts',
   'scripts/tests/ports/process-table-seal.test.ts',
   'tests/contract/ratchet.test.ts',
   'tests/delivery-boundary.test.ts',
