@@ -1,0 +1,37 @@
+[
+  {
+    "id": "479c1c1a9005f31c99c89c1fa1d5607aa37f566aad00c9cd2001c6cfdd692baa",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:===",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (subject !== null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))"
+  },
+  {
+    "id": "7d7bada413d5a1f30448655f0578a6a6e2dad21a9d40137997e7a4bbf9ad4938",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:drop-not",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || isTheLatestWitnessDenial(repository, ask, cardId, head))"
+  },
+  {
+    "id": "8aad392b5b934d4289f444f5844878e20e411ca835d2a5fc19b5240a4245bf22",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:condition-true",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "9cbe5d9630a9aea4e3be8b7f91fc15f0327757892282cb09ced910979506f0c9",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:condition-false",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "ce86ae0a1f8f3d73099a81768f5fdc5a40db0093de531b4054352146bf8b3890",
+    "file": "scripts/nodes/witness/witness-candidates.ts",
+    "operator": "code:!==",
+    "source": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) !== null || !isTheLatestWitnessDenial(repository, ask, cardId, head))",
+    "replacement": "  if (subject === null || witnessRecordOf(reads, cardId, head, null, subject.cardBody) === null || !isTheLatestWitnessDenial(repository, ask, cardId, head))"
+  }
+]
