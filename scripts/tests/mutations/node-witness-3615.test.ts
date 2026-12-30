@@ -27,6 +27,10 @@ function storedEvent(event: Partial<StoredEvent> & Pick<StoredEvent, 'id' | 'typ
 const ADMISSION = storedEvent({ id: ADMISSION_ID, type: CARD_ADMITTED, pr: null, head: null, data: { bodySha: CARD_BODY, text: CARD_TEXT } })
 const ASK = storedEvent({ id: ASK_ID, type: POLICY_DENIED, data: ASK_DATA })
 
+function matchesAsSqlDoes<Value>(asked: Value | null | undefined, stored: Value | null): boolean {
+  return asked === undefined || (asked !== null && asked === stored)
+}
+
 function repositoryHolding(stored: StoredEvent[], opened: (rows: WitnessRow[]) => void): WitnessRepository {
   return {
     candidatesOnNoRecord: () => [],
@@ -39,7 +43,7 @@ function repositoryHolding(stored: StoredEvent[], opened: (rows: WitnessRow[]) =
     allTasks: () => [],
     events: ({ types, card, head, mentions, newestFirst }) => stored
       .filter(event => types?.includes(event.type) ?? true)
-      .filter(event => (card ?? event.card_id) === event.card_id && (head ?? event.head) === event.head)
+      .filter(event => matchesAsSqlDoes(card, event.card_id) && matchesAsSqlDoes(head, event.head))
       .filter(event => event.payload.includes(mentions ?? ''))
       .sort((a, b) => newestFirst === true ? b.id - a.id : a.id - b.id),
     anOpenPrOnTheHead: () => false,
@@ -56,6 +60,10 @@ function expectTheAskOpensItsWitness(): void {
   expect(openedOver(ADMISSION, ASK)).toEqual([CANDIDATE])
 }
 
+function expectAnAskOnNoPrOpensNothing(): void {
+  expect(openedOver(ADMISSION, { ...ASK, pr: null })).toEqual([])
+}
+
 it('Mfa7ff8e017d3d49cf0a492a549dd0392446ac82a713fdd9abba70e7be3dc979f', () => {
   const deniedForAnotherReason = storedEvent({ id: AFTER_THE_ASK_ID, type: POLICY_DENIED, data: { command: 'merge', reason: 'review' } })
   expect(openedOver(ADMISSION, ASK, deniedForAnotherReason)).toEqual([CANDIDATE])
@@ -67,7 +75,7 @@ it('Macb86587b45237e23675c1b9573b9bafe3d13972d75cb19be16e76b0330ef0fc', () => {
 })
 
 it('M0f624da97aad13a1c1f9d799435e83f468be69c9a73f5331521bd7c0ba9fcf48', () => {
-  expect(openedOver(ADMISSION, { ...ASK, card_id: null })).toEqual([])
+  expectAnAskOnNoPrOpensNothing()
 })
 
 it('M1c0e9077f75a15d90c16c2dbd6cf6dcd32b1d792a52da7379671e4cf68733944', () => {
@@ -76,7 +84,7 @@ it('M1c0e9077f75a15d90c16c2dbd6cf6dcd32b1d792a52da7379671e4cf68733944', () => {
 })
 
 it('M1dbcc0e7f86d5f123da628704413da5b8b687509241d33f021cfff32e5dbdc4e', () => {
-  expect(openedOver(ADMISSION, { ...ASK, head: null })).toEqual([])
+  expectAnAskOnNoPrOpensNothing()
 })
 
 it('M329a746a986d10639123002fe05abf2be609f02571261c8b11ed6f020a04f7c7', () => {
@@ -88,7 +96,7 @@ it('M392df114c8d613a3fb1ee8a2e6c64f34a54d4560b6f6e0de0c76f86c83ac122c', () => {
 })
 
 it('M456bcfe3db9f2b723650b46a96ec40ad047288f8792c08c01a1759da8af6d2d7', () => {
-  expect(openedOver(ADMISSION, { ...ASK, pr: null })).toEqual([])
+  expectAnAskOnNoPrOpensNothing()
 })
 
 it('M7145f9cc09890839d6cc5d8f240093d1fb9e97268b78cef7f7e4f7f807a16ad7', () => {
