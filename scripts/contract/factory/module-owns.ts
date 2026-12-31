@@ -745,6 +745,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     'src/materialize/apply.ts',
     'src/materialize/daemon-commands.ts',
     'src/materialize/plan.ts',
+    'src/materialize/same-file.ts',
     'src/materialize/sample.ts',
     'src/materialize/strategies.ts',
     'src/materialize/templates.ts',

@@ -444,7 +444,7 @@ async function materializeInto(root: string, ui: Ui, options: InitOptions, promp
     ui.line(ui.theme.dim(`  Existing composition models found at ${report.existing.compositionDir}/ — kept there, not moved.`))
   if (plan.conflicts.length > 0)
     ui.glitch('Existing values kept; review these keys by hand:', plan.conflicts)
-  for (const op of skips.filter(({ target }) => isMcpFile(target) && mcpSettingsIn(readFileSync(path.join(root, target), 'utf8')) === null))
+  for (const op of skips.filter(({ target }) => isMcpFile(target) && existsSync(path.join(root, target)) && mcpSettingsIn(readFileSync(path.join(root, target), 'utf8')) === null))
     ui.glitch(ui.lore.initMcpUnreadable(op.target))
   if (skips.length > 0 && !report.existing.constructJson)
     ui.glitch(ui.lore.wireHarness, ui.lore.wireHarnessSteps)

@@ -2,6 +2,7 @@
   "module": "instructions",
   "layer": "instructions",
   "paths": [
+    ".agents/",
     ".claude/",
     "AGENTS.md",
     "CLAUDE.md"

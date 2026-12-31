@@ -1523,12 +1523,14 @@
         ".claude/settings.local.json"
       ],
       "writes": [
+        ".agents/skills/add-client/SKILL.md",
         ".claude/agents/architect.md",
         ".claude/agents/harness.md",
         ".claude/agents/implementer.md",
         ".claude/commands/attached-discover.md",
         ".claude/commands/plan.md",
         ".claude/settings.local.json",
+        ".claude/skills/add-client/SKILL.md",
         ".claude/skills/browser-lab/SKILL.md",
         ".claude/skills/construct-atlas/SKILL.md",
         ".claude/skills/daemon/SKILL.md",
@@ -1554,6 +1556,7 @@
     },
     "init": {
       "monorepo": [
+        ".agents/skills/add-client/SKILL.md",
         ".claude/agents/architect.md",
         ".claude/agents/brief.md",
         ".claude/agents/harness.md",
@@ -1570,6 +1573,7 @@
         ".claude/rules/tests.md",
         ".claude/settings.json",
         ".claude/settings.local.json",
+        ".claude/skills/add-client/SKILL.md",
         ".claude/skills/browser-lab/SKILL.md",
         ".claude/skills/construct-atlas/SKILL.md",
         ".claude/skills/daemon/SKILL.md",
@@ -1657,6 +1661,7 @@
         "vitest.config.ts"
       ],
       "node-backend": [
+        ".agents/skills/add-client/SKILL.md",
         ".claude/agents/architect.md",
         ".claude/agents/brief.md",
         ".claude/agents/harness.md",
@@ -1673,6 +1678,7 @@
         ".claude/rules/tests.md",
         ".claude/settings.json",
         ".claude/settings.local.json",
+        ".claude/skills/add-client/SKILL.md",
         ".claude/skills/browser-lab/SKILL.md",
         ".claude/skills/construct-atlas/SKILL.md",
         ".claude/skills/daemon/SKILL.md",
@@ -1754,6 +1760,7 @@
         "vitest.config.ts"
       ],
       "node-frontend": [
+        ".agents/skills/add-client/SKILL.md",
         ".claude/agents/architect.md",
         ".claude/agents/brief.md",
         ".claude/agents/harness.md",
@@ -1771,6 +1778,7 @@
         ".claude/rules/tests.md",
         ".claude/settings.json",
         ".claude/settings.local.json",
+        ".claude/skills/add-client/SKILL.md",
         ".claude/skills/browser-lab/SKILL.md",
         ".claude/skills/construct-atlas/SKILL.md",
         ".claude/skills/daemon/SKILL.md",
@@ -1839,6 +1847,7 @@
         "vitest.config.ts"
       ],
       "node-library": [
+        ".agents/skills/add-client/SKILL.md",
         ".claude/agents/architect.md",
         ".claude/agents/brief.md",
         ".claude/agents/harness.md",
@@ -1855,6 +1864,7 @@
         ".claude/rules/tests.md",
         ".claude/settings.json",
         ".claude/settings.local.json",
+        ".claude/skills/add-client/SKILL.md",
         ".claude/skills/browser-lab/SKILL.md",
         ".claude/skills/construct-atlas/SKILL.md",
         ".claude/skills/daemon/SKILL.md",

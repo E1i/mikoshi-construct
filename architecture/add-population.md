@@ -8,13 +8,13 @@ that the presets do not produce. The population was first named in the observati
 [The `add` population, named before anything is done about it](observations.md#2026-09-21--the-add-population-named-before-anything-is-done-about-it),
 which records the counts as they stood on its date.
 
-**The population, partitioned.** Across the four available presets, `planMaterialize` produces 119
+**The population, partitioned.** Across the four available presets, `planMaterialize` produces 121
 distinct paths. 37 of them are reached only in an empty directory, through a mount marked
-`onlyWhenEmpty`. The remaining 82 are written into any tree that adopts the construct, and they fall
+`onlyWhenEmpty`. The remaining 84 are written into any tree that adopts the construct, and they fall
 into four kinds:
 
 `construct-subject` — the construct's own material, which cannot misfit because the construct is what
-it describes: `.claude/eddies.json`, `.claude/agents/architect.md`, `.claude/agents/brief.md`, `.claude/agents/harness.md`,
+it describes: `.agents/skills/add-client/SKILL.md`, `.claude/skills/add-client/SKILL.md`, `.claude/eddies.json`, `.claude/agents/architect.md`, `.claude/agents/brief.md`, `.claude/agents/harness.md`,
 `.claude/agents/implementer.md`, `.claude/agents/review.md`, `.claude/agents/scan.md`,
 `.claude/commands/attached-discover.md`, `.claude/commands/construct-discover.md`, `.claude/commands/plan.md`,
 `.claude/commands/status.md`,

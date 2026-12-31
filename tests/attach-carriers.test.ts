@@ -84,8 +84,8 @@ describe('a probe question that needs the host is never a sandboxed card session
 })
 
 describe('the carrier set is exactly what attach may write', () => {
-  it('names twenty targets, every one created whole and never merged or appended', () => {
-    expect(ATTACH_CARRIERS.targets).toHaveLength(20)
+  it('names twenty-two targets, every one created whole and never merged or appended', () => {
+    expect(ATTACH_CARRIERS.targets).toHaveLength(22)
     for (const target of ATTACH_CARRIERS.targets)
       expect(strategyFor(target), target).toBe('create')
   })

@@ -57,6 +57,10 @@ describe('the generator', () => {
     expect(sourceOf('.claude/commands/attached-discover.md')).toBe('templates/attach/_claude/commands/attached-discover.md')
   })
 
+  it('reads an .agents carrier from the group shared by every ai target', () => {
+    expect(sourceOf('.agents/skills/add-client/SKILL.md')).toBe('templates/ai/shared/_agents/skills/add-client/SKILL.md')
+  })
+
   it('renders the file as two-space JSON with a trailing newline', () => {
     expect(renderKnownSet([entry(PLAN, 'a', '2026-09-16')])).toBe(`${JSON.stringify([entry(PLAN, 'a', '2026-09-16')], null, 2)}\n`)
   })

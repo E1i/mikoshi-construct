@@ -112,7 +112,7 @@ const DOT_SEGMENT = /(^|\/)_/g
 const RENDERED_SUFFIX = /(?:\.existing)?\.eta$/
 const CHANGESET_FILE = /^\.changeset\/(?!readme\.md$)[^/]+\.md$/i
 const SECURITY_PATHS = ['architecture/security-invariants.md', '.gitleaks.toml', '.github/workflows']
-const NEVER_FOLLOWING = ['.claude', OWNER_MERGES, ...SECURITY_PATHS]
+const NEVER_FOLLOWING = ['.claude', '.agents', OWNER_MERGES, ...SECURITY_PATHS]
 const GENERATED_PATHS: readonly string[] = [RATCHET_FILE.path, ...Object.values(GENERATED_FILES).map(row => row.path)]
 
 export interface CompositionRecord {

@@ -2108,6 +2108,7 @@
     "scripts/tests/worlds.test.ts"
   ],
   "instructions": [
+    ".agents/skills/add-client/SKILL.md",
     ".claude/agents/architect.md",
     ".claude/agents/brief.md",
     ".claude/agents/harness.md",
@@ -2139,6 +2140,7 @@
     ".claude/rules/templates.md",
     ".claude/rules/tests.md",
     ".claude/settings.json",
+    ".claude/skills/add-client/SKILL.md",
     ".claude/skills/browser-lab/SKILL.md",
     ".claude/skills/construct-atlas/SKILL.md",
     ".claude/skills/daemon/SKILL.md",
@@ -2897,6 +2899,7 @@
     "scripts/nodes/review/record-verdict.ts"
   ],
   "product-tests": [
+    "tests/add-client-skill.test.ts",
     "tests/add-population.test.ts",
     "tests/agent-output-contract.test.ts",
     "tests/agents-md-names-the-code.test.ts",
@@ -3684,6 +3687,7 @@
     "src/materialize/daemon-commands.ts",
     "src/materialize/plan.ts",
     "src/materialize/rules.ts",
+    "src/materialize/same-file.ts",
     "src/materialize/sample.ts",
     "src/materialize/strategies.ts",
     "src/materialize/templates.ts",
@@ -4024,6 +4028,7 @@
     "templates/ai/claude/_claude/commands/status.md",
     "templates/ai/claude/_claude/eddies.json",
     "templates/ai/claude/_claude/settings.json",
+    "templates/ai/claude/_claude/skills/add-client/SKILL.md",
     "templates/ai/claude/_claude/skills/browser-lab/SKILL.md",
     "templates/ai/claude/_claude/skills/construct-atlas/SKILL.md",
     "templates/ai/claude/_claude/skills/daemon/SKILL.md",
@@ -4054,6 +4059,7 @@
     "templates/ai/review/_github/workflows/claude-review.yml.eta",
     "templates/ai/shared/AGENTS.md.eta",
     "templates/ai/shared/AGENTS.md.existing.eta",
+    "templates/ai/shared/_agents/skills/add-client/SKILL.md",
     "templates/ai/shared/_claude/commands/construct-discover.md",
     "templates/ai/shared/_claude/rules/conventions.md",
     "templates/ai/shared/_claude/rules/secrets.md",

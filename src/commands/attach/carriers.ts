@@ -4,6 +4,7 @@ import type { AttachHarness } from './record.js'
 import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { planMaterialize } from '../../materialize/plan.js'
+import { leadsOutsideTheRepository, pathOnDisk, reachedThroughALink } from '../../materialize/same-file.js'
 import { ATTACH_CARRIERS, ATTACH_GUARD, defaultProjectName } from '../../presets/index.js'
 import { VERSION } from '../../version.js'
 import { NO_HARNESS } from './record.js'
@@ -66,6 +67,17 @@ export function browserEntriesHeldAtAttach(root: string): string[] {
 
 const ATTACH_GROUPS: string[] = [...ATTACH_CARRIERS.groups, ATTACH_GUARD.group]
 
+function carriersWhereTheyLie(root: string, ops: FileOp[]): FileOp[] {
+  const carriers = new Map<string, FileOp>()
+  for (const op of ops) {
+    const onDisk = pathOnDisk(root, op.target)
+    const movedByALink = reachedThroughALink(root, op.target) && !leadsOutsideTheRepository(onDisk)
+    if (!carriers.has(onDisk))
+      carriers.set(onDisk, movedByALink ? { ...op, target: onDisk } : op)
+  }
+  return [...carriers.values()]
+}
+
 export function planCarriers(root: string, harness: AttachHarness, carriedByItsConstruct: readonly string[] = []): FileOp[] {
   const targets = ATTACH_WRITES.filter(target => !carriedByItsConstruct.includes(target))
   const plan = planMaterialize(root, ATTACH_GROUPS, carrierVars(root, harness), { emptyTarget: false, ai: 'claude' })
@@ -73,7 +85,7 @@ export function planCarriers(root: string, harness: AttachHarness, carriedByItsC
   const missing = targets.filter(target => !ops.some(op => op.target === target))
   if (missing.length > 0)
     throw new Error(`attach carriers missing from the plan: ${missing.join(', ')}`)
-  return ops
+  return carriersWhereTheyLie(root, ops)
 }
 
 function ancestors(target: string): string[] {

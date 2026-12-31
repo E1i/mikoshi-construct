@@ -1373,6 +1373,74 @@ Exit `0` when the client passed; `3` when it did not, with the rows written; `2`
 or no fence is wired in, and nothing is written; `1` when it failed. The flow:
 [architecture/verify-client.md](https://github.com/E1i/mikoshi-construct/blob/main/architecture/verify-client.md).
 
+### The fields of a client description
+
+`id` and `program` are required. Any other field of the top level, and any field directly in `stream`, may be
+left out and is then unmeasured: what depends on it is not read, and a session does not start without
+`start`, `resume` (to resume one), `folder`, `hosts`, `sandboxOff`, `stream.session` and `stream.end`. Inside
+every other object each field is required unless its row says optional: when you do not know one, leave out
+the whole object. A field not listed here is refused. The skill `add-client`, which `init` and `attach`
+write, leads an agent through writing the file.
+
+A word of `start` or `resume` may hold a place the factory fills: `{tree}`, `{provider}`, `{model}`,
+`{session}`, `{prompt}`. `{provider}` and `{model}` stand only in a group, a list inside the list such as
+`["-m", "{model}"]`, which is left out when no model is named; a group holds no other place.
+
+| Field | What it says |
+|-------|--------------|
+| `id` | the name of the client: small letters, digits and hyphens |
+| `program` | the bare name of its program, with no path; never a shell or a program that runs another |
+| `start` | the words that start a session with one prompt; holds `{prompt}` and never `{session}` |
+| `resume` | the words that resume a session; holds `{session}` and `{prompt}` |
+| `version` | the words that print its version |
+| `sandboxOff` | the words that switch off its own sandbox and its questions, each also in `start` and `resume`; `[]` when it has none |
+| `folder` | where it keeps its state |
+| `folder.path` | that folder, relative to the home folder |
+| `folder.variables` | the variables that move the folder, at least one |
+| `folder.variables.name` | the name of the variable; never one the factory sets itself, such as `HOME`, except an `XDG_` variable |
+| `folder.variables.subfolder` | the folder under `folder.path` it is set to, or `""` for the folder itself |
+| `hosts` | the hosts it needs, as plain host names; `[]` when it needs none |
+| `prefixes` | the prefixes of its own variables, each ending with `_`; `[]` when it has none |
+| `stream` | how the JSON events it prints, one per line, are read |
+| `stream.session` | the event that names the session |
+| `stream.session.when` | its conditions; `{}` takes any event |
+| `stream.session.path` | the field with the id of the session |
+| `stream.end` | a list of conditions, at least one; an event that meets one ends the turn as completed |
+| `stream.failure` | the event of a failed turn |
+| `stream.failure.when` | its conditions |
+| `stream.failure.text` | the field with the text of the error |
+| `stream.failure.retryable` | optional: the conditions under which the turn may be tried again |
+| `stream.commands` | the events of a shell command it ran; `[]` when it reports none |
+| `stream.commands.when` | the conditions of such an event |
+| `stream.commands.path` | the field with the command |
+| `stream.commands.id` | optional: the field with the id of the call |
+| `stream.commands.exit` | optional: the field with the exit code |
+| `stream.commands.output` | optional: the field with the output |
+| `stream.writes` | the events of a file it wrote; `[]` when it reports none |
+| `stream.writes.when` | the conditions of such an event |
+| `stream.writes.path` | the field with the path of the file |
+| `stream.usage` | the event that counts tokens |
+| `stream.usage.when` | its conditions |
+| `stream.usage.take` | `last` when each event holds the total so far, `sum` when the events add up |
+| `stream.usage.cached` | `inside` when the input count includes the cached tokens, `beside` when it does not |
+| `stream.usage.counts` | the fields with the counts, all five needed |
+| `stream.usage.counts.input` | input tokens |
+| `stream.usage.counts.cached` | tokens read from the cache |
+| `stream.usage.counts.cacheWrite` | tokens written to the cache |
+| `stream.usage.counts.output` | output tokens |
+| `stream.usage.counts.reasoning` | reasoning tokens |
+| `stream.message` | the event with what the client says; the last one is its answer |
+| `stream.message.when` | its conditions |
+| `stream.message.path` | the field with the text |
+| `stream.limit` | how a reached usage limit reads in the text of a failure |
+| `stream.limit.openings` | the words such a text begins with |
+| `stream.limit.reset` | optional: the form of the reset date in it; known: `try-again-at` |
+
+Conditions are an object of field paths and the value each must equal, such as
+`{ "type": "tool_use", "part.tool": "bash" }`. They name at least one field, except in
+`stream.session.when`. A path joins field names with dots and cannot name an entry of a list: a value that
+stands only inside a list cannot be described.
+
 ## construct limit
 
 The machine-wide limits every bus on this machine reads, kept in `limit.json` in the machine directory
@@ -1526,7 +1594,7 @@ The full sequence a repository runs when a release lands — report, `--apply`, 
 
 Brings the reasoning-budget discipline — the `/plan` command, the `/implement` skill, the three
 agents and the ladder script — into a repository the construct did not write, without touching a
-tracked file. It writes twenty carriers, a commit guard and the shell parser the guard reads the command
+tracked file. It writes twenty-two carriers, a commit guard and the shell parser the guard reads the command
 line through, hides them and the ledger directory through
 `.git/info/exclude`, adds one entry to the untracked `.claude/settings.local.json`, and records what it
 did in `.construct/attach.json`. No `construct.json`, no
@@ -1751,12 +1819,16 @@ yourself, then run it again. A collision found during the write keeps the output
    listing `.construct/`, every path attach writes, `.claude/settings.local.json` and, when `--mcp` writes
    it, `.mcp.json`, one per line.
    When the file does not exist, it is created with only that block and the record says so.
-2. The twenty carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
+2. The twenty-two carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
    `.claude/skills/intake/SKILL.md`,
    `.claude/agents/architect.md`, `.claude/agents/harness.md`, `.claude/agents/implementer.md`,
    `scripts/construct/implement.workflow`, `scripts/construct/check-acceptance.mjs`,
    `scripts/construct/browser-witness.mjs`, `scripts/construct/geometry-witness.mjs`, `scripts/construct/check-baseline.mjs`,
-   `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
+   `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md`, `.agents/skills/add-client/SKILL.md`, `.claude/skills/add-client/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
+   Where a folder on the way is a link that stays inside the repository, a carrier is written, recorded and
+   hidden under the path where the file really lies. When a link makes the skill and its pointer one file, only the skill is written.
+   A link that leads outside the repository is followed, and the carriers under it are written there. A link that
+   leads to itself makes attach fail after part of the carriers are written: remove such a link first.
 3. For the answer `ci`, [the mutations workflow](#the-mutations-workflow), then with `--mcp`
    [the MCP server](#the-mcp-server-of-an-attached-repository).
 4. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
@@ -2033,8 +2105,8 @@ followed by any command that rewrites the index.
 One `- path` line per removed path, files then directories; then every adopted, already-absent and
 left-behind path with its label; then one line naming what is not counted — the record, `.construct/`
 once empty if attach created it, and the exclude block; then `Detached. Removed N paths.` where N is the number of files
-and directories actually removed. On the twenty carriers and the five files under `.construct/` into a
-repository with none of their directories, 37 of them are in the repository: twenty-five files, eleven directories and
+and directories actually removed. On the twenty-two carriers and the five files under `.construct/` into a
+repository with none of their directories, 43 of them are in the repository: twenty-seven files, fifteen directories and
 the settings file attach created. The data directory under `~/.construct` is counted on top.
 
 Exits `0` when it removed what it could or when nothing is attached, `1` on any refusal.
