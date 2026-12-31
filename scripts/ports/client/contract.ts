@@ -60,11 +60,16 @@ export interface WakeWords {
   watch: string
 }
 
+export interface WindowTurns {
+  resumes: boolean
+}
+
 export interface ClientAdapter extends ClientIdentity {
   readonly capabilities: Capabilities
   invocation: (spec: SessionSpec) => Invocation | Refusal
   confinement: (policy: SessionPolicy) => Confinement
   window: (pick?: ModelPick) => WindowCommand | Refusal
+  readonly windowTurns?: WindowTurns
   readonly wakeWords: WakeWords | null
   reading: (place: SessionPlace) => SessionReading
   readonly streamedCommand?: (line: string) => StreamedCommand | null
@@ -87,7 +92,7 @@ export function roleTextPath(client: RoleTexts, name: RoleTextName): string {
   return place
 }
 
-export type SessionForm = 'card' | 'headless' | 'window'
+export type SessionForm = 'card' | 'headless' | 'window' | 'turn'
 
 export interface SessionRights {
   form: SessionForm

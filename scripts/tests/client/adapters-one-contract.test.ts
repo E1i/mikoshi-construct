@@ -171,7 +171,7 @@ it('the second client runs launch, answer and review, and refuses the other role
     review: null,
     ladder: 'the role ladder writes its tree',
     ghost: 'the role ghost writes its tree',
-    window: 'opens no window',
+    window: 'opens no interactive window',
   }
   for (const [role, reason] of Object.entries(refusals) as [Role, string | null][]) {
     const answered = codexAdapter.invocation(aSpec(aSpot(), { role, policy: policyOf(role, { gateCommands: role === 'review' ? [] : ['pnpm run gate'] }) }))

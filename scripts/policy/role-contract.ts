@@ -158,7 +158,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [HANDOFF, REPORT, QUESTION],
     returns: [ANSWER, CARD, HANDOFF],
     decides: WINDOW_DECIDES,
-    instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts')],
+    instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts'), factoryFile('window/turn.ts')],
   },
 }
 
@@ -227,8 +227,17 @@ export function mayDecide(role: Role, kind: QuestionKind): boolean {
   return ROLE_CONTRACTS[role].decides.includes(kind)
 }
 
+export const WINDOW_TURN_RIGHTS: RoleRights = { ...ROLE_CONTRACTS.window.rights, form: 'turn', profile: 'sandboxed', resumable: true }
+
+export function windowTurnPolicy(): SessionPolicy {
+  return policyFrom(WINDOW_TURN_RIGHTS)
+}
+
 export function policyOf(role: Role, place: SessionWorkplace = {}): SessionPolicy {
-  const { writes, ...rights } = ROLE_CONTRACTS[role].rights
+  return policyFrom(ROLE_CONTRACTS[role].rights, place)
+}
+
+function policyFrom({ writes, ...rights }: RoleRights, place: SessionWorkplace = {}): SessionPolicy {
   return {
     ...rights,
     writesTree: writes.includes('tree'),
