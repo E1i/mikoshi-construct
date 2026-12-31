@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { cardHoldOn, holdLayersOn } from '../core/card/card-hold.js'
-import { BUS_PULSE, POLICY_DENIED, PR_OBSERVED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED } from '../core/events/events.js'
+import { BUS_PULSE, POLICY_DENIED, PR_OBSERVED, WINDOW_HEARTBEAT, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED } from '../core/events/events.js'
 import { defaultBusPath } from '../core/layout/bus-path.js'
 import { defaultHandoffDir } from '../core/layout/handoff-dir.js'
 import { machineDir, machineQuiet } from '../core/quality/machine-sessions.js'
@@ -27,6 +27,8 @@ import { requestActor } from './window-requests.js'
 
 type OpenedBus = ReturnType<typeof WINDOW_SESSION_BUS.openBus>
 type EventRow = ReturnType<typeof WINDOW_SESSION_BUS.events>[number]
+
+const WRITTEN_BY_THE_WAIT: ReadonlySet<string> = new Set([WINDOW_HEARTBEAT, WINDOW_WOKEN])
 
 const untimed = (row: EventRow): BusEvent => ({ id: row.id, type: row.type, cardId: row.card_id, pr: row.pr, head: row.head, payload: row.payload })
 const eventOfRow = (row: EventRow): BusEvent => ({ ...untimed(row), ts: row.ts })
@@ -114,9 +116,13 @@ function recordWake(bus: string, actor: string, wake: Wake, ts: string): void {
   readBus(bus, db => WINDOW_SESSION_BUS.appendEvent(db, { ts, type: WINDOW_WOKEN, actor, cardId: wake.card ?? null, pr: null, head: null, dedupeKey: wakeKey(actor, wake, ts), payload: { through: wake.through, lines: wake.lines, quiet: wake.quiet }, legacy: false }))
 }
 
-export function productionDeps(handoff: string, bus: string, client: SessionOwner & SessionMeter): WatchDeps {
+export function windowActedSince(bus: string, actors: ReadonlySet<string>, mark: number): boolean {
+  return readBus(bus, db => WINDOW_SESSION_BUS.events(db, { since: mark, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).some(row => row.actor !== null && actors.has(row.actor) && !WRITTEN_BY_THE_WAIT.has(row.type)))
+}
+
+export function productionDeps(handoff: string, bus: string, client: SessionOwner & SessionMeter, env: NodeJS.ProcessEnv = process.env): WatchDeps {
   const woken = path.join(handoff, WOKEN_STALLS)
-  const actor = requestActor(WINDOW_SESSION_BUS, client, process.env)
+  const actor = requestActor(WINDOW_SESSION_BUS, client, env)
   return {
     bus,
     heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES,
@@ -142,7 +148,7 @@ export function productionDeps(handoff: string, bus: string, client: SessionOwne
     woken: wake => recordWake(bus, actor, wake, new Date().toISOString()),
     emit: emitLine,
     beforeCommit: async () => {},
-    beat: windowBeat(client, windowPresenceAt(WINDOW_SESSION_BUS), bus, windowOf(client, process.env), process.env, Date.now),
+    beat: windowBeat(client, windowPresenceAt(WINDOW_SESSION_BUS), bus, windowOf(client, env), env, Date.now),
   }
 }
 

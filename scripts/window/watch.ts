@@ -15,9 +15,9 @@ import { ciWord } from '../ports/ci-reading.js'
 import { USER_SETTINGS } from '../ports/client/claude/adapter.js'
 import { CARD_PROCESS, WINDOW_PROCESS } from '../supervisor/heartbeat.js'
 import { ReleaseLoops, textOf } from './release-loop.js'
-import { ONCE_STORE, OnceStore, parentGone } from './watch-cursor-repository.js'
+import { ONCE_STORE, OnceStore, parentGone, WatchCursorRefusal } from './watch-cursor-repository.js'
 import { WatchRefusal } from './watch-refusal.js'
-import { legacyCursor, signalIdentity, withWokenSignals } from './watch-store.js'
+import { legacyCursor, signalIdentity, withWoken, withWokenSignals } from './watch-store.js'
 import { LOOP_PROCESS } from './window-heartbeat.js'
 
 export { USER_SETTINGS }
@@ -519,55 +519,84 @@ function wokenBefore(woken: ReadonlyMap<number, number>, stall: CardActivity): b
   return stall.lastEventId <= (woken.get(stall.cardId) ?? 0)
 }
 
-interface StuckLines { text: string, stalled: CardActivity[], signals: WatchSignal[] }
+interface StuckLines { text: string, stuck: StuckPr[], stalled: CardActivity[], signals: WatchSignal[] }
 
-function stuckLines(known: Set<string>, deps: WatchDeps, card: number | undefined, now: number): StuckLines | undefined {
+function stuckLines(known: ReadonlySet<string>, deps: WatchDeps, card: number | undefined, now: number): StuckLines | undefined {
   const quiet = quietOn(deps)
   const ofCard = (cardId: number): boolean => card === undefined || cardId === card
   const stuck = quiet ? [] : deps.stuck().filter(each => !known.has(stuckKey(each)) && ofCard(each.cardId))
   const woken = deps.wokenStalls()
   const stalled = quiet ? [] : deps.stalls().filter(stall => !wokenBefore(woken, stall) && ofCard(stall.cardId))
   const signals = newSignals(deps.wokenSignals(), deps.signals?.(now) ?? [])
-  for (const each of stuck)
-    known.add(stuckKey(each))
   const lines = [...signals.map(signal => signal.line), ...stuck.map(stuckLine), ...stalled.map(stall => stallLine(stall, now))]
-  return lines.length === 0 ? undefined : { text: lines.join('\n'), stalled, signals }
+  return lines.length === 0 ? undefined : { text: lines.join('\n'), stuck, stalled, signals }
+}
+
+export interface PendingWake {
+  line: string
+  cursor: WatchCursor
+  told: Pick<StuckLines, 'stuck' | 'stalled' | 'signals'>
+  settle: () => Promise<void>
+}
+
+export function stuckAlready(deps: Pick<WatchDeps, 'stuck'>): Set<string> {
+  return new Set(deps.stuck().map(stuckKey))
+}
+
+function toldBy(unsettled: readonly PendingWake[], deps: WatchDeps): WatchDeps {
+  return {
+    ...deps,
+    wokenStalls: () => withWoken(deps.wokenStalls(), unsettled.flatMap(wake => wake.told.stalled)),
+    wokenSignals: () => withWokenSignals(deps.wokenSignals(), unsettled.flatMap(wake => wake.told.signals)),
+  }
+}
+
+export function pendingWake(store: OnceStore, deps: WatchDeps, knownStuck: Set<string>, now: () => number, card?: number, unsettled: readonly PendingWake[] = []): PendingWake | undefined {
+  deps.beat()
+  const from = unsettled.at(-1)?.cursor ?? store.cursor()
+  const selected = selectOnce(from, deps, card)
+  if (selected?.line === null && unsettled.length === 0) {
+    store.write(selected.cursor)
+    store.commit()
+    console.error(skippedLine(selected.cursor.busId))
+  }
+  const stuck = selected?.line == null ? stuckLines(new Set([...knownStuck, ...unsettled.flatMap(wake => wake.told.stuck.map(stuckKey))]), toldBy(unsettled, deps), card, now()) : undefined
+  const delivery = stuck === undefined ? selected : { line: stuck.text, cursor: unsettled.length === 0 ? store.cursor() : from }
+  if (delivery?.line == null)
+    return undefined
+  const { line, cursor } = delivery
+  const settle = async (): Promise<void> => {
+    deps.woken?.({ through: cursor.busId, lines: line.split('\n').length, quiet: quietOn(deps), ...(card === undefined ? {} : { card }) })
+    if (stuck !== undefined && stuck.signals.length > 0)
+      deps.rememberSignals(stuck.signals)
+    store.write(cursor)
+    await deps.beforeCommit()
+    store.commit()
+    stuck?.stuck.forEach(each => knownStuck.add(stuckKey(each)))
+    if (stuck !== undefined && stuck.stalled.length > 0)
+      deps.rememberStalls(stuck.stalled)
+  }
+  return { line, cursor, told: { stuck: stuck?.stuck ?? [], stalled: stuck?.stalled ?? [], signals: stuck?.signals ?? [] }, settle }
 }
 
 export async function deliverOnce(store: OnceStore, deps: WatchDeps, now: () => number, card?: number, orphaned: () => string | undefined = () => undefined): Promise<void> {
-  const knownStuck = new Set(deps.stuck().map(stuckKey))
+  const knownStuck = stuckAlready(deps)
   for (;;) {
     const gone = orphaned()
     if (gone !== undefined)
       throw new WatchRefusal(gone)
-    deps.beat()
-    const cursor = store.cursor()
-    const selected = selectOnce(cursor, deps, card)
-    if (selected?.line === null) {
-      store.write(selected.cursor)
-      store.commit()
-      console.error(skippedLine(selected.cursor.busId))
-    }
-    const stuck = selected?.line == null ? stuckLines(knownStuck, deps, card, now()) : undefined
-    const delivery = stuck === undefined ? selected : { line: stuck.text, cursor: store.cursor() }
-    if (delivery?.line == null) {
+    const wake = pendingWake(store, deps, knownStuck, now, card)
+    if (wake === undefined) {
       await new Promise(resolve => setTimeout(resolve, POLL_MS))
       continue
     }
     try {
-      await deps.emit(delivery.line)
+      await deps.emit(wake.line)
     }
     catch (error) {
       throw new WatchRefusal(`miko:watch: the line could not be written to stdout (${(error as Error).message}); the cursor stays where it was`)
     }
-    deps.woken?.({ through: delivery.cursor.busId, lines: delivery.line.split('\n').length, quiet: quietOn(deps), ...(card === undefined ? {} : { card }) })
-    if (stuck !== undefined && stuck.signals.length > 0)
-      deps.rememberSignals(stuck.signals)
-    store.write(delivery.cursor)
-    await deps.beforeCommit()
-    store.commit()
-    if (stuck !== undefined && stuck.stalled.length > 0)
-      deps.rememberStalls(stuck.stalled)
+    await wake.settle()
     return
   }
 }
@@ -588,7 +617,11 @@ export function wakeKey(actor: string, wake: Wake, ts: string): string {
   return `${WINDOW_WOKEN}:${actor}:${wake.through}:${ts}`
 }
 
-function openOnceStore(handoff: string, deps: WatchDeps, now: () => number): OnceStore {
+export function isWatchRefusal(error: unknown): error is Error {
+  return error instanceof WatchRefusal || error instanceof WatchCursorRefusal
+}
+
+export function openOnceStore(handoff: string, deps: WatchDeps, now: () => number): OnceStore {
   const legacy = path.join(handoff, LEGACY_CURSOR)
   const store = OnceStore.open(deps.openStore, path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }), now)
   if (store.opened.kind === 'migrated')

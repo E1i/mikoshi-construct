@@ -120,7 +120,7 @@ describe('a session of launch or answer writes only inside our fence', () => {
 
 describe('what the client cannot keep is refused by name', () => {
   it('a window, the ladder, a ghost and narrowed tools', () => {
-    expect(refusalOf(aSpec('window'))).toContain('opens no window')
+    expect(refusalOf(aSpec('window'))).toContain('opens no interactive window')
     expect(refusalOf(aSpec('ladder'))).toContain('the session of the role ladder writes its tree under the profile client-default')
     expect(refusalOf(aSpec('ghost'))).toContain('the session of the role ghost')
     expect(refusalOf(aSpec('launch', { tools: ['web'] }))).toContain('toolNarrowing')

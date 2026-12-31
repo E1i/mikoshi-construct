@@ -1,0 +1,107 @@
+[
+  {
+    "id": "4ad649384d959f35ea1c2b8e3e1d16ac36a274040024d1596888840feb75670b",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:drop-call",
+    "source": "  for (const { decisionId, text, cards } of imported.filter(entry => !kept.has(entry.decisionId) && !retired.has(entry.decisionId)))",
+    "replacement": "  for (const { decisionId, text, cards } of imported)"
+  },
+  {
+    "id": "75709d706effa3aa5cbbb713c12034ec108011b3632e1803ab4d9e0d697ada04",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:&&",
+    "source": "  for (const { decisionId, text, cards } of imported.filter(entry => !kept.has(entry.decisionId) && !retired.has(entry.decisionId)))",
+    "replacement": "  for (const { decisionId, text, cards } of imported.filter(entry => !kept.has(entry.decisionId) || !retired.has(entry.decisionId)))"
+  },
+  {
+    "id": "0ee0412d0744975741b0368c033b2ce79c57a49b774bfcafdb166c21b857bb50",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "  const writer = reason === DROPPED_BY_THE_OWNER ? OWNER : decisions.netwatch",
+    "replacement": "  const writer = false ? OWNER : decisions.netwatch"
+  },
+  {
+    "id": "3c54b3ca50c92aac9ad65cec5a55c950a2201c9b7f62e16e02f345d734e17aee",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "  if (actor !== writer)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "0e4d38d369e43cc899130f54defeae64a74206290b3a980817c0dba0f8deb6fe",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:drop-statement",
+    "source": "    reject(`${DECISION_EXPIRED} is ${writer}'s, not ${actor}'s`)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "72a75e238c323d7bc15357c9c6a057270fc8a27e2f134524b65558eedadaf486",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:??",
+    "source": "  const until = row.until ?? termOf(row.text).until",
+    "replacement": "  const until = row.until && termOf(row.text).until"
+  },
+  {
+    "id": "76e708fcd669b6f64ff8765abab0e9e464eb12d404697edad8f1b25519a9168a",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:<=",
+    "source": "  return until !== null && Date.parse(until) <= now.getTime()",
+    "replacement": "  return until !== null && Date.parse(until) < now.getTime()"
+  },
+  {
+    "id": "618325a8cfff79c8b15f365eac9574c9dd3c30974a85b8840ce6d7ffdabca478",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:!==",
+    "source": "  const released = new Set(rows.some(row => row.release !== undefined) ? decisions.closedReleases() : [])",
+    "replacement": "  const released = new Set(rows.some(row => row.release === undefined) ? decisions.closedReleases() : [])"
+  },
+  {
+    "id": "7e5249bbec36e10e1de8532ad769a2d48a253e7f0859a92260743c1efcaf9df0",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-true",
+    "source": "  const released = new Set(rows.some(row => row.release !== undefined) ? decisions.closedReleases() : [])",
+    "replacement": "  const released = new Set(true ? decisions.closedReleases() : [])"
+  },
+  {
+    "id": "7f115a1d6decf7885986077209f261fdebaa129ba87d62a4cfa5035628c5bcbe",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "  const released = new Set(rows.some(row => row.release !== undefined) ? decisions.closedReleases() : [])",
+    "replacement": "  const released = new Set(false ? decisions.closedReleases() : [])"
+  },
+  {
+    "id": "88a6e340f9103245005b23fe88d9f95100d723820bd9c9b4123c2681562f1e60",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:swap-call",
+    "source": "  const released = new Set(rows.some(row => row.release !== undefined) ? decisions.closedReleases() : [])",
+    "replacement": "  const released = new Set(rows.every(row => row.release !== undefined) ? decisions.closedReleases() : [])"
+  },
+  {
+    "id": "197b509095499cf24f1e7941253b3c12ba6ef8e668d8210fcdf737f3d3f5069b",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "    if (row.release !== undefined && released.has(row.release))",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "2a9cc51eaf491741a8eb9ca2a29745391050a0828be1b0aa3b2d0f7b97ff5e58",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:!==",
+    "source": "    if (row.release !== undefined && released.has(row.release))",
+    "replacement": "    if (row.release === undefined && released.has(row.release))"
+  },
+  {
+    "id": "fb0f1a138d06b756d5ed697458152833ed8f0ac97b8770e0f0bbe606e30950c8",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:&&",
+    "source": "    if (row.release !== undefined && released.has(row.release))",
+    "replacement": "    if (row.release !== undefined || released.has(row.release))"
+  },
+  {
+    "id": "11ae15f9d00f23e645852e060fac81d8ea3e1bc16b046a9ea51247f3b3df168e",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:drop-call",
+    "source": "  return [...new Set([...decisions.numbers(), ...decisionHistory(decisions).map(decision => decision.decisionId), ...decisions.importedNumbers().filter(isPositiveInteger)])]",
+    "replacement": "  return [...new Set([...decisions.numbers(), ...decisionHistory(decisions).map(decision => decision.decisionId), ...decisions.importedNumbers()])]"
+  }
+]

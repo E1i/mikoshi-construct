@@ -57,6 +57,12 @@ export interface ClientChoice {
   model: ModelChoice
 }
 
+export interface TurnClient {
+  adapter: ClientAdapter
+  pick: ModelPick
+  resumes: boolean
+}
+
 export interface ClientConfig {
   id: string | null
   model: ModelChoice
@@ -93,6 +99,9 @@ function adapterReadAtEachUse(opened: () => ClientAdapter): ClientAdapter {
     invocation: spec => opened().invocation(spec),
     confinement: policy => opened().confinement(policy),
     window: pick => opened().window(pick),
+    get windowTurns() {
+      return opened().windowTurns
+    },
     get wakeWords() {
       return opened().wakeWords
     },
@@ -169,7 +178,17 @@ export class ClientPort {
     if ('kind' in choice)
       return choice
     const window = choice.adapter.window()
-    return 'kind' in window ? { ...window, reason: `${window.reason}; ${this.windowCure()}` } : choice.adapter
+    return 'kind' in window && choice.adapter.windowTurns === undefined ? { ...window, reason: `${window.reason}; ${this.windowCure()}` } : choice.adapter
+  }
+
+  windowTurnsIn(root: string, pickOf: (client: ClientAdapter) => ModelPick | Refusal): TurnClient | Refusal {
+    const adapter = this.windowAdapterIn(root)
+    if ('kind' in adapter)
+      return adapter
+    if (adapter.windowTurns === undefined)
+      return { kind: 'refused', reason: `the client ${adapter.id} gives no window turn: it keeps its interactive window` }
+    const pick = pickOf(adapter)
+    return 'kind' in pick ? pick : { adapter, pick, resumes: adapter.windowTurns.resumes }
   }
 
   windowCommandIn(root: string, pickOf: (client: ClientAdapter) => ModelPick | Refusal): WindowCommand | Refusal {
@@ -196,7 +215,7 @@ export class ClientPort {
   }
 
   private windowCure(): string {
-    return `to open the window, run ${constructCommand('client')} --role window=${this.defaultAdapter.id}`
+    return `it gives neither an interactive window command nor a window turn; to open the window, run ${constructCommand('client')} --role window=${this.defaultAdapter.id}`
   }
 
   private noAdapterFor(id: string, known: readonly ClientAdapter[]): Refusal {

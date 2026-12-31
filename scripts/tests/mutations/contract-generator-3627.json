@@ -1,0 +1,107 @@
+[
+  {
+    "id": "dad6ed9d6da27f32e83080715f5ae4aaf346c5926450eba6b41c9c8dac7fbc25",
+    "file": "scripts/contract/bump.ts",
+    "operator": "review:prose",
+    "source": "const NO_TAG_REACHED = /No names found|No (?:annotated )?tags can describe/",
+    "replacement": "const NO_TAG_REACHED = /No names found/"
+  },
+  {
+    "id": "4d8ea0d2695a297c10a2c0577715a3e2f606c3ce6f7e612738c9c5b21febe64f",
+    "file": "scripts/contract/bump.ts",
+    "operator": "review:prose",
+    "source": "    observe: worktree => tagSurfaceReading(worktree, programs),",
+    "replacement": "    observe: worktree => tagSurfaceReading(worktree),"
+  },
+  {
+    "id": "0a5854dd45a452e1ab3e092bc4dbe35f6b41e28a842bfc593bd1df228afdf2a4",
+    "file": "scripts/contract/bump.ts",
+    "operator": "review:prose",
+    "source": "  const verdict = bumpVerdict({ lines, weaker: weakerLine(declared, required), factory, concepts: conceptsGateAt(root), reportContract })",
+    "replacement": "  const verdict = bumpVerdict({ lines, weaker: weakerLine(declared, required), factory, concepts: { red: false, lines: [] }, reportContract })"
+  },
+  {
+    "id": "85d8693a04957ceeaee9c6b537c38d498b4e5aafeea285d108790128338cefa3",
+    "file": "scripts/contract/factory/by-concept.ts",
+    "operator": "review:prose",
+    "source": "  if (keys.length < 2 || sizeOf(recordsText(value, keys)) <= CONCEPT_FILE_LIMIT)",
+    "replacement": "  if ( sizeOf(recordsText(value, keys)) <= CONCEPT_FILE_LIMIT)"
+  },
+  {
+    "id": "363043ae533f249d67c15999527291e9b3e2de7a46e005f93549ce175201a471",
+    "file": "scripts/contract/factory/by-concept.ts",
+    "operator": "review:prose",
+    "source": "    if (isObject(section) && SEGMENT.test(key) && key !== ROOT_CONCEPT)",
+    "replacement": "    if (isObject(section) &&  key !== ROOT_CONCEPT)"
+  },
+  {
+    "id": "6cee6608a1cbce73a8f0539830c8c32f7b9f2a2f848d11aa71aca2e24dfaf271",
+    "file": "scripts/contract/factory/files.ts",
+    "operator": "code:drop-call",
+    "source": "    for (const text of memory.literalsOf(source, readLiterals).filter(literal => named.test(literal))) {",
+    "replacement": "    for (const text of memory.literalsOf(source, readLiterals)) {"
+  },
+  {
+    "id": "0bc633ed252eafac92668cf3911036394d5cf4f122e03d2d5e52bf0ba0faefa6",
+    "file": "scripts/contract/factory/files.ts",
+    "operator": "code:drop-statement",
+    "source": "    exportedCarriers(source, namesIn(source, entry.names, memory)).forEach(name => exported.add(name))",
+    "replacement": "    ;"
+  },
+  {
+    "id": "bf256c1cc386d7a6fdfc243bd3a5676a916d601916d67bba52c98b128f5d4b01",
+    "file": "scripts/contract/json-samples.ts",
+    "operator": "code:drop-statement",
+    "source": "  writeFileSync(path.join(world.dir, '.construct/eddies.jsonl'), `${JSON.stringify(warned)}\\nnot json\\n`)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "595a2f301b6ac4020d67eebd0dedc8f0185c83732e08f930d38c0480a6d723a1",
+    "file": "scripts/contract/json-samples.ts",
+    "operator": "code:drop-statement",
+    "source": "  writeFileSync(path.join(world.dir, '.construct/eddies.d/state.json'), JSON.stringify({ requests: [['r1', 1, 1, 1]], anonymous: { input: 0, cacheWrite: 0, cacheRead: 0 } }))",
+    "replacement": "  ;"
+  },
+  {
+    "id": "922b01749d6166b0ffa6d66834869b4e27a06d46901720070197c545ab6a6b1f",
+    "file": "scripts/contract/ratchet.ts",
+    "operator": "review:prose",
+    "source": "  if (!Array.isArray(listed) || !listed.every(entry => typeof entry === 'string'))",
+    "replacement": "  if (!Array.isArray(listed))"
+  },
+  {
+    "id": "960b27f83f5faa0bb778229b772cd72263745f9534ca5e420c4f03c48ae89c37",
+    "file": "scripts/contract/ratchet.ts",
+    "operator": "review:prose",
+    "source": "  return `${which} ${one ? 'reaches' : 'reach'} the bus core outside the adapter-contract suite ${BUS_ADAPTER_SUITE}: write ${one ? 'it' : 'them'} on the bus fake ${BUS_FAKE}. ${GATE_BUS_KEY} only falls; a test that needs the real SQLite joins the suite only by the owner's decision`",
+    "replacement": "  return `${which} reaches the bus core outside the adapter-contract suite ${BUS_ADAPTER_SUITE}: write ${one ? 'it' : 'them'} on the bus fake ${BUS_FAKE}. ${GATE_BUS_KEY} only falls; a test that needs the real SQLite joins the suite only by the owner's decision`"
+  },
+  {
+    "id": "62ba432dac6029ca3d403f8f10bb1841f6ce314099fd82644e29a347298dc1c5",
+    "file": "scripts/contract/ratchet.ts",
+    "operator": "review:prose",
+    "source": "    const moved = key === GATE_BUS_KEY ? 0 : movedByOwnership.get(key) ?? 0",
+    "replacement": "    const moved = movedByOwnership.get(key) ?? 0"
+  },
+  {
+    "id": "9bb11ca681930f143ad6315eb03ab66e274dddefdf4eaad14924b32dcb261097",
+    "file": "scripts/contract/surface.ts",
+    "operator": "review:prose",
+    "source": "  outputOf(process.execPath, cliArgs(cli, [...args, '--dir', dir]), { env: cliEnv(home), output: 'dropped', errors: 'dropped' }, programs)",
+    "replacement": "  outputOf(process.execPath, cliArgs(cli, [...args, '--dir', dir]), { output: 'dropped', errors: 'dropped' }, programs)"
+  },
+  {
+    "id": "d3e91ae11f053154a39ae58b5613943ab7c78988fa1258536f48db1ca035d77e",
+    "file": "scripts/contract/surface.ts",
+    "operator": "review:prose",
+    "source": "    runCli(cli, ['attach', '--yes', '--harness', 'pnpm run quality', '--required-check', 'quality'], repository, home, programs)",
+    "replacement": "    runCli(cli, ['attach', '--yes', '--harness', 'pnpm run quality', '--required-check', 'quality'], repository, home)"
+  },
+  {
+    "id": "6786bd7fff5367a84998dfc22758d79567ea9451a861885b1fa0aad9e71c5ac8",
+    "file": "scripts/contract/surface.ts",
+    "operator": "review:prose",
+    "source": "  const json = headJson(programs)",
+    "replacement": "  const json = headJson()"
+  }
+]

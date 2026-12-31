@@ -1,0 +1,107 @@
+[
+  {
+    "id": "6e950434733e69f38ed9cd70c339494e28d99051a47279a31ab31f2421599795",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:drop-not",
+    "source": "  return named.some(cardId => states.has(cardId) && !decisions.cardEnded(states.get(cardId) ?? null))",
+    "replacement": "  return named.some(cardId => states.has(cardId) && decisions.cardEnded(states.get(cardId) ?? null))"
+  },
+  {
+    "id": "940623243d01604f2c51a51a1332d73c4eb846345a00ad1cc02d5f754abe030c",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:??",
+    "source": "  return named.some(cardId => states.has(cardId) && !decisions.cardEnded(states.get(cardId) ?? null))",
+    "replacement": "  return named.some(cardId => states.has(cardId) && !decisions.cardEnded(states.get(cardId) && null))"
+  },
+  {
+    "id": "a37f41c465432765f7af961adb7fecb1dc16bd10e8d6236e6970fd9a367cd433",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:&&",
+    "source": "  return named.some(cardId => states.has(cardId) && !decisions.cardEnded(states.get(cardId) ?? null))",
+    "replacement": "  return named.some(cardId => states.has(cardId) || !decisions.cardEnded(states.get(cardId) ?? null))"
+  },
+  {
+    "id": "99585a711a61459c427194d60526a842d41f5a078b68a263cd5a041e4d456202",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:swap-call",
+    "source": "  return cardIds.every(cardId => states.has(cardId) && decisions.cardEnded(states.get(cardId) ?? null))",
+    "replacement": "  return cardIds.some(cardId => states.has(cardId) && decisions.cardEnded(states.get(cardId) ?? null))"
+  },
+  {
+    "id": "27b8205cf149f7e11a05bb6c8bc1462e012386f6611d9bbf86b7fb9f8391fc7b",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "  return cardIds.length === 0 ? new Map() : decisions.cardStates([...new Set(cardIds)])",
+    "replacement": "  return false ? new Map() : decisions.cardStates([...new Set(cardIds)])"
+  },
+  {
+    "id": "443b0f75fe405b7f7e891115ba049565b49e200595dd5b9b97abf4ff17f901f8",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:&&",
+    "source": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),",
+    "replacement": "    release: payload.release === undefined ? null : typeof payload.release === 'string' || payload.release !== '' ? payload.release : reject('release is not a plan id'),"
+  },
+  {
+    "id": "4a9b210f6539e8a92b138c8f09c63ac867d770d23acc76d5d9bda9850005cc1e",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-true",
+    "source": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),",
+    "replacement": "    release: payload.release === undefined ? null : true ? payload.release : reject('release is not a plan id'),"
+  },
+  {
+    "id": "60868527aeeb4a26457b2763a3ce862d6cc4c3b52873ec50d46128ede1110b68",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:!==",
+    "source": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),",
+    "replacement": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release === '' ? payload.release : reject('release is not a plan id'),"
+  },
+  {
+    "id": "6cd7118cfa465e9c6cd08bbe8d219c601cf3e129a6156cedbdda7da34ae84ff1",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),",
+    "replacement": "    release: payload.release === undefined ? null : false ? payload.release : reject('release is not a plan id'),"
+  },
+  {
+    "id": "a7a3253ab309a54b4471fa19c2eab39c5b713a52c007fd1e9525bdb17b1a8d0f",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-true",
+    "source": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),",
+    "replacement": "    release: true ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),"
+  },
+  {
+    "id": "cdf2db3447a54ae566483f5a8f2eeee8326628697c76727264139653351f1c9a",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:===",
+    "source": "    release: payload.release === undefined ? null : typeof payload.release === 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),",
+    "replacement": "    release: payload.release === undefined ? null : typeof payload.release !== 'string' && payload.release !== '' ? payload.release : reject('release is not a plan id'),"
+  },
+  {
+    "id": "c4f87f13df113564e31313cf39946215ce5ac9203b3e0130dab2f501a859df36",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:===",
+    "source": "  return decisions.recordedByTheOwner({ before: eventId, mentions: `\"decision_id\":${decisionId}` }).flatMap(recordedDecisionOf).some(decision => decision.decisionId === decisionId)",
+    "replacement": "  return decisions.recordedByTheOwner({ before: eventId, mentions: `\"decision_id\":${decisionId}` }).flatMap(recordedDecisionOf).some(decision => decision.decisionId !== decisionId)"
+  },
+  {
+    "id": "19ea1a8ffb465171c00465c992ec4d5e6cf62bdf648b4b236b4f231fd3a280fc",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:||",
+    "source": "  if (decisions.holds(decisionId) || recordedBefore(decisions, decisionId, event.id))",
+    "replacement": "  if (decisions.holds(decisionId) && recordedBefore(decisions, decisionId, event.id))"
+  },
+  {
+    "id": "c7bb0cb111811ba9a2b5baacea9e46ecb11efea86aad4ca68c72776aa73d7ae5",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:condition-false",
+    "source": "  if (actor !== decisions.netwatch)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "f8fac967ea0f03802c2051c545c2ebabecc25991ad24a4276c8eb0e0196add5d",
+    "file": "scripts/policy/decisions/index.ts",
+    "operator": "code:drop-statement",
+    "source": "    reject(`${DECISIONS_IMPORTED} is ${decisions.netwatch}'s, not ${actor}'s`)",
+    "replacement": "    ;"
+  }
+]

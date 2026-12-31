@@ -9,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { MIKO_WATCH_COMMAND } from '../core/command-registry/owner-commands.js'
+import { builtEntry } from '../core/layout/built-entry.js'
 import { defaultBusPath } from '../core/layout/bus-path.js'
 import { processPrograms } from '../ports/child-process.js'
 import { windowTreeHomes } from './exit.js'
@@ -30,7 +31,7 @@ export function ownCardHasNoPr(card: number): string {
   return `turn-watch: window card #${card} is running with no PR and no open owner wait; take its next step, no watch`
 }
 
-export const TURN_WATCH_ROOT = fileURLToPath(new URL('./turn-watch-root.ts', import.meta.url))
+export const TURN_WATCH_ROOT = builtEntry(new URL('./turn-watch-root.ts', import.meta.url), import.meta.url).file
 
 export interface TurnWatchBus {
   turnAt: OpenWindowTurn
@@ -53,6 +54,13 @@ export interface TurnWatchDeps {
   ownCard: () => number | null
   now: () => number
   err: (line: string) => void
+}
+
+export type MoveAfterTurn = { kind: 'next-turn', card: number } | { kind: 'wait' }
+
+export function moveAfterTurn(ownCard: () => number | null): MoveAfterTurn {
+  const card = ownCard()
+  return card === null ? { kind: 'wait' } : { kind: 'next-turn', card }
 }
 
 function liveWatch(deps: TurnWatchDeps, session: string): boolean {
@@ -82,9 +90,9 @@ export function runTurnWatch(deps: TurnWatchDeps): number {
     deps.err(NOT_A_WINDOW)
     return 0
   }
-  const own = deps.ownCard()
-  if (own !== null) {
-    deps.err(ownCardHasNoPr(own))
+  const move = moveAfterTurn(deps.ownCard)
+  if (move.kind === 'next-turn') {
+    deps.err(ownCardHasNoPr(move.card))
     return 1
   }
   if (deps.mode === 'tab')
@@ -109,6 +117,10 @@ function readTurn<T>(turnAt: OpenWindowTurn, bus: string, read: (turn: WindowTur
   }
 }
 
+export function ownCardOn(turnAt: OpenWindowTurn, bus: string): number | null {
+  return readTurn(turnAt, bus, turn => turn.ownCardWithoutPr())
+}
+
 function onceStoreOf(env: NodeJS.ProcessEnv, dir: string): string | null {
   const handoff = sessionHandoffOf({ ...env, [HANDOFF_VARIABLE]: '' }, os.homedir(), dir)
   return handoff === null ? null : path.join(path.dirname(handoff), ONCE_STORE)
@@ -125,7 +137,7 @@ export function realTurnWatchDeps(busPort: TurnWatchBus, client: SessionOwner, e
     status: () => handoffStatusOf(handoff),
     lastBeat: session => readTurn(busPort.turnAt, bus, turn => turn.lastBeat(session)),
     watchRunning: () => onceStore !== null && watchHeld(onceStore),
-    ownCard: () => readTurn(busPort.turnAt, bus, turn => turn.ownCardWithoutPr()),
+    ownCard: () => ownCardOn(busPort.turnAt, bus),
     now,
     err: line => console.error(`${PREFIX}${line}`),
   }
