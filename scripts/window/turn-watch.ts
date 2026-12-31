@@ -9,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { MIKO_WATCH_COMMAND } from '../core/command-registry/owner-commands.js'
+import { builtEntry } from '../core/layout/built-entry.js'
 import { defaultBusPath } from '../core/layout/bus-path.js'
 import { processPrograms } from '../ports/child-process.js'
 import { windowTreeHomes } from './exit.js'
@@ -30,7 +31,7 @@ export function ownCardHasNoPr(card: number): string {
   return `turn-watch: window card #${card} is running with no PR and no open owner wait; take its next step, no watch`
 }
 
-export const TURN_WATCH_ROOT = fileURLToPath(new URL('./turn-watch-root.ts', import.meta.url))
+export const TURN_WATCH_ROOT = builtEntry(new URL('./turn-watch-root.ts', import.meta.url), import.meta.url).file
 
 export interface TurnWatchBus {
   turnAt: OpenWindowTurn
