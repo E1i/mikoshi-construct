@@ -1,12 +1,14 @@
 import type { OpenStore, WatchCursor } from '../core/repositories/watch-cursor-rows.js'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import process from 'node:process'
 import { lockIsTaken, WatchCursorRows } from '../core/repositories/watch-cursor-rows.js'
 import { pidAlive } from '../quality/pid-alive.js'
+import { refuseLinks, unlinkedText, writeAnew } from './unlinked-files.js'
 
 export const ONCE_STORE = 'miko-watch.db'
 export const ANOTHER_CONSUMER = 'another consumer already waits'
 const OWNER_SUFFIX = '.owner'
+const STORE_SUFFIXES = ['', '-journal', '-wal', '-shm'] as const
 const TAKEOVER_WAIT_MS = 5000
 const TAKEOVER_STEP_MS = 100
 
@@ -40,7 +42,7 @@ function parseLockOwner(text: string): LockOwner | undefined {
 
 function recordedOwner(file: string): LockOwner | undefined {
   try {
-    return parseLockOwner(readFileSync(ownerFile(file), 'utf8'))
+    return parseLockOwner(unlinkedText(ownerFile(file)) ?? '')
   }
   catch {
     return undefined
@@ -110,9 +112,10 @@ export class OnceStore {
   private static lock(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner, waitMs: number): OnceStore {
     let rows: WatchCursorRows | undefined
     try {
+      refuseLinks(STORE_SUFFIXES.map(suffix => `${file}${suffix}`))
       rows = WatchCursorRows.open(openStore, file)
       rows.takeLock(waitMs)
-      writeFileSync(ownerFile(file), `${JSON.stringify(owner)}\n`)
+      writeAnew(ownerFile(file), `${JSON.stringify(owner)}\n`)
       rows.createTable()
       const stored = rows.stored()
       const opened: Opened = stored === undefined ? firstCursor(legacy, ends) : { kind: 'stored', cursor: stored }

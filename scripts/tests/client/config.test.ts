@@ -90,8 +90,15 @@ describe('client choice is configuration (D-323)', () => {
 
   it('a client with no window is refused for the window with its own reason and the cure', () => {
     const refusal = { kind: 'refused', reason: expect.stringMatching(/^this client opens no window: .*; to open the window, run construct client --role window=claude$/) }
-    expect(port.windowAdapterIn('/a-repository')).toEqual(refusal)
-    expect(port.windowCommandIn('/a-repository', client => modelPickOf(client, 'window'))).toEqual(refusal)
+    const described = verifiedClient('described-opencode')
+    const windowless = new ClientPort(claudeAdapter, () => ({ id: described.id, model: DEFAULT_CLIENT_MODEL }), undefined, () => [{ id: described.id, client: described }])
+    expect(windowless.windowAdapterIn('/a-repository')).toEqual(refusal)
+    expect(windowless.windowCommandIn('/a-repository', client => modelPickOf(client, 'window'))).toEqual(refusal)
+  })
+
+  it('a client that serves the window by turns is the window client and still opens no interactive window', () => {
+    expect(port.windowAdapterIn('/a-repository')).toEqual(codexAdapter)
+    expect(port.windowCommandIn('/a-repository', client => modelPickOf(client, 'window'))).toEqual(codexAdapter.window())
   })
 
   it('a reader that throws becomes a Refusal naming the root', () => {

@@ -2,13 +2,14 @@ import type { ClientRecord } from '../../../src/client-record.js'
 import type { Invocation, Refusal, SessionSpec, WindowCommand } from '../../ports/client/contract.js'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { text } from 'node:stream/consumers'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { CLIENT_DESCRIPTIONS_DIR } from '../../../src/client-record.js'
 import { MANIFEST_FILE, MANIFEST_VERSION } from '../../../src/manifest.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { PROJECT_VARIABLE, WINDOW_COMMAND_VARIABLE, windowCommand } from '../../ports/client/claude/adapter.js'
@@ -18,16 +19,18 @@ import { clientConfigIn, windowCommandIn } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
 import { claudeClient } from './claude-client.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from './claude-window.js'
+import { rawDescription, verifiedClient } from './described-clients.js'
 
 const LOOP_SOURCE = path.join(import.meta.dirname, '..', '..', 'window', 'loop.ts')
 const LOOP_ROOT = path.join(import.meta.dirname, '..', '..', 'window', 'loop-root.ts')
 const ADAPTER_FILE = /\/ports\/client\/[^/]+\/adapter\.js$/
 const CLIENT_INDEX = '../ports/client/index.js'
 const ADAPTER_BUILDER = 'claudeAdapterWith'
-const CENSUS_ROWS_THE_PROBE_FOUND_MISSING = [8, 9, 15, 16, 18]
+const CENSUS_ROWS_THE_TURN_FORM_LEAVES_OPEN = [8, 9, 15]
 const CLIENT_INDEX_FILE = path.join(import.meta.dirname, '..', '..', 'ports', 'client', 'index.ts')
 const CHILD_LIMIT_MS = 60_000
 const WINDOW = path.join(import.meta.dirname, '..', '..', 'window')
+const WINDOWLESS_CLIENT = verifiedClient('described-opencode').id
 const WINDOW_CURE = 'construct client --role window=claude'
 
 interface WindowRoot {
@@ -88,6 +91,8 @@ function windowInvocation(): Invocation {
 
 async function runRoot({ file, args }: WindowRoot, client: ClientRecord): Promise<{ status: number | null, stdout: string, stderr: string }> {
   const cwd = repositoryWith(client)
+  mkdirSync(path.join(cwd, CLIENT_DESCRIPTIONS_DIR))
+  writeFileSync(path.join(cwd, CLIENT_DESCRIPTIONS_DIR, `${WINDOWLESS_CLIENT}.json`), JSON.stringify(rawDescription('described-opencode')))
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', import.meta.resolve('tsx'), realpathSync(path.join(WINDOW, file)), ...args], { cwd, timeout: CHILD_LIMIT_MS, env: { ...process.env, HOME: cwd, CONSTRUCT_BUS_DB: path.join(cwd, 'bus.db'), CONSTRUCT_HANDOFF_DIR: cwd } })
   child.stdin.end()
   const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close') as Promise<[number | null]>])
@@ -138,7 +143,7 @@ describe('the window takes its command from the client contract', () => {
   })
 
   it('every window root asks the port for the role window', async () => {
-    const runs = await Promise.all(WINDOW_ROOTS.map(async root => ({ ...root, ...await runRoot(root, { id: claudeClient.id, roles: { window: codexAdapter.id } }) })))
+    const runs = await Promise.all(WINDOW_ROOTS.map(async root => ({ ...root, ...await runRoot(root, { id: claudeClient.id, roles: { window: WINDOWLESS_CLIENT } }) })))
     for (const { file, exit, status, stdout, stderr } of runs) {
       expect(namesImportedFrom(readFileSync(path.join(WINDOW, file), 'utf8'), ADAPTER_FILE), file).toEqual([])
       expect(stderr, file).toContain(WINDOW_CURE)
@@ -222,12 +227,12 @@ describe('the window takes its command from the client contract', () => {
     expect(CLAUDE_VARIABLE).toBe(window.variable)
   })
 
-  it('the second adapter refuses the window naming the census rows it lacks, not with the general refusal', () => {
+  it('the second adapter refuses the interactive window naming the census rows it lacks, not with the general refusal', () => {
     const refusal = codexAdapter.window()
     expect(refusal).toEqual({ kind: 'refused', reason: expect.any(String) })
     const { reason } = refusal as Refusal
-    expect(WINDOW_CENSUS_GAPS.map(gap => gap.row)).toEqual(CENSUS_ROWS_THE_PROBE_FOUND_MISSING)
-    for (const row of CENSUS_ROWS_THE_PROBE_FOUND_MISSING)
+    expect(WINDOW_CENSUS_GAPS.map(gap => gap.row)).toEqual(CENSUS_ROWS_THE_TURN_FORM_LEAVES_OPEN)
+    for (const row of CENSUS_ROWS_THE_TURN_FORM_LEAVES_OPEN)
       expect(reason).toContain(`row ${row} (`)
     expect(reason).not.toMatch(/read-only review/)
     expect(codexAdapter.invocation(windowSpec())).toEqual(refusal)
