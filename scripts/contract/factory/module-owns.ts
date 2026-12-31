@@ -925,6 +925,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/window/tab.ts`,
     `${FACTORY_ROOT}/window/takeover-push-release.ts`,
     `${FACTORY_ROOT}/window/turn-watch.ts`,
+    `${FACTORY_ROOT}/window/turn-session.ts`,
     `${FACTORY_ROOT}/window/turn.ts`,
     `${FACTORY_ROOT}/window/watch-cursor-repository.ts`,
     `${FACTORY_ROOT}/window/watch-holds.ts`,

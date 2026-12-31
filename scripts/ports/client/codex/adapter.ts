@@ -116,8 +116,8 @@ function resumeWords({ kind, policy, clientSession }: SessionSpec): string[] | R
   return clientSession ? [RESUME_WORD, clientSession] : refused(NO_THREAD)
 }
 
-function serverWords({ name, command, args, env }: SessionServer): string[] {
-  const variables = Object.entries(env).map(([variable, value]) => `${JSON.stringify(variable)} = ${JSON.stringify(value)}`)
+function serverWords({ name, command, args, env }: SessionServer, home: string): string[] {
+  const variables = Object.entries({ ...env, [HOME_VARIABLE]: home }).map(([variable, value]) => `${JSON.stringify(variable)} = ${JSON.stringify(value)}`)
   return [`command=${JSON.stringify(command)}`, `args=${JSON.stringify(args)}`, `env={${variables.join(', ')}}`].flatMap(setting => ['-c', `mcp_servers.${name}.${setting}`])
 }
 
@@ -137,7 +137,7 @@ function invocationOf(spec: SessionSpec): Invocation | Refusal {
     return withMcp
   const headless = spec.policy.writesTree ? WRITING_HEADLESS : READ_ONLY_HEADLESS
   const model = spec.pick.model === null ? [] : [MODEL_FLAG, spec.pick.model]
-  const settings = isTurn ? [...NO_FOREIGN_SERVER, ...(spec.server === undefined ? [] : serverWords(spec.server))] : []
+  const settings = isTurn ? [...NO_FOREIGN_SERVER, ...(spec.server === undefined ? [] : serverWords(spec.server, home))] : []
   return { command: CODEX_COMMAND, args: [...headless, ...settings, TREE_FLAG, spec.cwd, ...model, ...resume, isTurn ? PROMPT_FROM_STDIN : spec.prompt], env: { [HOME_VARIABLE]: home }, stdin: isTurn ? spec.prompt : null, fenceNeeds: { home, hosts: MODEL_HOSTS } }
 }
 

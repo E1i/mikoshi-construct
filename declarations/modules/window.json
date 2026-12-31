@@ -26,6 +26,7 @@
     "scripts/window/tab.ts",
     "scripts/window/takeover-push-release.ts",
     "scripts/window/turn-watch.ts",
+    "scripts/window/turn-session.ts",
     "scripts/window/turn.ts",
     "scripts/window/watch-cursor-repository.ts",
     "scripts/window/watch-holds.ts",

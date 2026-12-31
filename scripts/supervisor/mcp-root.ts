@@ -74,7 +74,7 @@ function onTheBus<Answer>(busPath: string, run: (db: ReturnType<typeof BUS_CONTR
 function windowCallsOn(busPath: string, client: ClientAdapter, signer: string): McpWindowCalls {
   return {
     request: (words, say) => onTheBus(busPath, db => requestThroughATool(requestRepositoryOver(windowRequestBus())(db), words, new Date(), signer, say)),
-    writeHandoff: (draft, say) => writeWindowHandoffHere(draft, { client, session: signer, out: say, err: say }),
+    writeHandoff: (draft, say) => writeWindowHandoffHere(draft, client, { session: signer, out: say, err: say }),
     readBoard: say => printBoard(BOARD_PAGE_BUS, new BoardMemory(storedMachineTable()), busPath, new Date(), say),
   }
 }

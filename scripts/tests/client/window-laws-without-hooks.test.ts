@@ -9,12 +9,14 @@ import { readTurnJournal } from '../../../src/commands/cost/turns.js'
 import { WINDOW_REQUEST } from '../../core/events/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/layout/handoff-dir.js'
 import { windowTurnPolicy } from '../../policy/role-contract.js'
-import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { codexAdapter, HOME_VARIABLE } from '../../ports/client/codex/adapter.js'
+import { EDDIES_CONFIG_FILE } from '../../ports/eddies-config.js'
 import { CARD_VARIABLE, clientInvocation, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { UNREAD } from '../../window/eddies-measure.js'
 import { PACKAGE_COMMANDS } from '../../window/loop.js'
 import { misaddressedPromptRefusal } from '../../window/tab.js'
 import { appendTurnLine, turnLineOf, TurnUsages } from '../../window/turn-line.js'
+import { turnSessionIn, TurnSessionNote } from '../../window/turn-session.js'
 import { HANDOFF_ALONE, NO_CORE, ownerLineReason, roleTextsHere, TurnLoop, windowServer } from '../../window/turn.js'
 import { unlinkedTextUnder } from '../../window/window-fence.js'
 import { signerOfTheLoop, signerOfTheLoopIn } from '../../window/window-requests.js'
@@ -26,6 +28,8 @@ const hookless: ClientAdapter = { ...fakeClient, windowTurns: { resumes: true, s
 const LOOP = { [WINDOW_VARIABLE]: WINDOW_MARK, [LOOP_PID_VARIABLE]: '4242' }
 const REVIEW_TEXT = '.claude/agents/review.md'
 const LINE = 1000
+const MEASURED_SESSION = '01a20e60-f504-7c70-b3ea-b83dadef0893'
+const MEASURED_CONTEXT = 13_762
 const READING: SessionReading = { end: 'completed', failure: null, usage: { input: 10, cached: 20, cacheWrite: 0, output: 5, reasoning: 0 }, costUsd: null, turns: null, durationMs: null, model: null, denials: null, toolUses: [], journal: 'unreadable', lastSteps: null, contextTokens: 7, clientSession: null, resultText: null, reportedUsage: null }
 
 let checkout = ''
@@ -179,6 +183,36 @@ describe('the journal line of a turn', () => {
   })
 })
 
+describe('the note of the session a turn runs in', () => {
+  it('names the session the loop holds, and nothing before a new one is named', () => {
+    const said: string[] = []
+    const note = new TurnSessionNote(checkout, { client: 'a-client', checkout }, line => said.push(line), 4242)
+    const read = (): ReturnType<typeof turnSessionIn> => turnSessionIn(note.envOf({}))
+    expect(read()).toBeNull()
+    note.hold('first')
+    expect(read()).toEqual({ client: 'a-client', checkout, session: 'first' })
+    note.hold(null)
+    expect(read()).toBeNull()
+    expect(turnSessionIn({})).toBeNull()
+    writeFileSync(note.file, '{"client":"a-client"}')
+    expect(read()).toBeNull()
+    expect(said).toEqual([])
+  })
+
+  it('is written through no link a turn planted, and a note that cannot be written is said and ends no turn', () => {
+    const said: string[] = []
+    const note = new TurnSessionNote(checkout, { client: 'a-client', checkout }, line => said.push(line), 4242)
+    const victim = put(path.join(checkout, 'victim'), 'untouched')
+    symlinkSync(victim, note.file)
+    note.hold('first')
+    expect(readFileSync(victim, 'utf8')).toBe('untouched')
+    rmSync(note.file)
+    mkdirSync(note.file)
+    note.hold('second')
+    expect(said).toEqual([expect.stringContaining('was not noted')])
+  })
+})
+
 describe('the server of a window turn', () => {
   const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({ kind: 'start', role: 'window', session: 's', cwd: checkout, prompt: 'p', addDirs: [], pick: { model: null }, policy: windowTurnPolicy(), server: windowServer({ ...LOOP, CONSTRUCT_HANDOFF_DIR: '/h', GH_TOKEN: 'a-token', OTHER: 'x' }), ...over })
 
@@ -190,6 +224,7 @@ describe('the server of a window turn', () => {
     const env = args.find(word => word.startsWith('mcp_servers.construct.env'))!
     expect(env).toContain(`"${LOOP_PID_VARIABLE}" = "4242"`)
     expect(env).toContain('"CONSTRUCT_HANDOFF_DIR" = "/h"')
+    expect(env).toContain(`"${HOME_VARIABLE}" = ${JSON.stringify('kind' in invocation ? '' : invocation.env[HOME_VARIABLE])}`)
     expect(env).not.toMatch(/a-token|OTHER/)
   })
 
@@ -237,6 +272,27 @@ describe('the tools of the window', () => {
     expect(readFileSync(path.join(handoffDir, 'miko.md'), 'utf8')).toContain('STATUS: CONTINUE')
     const requests = eventsAfterTheSeed(world).filter(({ type }) => type === WINDOW_REQUEST) as unknown as { actor: string, payload: object }[]
     expect(requests).toEqual([expect.objectContaining({ actor: expect.stringContaining(signerOfTheLoop(4242)) as string, payload: { kind: 'hold', card: CARD, reason: 'the window holds it' } })])
+  }, RUN_TIMEOUT)
+
+  it('a handoff written through the tool names the stop of the session the loop holds, as its own client measures it', () => {
+    const world = newWorld({})
+    const [handoffDir, clientHome] = ['handoff', 'client-home'].map(name => path.join(world.root, name)) as [string, string]
+    const draft = put(path.join(world.root, 'draft.md'), handoffDraft(CARD))
+    put(path.join(clientHome, 'sessions', `rollout-2026-11-24-${MEASURED_SESSION}.jsonl`), readFileSync(path.join(import.meta.dirname, 'fixtures', 'codex-token-count.jsonl'), 'utf8'))
+    mkdirSync(handoffDir)
+    const said: string[] = []
+    const note = new TurnSessionNote(handoffDir, { client: codexAdapter.id, checkout: world.repo }, line => said.push(line), 4242)
+    const env = note.envOf({ ...LOOP, [HANDOFF_DIR_VARIABLE]: handoffDir, [HOME_VARIABLE]: clientHome })
+    const stopAtLine = (windowContextLine: number): string[] => {
+      put(path.join(world.repo, EDDIES_CONFIG_FILE), JSON.stringify({ contextLimit: 250_000, windowContextLine, warnRatio: 1 }))
+      const [, written] = answers(world, env, [['write_handoff', { draft }]])
+      expect(written!.result!.isError, written!.result!.content![0]!.text).toBe(false)
+      return readFileSync(path.join(handoffDir, 'miko.md'), 'utf8').split('\n').filter(line => /^stop reason:|^## STOP/.test(line)).map(line => line.replace(/^## STOP.*, boundary/, 'boundary'))
+    }
+    note.hold(MEASURED_SESSION)
+    expect(stopAtLine(MEASURED_CONTEXT + 1)).toEqual(['boundary: none', 'stop reason: none'])
+    expect(stopAtLine(MEASURED_CONTEXT)).toEqual(['boundary: context', `stop reason: context (${MEASURED_CONTEXT}/${MEASURED_CONTEXT} tokens, unknown/unknown spend)`])
+    expect(said).toEqual([])
   }, RUN_TIMEOUT)
 
   it('are not there for a guest, who sees the five tools of today', () => {

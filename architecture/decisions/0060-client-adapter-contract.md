@@ -157,7 +157,9 @@ window build `claude` argv at several points, and the same flags are written in 
     hooks stay on Claude as a second belt. A turn past a line with no new handoff is followed by one turn of the same
     session for the handoff alone, and then by a new session. The digest that starts a new session holds the role texts
     the prompt names. A turn gets one server, `construct mcp`, whose window tools open by the marks of the loop, and its
-    requests are signed by the loop, because a server does not know the session that calls it. The fence closes the
+    requests are signed by the loop, because a server does not know the session that calls it. The loop notes the client,
+    the session and the checkout of the turn in a file of the handoff folder, so a handoff written through the tool
+    names the stop its own client measures and not an unread one. The fence closes the
     instructions of the checkout, not those of a card tree: a change there goes into a pull request the owner merges.
     The table names five moves the bus has no request for, and one law with no holder: nothing writes the beat of a
     card session on a client without hooks. A client that comes by a description gives no window turn yet, so it opens
