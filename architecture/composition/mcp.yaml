@@ -11,7 +11,10 @@ description: >-
   `replyTo` in `src/commands/mcp/protocol.ts` answers one JSON-RPC line at a time. While it serves, stdout
   carries the protocol only: whatever a port writes there goes to stderr. `mcpPortsOf` in
   `scripts/cli/mcp-ports.ts` holds the one rule of a guest: it takes, checks and hands in only a card that
-  is held or is not the shift's, since the bus could launch or be running any other. The server keeps no
+  is held or is not the shift's, since the bus could launch or be running any other. A session the miko
+  loop started, known by the marks of the loop in its environment, sees three tools more, the moves of the
+  window: a request to the bus, the handoff and the board. A request sent so is signed by the loop and
+  never carries the word of the owner. The server keeps no
   state and writes nothing of its own; every event comes from the call behind the tool.
 doc: architecture/mcp.md
 boundaries:
@@ -62,7 +65,7 @@ nodes:
     boundary: bus
   - id: check
     label: run_check · the recorded harness command in the tree of the card, or our own prepush with gate.run
-    path: scripts/supervisor/mcp-root.ts
+    path: scripts/cli/mcp-check.ts
     boundary: bus
   - id: evidence
     label: hand_in_evidence · runTreePr, pr.opened
@@ -71,6 +74,18 @@ nodes:
   - id: question
     label: ask_question · requestFromWindow, window.request
     path: scripts/window/window-requests.ts
+    boundary: bus
+  - id: request
+    label: bus_request · the window alone, requestThroughATool, window.request
+    path: scripts/window/window-requests.ts
+    boundary: bus
+  - id: handoff
+    label: write_handoff · the window alone, runHandoffWrite, the handoff file
+    path: scripts/window/handoff-write-root.ts
+    boundary: bus
+  - id: board
+    label: read_board · the window alone, printBoard, a read
+    path: scripts/cli/board-page.ts
     boundary: bus
 edges:
   - {from: published, to: refused, kind: sequence}
@@ -83,3 +98,6 @@ edges:
   - {from: reply, to: check, kind: route, label: run_check}
   - {from: reply, to: evidence, kind: route, label: hand_in_evidence}
   - {from: reply, to: question, kind: route, label: ask_question}
+  - {from: reply, to: request, kind: route, label: bus_request}
+  - {from: reply, to: handoff, kind: route, label: write_handoff}
+  - {from: reply, to: board, kind: route, label: read_board}

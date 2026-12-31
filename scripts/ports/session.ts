@@ -108,6 +108,8 @@ function askedInvocation(adapter: ClientAdapter, spec: SessionSpec): Invocation 
 }
 
 export function clientInvocation(adapter: ClientAdapter, spec: SessionSpec, { fence, binary }: ClientStart = {}): Invocation {
+  if (spec.server !== undefined && (spec.policy.form !== 'turn' || adapter.windowTurns === undefined))
+    throw new Error(`the client ${adapter.id} takes the server ${spec.server.name} only in a window turn, and this start is none`)
   const asked = askedInvocation(adapter, spec)
   const invocation = binary === undefined ? asked : { ...asked, command: binary }
   if (adapter.confinement(spec.policy) === 'fence') {

@@ -78,6 +78,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'cli': [
     `${FACTORY_ROOT}/cli/card.ts`,
     `${FACTORY_ROOT}/cli/default-client.ts`,
+    `${FACTORY_ROOT}/cli/mcp-check.ts`,
     `${FACTORY_ROOT}/cli/mcp-ports.ts`,
     `${FACTORY_ROOT}/cli/mutate.ts`,
     `${FACTORY_ROOT}/cli/verify-client.ts`,
@@ -435,6 +436,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   'cli': [
     `${FACTORY_ROOT}/cli/card.ts`,
     `${FACTORY_ROOT}/cli/default-client.ts`,
+    `${FACTORY_ROOT}/cli/mcp-check.ts`,
     `${FACTORY_ROOT}/cli/mcp-ports.ts`,
     `${FACTORY_ROOT}/cli/mutate.ts`,
     `${FACTORY_ROOT}/cli/verify-client.ts`,
@@ -924,6 +926,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/window/tab.ts`,
     `${FACTORY_ROOT}/window/takeover-push-release.ts`,
     `${FACTORY_ROOT}/window/turn-watch.ts`,
+    `${FACTORY_ROOT}/window/turn-session.ts`,
     `${FACTORY_ROOT}/window/turn.ts`,
     `${FACTORY_ROOT}/window/watch-cursor-repository.ts`,
     `${FACTORY_ROOT}/window/watch-holds.ts`,

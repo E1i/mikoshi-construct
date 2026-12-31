@@ -1,0 +1,107 @@
+[
+  {
+    "id": "b37a26bd30549631b2bfe9f9232223f4724d247c6b3ab7a2feef2aa8f474edbe",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:condition-true",
+    "source": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: OWN_SUBCOMMANDS.includes(argv[0]) ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })",
+    "replacement": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: true ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })"
+  },
+  {
+    "id": "31e563ffea7f8a28d041e551a3a4f6d1f286f304f7905e827d3a0cabf26793bc",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:condition-false",
+    "source": "  if (argv[0] === MCP_SUBCOMMAND) {",
+    "replacement": "  if (false) {"
+  },
+  {
+    "id": "66ec07dd5193f9b8a58563af72969472a7d82c2086d2f9b1397f127cd74e01b5",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:condition-true",
+    "source": "  if (argv[0] === MCP_SUBCOMMAND) {",
+    "replacement": "  if (true) {"
+  },
+  {
+    "id": "766b2aee07cd25b1e59f4a2ad0c7611d5bd342dffff7d8be288ca3d3141ce78e",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:===",
+    "source": "  if (argv[0] === MCP_SUBCOMMAND) {",
+    "replacement": "  if (argv[0] !== MCP_SUBCOMMAND) {"
+  },
+  {
+    "id": "a87de25696951d00f6d3b23fbe5eff46f58ca1cf4e12bfb53eaad2548a374113",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:number",
+    "source": "  if (argv[0] === MCP_SUBCOMMAND) {",
+    "replacement": "  if (argv[1] === MCP_SUBCOMMAND) {"
+  },
+  {
+    "id": "0f9ca9addebcc32353ea13025fb0cb883ead9edc7c2637239a5b901e6be4af16",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    await runMcp(argv)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "d048837feb38db90c678e580dfe1756f8f27606fefb087a6b0602d3fbf3b4cac",
+    "file": "scripts/intake/bus-intake.ts",
+    "operator": "code:condition-false",
+    "source": "  if (typeof fields.card !== 'string' || fields.bodySha === undefined)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "d0884426980efe65a32940bfd0494220fa8d9be7895f36f5978d27e7124c6d5e",
+    "file": "scripts/intake/bus-intake.ts",
+    "operator": "code:condition-false",
+    "source": "  if (plan !== null && !intake.planOpened(plan.id))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "a7cc3577d5cf21be5c330a86b7cbfd65b51ab1f264104df69128f9d5893350eb",
+    "file": "scripts/intake/bus-intake.ts",
+    "operator": "code:drop-statement",
+    "source": "    intake.append({ ...recorded, type: PLAN_OPENED, cardId: null, dedupeKey: `${PLAN_OPENED}:intake:${plan.id}`, payload: { id: plan.id, title: plan.title, goal: plan.goal, plan_file: plan.file } })",
+    "replacement": "    ;"
+  },
+  {
+    "id": "fc4fdbf6a0ab89786e5309a1cbd4964aa7755ea40e8338f99bc54a6b367283cc",
+    "file": "scripts/intake/card-closure.ts",
+    "operator": "code:drop-call",
+    "source": "    return retriedGit(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\\n').filter(file => file !== '')",
+    "replacement": "    return retriedGit(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\\n')"
+  },
+  {
+    "id": "6648a50eb0c34a24918311d9dff35361963c4ac8772859898d663660801dd6fa",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "code:drop-statement",
+    "source": "    archive.close()",
+    "replacement": "    ;"
+  },
+  {
+    "id": "3b5e1c0ada6b34f6dda9b5584b92df6e980501c45746cfb84d40e824519161a1",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "code:number",
+    "source": "  return planned !== undefined && planned.id > (unplanned?.id ?? 0) ? planned.fields.release ?? null : null",
+    "replacement": "  return planned !== undefined && planned.id > (unplanned?.id ?? 1) ? planned.fields.release ?? null : null"
+  },
+  {
+    "id": "440c76df77f1f94e50594e1da16809ce697c3d4e0aa8e6f3cb2924fa8672efd8",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "review:prose",
+    "source": "  return planned !== undefined && planned.id > (unplanned?.id ?? 0) ? planned.fields.release ?? null : null",
+    "replacement": "  return planned !== undefined ? planned.fields.release ?? null : null"
+  },
+  {
+    "id": "624dd8ae4621f84f9605e0928b88b18eca2c7aad9e3edbdc5b91306c5f9652e2",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "code:>",
+    "source": "  return planned !== undefined && planned.id > (unplanned?.id ?? 0) ? planned.fields.release ?? null : null",
+    "replacement": "  return planned !== undefined && planned.id >= (unplanned?.id ?? 0) ? planned.fields.release ?? null : null"
+  },
+  {
+    "id": "b06b2fd08ad45fa59a7ff76d21233d0f428d1261090956fdd719aaa4149b7b59",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "review:prose",
+    "source": "    admissionsBy: actor => slices().where({ card: 'any', actor }).slice(CARD_ADMITTED, ADMISSION_FIELDS),",
+    "replacement": "    admissionsBy: actor => slices().where({ card: 'any' }).slice(CARD_ADMITTED, ADMISSION_FIELDS),"
+  }
+]

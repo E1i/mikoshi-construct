@@ -61,6 +61,7 @@ export interface TurnClient {
   adapter: ClientAdapter
   pick: ModelPick
   resumes: boolean
+  subagents: boolean
 }
 
 export interface ClientConfig {
@@ -188,7 +189,7 @@ export class ClientPort {
     if (adapter.windowTurns === undefined)
       return { kind: 'refused', reason: `the client ${adapter.id} gives no window turn: it keeps its interactive window` }
     const pick = pickOf(adapter)
-    return 'kind' in pick ? pick : { adapter, pick, resumes: adapter.windowTurns.resumes }
+    return 'kind' in pick ? pick : { adapter, pick, ...adapter.windowTurns }
   }
 
   windowCommandIn(root: string, pickOf: (client: ClientAdapter) => ModelPick | Refusal): WindowCommand | Refusal {

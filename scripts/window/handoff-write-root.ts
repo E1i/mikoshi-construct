@@ -1,4 +1,6 @@
 import type { WindowShard } from '../policy/shards.js'
+import type { ClientAdapter, Refusal } from '../ports/client/contract.js'
+import type { SessionMeter } from './eddies-measure.js'
 import type { ParkedDepends } from './handoff-check.js'
 import type { MergedReading, OpenWaitsReading, PrState, QuestionReading, StateReading } from './handoff-write.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
@@ -20,7 +22,9 @@ import { readBoard } from './board.js'
 import { projectRoot, realExitReadings } from './eddies-measure.js'
 import { stopReasonOf } from './exit.js'
 import { errorLine, PREFIX, runHandoffWrite, sessionHandoffOf, UNREAD_WAITS } from './handoff-write.js'
+import { clientPortOf, MIKO_HANDOFF_NAME } from './loop.js'
 import { noWindowRefusal } from './tab.js'
+import { turnSessionIn } from './turn-session.js'
 import { busActivitySince } from './window-heartbeat.js'
 import { openWindowQuestion, requestRepositoryOver, requestSession } from './window-requests.js'
 import { windowOf } from './window.js'
@@ -128,18 +132,20 @@ export function ghPrState(pr: number): PrState {
   return state === 'OPEN' || state === 'MERGED' || state === 'CLOSED' ? state : 'unread'
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const client = windowClientOfTheBus()
-  if ('kind' in client) {
-    console.error(`${PREFIX}${client.reason}`)
-    process.exit(1)
-  }
-  const refusal = noWindowRefusal(client, process.env)
-  if (refusal !== null) {
-    console.error(`${PREFIX}${refusal}`)
-    process.exit(1)
-  }
-  process.exitCode = runHandoffWrite(process.argv.slice(2), {
+export interface MeasuredSession {
+  owner: Pick<ClientAdapter, 'ownSession'> & SessionMeter
+  root: string
+}
+
+export interface HandoffWriter {
+  measured: MeasuredSession
+  session: string
+  out: (line: string) => void
+  err: (line: string) => void
+}
+
+function writeHandoffHere(args: string[], { measured, session, out, err }: HandoffWriter): number {
+  return runHandoffWrite(args, {
     cwd: process.cwd(),
     handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
     sessionHandoff: sessionHandoffOf(process.env, os.homedir()),
@@ -155,13 +161,48 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     merged: since => busMerged(defaultBusPath(), since),
     prState: ghPrState,
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
-    openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
+    openQuestion: question => busOpenQuestion(defaultBusPath(), session, new Date(), question),
     openWaits: () => busOpenWaits(defaultBusPath()),
-    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
+    readings: () => realExitReadings(measured.owner, process.env, os.homedir(), measured.root, defaultBusPath(), (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
     stopReason: stopReasonOf,
     now: () => new Date(),
     home: os.homedir(),
-    out: line => console.log(line),
-    err: line => console.error(line),
+    out,
+    err,
   })
+}
+
+function ownSessionOf(client: ClientAdapter): MeasuredSession {
+  return { owner: client, root: projectRoot(process.env) }
+}
+
+function sessionOfTheTurn(defaultClient: ClientAdapter): MeasuredSession | Refusal {
+  const noted = turnSessionIn(process.env)
+  if (noted === null)
+    return ownSessionOf(defaultClient)
+  const client = clientPortOf(defaultClient).clientAdapterById(noted.client, noted.checkout)
+  return 'kind' in client ? client : { owner: { ownSession: () => noted.session, measure: place => client.measure(place) }, root: noted.checkout }
+}
+
+export function writeWindowHandoffHere(draft: string, defaultClient: ClientAdapter, writer: Omit<HandoffWriter, 'measured'>): number {
+  const measured = sessionOfTheTurn(defaultClient)
+  if ('kind' in measured) {
+    writer.err(`${PREFIX}${measured.reason}`)
+    return 1
+  }
+  return writeHandoffHere([MIKO_HANDOFF_NAME, draft], { ...writer, measured })
+}
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const client = windowClientOfTheBus()
+  if ('kind' in client) {
+    console.error(`${PREFIX}${client.reason}`)
+    process.exit(1)
+  }
+  const refusal = noWindowRefusal(client, process.env)
+  if (refusal !== null) {
+    console.error(`${PREFIX}${refusal}`)
+    process.exit(1)
+  }
+  process.exitCode = writeHandoffHere(process.argv.slice(2), { measured: ownSessionOf(client), session: requestSession(client, process.env), out: line => console.log(line), err: line => console.error(line) })
 }

@@ -120,6 +120,7 @@ function openedOnGitHub(world: World): TreePrCliPorts {
 function callsOf(world: World): McpCalls {
   const treeOf = (card: number): string => path.join(world.root, `mc-${card}`)
   return {
+    window: null,
     cardText: card => [WINDOW_CARD, SHIFT_CARD].includes(card as 41) ? cardTextOf(card) : null,
     holdOf: card => onTheBus(world, db => cardHoldOn(cardBusOnTheFake(db), card)),
     startTask: (branch, line) => runTaskStart([branch, '--card', line], { starts: TASK_STARTS, flags: TASK_START_FLAGS, cwd: world.repo, git: (cwd, args) => git(cwd, ...args), install: () => {}, exists: existsSync, bus: world.bus, now: () => NOW, session: SESSION, treeOf: id => treeOf(Number(id)) }),

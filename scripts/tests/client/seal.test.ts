@@ -89,6 +89,8 @@ const CARRIERS: readonly Carrier[] = [
   { path: 'scripts/tests/client/fixtures/described-codex.json', reason: 'a description names the program of its client, and this one is compared with the adapter of that client' },
   { path: 'scripts/tests/client/one-measure-on-the-port.test.ts', reason: 'writes the session files the adapter must find under the directory of the client' },
   { path: 'scripts/tests/contract/no-second-transcript-reader.test.ts', reason: 'names the signs of a file that reads the session files of the client itself' },
+  { path: 'scripts/tests/miko/every-hook-law-has-a-home.test.ts', reason: 'reads the hooks of the client to compare them with the table of the laws' },
+  { path: 'scripts/window/window-fence.ts', reason: 'the instruction directory of the client is closed to the window of every client' },
   { path: 'scripts/tests/ghosts/fixtures/world.sh', reason: 'the fake client a ghost fixture runs in place of the binary' },
   { path: 'scripts/tests/ghosts/watch-fixtures/world.sh', reason: 'the fake client a watch fixture runs in place of the binary' },
   { path: 'scripts/ports/shift-settings.ts', reason: 'the settings a card session runs under, with their flags; called by the adapter' },
