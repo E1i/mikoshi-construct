@@ -1,0 +1,107 @@
+[
+  {
+    "id": "d7820d16c6d2e8d8b00302d2f8dee783de4aa8663adc6fc8ba82dd601c6e6d36",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  const bound = card === null ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`",
+    "replacement": "  const bound = false ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`"
+  },
+  {
+    "id": "fa01b0e66602568976db970a6534f56d853e859dc37dd1b049ce30a7ddf201dd",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:drop-statement",
+    "source": "  out(`${PREFIX}window.request ${request} (decisions:add) written with the owner's word as ${bound}; bus:run records it on its next tick with window.request.done, or answers window.request.refused with the reason`)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "7ebf40da4de638c803725a7acce3637106e838035999b115c2df8076e180316c",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:drop-statement",
+    "source": "  lines.forEach(line => out(`${PREFIX}${line}`))",
+    "replacement": "  ;"
+  },
+  {
+    "id": "5276874eacbb349d39197d9b7e313e2f502fdab86c831a920e945a8d46f036d4",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:number",
+    "source": "  return 2",
+    "replacement": "  return 3"
+  },
+  {
+    "id": "53130458d74d9cbec71c504f5b61e62c802cb23a19bb15c4c57839c15aa3102c",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  if (hasNoEnd(text, { cards: card === null ? [] : [card], release: null, standing, until: null }))",
+    "replacement": "  if (hasNoEnd(text, { cards: true ? [] : [card], release: null, standing, until: null }))"
+  },
+  {
+    "id": "956d3f49a36d8de9c1d657347511da086a44ecc6a05d0bfb8bec0f7caeced99b",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  if (hasNoEnd(text, { cards: card === null ? [] : [card], release: null, standing, until: null }))",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "a869e24eb1e10adea811c7ee0f72ee10a7ae75c78541cb477181c82e177d07ab",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  if (hasNoEnd(text, { cards: card === null ? [] : [card], release: null, standing, until: null }))",
+    "replacement": "  if (hasNoEnd(text, { cards: card !== null ? [] : [card], release: null, standing, until: null }))"
+  },
+  {
+    "id": "d8b090912d6a3531a6ada7cc6f33b7e6bd165ae2ac73ce8379428149ead4189e",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if (hasNoEnd(text, { cards: card === null ? [] : [card], release: null, standing, until: null }))",
+    "replacement": "  if (hasNoEnd(text, { cards: false ? [] : [card], release: null, standing, until: null }))"
+  },
+  {
+    "id": "fa6212a541611fc3c3dc479d78ca6d8da62543d8a3b2bdb4aeacc0b0acb7ca0a",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if (hasNoEnd(text, { cards: card === null ? [] : [card], release: null, standing, until: null }))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "10c844e228410e6c5bf860469906a63c1d8e4a7d9b073e740d2c7a6d9daa7113",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })",
+    "replacement": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: true ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })"
+  },
+  {
+    "id": "2bec7e4ba93e1e74942d2c08ebf235ea00340cde9778a9c5e03e3829641933d8",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })",
+    "replacement": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: false ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })"
+  },
+  {
+    "id": "9044a8a2c0c1b9a2835fad7bc8a2c91e1fb88d2b38ef0de5a6ba32797bbb7de9",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })",
+    "replacement": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(true ? { standing } : {}) })"
+  },
+  {
+    "id": "e90f0ad07d4e787a85cb200cc2bd754642413897e1d394f54dea5d10d4189870",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })",
+    "replacement": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(false ? { standing } : {}) })"
+  },
+  {
+    "id": "f4b4d6297e58c79952298ee5bb1e374623cb51e6ffe188e5abea4eb61bac7fde",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })",
+    "replacement": "  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card !== null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })"
+  },
+  {
+    "id": "b0cc21e9098579f47134b7a054941f177a7a4f382afd09a1f460ff67198ddedd",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if ('refused' in answer)",
+    "replacement": "  if (false)"
+  }
+]
