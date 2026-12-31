@@ -1,0 +1,107 @@
+[
+  {
+    "id": "0c507b30ccb98ebcfac85160ab1466e36d2650d3df413aa037b7e121a5bceb43",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if (action === 'drop' && comment === '')",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "3a9154b4ddbb2bdf160b3442c1a86f2f86c2b696b132ccedde3d715b0777c4f9",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  if (action === 'drop' && comment === '')",
+    "replacement": "  if (action === 'drop' && comment !== '')"
+  },
+  {
+    "id": "819e3928a8da011381c190f0eea2f647a1541f2fb046615ddc58cb9a0bd53402",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  if (action === 'drop' && comment === '')",
+    "replacement": "  if (action !== 'drop' && comment === '')"
+  },
+  {
+    "id": "d7193cafab3c550f17a4d4aa60bbdd8619320b47b498850e70ae650ffdcd26e6",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  return written(ownerMoveCommand(action, card), { kind: `owner.${action}`, card, ...(reason === '' ? {} : { reason }), from: ANSWER_SOURCE })",
+    "replacement": "  return written(ownerMoveCommand(action, card), { kind: `owner.${action}`, card, ...(false ? {} : { reason }), from: ANSWER_SOURCE })"
+  },
+  {
+    "id": "f4753679f9f5d2808eddf5421f3bee6fb33b825a5c95fd5d90c9e420c9d4f13c",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:&&",
+    "source": "  if (action === 'drop' && comment === '')",
+    "replacement": "  if (action === 'drop' || comment === '')"
+  },
+  {
+    "id": "1b252f4d4d52417b0334cee09d45be493a8f2bbbaf840daec5b1d5a893dd24c1",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${comment === '' ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)",
+    "replacement": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${true ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)"
+  },
+  {
+    "id": "a680766aa0f21200a22fb184a856fb787f86b22467473925973b5a090dc682f1",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${comment === '' ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)",
+    "replacement": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${comment !== '' ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)"
+  },
+  {
+    "id": "b900a4b922b9894b853b59f8a3bd3a7af77995332c540421d6c101bdca683297",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${comment === '' ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)",
+    "replacement": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${false ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)"
+  },
+  {
+    "id": "baaf087d2aecefebf09b9b2653adea4f1e722e55d2a324589c47038936e1231f",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:drop-statement",
+    "source": "  said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${comment === '' ? '' : ` and the reason \"${comment}\"`}; ${MOVE_EFFECTS[action]}`)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "74eb18a81a74490926a94ff130124912ad8a348bad92072426be640df3eaa36c",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if (asked === null) {",
+    "replacement": "  if (false) {"
+  },
+  {
+    "id": "2abbf513c5382e93ec8100c820a1c7cf1293fded89b690377a1e5d2952c37cd0",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "    return answers.openWaitOf(target.id) !== null",
+    "replacement": "    return true"
+  },
+  {
+    "id": "fc0154b0af80643e58cd347702417489aed9516dc52200602f05896db99074e8",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  if (action !== null)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "0af07c4ae10ecc2dca019c686805b4b230dfa83b7c6e84186423e64945eec733",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:!==",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (only === undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))"
+  },
+  {
+    "id": "24656dcca82504148fd94b9b29e6072b6476539ba0b95ca5ac30a7c9b0cf487a",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "5b8a3b84502cdb09d3782ba7e565d9bdd66d02327585d59bf889fc62d25dbc0b",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (false)"
+  }
+]
