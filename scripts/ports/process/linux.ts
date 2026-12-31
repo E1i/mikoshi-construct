@@ -81,6 +81,10 @@ export const SYSTEMD: KeepAlive = {
     systemctl('try-restart', `${label}.service`),
   ],
   loaded: label => systemctl('is-active', `${label}.path`),
+  removal: label => ({
+    beforeItsFilesGo: ['stop', 'disable'].map(subcommand => systemctl(subcommand, `${label}.path`, `${label}.service`)),
+    afterItsFilesGo: [systemctl('daemon-reload')],
+  }),
   valueIn: (text, name) => {
     const found = new RegExp(`^Environment="${name}=(.*)"$`, 'm').exec(text)?.[1]
     return found === undefined ? null : unquoted(found)
@@ -97,7 +101,7 @@ function workingFolder(pid: number): WorkingFolder {
 }
 
 export function linuxProcesses(table: ProcessTable): SystemProcesses {
-  return posixProcesses({ platform: LINUX, sandboxProgram: null, workingFolder, keepAlive: SYSTEMD, table })
+  return posixProcesses({ platform: LINUX, sandboxProgram: 'bwrap', workingFolder, keepAlive: SYSTEMD, table })
 }
 
 export const LINUX_PROCESSES = linuxProcesses(new OsProcessTable())

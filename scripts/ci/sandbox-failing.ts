@@ -1,9 +1,11 @@
+import type { ListenOptions } from 'node:net'
 import type { Refusal } from './sandbox-refusals.js'
 import type { TestOutcome } from './vitest-report.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { processPrograms } from '../ports/child-process.js'
 import { OsProcessTable, TECHNOLOGY_WORDS } from '../ports/process-table.js'
 import { lineCiJudges, REFUSALS } from './sandbox-refusals.js'
@@ -26,7 +28,7 @@ export const SANDBOX_FAILING: readonly SandboxFailing[] = parseSandboxFailing(re
 
 const [, PROCESS_LISTING] = TECHNOLOGY_WORDS
 
-export const CAPABILITIES = ['net-listen', PROCESS_LISTING, 'miko-session', 'sandbox-exec'] as const
+export const CAPABILITIES = ['net-listen', PROCESS_LISTING, 'miko-session', 'sandbox-exec', 'bwrap', 'unix-socket'] as const
 
 export type Capability = typeof CAPABILITIES[number]
 
@@ -39,12 +41,26 @@ export function declaredCapabilities(testName: string): Capability[] {
   return CAPABILITIES.filter(capability => named.includes(capability))
 }
 
-async function listens(): Promise<boolean> {
+async function listensOn(place: ListenOptions): Promise<boolean> {
   return new Promise((resolve) => {
     const server = createServer()
     server.once('error', () => resolve(false))
-    server.listen(0, '127.0.0.1', () => server.close(() => resolve(true)))
+    server.listen(place, () => server.close(() => resolve(true)))
   })
+}
+
+async function listens(): Promise<boolean> {
+  return listensOn({ port: 0, host: '127.0.0.1' })
+}
+
+async function listensOnASocket(): Promise<boolean> {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'cap-'))
+  try {
+    return await listensOn({ path: path.join(folder, 's') })
+  }
+  finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 }
 
 async function readsProcesses(): Promise<boolean> {
@@ -67,7 +83,11 @@ async function startsASandbox(): Promise<boolean> {
   return processPrograms.run('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).exitCode === 0
 }
 
-export const SANDBOX_PROBES: CapabilityProbes = { 'net-listen': listens, [PROCESS_LISTING]: readsProcesses, 'miko-session': writesSessionHome, 'sandbox-exec': startsASandbox }
+async function startsBubblewrap(): Promise<boolean> {
+  return processPrograms.run('bwrap', ['--unshare-all', '--unshare-user', '--ro-bind', '/', '/', '--', process.execPath, '--version']).exitCode === 0
+}
+
+export const SANDBOX_PROBES: CapabilityProbes = { 'net-listen': listens, [PROCESS_LISTING]: readsProcesses, 'miko-session': writesSessionHome, 'sandbox-exec': startsASandbox, 'bwrap': startsBubblewrap, 'unix-socket': listensOnASocket }
 
 export async function probeCapabilities(probes: CapabilityProbes = SANDBOX_PROBES): Promise<ReadonlySet<Capability>> {
   const found = await Promise.all(CAPABILITIES.map(async capability => [capability, await probes[capability]().catch(() => false)] as const))

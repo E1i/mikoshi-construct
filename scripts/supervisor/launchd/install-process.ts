@@ -10,7 +10,7 @@ import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerChec
 import { processPrograms } from '../../ports/child-process.js'
 import { CLIENT_HOME_VARIABLES } from '../../ports/client/index.js'
 import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../../ports/gh-account.js'
-import { AGENT_SHELL, escapedXml, LAUNCHD, MACOS, PLIST, plistString, systemNamed } from '../../ports/process/index.js'
+import { AGENT_SHELL, escapedXml, LAUNCHD, LINUX, MACOS, PLIST, plistString, systemNamed } from '../../ports/process/index.js'
 
 export const AGENT_COMMAND_PREFIX = '[bus:agent] '
 export const FACTORY_DIR_FLAG = 'factory-dir'
@@ -72,7 +72,8 @@ export interface KeepAliveAgent {
 }
 
 export function startKeepAliveParts(platform: string, uid: number, busDb: string, env: NodeJS.ProcessEnv): KeepAliveParts {
-  return { platform, home: os.homedir(), uid, path: env.PATH ?? '', busDb, busDir: busDirOf(busDb), launchctl: systemLaunchctl, env }
+  const runner = platform === LINUX ? { run: (command: SystemCommand) => systemRun(command) } : {}
+  return { platform, home: os.homedir(), uid, path: env.PATH ?? '', busDb, busDir: busDirOf(busDb), launchctl: systemLaunchctl, ...runner, env }
 }
 
 export function clientHomesIn(env: NodeJS.ProcessEnv): Record<string, string> {

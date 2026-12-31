@@ -30,7 +30,7 @@ describe('the reading of the second mechanism', () => {
   })
 
   it('reads none with its reason where the fence has no backend', () => {
-    expect(runtimeIsolation(facts({ platform: 'linux' }), 'fence')).toEqual({ level: 'none', why: expect.stringContaining('no backend on linux') })
+    expect(runtimeIsolation(facts({ platform: 'win32' }), 'fence')).toEqual({ level: 'none', why: expect.stringContaining('no backend on win32') })
     expect(runtimeIsolation(facts({ sandboxExec: false }), 'fence')).toEqual({ level: 'none', why: expect.stringContaining('sandbox-exec is missing') })
   })
 

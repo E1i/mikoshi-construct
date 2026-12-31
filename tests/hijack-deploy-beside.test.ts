@@ -7,6 +7,7 @@ import process from 'node:process'
 import { build } from 'tsup'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BUS_DB_VARIABLE, BUS_DIR, BUS_FILE } from '../scripts/core/layout/bus-path.js'
+import { SYSTEMD } from '../scripts/ports/process/linux.js'
 import { runAtlas, writeEngram } from '../src/atlas/index.js'
 import { readAttachRecord, runAttach } from '../src/commands/attach/index.js'
 import { askDetach } from '../src/commands/detach/index.js'
@@ -262,6 +263,37 @@ describe('detach removes what the factory deployed beside the repository and not
 
     expect((await askDetach(ui, { dir, yes: true })).status).toBe('done')
     expect(existsSync(factoryHome)).toBe(false)
+  })
+
+  it('refuses while systemd units name the factory home, says how to stop and disable each in both voices, and lets a unit of another factory be', async () => {
+    const dir = cloneCarryingItsOwnConstruct()
+    await runAttach(ui, { dir, harness: HARNESS, requiredCheck: 'gate', yes: true })
+    const factoryHome = path.join(home(), OWN_FACTORY_HOME)
+    const attached = snapshot(dir)
+    const unitsOf = (label: string, bus: string): { file: string, text: string }[] => SYSTEMD.files({ label, program: ['construct-factory', '--hold'], folder: dir, home: home(), environment: { [BUS_DB_VARIABLE]: path.join(bus, BUS_FILE) }, log: path.join(bus, BUS_DIR, 'keep.log'), startedMark: path.join(bus, BUS_DIR, 'factory.started'), raisedWithinS: 20 })
+    const units = unitsOf('dev.own', factoryHome)
+    const others = unitsOf('dev.other', `${factoryHome}-two`)
+    mkdirSync(path.dirname(units[0]!.file), { recursive: true })
+    for (const { file, text } of [...units, ...others])
+      writeFileSync(file, text)
+
+    for (const plain of [true, false]) {
+      const lines: string[] = []
+      const spoken = createUi(resolveTheme({ plain }), text => void lines.push(text))
+      expect(await askDetach(spoken, { dir, yes: true })).toEqual({ status: 'refused', refusal: 'factory-kept-alive', removed: [] })
+      const said = lines.join('\n')
+      for (const { file } of units)
+        expect(said).toContain(`${file}: systemctl --user stop ${path.basename(file)} && systemctl --user disable ${path.basename(file)}`)
+      expect(said).not.toContain('dev.other')
+      expect(said).not.toContain('launchctl')
+    }
+    expect(snapshot(dir)).toEqual(attached)
+    expect(existsSync(path.join(factoryHome, BUS_FILE))).toBe(true)
+
+    for (const { file } of units)
+      rmSync(file)
+    expect((await askDetach(ui, { dir, yes: true })).status).toBe('done')
+    expect(others.every(({ file }) => existsSync(file))).toBe(true)
   })
 
   it('refuses while a keep-alive names the factory home, and removes nothing', async () => {

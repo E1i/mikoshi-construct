@@ -1,3 +1,4 @@
+import type { IncomingMessage, RequestListener, Server } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { createServer } from 'node:http'
@@ -48,18 +49,32 @@ function statusLine(status: string): string {
   return `HTTP/1.1 ${status}\r\n\r\n`
 }
 
-export async function openProxy(hosts: readonly string[], connectTo: Connect = (port, host) => connect(port, host), observe: ProxyObserver = () => {}): Promise<FenceProxy> {
+async function listening(server: Server, listen: (ready: () => void) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    listen(resolve)
+  })
+}
+
+async function closed(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => resolve())
+    server.closeAllConnections()
+  })
+}
+
+export async function openProxy(hosts: readonly string[], connectTo: Connect = (port, host) => connect(port, host), observe: ProxyObserver = () => {}, socket?: string): Promise<FenceProxy> {
   const sighted = (target: string, verdict: ProxySighting['verdict']): void => observe({ at: new Date().toISOString(), target, verdict })
   const open = new Set<Duplex>()
   const track = (stream: Duplex): void => {
     open.add(stream)
     stream.once('close', () => open.delete(stream))
   }
-  const server = createServer((request, response) => {
+  const refusePlain: RequestListener = (request, response) => {
     sighted(plainTarget(request.url ?? ''), 'refused')
     response.writeHead(403).end()
-  })
-  server.on('connect', (request, client, head) => {
+  }
+  const tunnel = (request: IncomingMessage, client: Duplex, head: Uint8Array): void => {
     track(client)
     client.on('error', () => client.destroy())
     const host = allowedTarget(request.url ?? '', hosts)
@@ -79,17 +94,26 @@ export async function openProxy(hosts: readonly string[], connectTo: Connect = (
     })
     upstream.on('error', () => established ? client.destroy() : client.end(statusLine('502 Bad Gateway')))
     client.once('close', () => upstream.destroy())
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, LOOPBACK, resolve)
-  })
-  return {
-    port: (server.address() as AddressInfo).port,
-    close: async () => new Promise((resolve) => {
-      server.close(() => resolve())
-      server.closeAllConnections()
-      open.forEach(stream => stream.destroy())
-    }),
   }
+  const serving = (): Server => createServer(refusePlain).on('connect', tunnel)
+  const byPort = serving()
+  const servers = [byPort]
+  const close = async (): Promise<void> => {
+    const ended = Promise.all(servers.map(closed))
+    open.forEach(stream => stream.destroy())
+    await ended
+  }
+  await listening(byPort, ready => byPort.listen(0, LOOPBACK, ready))
+  if (socket !== undefined) {
+    const bySocket = serving()
+    try {
+      await listening(bySocket, ready => bySocket.listen(socket, ready))
+    }
+    catch (error) {
+      await close()
+      throw error
+    }
+    servers.push(bySocket)
+  }
+  return { port: (byPort.address() as AddressInfo).port, close }
 }

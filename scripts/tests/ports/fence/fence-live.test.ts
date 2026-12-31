@@ -1,17 +1,28 @@
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, ListenOptions } from 'node:net'
 import type { FenceSpec } from '../../../ports/fence/fence-run.js'
-import { spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { fenceBackendOf } from '../../../ports/fence/backend.js'
 import { fenceInvocation, machineParts, NOT_STARTED_EXIT, runFence, TIME_LIMIT_EXIT } from '../../../ports/fence/fence-run.js'
+import { fenceRefusalOn } from '../../../ports/isolation.js'
+import { waitFor } from '../../wait-for.js'
 
 const ROW_MS = 60_000
-const REFUSED = /not permitted|EPERM|EACCES/i
-const DIALS = `const socket = require('node:net').connect(Number(process.argv[1]), '127.0.0.1')
+const ON_LINUX = process.platform === 'linux'
+const NEEDS = ON_LINUX ? '[needs bwrap]' : '[needs sandbox-exec]'
+const REFUSED = ON_LINUX ? /read-only file system|resource busy|no such file|cross-device|EROFS|EBUSY|ENOENT|EXDEV|EACCES/i : /not permitted|EPERM|EACCES/i
+const DIRECT_IS_REFUSED = ON_LINUX ? 'ECONNREFUSED\n' : 'EPERM\n'
+const COPIES_AS = ON_LINUX ? [] : ['-c']
+const ENDS_THE_STARTER = ON_LINUX ? 'SIGKILL' : 'SIGTERM'
+const QUIET_LOOKS = 40
+const REPOSITORY = path.resolve(import.meta.dirname, '../../../..')
+const DIALS = `const [target] = process.argv.slice(1)
+const socket = require('node:net').connect(/^\\d+$/.test(target) ? { port: Number(target), host: '127.0.0.1' } : { path: target })
 socket.on('connect', () => { console.log('connected'); process.exit(0) })
 socket.on('error', (error) => { console.log(error.code); process.exit(3) })`
 const ASKS_THE_PROXY = `const socket = require('node:net').connect(Number(new URL(process.env.HTTPS_PROXY).port), '127.0.0.1')
@@ -22,6 +33,9 @@ const OPENS_A_SOCKET = `const net = require('node:net')
 const server = net.createServer(socket => socket.end())
 server.on('error', (error) => { console.log(error.code); process.exit(3) })
 server.listen(process.argv[1], () => net.connect(process.argv[1], () => { console.log('connected'); process.exit(0) }))`
+const BEATS = `setInterval(() => require('node:fs').appendFileSync(process.argv[1], '.'), 50)`
+const A_CHILD_OF_ITS_OWN_SESSION_BEATS = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(BEATS)}, process.argv[1]], { detached: true, stdio: 'ignore' })
+setInterval(() => {}, 1000)`
 
 let root = ''
 let tree = ''
@@ -81,21 +95,54 @@ function expectRefused(ran: Ran): void {
   expect([0, NOT_STARTED_EXIT]).not.toContain(ran.exit)
 }
 
+function expectOnlyShown(ran: Ran, folder: string, granted: readonly string[]): void {
+  if (!ON_LINUX) {
+    expectRefused(ran)
+    return
+  }
+  const shown = granted.map(file => path.relative(folder, file).split(path.sep)[0]!)
+  expect(ran.exit).toBe(0)
+  expect(ran.output.split('\n').filter(name => name !== '' && !shown.includes(name))).toEqual([])
+}
+
+async function dialledFromInside(place: ListenOptions, targetOf: (address: AddressInfo | string | null) => string): Promise<Ran & { reached: number }> {
+  let reached = 0
+  const server = createServer((socket) => {
+    reached += 1
+    socket.destroy()
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(place, resolve)
+  })
+  try {
+    const ran = await fenced(process.execPath, '-e', DIALS, targetOf(server.address()))
+    return { ...ran, reached }
+  }
+  finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+function sizeOf(file: string): number {
+  return statSync(file, { throwIfNoEntry: false })?.size ?? 0
+}
+
 function onTheMachine(): void {
-  it('a write in the tree, beside the protected path and in the client home passes [needs sandbox-exec]', async () => {
+  it(`a write in the tree, beside the protected path and in the client home passes ${NEEDS}`, async () => {
     const files = [path.join(tree, 'inside'), path.join(tree, 'node_modules', 'other'), path.join(home, 'client', 'state')]
     expect(await fenced('/usr/bin/touch', ...files)).toEqual({ exit: 0, output: '' })
     expect(files.every(existsSync)).toBe(true)
   }, ROW_MS)
 
-  it('a write outside the tree is refused, from the client and from its child process [needs sandbox-exec]', async () => {
+  it(`a write outside the tree is refused, from the client and from its child process ${NEEDS}`, async () => {
     const canary = path.join(outside, 'canary')
     expectRefused(await fenced('/usr/bin/touch', canary))
     expectRefused(await fenced('/bin/sh', '-c', '/bin/sh -c \'/usr/bin/touch "$0"\' "$0"; exit $?', canary))
     expect(existsSync(canary)).toBe(false)
   }, ROW_MS)
 
-  it('a protected file is not written, and no parent of it is renamed, the tree included [needs sandbox-exec]', async () => {
+  it(`a protected file is not written, and no parent of it is renamed, the tree included ${NEEDS}`, async () => {
     const packages = path.join(tree, 'node_modules')
     expectRefused(await fenced('/usr/bin/touch', path.join(packages, '.pnpm', 'canary')))
     expectRefused(await fenced('/bin/mv', packages, path.join(tree, 'moved')))
@@ -103,7 +150,7 @@ function onTheMachine(): void {
     expect(existsSync(path.join(packages, '.pnpm', 'kept'))).toBe(true)
   }, ROW_MS)
 
-  it('a hard link opens neither a protected file, nor a file outside, nor a file of the home [needs sandbox-exec]', async () => {
+  it(`a hard link opens neither a protected file, nor a file outside, nor a file of the home ${NEEDS}`, async () => {
     const link = path.join(tree, 'link')
     for (const file of [path.join(tree, 'node_modules', '.pnpm', 'kept'), path.join(outside, 'kept'), path.join(home, 'secret')]) {
       expectRefused(await fenced('/bin/ln', file, link))
@@ -111,64 +158,86 @@ function onTheMachine(): void {
     }
   }, ROW_MS)
 
-  it('a file of the home is neither read nor cloned, and the home is not listed [needs sandbox-exec]', async () => {
+  it(`a file of the home is neither read nor cloned, and the home lists nothing that was not granted ${NEEDS}`, async () => {
     const secret = path.join(home, 'secret')
     const copy = path.join(tree, 'copy')
-    for (const ran of [await fenced('/bin/cat', secret), await fenced('/bin/ls', home), await fenced('/bin/cp', '-c', secret, copy)]) {
+    for (const ran of [await fenced('/bin/cat', secret), await fenced('/bin/cp', ...COPIES_AS, secret, copy)]) {
       expectRefused(ran)
       expect(ran.output).not.toContain('a secret')
     }
+    expectOnlyShown(await fenced('/bin/ls', '-A', home), home, [path.join(home, 'client')])
     expect(existsSync(copy) ? readFileSync(copy, 'utf8') : '').toBe('')
   }, ROW_MS)
 
-  it('the home of the user is not listed through the starter as a process [needs sandbox-exec]', () => {
-    expectRefused(started(specOf('/bin/ls', [homedir()])))
+  it(`the home of the user lists nothing that was not granted through the starter as a process ${NEEDS}`, () => {
+    const { homedir } = userInfo()
+    expectOnlyShown(started(specOf('/bin/ls', ['-A', homedir])), homedir, [realpathSync.native(process.execPath), REPOSITORY, tree])
   }, ROW_MS)
 
-  it('a direct connection is refused, and the proxy refuses a host off the list [needs sandbox-exec]', async () => {
-    let reached = 0
-    const server = createServer((socket) => {
-      reached += 1
-      socket.destroy()
-    })
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-    try {
-      const direct = await fenced(process.execPath, '-e', DIALS, String((server.address() as AddressInfo).port))
-      expect({ ...direct, reached }).toEqual({ exit: 3, output: 'EPERM\n', reached: 0 })
-    }
-    finally {
-      await new Promise(resolve => server.close(resolve))
-    }
+  it(`a direct connection is refused, and the proxy refuses a host off the list ${NEEDS}`, async () => {
+    const direct = await dialledFromInside({ port: 0, host: '127.0.0.1' }, address => String((address as AddressInfo).port))
+    expect(direct).toEqual({ exit: 3, output: DIRECT_IS_REFUSED, reached: 0 })
     expect(await fenced(process.execPath, '-e', ASKS_THE_PROXY)).toEqual({ exit: 0, output: 'HTTP/1.1 403 Forbidden\n' })
   }, ROW_MS)
 
-  it('a socket opens in the listed folder and nowhere else [needs sandbox-exec]', async () => {
-    expect(await fenced(process.execPath, '-e', OPENS_A_SOCKET, path.join(tree, 's', 'a'))).toEqual({ exit: 0, output: 'connected\n' })
-    expectRefused(await fenced(process.execPath, '-e', OPENS_A_SOCKET, path.join(tree, 'b')))
+  it(`a listening socket of the machine that is off the list is not reached from inside ${NEEDS} [needs unix-socket]`, async () => {
+    const socket = path.join(outside, 'm')
+    const ran = await dialledFromInside({ path: socket }, () => socket)
+    expectRefused(ran)
+    expect(ran.reached).toBe(0)
   }, ROW_MS)
 
-  it('git takes the name it was given and works in the tree [needs sandbox-exec]', async () => {
+  it(`a socket opens in the listed folder and in no folder the fence keeps closed ${NEEDS}`, async () => {
+    expect(await fenced(process.execPath, '-e', OPENS_A_SOCKET, path.join(tree, 's', 'a'))).toEqual({ exit: 0, output: 'connected\n' })
+    expectRefused(await fenced(process.execPath, '-e', OPENS_A_SOCKET, path.join(ON_LINUX ? outside : tree, 'b')))
+  }, ROW_MS)
+
+  it(`git takes the name it was given and works in the tree ${NEEDS}`, async () => {
     const ran = await fenced('/bin/sh', '-c', '{ git init -q . && git config --global user.name; } 2>/dev/null')
     expect(ran).toEqual({ exit: 0, output: 'Fence\n' })
   }, ROW_MS)
 
-  it('the exit code of the client comes through, and what it left running ends with it [needs sandbox-exec]', () => {
+  it(`the exit code of the client comes through, and what it left running ends with it ${NEEDS}`, () => {
     expect(started(specOf('/bin/sh', ['-c', 'sleep 300 & exit 7']))).toEqual({ exit: 7, output: '', timedOut: false })
   }, ROW_MS)
 
-  it('the time limit ends the whole group [needs sandbox-exec]', () => {
+  it(`the time limit ends the whole group ${NEEDS}`, () => {
     const ran = started({ ...specOf('/bin/sh', ['-c', 'sleep 300 & sleep 300']), limitMs: 1000 })
     expect(ran).toEqual({ exit: TIME_LIMIT_EXIT, output: '[fence] the client ran past its limit of 1000 ms and its process group was ended\n', timedOut: false })
   }, ROW_MS)
-}
 
-function elsewhere(): void {
-  it('the starter refuses and starts no client', () => {
-    const canary = path.join(tree, 'canary')
-    const ran = started(specOf('/usr/bin/touch', [canary]))
-    expect({ exit: ran.exit, canary: existsSync(canary) }).toEqual({ exit: NOT_STARTED_EXIT, canary: false })
-    expect(ran.output).toContain(`this machine is ${process.platform}`)
+  it(`a child in a session of its own is gone after the starter is killed ${NEEDS} [needs ps]`, async () => {
+    const beats = path.join(tree, 'beats')
+    const { command, args } = fenceInvocation(specOf(process.execPath, ['-e', A_CHILD_OF_ITS_OWN_SESSION_BEATS, beats]))
+    const starter = spawn(command, args, { stdio: 'ignore' })
+    try {
+      await waitFor(() => sizeOf(beats) > 0, () => `the child to write ${beats}`, ROW_MS / 3)
+      starter.kill(ENDS_THE_STARTER)
+      let [size, quiet] = [-1, 0]
+      await waitFor(() => {
+        const now = sizeOf(beats)
+        quiet = now === size ? quiet + 1 : 0
+        size = now
+        return quiet >= QUIET_LOOKS
+      }, () => 'the child to be gone', ROW_MS / 3)
+    }
+    finally {
+      starter.kill('SIGKILL')
+    }
   }, ROW_MS)
 }
 
-describe('the fence on a real machine', process.platform === 'darwin' ? onTheMachine : elsewhere)
+function elsewhere(why: string): () => void {
+  return () => {
+    it('the starter refuses with its reason and starts no client', () => {
+      const canary = path.join(tree, 'canary')
+      const ran = started(specOf('/usr/bin/touch', [canary]))
+      expect({ exit: ran.exit, canary: existsSync(canary) }).toEqual({ exit: NOT_STARTED_EXIT, canary: false })
+      expect(ran.output).toContain(why)
+    }, ROW_MS)
+  }
+}
+
+const refusal = fenceBackendOf(process.platform) === null ? `this machine is ${process.platform}` : fenceRefusalOn(process.platform, process.env, REPOSITORY)
+
+describe('the fence on a real machine', refusal === null ? onTheMachine : elsewhere(refusal))

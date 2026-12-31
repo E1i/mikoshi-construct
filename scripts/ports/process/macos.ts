@@ -76,6 +76,7 @@ export const LAUNCHD: KeepAlive = {
     launchctl('bootstrap', `gui/${uid}`, agentFileOf(label, home)),
   ],
   loaded: (label, uid) => launchctl('print', `gui/${uid}/${label}`),
+  removal: (label, uid) => ({ beforeItsFilesGo: [launchctl('bootout', `gui/${uid}/${label}`)], afterItsFilesGo: [] }),
   valueIn: (text, name) => new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(text)?.[1] ?? null,
 }
 

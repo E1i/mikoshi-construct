@@ -1,0 +1,227 @@
+import type { ProgramAnswer, ProgramCall } from '../../../ports/child-process.js'
+import type { FenceParts, FenceSpec } from '../../../ports/fence/fence-run.js'
+import type { FencePolicy } from '../../../ports/fence/policy.js'
+import type { FencePlace } from '../../../ports/fence/profile.js'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { InMemoryPrograms } from '../../../ports/child-process.js'
+import { fenceBackendOf } from '../../../ports/fence/backend.js'
+import { bubblewrapMounts, HIDDEN_ROOTS, makeMountPoints } from '../../../ports/fence/bubblewrap.js'
+import { NOT_STARTED_EXIT, runFence } from '../../../ports/fence/fence-run.js'
+
+const RELAY = realpathSync.native(path.resolve(import.meta.dirname, '../../../ports/fence/relay.mjs'))
+const NODE = realpathSync.native(process.execPath)
+const PORT = 4321
+const CLIENT_EXIT = 7
+
+let root = ''
+let tree = ''
+let home = ''
+let bin = ''
+let policy: FencePolicy
+let place: FencePlace
+let said: string[]
+
+beforeEach(() => {
+  root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'bubblewrap-')))
+  ;[tree, home, bin] = ['tree', 'home', 'bin'].map(folder => path.join(root, folder)) as [string, string, string]
+  for (const folder of ['tree/a/b/c', 'git', 'home/client', 'home/store', 'home/tool/bin', 'bin', 'run', 'temporary/session'])
+    mkdirSync(path.join(root, folder), { recursive: true })
+  for (const program of ['bin/bwrap', 'home/tool/bin/tool']) {
+    writeFileSync(path.join(root, program), '')
+    chmodSync(path.join(root, program), 0o755)
+  }
+  policy = { tree, treeWritable: true, writes: [path.join(root, 'git')], protectedPaths: [{ path: path.join(tree, 'a/b/c'), kind: 'folder' }], reads: [path.join(home, 'store'), path.join(home, 'absent')], hosts: ['api.example.com'], sockets: [], localConnections: true }
+  place = { home, clientHome: path.join(home, 'client'), temporary: path.join(root, 'temporary/session'), tools: [path.join(home, 'tool')], proxyPort: PORT }
+  said = []
+})
+
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+function mounted(over: Partial<FencePolicy> = {}, programs: readonly string[] = []): string[][] {
+  const words = bubblewrapMounts({ ...policy, ...over }, place, programs, ['run', 'temporary'].map(folder => path.join(root, folder)))
+  const mounts: string[][] = []
+  while (words.length > 0) {
+    const [option, , last] = words
+    const taken = words.splice(0, option!.endsWith('bind') ? 3 : 2)
+    if (taken.length === 3)
+      expect(last).toBe(taken[1])
+    mounts.push([option!, path.relative(root, taken[1]!)])
+  }
+  return mounts
+}
+
+describe('the mounts of bubblewrap', () => {
+  it('empty the home and the two folders of sockets, then show what is granted, bind every parent onto itself and close the protected path last', () => {
+    expect(HIDDEN_ROOTS).toEqual(['/tmp', '/run'])
+    expect(mounted({}, [path.join(root, 'relay')])).toEqual([
+      ['--tmpfs', 'home'],
+      ['--tmpfs', 'run'],
+      ['--tmpfs', 'temporary'],
+      ['--ro-bind', 'home/store'],
+      ['--ro-bind', 'home/tool'],
+      ['--bind', 'tree'],
+      ['--bind', 'git'],
+      ['--bind', 'home/client'],
+      ['--bind', 'temporary/session'],
+      ['--bind', 'tree/a'],
+      ['--bind', 'tree/a/b'],
+      ['--ro-bind', 'relay'],
+      ['--ro-bind', 'tree/a/b/c'],
+      ['--remount-ro', 'home'],
+      ['--remount-ro', 'run'],
+      ['--remount-ro', 'temporary'],
+    ])
+  })
+
+  it('a tree the role does not write is shown read-only, and nothing in it needs closing', () => {
+    const mounts = mounted({ treeWritable: false })
+    expect(mounts).toContainEqual(['--ro-bind', 'tree'])
+    expect(mounts.filter(([, folder]) => folder!.startsWith('tree'))).toHaveLength(1)
+  })
+
+  it('a protected path outside every writable path is not shown, and one that holds a writable path closes it', () => {
+    mkdirSync(path.join(home, 'lab/out'), { recursive: true })
+    const lab = { protectedPaths: [{ path: path.join(home, 'lab'), kind: 'folder' as const }] }
+    expect(mounted(lab).filter(([, folder]) => folder!.includes('lab'))).toEqual([])
+    expect(mounted({ ...lab, writes: [path.join(home, 'lab/out')] }).filter(([, folder]) => folder!.includes('lab'))).toEqual([['--bind', 'home/lab/out'], ['--ro-bind', 'home/lab/out']])
+  })
+
+  it('a protected path behind a link is closed at its real place, once', () => {
+    symlinkSync(path.join(tree, 'a'), path.join(tree, 'linked'))
+    const both = { protectedPaths: ['a/b/c', 'linked/b/c', 'a/b/c/inner'].map(file => ({ path: path.join(tree, file), kind: 'folder' as const })) }
+    expect(mounted(both).filter(([option, folder]) => option === '--ro-bind' && folder!.startsWith('tree'))).toEqual([['--ro-bind', 'tree/a/b/c']])
+  })
+
+  it('a missing mount point is made by its kind and removed again only while it is empty', () => {
+    const [question, verdict, logs, packages] = ['answers/question.json', 'verdict.json', 'git/logs', 'tree/node_modules'].map(file => path.join(root, file)) as [string, string, string, string]
+    const remove = makeMountPoints({ ...policy, writes: [question, verdict, logs], protectedPaths: [{ path: packages, kind: 'folder' }, { path: path.join(tree, 'store.yaml'), kind: 'file' }] }, place)
+    expect([question, verdict, logs, packages].map(file => statSync(file).isDirectory())).toEqual([false, false, true, true])
+    writeFileSync(verdict, '{}')
+    remove()
+    expect([question, path.dirname(question), logs, packages, path.join(tree, 'store.yaml')].filter(file => existsSync(file))).toEqual([])
+    expect(readFileSync(verdict, 'utf8')).toBe('{}')
+  })
+
+  it('a mount point that cannot be made leaves none behind', () => {
+    const question = path.join(root, 'question.json')
+    writeFileSync(path.join(root, 'a-file'), '')
+    expect(() => makeMountPoints({ ...policy, writes: [question, path.join(root, 'a-file/below/verdict.json')] }, place)).toThrow()
+    expect(existsSync(question)).toBe(false)
+  })
+})
+
+describe('the starter of the fence on Linux', () => {
+  function specOf(over: Partial<FencePolicy> = {}): FenceSpec {
+    return { policy: { ...policy, ...over }, clientHome: place.clientHome, tools: [path.join(home, 'tool/bin/tool')], identity: { name: 'Fence', email: 'fence@example.invalid' }, limitMs: 60_000, command: '/bin/echo', args: ['ok'] }
+  }
+
+  const sockets: (string | undefined)[] = []
+
+  function partsWith(programs: InMemoryPrograms, over: Partial<FenceParts> = {}): FenceParts {
+    return {
+      platform: 'linux',
+      home,
+      env: { PATH: bin },
+      programs,
+      proxy: async (_hosts, _observe, socket) => {
+        sockets.push(socket)
+        return { port: PORT, close: async () => {} }
+      },
+      stopGroup: () => {},
+      onStop: () => () => {},
+      output: 'dropped',
+      setting: () => null,
+      say: line => said.push(line),
+      ...over,
+    }
+  }
+
+  function starts(programs: InMemoryPrograms): ProgramCall[] {
+    return programs.calls.filter(call => call.form === 'start')
+  }
+
+  it('starts the client behind the relay in namespaces of its own that end with the starter, after a rehearsal in the same mounts', async () => {
+    const question = path.join(root, 'question.json')
+    let duringTheSession = false
+    const programs = new InMemoryPrograms((call): ProgramAnswer => {
+      duringTheSession ||= call.form === 'start' && existsSync(question)
+      return { exitCode: call.form === 'start' ? CLIENT_EXIT : 0 }
+    })
+    expect(await runFence(specOf({ writes: [question] }), partsWith(programs))).toBe(CLIENT_EXIT)
+    const [rehearsal, client] = programs.calls as [ProgramCall, ProgramCall]
+    const inside = client.args.indexOf('--')
+    const temporary = client.options.env!.TMPDIR!
+    expect(client.program).toBe(path.join(bin, 'bwrap'))
+    expect(client.args.slice(0, 11)).toEqual(['--unshare-all', '--unshare-user', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc'])
+    expect(client.args.slice(inside)).toEqual(['--', NODE, RELAY, String(PORT), path.join(temporary, 'proxy.sock'), '/bin/echo', 'ok'])
+    expect(client.args).not.toContain('--share-net')
+    expect(sockets.at(-1)).toBe(path.join(temporary, 'proxy.sock'))
+    expect(rehearsal.args.slice(0, inside)).toEqual(client.args.slice(0, inside))
+    expect(rehearsal.args.slice(-2)).toEqual([process.execPath, '--version'])
+    expect(client.options.env).toMatchObject({ HTTPS_PROXY: `http://127.0.0.1:${PORT}` })
+    expect({ duringTheSession, after: existsSync(question) }).toEqual({ duringTheSession: true, after: false })
+  })
+
+  async function refusedWith(programs: InMemoryPrograms, over: Partial<FenceParts>, spec = specOf()): Promise<string> {
+    expect(await runFence(spec, partsWith(programs, over))).toBe(NOT_STARTED_EXIT)
+    expect(starts(programs)).toEqual([])
+    return said.join('\n')
+  }
+
+  it('a missing bubblewrap is refused with the package to install, and nothing is run', async () => {
+    const programs = new InMemoryPrograms()
+    expect(await refusedWith(programs, { env: { PATH: `relative${path.delimiter}${path.join(root, 'git')}` } })).toMatch(/bwrap is not found on PATH; install the package bubblewrap/)
+    expect(programs.calls).toEqual([])
+  })
+
+  it('a bubblewrap the client could write, by its folder or behind a link, is not taken', async () => {
+    const own = path.join(tree, 'own')
+    mkdirSync(own)
+    writeFileSync(path.join(own, 'bwrap'), '')
+    chmodSync(path.join(own, 'bwrap'), 0o755)
+    const linking = path.join(root, 'linking')
+    mkdirSync(linking)
+    symlinkSync(path.join(own, 'bwrap'), path.join(linking, 'bwrap'))
+    for (const folder of [own, linking])
+      expect(await refusedWith(new InMemoryPrograms(), { env: { PATH: folder } })).toContain('outside the folders the client may write')
+    const programs = new InMemoryPrograms()
+    expect(await runFence(specOf(), partsWith(programs, { env: { PATH: [own, linking, bin].join(path.delimiter) } }))).toBe(0)
+    expect(starts(programs)[0]!.program).toBe(path.join(bin, 'bwrap'))
+  })
+
+  it.each([
+    ['kernel/apparmor_restrict_unprivileged_userns', '1', 'kernel.apparmor_restrict_unprivileged_userns=0'],
+    ['kernel/unprivileged_userns_clone', '0', 'kernel.unprivileged_userns_clone=1'],
+    ['user/max_user_namespaces', '0', 'user.max_user_namespaces=15000'],
+  ])('a rehearsal that fails while %s is %s is refused with the setting to allow', async (name, value, allow) => {
+    const programs = new InMemoryPrograms(() => ({ exitCode: 1, errors: 'bwrap: setting up uid map: Permission denied\n' }))
+    const line = await refusedWith(programs, { setting: file => file === `/proc/sys/${name}` ? value : null })
+    expect(line).toContain(`/proc/sys/${name} is ${value}`)
+    expect(line).toContain(allow)
+    expect(line).toContain('setting up uid map: Permission denied')
+  })
+
+  it('a rehearsal no setting explains is refused with what bubblewrap said, and a mount that fails alone is not blamed on the namespaces', async () => {
+    const open = (file: string): string => file.endsWith('userns') ? '0' : '1'
+    expect(await refusedWith(new InMemoryPrograms(() => ({ exitCode: 1, errors: 'bwrap: No such device\n' })), { setting: open })).toMatch(/did not start: bwrap: No such device$/)
+    said = []
+    const onlyTheMounts = new InMemoryPrograms(call => call.args.includes('--tmpfs') ? { exitCode: 1, errors: 'bwrap: Can\'t bind mount\n' } : {})
+    expect(await refusedWith(onlyTheMounts, { setting: () => '1' })).toMatch(/did not start: bwrap: Can't bind mount$/)
+  })
+
+  it('a refused start removes the mount points it made', async () => {
+    const question = path.join(root, 'question.json')
+    await refusedWith(new InMemoryPrograms(() => ({ exitCode: 1 })), {}, specOf({ writes: [question] }))
+    expect(existsSync(question)).toBe(false)
+  })
+})
+
+describe('the table of backends', () => {
+  it('gives each system its program, and none to a system without one', () => {
+    expect(['darwin', 'linux', 'win32'].map(platform => fenceBackendOf(platform)?.program ?? null)).toEqual(['/usr/bin/sandbox-exec', 'bwrap', null])
+  })
+})
