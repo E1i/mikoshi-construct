@@ -24,7 +24,7 @@ window build `claude` argv at several points, and the same flags are written in 
    fresh session in its place.
 5. `null` in a `SessionReading` means the client does not report the value, never zero.
 6. An operation the client cannot do is an explicit `Refusal` with a reason. `invocation` refuses a resume of the
-   `window` role, because the miko loop starts a fresh session from the handoff and no code resumes a window. A
+   interactive window, because the miko loop starts a fresh session from the handoff; only the turn of point 27 resumes. A
    ladder resume is the `tree-pr` return, the one path that resumes a ladder card today. A review resume has no
    caller today and is described with the headless flags `resumeArgv` builds.
 7. The flags a role passes today differ and stay different: `SessionPolicy` carries `profile` (`sandboxed` is the
@@ -130,6 +130,27 @@ window build `claude` argv at several points, and the same flags are written in 
     the invocation of a described client: no entry, a row but usage that did not pass, another version or another
     hash of the description is a refusal with the command to run. The version is asked once per start: a call that
     only asks for the environment of a client names no tree and passes no gate. An adapter written in code is not asked.
+27. A client serves the window in one of two forms: `window()`, the interactive command, or `windowTurns`, a turn the
+    miko loop starts (`scripts/window/turn.ts`). Claude keeps the first, Codex gives the second, and a client with
+    neither is refused with the cure. The loop owns what a hook owns on Claude. It reads the bus by the selection and
+    the cursor of `miko:watch --once`, and moves the cursor once the turn that carries the event has named its session.
+    A waking event or a line typed in the terminal starts a turn, and an own card with no pull request starts the next
+    at once, by the rule of the turn watch. Each prompt holds the core text, the handoff and the reason. A turn resumes
+    the session under the lines of `stopReasonOf`; over a line, with an unmeasured context, after a changed core or role
+    text, or when the resume is refused, a new session starts from the handoff. An unmeasured spend is named and stops
+    nothing. `CONTINUE` starts the next turn at once only over an own card with no pull request; with none the loop waits
+    for the bus or a typed line, also after an exit the window asked for. `OWNER` waits and `DONE` ends the loop. A second turn in a row with no new handoff ends it too, but two that
+    changed neither the handoff nor an event of this window make it wait, and that rule is asked first. One Ctrl+C ends
+    the turn, also before the client named its session: the event then stays unsettled, its line goes into the next
+    turn, and the cursor moves when that turn names its session. Two end the loop. After every turn the loop ends the whole process tree through the process port.
+28. A window turn of Codex runs only inside the fence of `scripts/window/window-fence.ts`: it writes the checkout, the
+    handoff folder, the bus and the card trees. The loop outside the fence follows no link a turn could plant in the
+    handoff folder: the store of the cursor, its owner file and the records of the watch are neither read nor written
+    through one. The streams of a turn stand in a folder of the loop that no root of the fence holds, and a handoff or a core text that is
+    a link or no regular file is not read. The logins of gh and git stay closed, and `GH_TOKEN` is not passed. The
+    prompt goes in by stdin. The config of the user is not loaded, so a server it names does not start and the model
+    goes in by `-m`. A server named in the config of the project started neither with nor without those flags in the one
+    measured run, so for it nothing is proven.
 
 ## Selection of the client and the model
 
@@ -186,8 +207,8 @@ their client only from `scripts/supervisor/composition.ts`, which reads the reco
   that gave the client; `sync` still reads a malformed branch as absent.
 - Close and the tick have no role. They look for the processes of the default client and of every client the
   record names, and of every known client when the record is refused.
-- The window stays on Claude. Its roots ask `ClientPort` for the role `window`, and a client with no window is
-  refused with the cure, `construct client --role window=claude`. A root that is a hook prints the refusal and exits 0; every other
+- The window runs on Claude or, by turns, on Codex; `miko --tab` stays on Claude. Its roots ask `ClientPort` for the
+  role `window`, and a client with neither form is refused with the cure, `construct client --role window=claude`. A root that is a hook prints the refusal and exits 0; every other
   window root exits 1.
 - The ladder stays on Claude: a client whose `capabilities.ladder` is false is refused for it.
 - The `model` key now reaches every role: launch, answer, review, the ladder's starter, the return of a card to its
@@ -243,6 +264,7 @@ adapters. `scripts/tests/client/codex-writes.test.ts`, `codex-resume.test.ts` an
 hold points 4, 16, 18 and 19 on recorded streams. `scripts/tests/client/described-client.test.ts`,
 `description-schema.test.ts`, `silence-ends-the-session.test.ts` and `dropped-connection-is-retried.test.ts` beside
 them hold points 20 to 25. `scripts/tests/client/verify-client.test.ts`, `verify-client-live.test.ts` and
-`unverified-client-is-refused.test.ts` beside them hold point 26. `scripts/tests/client/two-checkouts-two-clients.test.ts` holds the order of the sources and
+`unverified-client-is-refused.test.ts` beside them hold point 26. `scripts/tests/miko/loop-owns-the-turn.test.ts` and
+`scripts/tests/client/window-turn-on-the-port.test.ts` hold points 27 and 28. `scripts/tests/client/two-checkouts-two-clients.test.ts` holds the order of the sources and
 the refusals of the machine file, and `tests/machine-client.test.ts` holds what writes it. L1 review for the rest of the selection design. The rule that a
 client literal lives only in the adapter belongs to the card `clientseal`.

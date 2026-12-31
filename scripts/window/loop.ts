@@ -2,7 +2,7 @@ import type { OpenWindowPresence, WindowPresenceRepository } from '../core/repos
 import type { Status } from '../core/session/handoff-status.js'
 import type { Programs } from '../ports/child-process.js'
 import type { ClientAdapter, Refusal, Role, RoleStamp, WindowCommand } from '../ports/client/contract.js'
-import type { ClientConfig } from '../ports/client/index.js'
+import type { ClientConfig, TurnClient } from '../ports/client/index.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { WindowMode } from '../ports/session.js'
 import type { ProcessRow } from './exit.js'
@@ -48,6 +48,10 @@ export function windowCommandIn(client: ClientAdapter, root: string): WindowComm
   return clientPortOf(client).windowCommandIn(root, window => window.modelFor(modelAskOf('window', window.recordedModel)))
 }
 
+export function windowTurnsIn(client: ClientAdapter, root: string): TurnClient | Refusal {
+  return clientPortOf(client).windowTurnsIn(root, window => window.modelFor(modelAskOf('window', window.recordedModel)))
+}
+
 export function defaultWindowOf(client: ClientAdapter): WindowCommand {
   return clientPortOf(client).defaultWindowCommand()
 }
@@ -66,6 +70,10 @@ export function continuePrompt(handoff: string, commands: WindowCommands): strin
 }
 
 export const CONTINUE_PROMPT = continuePrompt(`~/.construct/handoff/${MIKO_HANDOFF_NAME}`, OWNER_COMMANDS)
+
+export function windowCommandsIn(dir: string): WindowCommands {
+  return isOwnerCheckout(dir) ? OWNER_COMMANDS : PACKAGE_COMMANDS
+}
 
 export function repositoryContinuePrompt(dir: string, handoff: string): string {
   return isOwnerCheckout(dir) ? CONTINUE_PROMPT : continuePrompt(handoff, PACKAGE_COMMANDS)
@@ -370,7 +378,7 @@ function loadedCoreOfTheNextSession(env: NodeJS.ProcessEnv): string | undefined 
   return version === UNKNOWN ? undefined : String(version)
 }
 
-function windowRoleStamp(): RoleStamp {
+export function windowRoleStamp(): RoleStamp {
   return roleStampOf('window', factoryText)
 }
 
