@@ -1,0 +1,107 @@
+[
+  {
+    "id": "0ce2f8f959b5d863e779c65b433399f2eab7ac897dcb75afcaccc11b7a5b6208",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:drop-statement",
+    "source": "      console.log(`${PREFIX}${probeRemovedLine(lease.cardId, probes)}`)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "6a50313688ad53caf6cd00dc6ce1e6a142e044bfeadc9a93543d34fe77c5e1a9",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:condition-false",
+    "source": "    if (outside.length === 0)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "59dc54ec6e3f2d4e5542fec65e60dc70d72fba361a2325d2bd21af574217c43a",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "review:prose",
+    "source": "      return { followed: bySource, widened: [], outside: [], probes: [] }",
+    "replacement": "      return { followed: [], widened: [], outside: [], probes: [] }"
+  },
+  {
+    "id": "a5d761e4c546ed4636f7eef523cb819d4086a6be73a6330128f841cdd84f4b6a",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "review:prose",
+    "source": "    const touched = answerFollowed(git, card.worktree, outside, lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), tools.catalog?.() ?? EMPTY_CATALOG, undefined, request.allowances)",
+    "replacement": "    const touched = answerFollowed(git, card.worktree, outside, lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), EMPTY_CATALOG, undefined, request.allowances)"
+  },
+  {
+    "id": "fe4d2d16e35474aaf8af0417cd4c46655ad385a87d9745de496cfe49159ff389",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "code:drop-statement",
+    "source": "      bus.assertHeld(db, lease)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "b278d3c7cbf0825fb65d7d4f49135b1481e5c795b10c2c12e86ed370141cc009",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "code:drop-statement",
+    "source": "      bus.appendEvent(db, followedEvent(lease, paths, clock().toISOString()))",
+    "replacement": "      ;"
+  },
+  {
+    "id": "b5ed774c5e739c80552c687f3d82ed0ac932dc6a0fc51c6ee678403ac0e47141",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "code:drop-statement",
+    "source": "      db.close()",
+    "replacement": "      ;"
+  },
+  {
+    "id": "c46207ec71ef290a3bd74b2635ed7cd171e6491a1df6b9ef57fe74c1c1d75f3b",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "code:condition-false",
+    "source": "      if (bus.isStaleLease(error))",
+    "replacement": "      if (false)"
+  },
+  {
+    "id": "fb08a27bd70e845e9d88e82eba4756128b2d7b351e0bc9310ea167fbd3357703",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "code:condition-true",
+    "source": "      if (bus.isStaleLease(error))",
+    "replacement": "      if (true)"
+  },
+  {
+    "id": "288881c03cfbc56bce9b521e7e3867bbffc95775cbf50797d2ec4203e25909c5",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "review:prose",
+    "source": "    env,",
+    "replacement": "    env: {},"
+  },
+  {
+    "id": "efb0a581d77e480e28d3077d8c1be1725f80bd73b4d5d81140301fcdcd190172",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "review:prose",
+    "source": "    unselected: (card, cardBody) => unselectedInTree(card.worktree, cardBody),",
+    "replacement": "    unselected: () => [],"
+  },
+  {
+    "id": "9a353801142ca7eb01b91a4e86319a6a2f44bfa648184501f835ab2c06a5c40a",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "review:prose",
+    "source": "    contextWarn: size => contextWarnOfEddies(env, size),",
+    "replacement": "    contextWarn: size => contextWarnOfEddies({}, size),"
+  },
+  {
+    "id": "7abf01835f9dab0f12dad37f359334c427c7512ce796dbf98a902eb937919aaa",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "review:prose",
+    "source": "    spendWarn: () => spendWarnOfEddies(env),",
+    "replacement": "    spendWarn: () => spendWarnOfEddies({}),"
+  },
+  {
+    "id": "5be653e6cf886f67f00e7723d2212e8ae165a7a5192ce0418dc8e8cd3c66a147",
+    "file": "scripts/nodes/answer/answerer-tools.ts",
+    "operator": "review:prose",
+    "source": "    children: bus.childLog(busPath, spawnedIdentity(table, 'joins-the-spawner', clock), env),",
+    "replacement": "    children: bus.childLog(busPath, spawnedIdentity(table, 'joins-the-spawner', clock), {}),"
+  },
+  {
+    "id": "c0bbadb3269fa1cbec690a2bb1d8fefe585893e81b1f8f7e077123b2cd908913",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:||",
+    "source": "  if ('refused' in asked || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked.record.text, request.outsideTouches, gate) !== true)",
+    "replacement": "  if ('refused' in asked && request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked.record.text, request.outsideTouches, gate) !== true)"
+  }
+]
