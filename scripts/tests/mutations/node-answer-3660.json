@@ -1,0 +1,107 @@
+[
+  {
+    "id": "6eb5b54fd576a2f48f628bc691f6a63660a43e0110179b0b7fc4c6d208c42d7a",
+    "file": "scripts/nodes/answer/amended-stop.ts",
+    "operator": "code:drop-call",
+    "source": "  for (const entry of (delta ?? '').split(',').map(each => each.trim()).filter(each => each !== '')) {",
+    "replacement": "  for (const entry of (delta ?? '').split(',').map(each => each.trim())) {"
+  },
+  {
+    "id": "e2b9e07eae20caed8b37ff81499e72a3fbec5857369671b13001f16b3add4d35",
+    "file": "scripts/nodes/answer/amended-stop.ts",
+    "operator": "code:drop-call",
+    "source": "  for (const entry of (delta ?? '').split(',').map(each => each.trim()).filter(each => each !== '')) {",
+    "replacement": "  for (const entry of (delta ?? '').split(',').map(each => each).filter(each => each !== '')) {"
+  },
+  {
+    "id": "a5bb988e49dde897a2c249c4c0918b4ce00be9b779a181cdf720fc0b47d16d39",
+    "file": "scripts/nodes/answer/amended-stop.ts",
+    "operator": "code:drop-call",
+    "source": "  const widen = Array.isArray(asked) ? asked.filter((each): each is string => typeof each === 'string') : []",
+    "replacement": "  const widen = Array.isArray(asked) ? asked : []"
+  },
+  {
+    "id": "ed1db53736bcd0d7359ecea7ee5dae4d44865b57110dae6a8d88f5b283cd5145",
+    "file": "scripts/nodes/answer/amended-stop.ts",
+    "operator": "code:??",
+    "source": "  const uncovered = pathsOutside([...touchesAfterAmend(scope?.touches ?? [], delta)], scope?.creates ?? [], widen)",
+    "replacement": "  const uncovered = pathsOutside([...touchesAfterAmend(scope?.touches && [], delta)], scope?.creates ?? [], widen)"
+  },
+  {
+    "id": "f704dbc62ade5000b21b8a0452799a9fc173443804fcd07ce23c98aff2fde163",
+    "file": "scripts/nodes/answer/amended-stop.ts",
+    "operator": "code:??",
+    "source": "  const uncovered = pathsOutside([...touchesAfterAmend(scope?.touches ?? [], delta)], scope?.creates ?? [], widen)",
+    "replacement": "  const uncovered = pathsOutside([...touchesAfterAmend(scope?.touches ?? [], delta)], scope?.creates && [], widen)"
+  },
+  {
+    "id": "c355696b1b5d83cfad29893098a8f8b1722ed467e7144f98f5225219764fdfb0",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "review:prose",
+    "source": "  return `CASE WHEN verdict_on_head = 'changes' THEN ${bus.latestEventIdWhere('verdict', `verdict.type = '${REVIEW_RECORDED}' AND verdict.legacy = 0 AND verdict.pr = prs.pr AND verdict.head = prs.head",
+    "replacement": "  return `CASE WHEN 1 THEN ${bus.latestEventIdWhere('verdict', `verdict.type = '${REVIEW_RECORDED}' AND verdict.legacy = 0 AND verdict.pr = prs.pr AND verdict.head = prs.head"
+  },
+  {
+    "id": "09a5b5f6951b2cb34a748b282b07578864075e953feee3bdeeb84a066e1d3d3f",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:===",
+    "source": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))",
+    "replacement": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head !== null || !answers.failsOnlyWithMain(pr, head))"
+  },
+  {
+    "id": "1a18624cc08c32e382c7b4e60a0339fb7a4a6468eaa22e9a3d65b429effd7f1e",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:||",
+    "source": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))",
+    "replacement": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null && head === null || !answers.failsOnlyWithMain(pr, head))"
+  },
+  {
+    "id": "433d9cde07a3505a908bb27384d15f81038306ef2a01d9d2f53936deb85e3ae6",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:drop-not",
+    "source": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))",
+    "replacement": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || answers.failsOnlyWithMain(pr, head))"
+  },
+  {
+    "id": "47bd097050e4c457b12d25d55c650226e1d60a12ada76cb6d8102a06d6c731f3",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:||",
+    "source": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))",
+    "replacement": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null && !answers.failsOnlyWithMain(pr, head))"
+  },
+  {
+    "id": "82ef7552053f1a2c7278c21be1e43f503efe7b98bcfaefc03a0605cbdc3e96bd",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:drop-call",
+    "source": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))",
+    "replacement": "  return answers.candidatesOf(query, merged)"
+  },
+  {
+    "id": "aa7be7fd2008507028439b425bc5776f0d7e8320a75b874064b6366831ca5546",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:===",
+    "source": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr === null || head === null || !answers.failsOnlyWithMain(pr, head))",
+    "replacement": "  return answers.candidatesOf(query, merged).filter(({ pr, head }) => pr !== null || head === null || !answers.failsOnlyWithMain(pr, head))"
+  },
+  {
+    "id": "ca3324f4399722e9ff3b4bd5b5eefdf18b9ed2bcefbf14cdbb0b1d12bdb76e5a",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "review:prose",
+    "source": "    return body === null ? [] : [{ pr: null, card_id: card, head: answer.to, ...body }]",
+    "replacement": "    return body === null ? [] : [{ pr: null, card_id: card, head: answer.to }]"
+  },
+  {
+    "id": "b083f17066a3297331323b0bd667be7279eb76086a2d95b4296fb12e897a52fc",
+    "file": "scripts/nodes/answer/answer-candidates.ts",
+    "operator": "code:drop-call",
+    "source": "  return answers.continued(planned, { decisions: answers.decisionsAt(ts), sql: { cardBody: bus.cardBodyShaOf, latestTurn: bus.latestTurnOf, notAWindowCard: notACardOf(windowWho), downgradeWaitOpenOn: card => downgradeWaitOpenOn(bus, card) }, pastTheLimit: (pr, head) => answers.outOfRounds(pr) && answers.mergeDecided(ts, pr, head) === null, cardBodyOf: bus.answerCardBodyOf }).filter(task => !ended(task.cardId))",
+    "replacement": "  return answers.continued(planned, { decisions: answers.decisionsAt(ts), sql: { cardBody: bus.cardBodyShaOf, latestTurn: bus.latestTurnOf, notAWindowCard: notACardOf(windowWho), downgradeWaitOpenOn: card => downgradeWaitOpenOn(bus, card) }, pastTheLimit: (pr, head) => answers.outOfRounds(pr) && answers.mergeDecided(ts, pr, head) === null, cardBodyOf: bus.answerCardBodyOf })"
+  },
+  {
+    "id": "d4a752a1b59b2428b747ce21d7fffdcd36e993edca5eceac696eddded4854b99",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-false",
+    "source": "      if (answeredCause !== null)",
+    "replacement": "      if (false)"
+  }
+]
