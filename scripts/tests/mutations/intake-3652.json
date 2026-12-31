@@ -1,0 +1,107 @@
+[
+  {
+    "id": "6bf95657198bf1fbea307dfe31071608124e5793cd761c53a8a4e181d2b74eb3",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:&&",
+    "source": "  const baseKept = original.base === replacement.base || (original.base === 'pass' && replacement.base === 'fail')",
+    "replacement": "  const baseKept = original.base === replacement.base || (original.base === 'pass' || replacement.base === 'fail')"
+  },
+  {
+    "id": "48be3bea037206d20c949c629fd92d1c826ff5f99b053a6683f3d94ceed3e8fb",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:swap-call",
+    "source": "    return fact === null || !nextFacts.some(other => sameFact(fact, other))",
+    "replacement": "    return fact === null || !nextFacts.every(other => sameFact(fact, other))"
+  },
+  {
+    "id": "6d2892b725901b1bdec4f636bd90c7b081f2ebce904e9f91b7afa859eae3ad1c",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:condition-false",
+    "source": "  return status === undefined ? null : Number(status)",
+    "replacement": "  return false ? null : Number(status)"
+  },
+  {
+    "id": "20175bccaae9556bc1e4d1b7569e0488ad0a91bf5eaf5e0ce661f72dc06ba58e",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:drop-call",
+    "source": "  const strictIds = new Set(next\n    .filter(witness => !previousCores.has(witnessCore(witness)))",
+    "replacement": "  const strictIds = new Set(next"
+  },
+  {
+    "id": "38fc339798c2bd9f8eb2c7a50f303f8877998842be8d58a093e6ae6453ef7835",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:condition-false",
+    "source": "    ...(ownerMerges === undefined ? {} : { ownerMerges }),",
+    "replacement": "    ...(false ? {} : { ownerMerges }),"
+  },
+  {
+    "id": "3db6d28a9aed71ad8ce177127adba03ee17604cae3a03baf418d4d657bb31d9c",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:condition-true",
+    "source": "    text: admittedText(options.writeRuns === true ? withRunsLine(text, checked.runs ?? []) : text, CARD_HEADER, line, checked),",
+    "replacement": "    text: admittedText(true ? withRunsLine(text, checked.runs ?? []) : text, CARD_HEADER, line, checked),"
+  },
+  {
+    "id": "b0b472c6bca794b85a5b1957c822033b8f22c36a24f77e8ec249116a7dfa1aff",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:>",
+    "source": "  const unreplaced = lowered.length > 0 && standingReplacementAllowed(decisions, card.id) ? unreplacedDowngrades(lowered, previous, next) : lowered",
+    "replacement": "  const unreplaced = lowered.length >= 0 && standingReplacementAllowed(decisions, card.id) ? unreplacedDowngrades(lowered, previous, next) : lowered"
+  },
+  {
+    "id": "06d66e2f24f6880d015b52270dd34bf7e2d77c2e8b38d5cea03e2ccbbb0f35e4",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:>",
+    "source": "  const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, next, scope) : unreplaced",
+    "replacement": "  const unrefined = unreplaced.length >= 0 ? withoutRefinements(unreplaced, previous, next, scope) : unreplaced"
+  },
+  {
+    "id": "82526f86407c49d7769767592fe1227416a25a6d163902523d471544b059e34b",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:condition-true",
+    "source": "  const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, next, scope) : unreplaced",
+    "replacement": "  const unrefined = true ? withoutRefinements(unreplaced, previous, next, scope) : unreplaced"
+  },
+  {
+    "id": "bb8458df8e33c97110a6b315e6033c52e373a620fe461af49da9061e5666107d",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:condition-true",
+    "source": "  const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, next) : unrefined",
+    "replacement": "  const unmoved = true ? withoutOwnerMoves(decisions, card.id, unrefined, previous, next) : unrefined"
+  },
+  {
+    "id": "e0cace04e070c5810ceaa30a9e39ba002e47d4ec100fbb6558bd057160e7a66d",
+    "file": "src/commands/intake/admit.ts",
+    "operator": "code:>",
+    "source": "  const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, next) : unrefined",
+    "replacement": "  const unmoved = unrefined.length >= 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, next) : unrefined"
+  },
+  {
+    "id": "e9277264cfc99c51938d7c998a205a7b0977c38b8b86946e0b6576d0e2a843ff",
+    "file": "src/commands/intake/amend.ts",
+    "operator": "review:prose",
+    "source": "  return flags.priority !== undefined && flags.revive !== true && fieldEditsOf(flags).length + noteEditsOf(flags).length === 0",
+    "replacement": "  return flags.priority !== undefined && flags.revive !== true && fieldEditsOf(flags).length  === 0"
+  },
+  {
+    "id": "9944a1345d6b14a0a96dfa4915a1397954ccd1e9cc58767bf636bbb771c0a09a",
+    "file": "src/commands/intake/amend.ts",
+    "operator": "review:prose",
+    "source": "    return { ...base, status: 'dryRun' }",
+    "replacement": "    void 0"
+  },
+  {
+    "id": "6446a087f94050a78ee7236e8f147802e56eb3be0130301a6300a74f982ecc8d",
+    "file": "src/commands/intake/amend.ts",
+    "operator": "review:prose",
+    "source": "  const confirmation = isConfirmation(recorded) ? recorded : confirmationOf(card, options.autoConfirm)",
+    "replacement": "  const confirmation = confirmationOf(card, options.autoConfirm)"
+  },
+  {
+    "id": "c7af910435e43409b18f715d92132b2d6ae619c977ccd6d1e016e51a1576a30a",
+    "file": "src/commands/intake/amend.ts",
+    "operator": "review:prose",
+    "source": "  return event === undefined ? { status: 'refused', why: `#${id} is not amended: after the write the journal holds no ${CARD_ADMITTED} with this card and text; read the journal and run --amend again` } : { ...base, status: 'admitted', event }",
+    "replacement": "  return false ? { status: 'refused', why: `#${id} is not amended: after the write the journal holds no ${CARD_ADMITTED} with this card and text; read the journal and run --amend again` } : { ...base, status: 'admitted', event }"
+  }
+]
