@@ -16,6 +16,8 @@ import { PREFIX } from '../../nodes/answer/answerer-contract.js'
 import { git } from '../../nodes/answer/duties/tree.js'
 import { outsideAtTheEditLine, probeRemovedLine, streamLineOf } from '../../nodes/answer/stream-edits.js'
 import { answerFollowed } from '../../nodes/launch/tree-pr-widening.js'
+import { PROJECT_VARIABLE } from '../../ports/client/claude/adapter.js'
+import { EDDIES_CONFIG_FILE } from '../../ports/eddies-config.js'
 import { STAMP_ENV } from '../../supervisor/stamp.js'
 import { sha } from '../bus/github-fake.js'
 
@@ -76,10 +78,11 @@ function saidByTheStartedNode(env?: NodeJS.ProcessEnv): string {
 function projectWith(limits: object | null): NodeJS.ProcessEnv {
   const root = temporaryDir()
   if (limits !== null) {
-    mkdirSync(path.join(root, '.claude'))
-    writeFileSync(path.join(root, '.claude', 'eddies.json'), JSON.stringify(limits))
+    const config = path.join(root, EDDIES_CONFIG_FILE)
+    mkdirSync(path.dirname(config), { recursive: true })
+    writeFileSync(config, JSON.stringify(limits))
   }
-  return { CLAUDE_PROJECT_DIR: root }
+  return { [PROJECT_VARIABLE]: root }
 }
 
 function warnsIn(env: NodeJS.ProcessEnv): { context: number | null, spend: number | null } {
