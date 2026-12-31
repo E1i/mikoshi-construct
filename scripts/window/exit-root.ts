@@ -50,6 +50,7 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
     endWindow: windowEndObserver({ open: roles, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
     liveAgents: () => liveAgentsOf(root, session, measures().stoppedTasks),
+    subagents: () => measures().subagents,
     dirtyTrees: () => dirtyOpenCardTrees({ open: windowPresenceAt(WINDOW_SESSION_BUS), treeOf: WINDOW_SESSION_BUS.cardTree }, process.env, defaultBusPath()),
     ownerMessages: () => measures().ownerMessages,
     spendBasis: () => measuredOr(measures().spendBasis, UNKNOWN),

@@ -158,7 +158,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [HANDOFF, REPORT, QUESTION],
     returns: [ANSWER, CARD, HANDOFF],
     decides: WINDOW_DECIDES,
-    instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts'), factoryFile('window/turn.ts')],
+    instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts'), factoryFile('window/turn.ts'), factoryFile('window/window-laws.ts')],
   },
 }
 
