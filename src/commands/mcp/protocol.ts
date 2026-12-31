@@ -7,10 +7,7 @@ const JSON_RPC = '2.0'
 type RequestId = string | number
 type Fields = Record<string, unknown>
 
-export interface McpProperty {
-  type: 'integer' | 'string'
-  description: string
-}
+export type McpProperty = { type: 'integer' | 'string', description: string } | { type: 'array', items: { type: 'string' }, description: string }
 
 export interface McpToolDescription {
   name: string

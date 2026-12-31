@@ -167,7 +167,11 @@ class World {
       commands: PACKAGE_COMMANDS,
       coreText: () => this.core,
       roleText: () => this.role,
+      roles: () => [],
       resumes: this.resumes,
+      subagents: false,
+      misaddressed: () => null,
+      recordTurn: () => {},
       readings: () => this.readings,
       nextMove: () => moveAfterTurn(() => this.ownCard),
       busMark: () => this.acts,
@@ -492,11 +496,11 @@ describe('how the loop goes on and ends', () => {
 
 describe('the first prompt of a turn', () => {
   it('holds the text of the core, the reason and the handoff', () => {
-    const prompt = turnPrompt({ core: CORE, handoff: 'the handoff text', handoffFile: '/h/miko.md', reasons: ['why one', 'why two'], commands: PACKAGE_COMMANDS })
+    const prompt = turnPrompt({ core: CORE, handoff: 'the handoff text', handoffFile: '/h/miko.md', reasons: ['why one', 'why two'], commands: PACKAGE_COMMANDS, roles: [], subagents: false })
     expect(prompt.startsWith(CORE.trimEnd())).toBe(true)
     for (const part of ['- why one\n- why two', 'the handoff text', '/h/miko.md', PACKAGE_COMMANDS.write])
       expect(prompt).toContain(part)
-    expect(turnPrompt({ core: CORE, handoff: null, handoffFile: '/h/miko.md', reasons: [], commands: PACKAGE_COMMANDS })).toContain('There is no handoff yet.')
+    expect(turnPrompt({ core: CORE, handoff: null, handoffFile: '/h/miko.md', reasons: [], commands: PACKAGE_COMMANDS, roles: [], subagents: false })).toContain('There is no handoff yet.')
   })
 })
 

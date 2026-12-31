@@ -108,7 +108,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
   window: {
     accepts: ['handoff', 'report', 'question'],
     returns: ['answer', 'card', 'handoff'],
-    instruction: ['architecture/window-core.md', ...inTheFactory('window/compact-start.ts', 'window/loop.ts', 'window/turn.ts')],
+    instruction: ['architecture/window-core.md', ...inTheFactory('window/compact-start.ts', 'window/loop.ts', 'window/turn.ts', 'window/window-laws.ts')],
   },
 }
 

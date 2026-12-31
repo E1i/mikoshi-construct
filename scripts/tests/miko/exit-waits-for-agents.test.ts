@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { Rejection } from '../../core/events/stored-event.js'
+import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { taskWorktree } from '../../ports/worktree.js'
 import { runMikoExit } from '../../window/exit.js'
 import { AGENTS_FILE, dirtyOpenCardTrees, dirtyTreesOf, liveAgentsOf } from '../../window/window-agents.js'
@@ -92,6 +93,14 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
     const { code, requests } = exit({ liveAgents: () => [], dirtyTrees: () => [] })
     expect(code).toBe(0)
     expect(requests).toEqual(['/r'])
+  })
+
+  it('a client that reports no subagents reads as unmeasured, not as none', () => {
+    const { subagents } = codexAdapter.measure({ session: SESSION, cwd: '/', env: {} })
+    const { code, lines } = exit({ liveAgents: () => [], subagents: () => subagents })
+    expect(code).toBe(0)
+    expect(lines.join('\n')).toContain('whether a subagent still runs is not measured: ')
+    expect(exit({ liveAgents: () => [], subagents: () => [] }).lines.join('\n')).not.toContain('whether a subagent still runs')
   })
 
   it('pairs by agent id: of two agents of one type, a stop strikes only its own', () => {

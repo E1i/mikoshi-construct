@@ -53,6 +53,7 @@ export interface MikoExitDeps {
   endWindow?: (end: WindowEnd) => void
   tab?: boolean
   liveAgents?: () => string[]
+  subagents?: () => Measured<unknown>
   dirtyTrees?: () => string[]
   ownerMessages?: () => Measured<number>
   spendBasis?: () => Reading<string>
@@ -241,7 +242,7 @@ export function runMikoExit(deps: MikoExitDeps): number {
   catch (error) {
     deps.err(`${PREFIX}the ${SESSION_EXIT_EVENT} line was not written (${error instanceof Error ? error.message : String(error)})`)
   }
-  deps.err(`${PREFIX}${decision.line}${unmeasuredNote('whether the owner wrote in this session', ownerMessages)}`)
+  deps.err(`${PREFIX}${decision.line}${unmeasuredNote('whether the owner wrote in this session', ownerMessages)}${unmeasuredNote('whether a subagent still runs', deps.subagents?.())}`)
   try {
     if (decision.kill === null)
       deps.requestEnd?.(deps.loopRequest!)

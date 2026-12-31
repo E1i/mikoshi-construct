@@ -98,7 +98,7 @@ describe('how a client serves the window', () => {
   it('codex serves the window by turns it can resume, and the recorded client says so too', () => {
     expect(codexTurns()).toMatchObject({ adapter: { id: codexAdapter.id }, resumes: true })
     expect(portOver(codexAdapter).windowAdapterIn(checkout)).toBe(codexAdapter)
-    expect(recordedClient(() => codexAdapter).atEachUse.windowTurns).toEqual({ resumes: true })
+    expect(recordedClient(() => codexAdapter).atEachUse.windowTurns).toEqual({ resumes: true, subagents: false })
     expect(claudeClient.windowTurns).toBeUndefined()
   })
 })

@@ -19,6 +19,7 @@ import { machineDir } from '../core/quality/machine-sessions.js'
 import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
 import { absorbedWitnessDenial } from '../policy/witness-denial.js'
 import { sessionOfAnyClient } from '../ports/client/index.js'
+import { LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../ports/session.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
 import { EITHER_JOURNAL, heldCardIn, RequestContext } from './requests/context.js'
@@ -371,6 +372,25 @@ export function runRequest(bus: WindowRequestRepository, argv: readonly string[]
   const id = requestFromWindow(bus, now.toISOString(), session, request)
   out(`${PREFIX}${WINDOW_REQUEST} ${id} (${String(request.kind)}) written; bus:run answers it with ${REQUEST_DONE} or ${REQUEST_REFUSED} on its next tick`)
   return 0
+}
+
+const OWNER_WORDS_FLAG = '--owner-words'
+
+export function requestThroughATool(bus: WindowRequestRepository, words: readonly string[], now: Date, session: string, out: (line: string) => void): number {
+  if (words.includes(OWNER_WORDS_FLAG)) {
+    out(`${PREFIX}a request sent through a tool never carries the owner's word, so ${OWNER_WORDS_FLAG} is refused; nothing was written`)
+    return 2
+  }
+  return runRequest(bus, words, now, session, out)
+}
+
+export function signerOfTheLoop(loopPid: number): string {
+  return `miko-loop-${loopPid}`
+}
+
+export function signerOfTheLoopIn(env: NodeJS.ProcessEnv): string | null {
+  const loopPid = Number(env[LOOP_PID_VARIABLE])
+  return env[WINDOW_VARIABLE] === WINDOW_MARK && windowModeOf(env) === 'loop' && Number.isSafeInteger(loopPid) && loopPid > 0 ? signerOfTheLoop(loopPid) : null
 }
 
 export function requestSession(client: SessionOwner, env: NodeJS.ProcessEnv): string {
