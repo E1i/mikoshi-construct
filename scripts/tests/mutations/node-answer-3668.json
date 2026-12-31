@@ -1,0 +1,107 @@
+[
+  {
+    "id": "4b83dd12c4c73e8067bdb5f14b458e8e7eaa79acacd40be73c70aac808061436",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "      drop: files => files.forEach(file => inHead(card.worktree, file) ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),",
+    "replacement": "      drop: files => files.forEach(file => false ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),"
+  },
+  {
+    "id": "b540e28dd21eb462b6c2fcbd7b4b16048153f8cd82aefa7a01c2dd3dd89ff9e5",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "      drop: files => files.forEach(file => inHead(card.worktree, file) ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),",
+    "replacement": "      drop: files => files.forEach(file => true ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),"
+  },
+  {
+    "id": "c79bc26f27d00fbc6dcbfbff30bd05391045f14ba1bcc5d3e9615fda4369935a",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:boolean",
+    "source": "      drop: files => files.forEach(file => inHead(card.worktree, file) ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),",
+    "replacement": "      drop: files => files.forEach(file => inHead(card.worktree, file) ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: false })),"
+  },
+  {
+    "id": "9baf767a873cdc69f11cf6a1bdf6284a0a5038cbb512344a8f0401516103ba2d",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "      write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),",
+    "replacement": "      write: (file, text) => true ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),"
+  },
+  {
+    "id": "be0d2a00689174f376f50f29ed381722a1d72a8d93041287123c1e60239f618a",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "      write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),",
+    "replacement": "      write: (file, text) => false ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),"
+  },
+  {
+    "id": "d938c03300d0cdfc496e119aa1b281cbf06739767624fc640d93d800401ac7ff",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:===",
+    "source": "      write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),",
+    "replacement": "      write: (file, text) => text !== null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),"
+  },
+  {
+    "id": "ec548bf1665c3bc727c12f8b7697542bafa899fe5a660e0120166235a5818d7b",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:boolean",
+    "source": "      write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),",
+    "replacement": "      write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: false }) : writeFileSync(path.join(card.worktree, file), text),"
+  },
+  {
+    "id": "c5ad056f5af4303507663384fa4cfd5431bdf23c0af8ce3fab89c6ec5a9b63f6",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-statement",
+    "source": "        treeGit(card.worktree, ['commit', '-q', '-m', answerCommitMessage(lease)])",
+    "replacement": "        ;"
+  },
+  {
+    "id": "d9c15371d0194d6c8e404b948ea46ac72fced68620186f09ccd6932e57b31458",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-statement",
+    "source": "        console.error(`${PREFIX}card #${lease.cardId}: the regenerated twin was not pushed: ${messageOf(error)}`)",
+    "replacement": "        ;"
+  },
+  {
+    "id": "0eac338132024b6b3f10604e0644e0767720c72e1b22e3c3e6bce8ef061ff3bd",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  const source = sources.length === 0 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`",
+    "replacement": "  const source = false ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`"
+  },
+  {
+    "id": "231a5027768ee87128b6da370d58c62800566ec8f821056a8911189eaba52876",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "  const source = sources.length === 0 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`",
+    "replacement": "  const source = true ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`"
+  },
+  {
+    "id": "41a3b3e1745c29833952d83520b7da7b5610f41868a5d0e97c8778b25d907c2c",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:number",
+    "source": "  const source = sources.length === 0 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`",
+    "replacement": "  const source = sources.length === 1 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`"
+  },
+  {
+    "id": "5d8aebf1b36902c6bb72b6569214e0b67afe3bda265a5b8f373501244fb80c5c",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:===",
+    "source": "  const source = sources.length === 0 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`",
+    "replacement": "  const source = sources.length !== 0 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`"
+  },
+  {
+    "id": "4a246bab7bba656b8878bcfc9d9754a03b9fbf0ca9e06e2fc552690bd3c6221b",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "      if (error instanceof CardTreeRefused)",
+    "replacement": "      if (true)"
+  },
+  {
+    "id": "dc82555c984e34e6bbe098a2b2cfc534acf6b0829435696f90aec9418a6bd18f",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "      if (error instanceof CardTreeRefused)",
+    "replacement": "      if (false)"
+  }
+]
