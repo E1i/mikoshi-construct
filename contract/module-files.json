@@ -1675,6 +1675,8 @@
     "scripts/tests/mutations/contract-generator-3627.test.ts",
     "scripts/tests/mutations/contract-generator-3629.json",
     "scripts/tests/mutations/contract-generator-3629.test.ts",
+    "scripts/tests/mutations/contract-generator-3644.json",
+    "scripts/tests/mutations/contract-generator-3644.test.ts",
     "scripts/tests/mutations/cost-3623.json",
     "scripts/tests/mutations/cost-3623.test.ts",
     "scripts/tests/mutations/decisions-3631.json",
