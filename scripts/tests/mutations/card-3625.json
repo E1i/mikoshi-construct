@@ -1,0 +1,86 @@
+[
+  {
+    "id": "24f134692c2d25fb3633de38ca9b5766cab60d295f6264c87b4c5c39d6b61e2a",
+    "file": "scripts/core/card/card-bodies.ts",
+    "operator": "review:prose",
+    "source": "  return payloadOrNull(event) ?? reject('payload is not a JSON object')",
+    "replacement": "  return payloadOrNull(event) ?? {}"
+  },
+  {
+    "id": "2db4d8734c45b59dd05d1b1ce688dc60bd5e53b9bb1624b51d24f0dd22ed0b79",
+    "file": "scripts/core/card/card-bodies.ts",
+    "operator": "review:prose",
+    "source": "  return [...stoppedRounds, ...carried]",
+    "replacement": "  return [...carried, ...stoppedRounds]"
+  },
+  {
+    "id": "aee2c318cb1d9a8b01a65f0e2a01a3fa4e1d57e2ca067504975608150dd1c07e",
+    "file": "scripts/core/card/card-reads.ts",
+    "operator": "code:condition-false",
+    "source": "  return `SELECT ${columns} FROM cards${condition === undefined ? '' : ` WHERE ${condition}`}`",
+    "replacement": "  return `SELECT ${columns} FROM cards${false ? '' : ` WHERE ${condition}`}`"
+  },
+  {
+    "id": "3a81450ccb044a64319a4ae299da54e5f4fb8b52ade821158edfcaecadda1158",
+    "file": "scripts/core/card/card-reads.ts",
+    "operator": "code:condition-false",
+    "source": "  if (states.length === 0)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "5194542ecc3a85f752bf5ef9268ed79c3a80ea235bbea596cb05041dd3705332",
+    "file": "scripts/core/card/card-reads.ts",
+    "operator": "review:prose",
+    "source": "  const newestId = eventsWhere('newest', 'max(newest.id)', 'newest.legacy = 0')",
+    "replacement": "  const newestId = eventsWhere('newest', 'max(newest.id)', '1 = 1')"
+  },
+  {
+    "id": "188033a9d63a8619717ff556879a4a1bce539f171749eff859227b3745213a8d",
+    "file": "scripts/policy/touch-scope.ts",
+    "operator": "review:prose",
+    "source": "  if (unrun.length > 0)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "683df90871f74642783934d048f93eccc8682ff731ca7991fe2402ac5c28a6c5",
+    "file": "scripts/policy/touch-scope.ts",
+    "operator": "review:prose",
+    "source": "  if (twins.length === 0 || twins.some(isMeasuredDerived))",
+    "replacement": "  if (twins.some(isMeasuredDerived))"
+  },
+  {
+    "id": "3a8f17acf21e6d32f2ddac1959ebd9bc90a5ab33b5bf097a0918b7b9559270c1",
+    "file": "scripts/supervisor/card-waits.ts",
+    "operator": "review:prose",
+    "source": "export const ownersAuthorityOver = ownersAuthorityUnder(file => riskOf(file).level)",
+    "replacement": "export const ownersAuthorityOver = ownersAuthorityUnder(() => 'R2')"
+  },
+  {
+    "id": "aaac0e782057e97864c7e0e0bb74728add60bfaf64b08438c28d3bc3a8c05a4b",
+    "file": "scripts/policy/derived-files.ts",
+    "operator": "code:||",
+    "source": "  return cardId === null || cardId === undefined ? [] : decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text.split(CHOICE_BESIDE)[0]!)",
+    "replacement": "  return cardId === null && cardId === undefined ? [] : decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text.split(CHOICE_BESIDE)[0]!)"
+  },
+  {
+    "id": "c592a5336c97f1b3c358241c409d2bd80bede0af9b6eb35ccdd2fd8f18f751d6",
+    "file": "scripts/policy/derived-files.ts",
+    "operator": "code:condition-false",
+    "source": "  return cardId === null || cardId === undefined ? [] : decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text.split(CHOICE_BESIDE)[0]!)",
+    "replacement": "  return false ? [] : decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text.split(CHOICE_BESIDE)[0]!)"
+  },
+  {
+    "id": "cc962b64b68cb98bb46167b49b51ba738a3bf488f5cbab94d9388626f5e98d4d",
+    "file": "scripts/supervisor/card-waits.ts",
+    "operator": "code:number",
+    "source": "  const [opened] = parts.eventsOf({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 1 })",
+    "replacement": "  const [opened] = parts.eventsOf({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 2 })"
+  },
+  {
+    "id": "4c1540c717dc539388e67f9f7b5fd740cbed7a1c7e971594ce3c6a815385834a",
+    "file": "scripts/supervisor/card-waits.ts",
+    "operator": "code:condition-false",
+    "source": "  if (fresh.length === 0)",
+    "replacement": "  if (false)"
+  }
+]
