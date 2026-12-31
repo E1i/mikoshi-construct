@@ -8,16 +8,17 @@ import type { ExitReadings, Reading } from './eddies-measure.js'
 import type { WindowCommands } from './loop.js'
 import type { MoveAfterTurn } from './turn-watch.js'
 import type { PendingWake } from './watch.js'
-import { closeSync, openSync } from 'node:fs'
+import { closeSync, openSync, rmSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { windowTurnPolicy } from '../policy/role-contract.js'
 import { waitWithNoFailureIn } from '../ports/client/contract.js'
 import { endStarted, followTree, systemPrograms } from '../ports/process/index.js'
-import { factoryText, textUnder } from '../ports/repository-text.js'
+import { factoryText } from '../ports/repository-text.js'
 import { clientInvocation, sessionEnv } from '../ports/session.js'
 import { stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, PREFIX } from './loop.js'
 import { POLL_MS } from './watch.js'
+import { unlinkedTextUnder } from './window-fence.js'
 import { CORE_FILE } from './window-start-set.js'
 
 export const TURN_LIMIT_MS = 4 * 60 * 60_000
@@ -62,7 +63,7 @@ export function turnPrompt({ core, handoff, handoffFile, reasons, commands }: Tu
   return [
     core.trimEnd(),
     '# This turn',
-    `The loop started this turn and waits for the next event itself: start no watch (${commands.watch}) and leave nothing running, because the loop ends everything the turn started. To wait is to end the turn. Before the turn ends, write the handoff with ${commands.write}; its last STATUS: line tells the loop what follows: CONTINUE goes on, OWNER waits for the owner's answer, DONE ends the loop.`,
+    `The loop started this turn and waits for the next event itself: start no watch (${commands.watch}) and leave nothing running, because the loop ends everything the turn started. To wait is to end the turn. Before the turn ends, write the handoff with ${commands.write}; its last STATUS: line tells the loop what follows: CONTINUE starts the next turn at once only while a window card of yours has no pull request and no open owner wait, and otherwise waits for the bus or a typed line, OWNER waits for the owner's answer, DONE ends the loop.`,
     '# Why this turn started',
     reasons.map(reason => `- ${reason}`).join('\n'),
     `# The handoff, ${handoffFile}`,
@@ -97,7 +98,7 @@ export function coreTextFrom(places: readonly ReadText[]): string | null {
 }
 
 export function coreTextIn(checkout: string): string | null {
-  return coreTextFrom([textUnder(checkout), factoryText])
+  return coreTextFrom([unlinkedTextUnder(checkout), factoryText])
 }
 
 export type TurnCut = 'limit' | 'ctrl-c' | 'fault'
@@ -140,9 +141,14 @@ export function machineTurnParts({ adapter }: Pick<TurnClient, 'adapter'>): Turn
   }
 }
 
+function createdAnew(file: string): number {
+  rmSync(file, { force: true })
+  return openSync(file, 'wx')
+}
+
 function startedWithItsStreams({ invocation, cwd, env, stream, errors }: TurnStart, programs: Programs): StartedProgram {
-  const output = openSync(stream, 'w')
-  const failures = openSync(errors, 'w')
+  const output = createdAnew(stream)
+  const failures = createdAnew(errors)
   try {
     return programs.start(invocation.command, invocation.args, { cwd, env, input: invocation.stdin === null ? 'dropped' : 'piped', output, errors: failures })
   }
@@ -351,6 +357,10 @@ export class TurnLoop {
       return this.endedByTheOwner()
     if (outcome.kind === 'ended' && outcome.cut === 'ctrl-c') {
       this.deps.say(TURN_ENDED_BY_CTRL_C)
+      if (outcome.session === null) {
+        await wake?.settle()
+        this.notes.push(...reasons)
+      }
       return WAIT
     }
     if (outcome.kind === 'refused' || outcome.session === null) {
@@ -393,7 +403,8 @@ export class TurnLoop {
       this.deps.say(reading.resultText)
     if (this.deps.exitAsked())
       this.held = null
-    const wroteHandoff = this.deps.handoffMtime() !== before.mtime
+    const written = this.deps.handoffMtime()
+    const wroteHandoff = written !== undefined && written !== before.mtime
     const limited = waitWithNoFailureIn(session, reading)
     if (limited !== null && !wroteHandoff) {
       const until = limited.waitUntil(this.deps.now())

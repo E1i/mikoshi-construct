@@ -4,7 +4,7 @@ import type { SessionMeter } from './eddies-measure.js'
 import type { StopTurn } from './turn.js'
 import type { WatchDeps } from './watch.js'
 import type { SessionOwner } from './window-heartbeat.js'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -29,7 +29,7 @@ import { moveAfterTurn, ownCardOn } from './turn-watch.js'
 import { coreTextIn, machineTurnParts, runTurn, TURN_LIMIT_MS, turnEnv, turnInvocation, TurnLoop } from './turn.js'
 import { productionDeps, windowActedSince } from './watch-root.js'
 import { isWatchRefusal, openOnceStore, pendingWake, stuckAlready } from './watch.js'
-import { windowFence } from './window-fence.js'
+import { handoffReader, streamsFolderOutside, windowFence } from './window-fence.js'
 import { busActivitySince } from './window-heartbeat.js'
 import { requestActor } from './window-requests.js'
 
@@ -136,7 +136,12 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
   const sessions = new TurnSessions(turns, checkout, handoffDir, bus, windowEnv)
   const watch = sessions.watch()
   const running: { stop: StopTurn | null } = { stop: null }
-  const ended = claimedLoop(() => running.stop?.('fault'))
+  let streams: string | null = null
+  const ended = claimedLoop(() => {
+    running.stop?.('fault')
+    if (streams !== null)
+      rmSync(streams, { recursive: true, force: true })
+  })
   const ctrlC = doubleCtrlCWatcher(Date.now, doubleCtrlCWindowOf(process.env))
   const press = pressCountedIn(process.env[CTRL_C_COUNT_FILE_VARIABLE], ctrlC)
   process.on('SIGINT', () => {
@@ -148,14 +153,18 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
   terminal.on('line', line => line.trim() !== '' && typed.push(line.trim()))
   const store = orEnded(ended, () => openOnceStore(handoffDir, watch, Date.now))
   const knownStuck = stuckAlready(watch)
-  const fence = windowFence({ checkout, handoffDir, busPath: bus, cardTrees: windowTreeHomes(process.env, bus, WINDOW_SESSION_BUS.busWorktreeHome) }, { limitMs: TURN_LIMIT_MS + FENCE_OUTLIVES_THE_TURN_MS })
+  const places = { checkout, handoffDir, busPath: bus, cardTrees: windowTreeHomes(process.env, bus, WINDOW_SESSION_BUS.busWorktreeHome) }
+  const streamsFolder = orEnded(ended, () => streamsFolderOutside(places))
+  streams = streamsFolder
+  const written = handoffReader(handoff)
+  const fence = windowFence(places, { limitMs: TURN_LIMIT_MS + FENCE_OUTLIVES_THE_TURN_MS })
   const parts = machineTurnParts(turns)
   say(store.openedLine())
   try {
     return await new TurnLoop({
-      status: () => statusOfFile(handoff),
-      handoffMtime: () => mtimeOf(handoff),
-      handoffText: () => existsSync(handoff) ? readFileSync(handoff, 'utf8') : null,
+      status: written.status,
+      handoffMtime: written.mtime,
+      handoffText: written.text,
       handoffFile: handoff,
       commands: windowCommandsIn(checkout),
       coreText: () => coreTextIn(checkout),
@@ -180,7 +189,7 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
         const invocation = invocationOrRefusal(() => turnInvocation(turns, { session, cwd: checkout, prompt }, fence))
         if ('kind' in invocation)
           return invocation
-        const start = { invocation, cwd: checkout, env: turnEnv(turns, process.env, invocation, marks()), stream: path.join(handoffDir, TURN_STREAM), errors: path.join(handoffDir, TURN_ERRORS), limitMs: TURN_LIMIT_MS }
+        const start = { invocation, cwd: checkout, env: turnEnv(turns, process.env, invocation, marks()), stream: path.join(streamsFolder, TURN_STREAM), errors: path.join(streamsFolder, TURN_ERRORS), limitMs: TURN_LIMIT_MS }
         return runTurn(start, parts, async (started) => {
           sessions.started(started)
           await named(started)

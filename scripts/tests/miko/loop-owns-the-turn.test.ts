@@ -5,7 +5,7 @@ import type { TreeKnown } from '../../ports/process/index.js'
 import type { ExitReadings } from '../../window/eddies-measure.js'
 import type { StopTurn, TurnAsk, TurnLoopDeps, TurnOutcome, TurnParts, TurnStart } from '../../window/turn.js'
 import type { BusEvent, WatchDeps } from '../../window/watch.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -17,8 +17,10 @@ import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { UNREAD } from '../../window/eddies-measure.js'
 import { PACKAGE_COMMANDS } from '../../window/loop.js'
 import { moveAfterTurn } from '../../window/turn-watch.js'
-import { coreTextFrom, ENDED_WITH_NO_HANDOFF, LOOP_STARTED, NO_CORE, NO_NEW_HANDOFF, ownCardReason, ownerLineReason, RESTS, runTurn, TurnLoop, turnPrompt, WAITS_FOR_THE_OWNER, wakeReason } from '../../window/turn.js'
+import { coreTextFrom, coreTextIn, ENDED_WITH_NO_HANDOFF, LOOP_STARTED, NO_CORE, NO_NEW_HANDOFF, ownCardReason, ownerLineReason, RESTS, runTurn, TurnLoop, turnPrompt, WAITS_FOR_THE_OWNER, wakeReason } from '../../window/turn.js'
 import { openOnceStore, pendingWake, stuckAlready } from '../../window/watch.js'
+import { handoffReader, streamsFolderOutside } from '../../window/window-fence.js'
+import { CORE_FILE } from '../../window/window-start-set.js'
 
 const CORE = '# Window core\n\nwindow-core v8\n'
 const UNRELATED = 'netwatch.tick'
@@ -58,6 +60,8 @@ interface Step {
   types?: string
   presses?: 1 | 2
   starts?: false
+  removesHandoff?: true
+  cutBeforeItsName?: true
   refuses?: string
   reading?: Partial<SessionReading>
   session?: string
@@ -71,7 +75,7 @@ class World {
   readonly typed: string[] = []
   status: Status | null | undefined = 'CONTINUE'
   handoff = 'next task: #7 the seed\nSTATUS: CONTINUE\n'
-  mtime = 1
+  mtime: number | undefined = 1
   core: string | null = CORE
   role = 'role-1'
   readings: ExitReadings = under()
@@ -194,13 +198,17 @@ class World {
       return { kind: 'refused', reason: step.refuses }
     if (step.starts === false)
       return { kind: 'ended', session: null, cut: null, reading: readingOf({ end: 'failed', failure: 'boot error' }) }
+    if (step.cutBeforeItsName)
+      return { kind: 'ended', session: null, cut: 'ctrl-c', reading: readingOf({ end: 'missing' }) }
     const session = ask.session ?? step.session ?? `thread-${this.asked.length}`
     await named(session)
     if (step.handoff !== undefined) {
       this.status = step.handoff
-      this.mtime++
+      this.mtime = (this.mtime ?? 0) + 1
       this.handoff = `written by turn ${this.asked.length}\nSTATUS: ${step.handoff}\n`
     }
+    if (step.removesHandoff)
+      this.mtime = undefined
     if (step.acts)
       this.acts++
     if (step.event !== undefined)
@@ -374,6 +382,37 @@ describe('how the loop goes on and ends', () => {
     expect(two.asked).toHaveLength(1)
   })
 
+  it('one Ctrl+C before the client names its session ends the turn: the same event starts no turn again, and its line joins the next', async () => {
+    const world = new World([{ handoff: 'CONTINUE' }, { cutBeforeItsName: true }, { handoff: 'DONE' }], [world => world.publish(CARD_STOPPED), world => world.typed.push('go on')])
+    const askedWhenTyped: number[] = []
+    const settled = vi.spyOn(world.store, 'write').mockName('the cursor')
+    const push = world.typed.push.bind(world.typed)
+    vi.spyOn(world.typed, 'push').mockImplementation((...lines) => {
+      askedWhenTyped.push(world.asked.length)
+      return push(...lines)
+    })
+    expect(await world.run()).toBe(0)
+    expect(askedWhenTyped).toEqual([2])
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(world.asked).toHaveLength(3)
+    expect(world.reasonsOf(2)).toBe(`- ${ownerLineReason('go on')}\n${world.reasonsOf(1)}`)
+  })
+
+  it('cONTINUE with no own card waits for the bus or a typed line, also after an exit the window asked for', async () => {
+    const world = new World([{ handoff: 'CONTINUE' }, {}])
+    world.exitAsked = true
+    await world.run()
+    expect(world.asked).toHaveLength(1)
+    expect(world.asked[0]!.prompt).toContain('CONTINUE starts the next turn at once only while a window card of yours has no pull request and no open owner wait, and otherwise waits for the bus or a typed line')
+  })
+
+  it('a handoff that is gone after the turn is no new handoff', async () => {
+    const world = new World([{ acts: true, removesHandoff: true }, { handoff: 'DONE' }])
+    world.ownCard = 12
+    await world.run()
+    expect(world.reasonsOf(1)).toContain(NO_NEW_HANDOFF)
+  })
+
   it('a usage limit is no turn without a handoff: the same reasons start again after the reset', async () => {
     const reset = new Date('2026-12-31T01:00:00.000Z')
     const world = new World([{ reading: { end: 'failed', failure: LIMIT_TEXT, usageLimit: { kind: 'reached', resetsAt: reset.toISOString() } } }, { handoff: 'DONE' }])
@@ -410,6 +449,57 @@ describe('the first prompt of a turn', () => {
   })
 })
 
+describe('a link the fenced turn planted', () => {
+  const SECRET = 'a key the fence hides\nSTATUS: DONE\n'
+
+  function planted(plant: (secret: string, place: string) => void, name: string): { root: string, place: string, secret: string } {
+    const root = realpathSync(scratch())
+    const secret = path.join(root, 'secret')
+    writeFileSync(secret, SECRET)
+    const folder = path.join(root, 'writable')
+    const place = path.join(folder, name)
+    mkdirSync(path.dirname(place), { recursive: true })
+    plant(secret, place)
+    return { root: folder, place, secret }
+  }
+
+  it.each([['a symlink', symlinkSync], ['a hard link', linkSync]] as const)('%s in the place of the handoff or of the core text is not read', (_name, plant) => {
+    const handoff = handoffReader(planted(plant, 'miko.md').place)
+    expect([handoff.status(), handoff.mtime()]).toEqual([undefined, undefined])
+    expect(handoff.text()).toContain('is a link or no regular file')
+    expect(handoff.text()).not.toContain('a key the fence hides')
+    expect(coreTextIn(planted(plant, CORE_FILE).root)).toBeNull()
+  })
+
+  it('a folder swapped for a link while the loop runs gives no handoff', () => {
+    const root = realpathSync(scratch())
+    const [own, foreign] = ['own', 'foreign'].map(name => path.join(root, name)) as [string, string]
+    for (const folder of [own, foreign]) {
+      mkdirSync(folder)
+      writeFileSync(path.join(folder, 'miko.md'), SECRET)
+    }
+    const handoff = handoffReader(path.join(own, 'miko.md'))
+    expect([handoff.status(), handoff.text()]).toEqual(['DONE', SECRET])
+    rmSync(own, { recursive: true })
+    symlinkSync(foreign, own)
+    expect(handoff.status()).toBeUndefined()
+    expect(handoff.text()).not.toContain('a key the fence hides')
+  })
+
+  it('a handoff that is not there is no refusal', () => {
+    const handoff = handoffReader(path.join(scratch(), 'miko.md'))
+    expect([handoff.status(), handoff.mtime(), handoff.text()]).toEqual([undefined, undefined, null])
+  })
+
+  it('the streams of a turn stand outside every root the fence writes, and a place inside one is refused', () => {
+    const root = realpathSync(scratch())
+    const places = { checkout: path.join(root, 'checkout'), handoffDir: path.join(root, 'handoff'), busPath: path.join(root, 'bus.db'), cardTrees: [path.join(root, 'trees')] }
+    mkdirSync(places.handoffDir)
+    expect(path.dirname(streamsFolderOutside(places, root))).toBe(root)
+    expect(() => streamsFolderOutside(places, places.handoffDir)).toThrow('which the fence lets the turn write')
+  })
+})
+
 describe('one turn', () => {
   const THREAD = '{"type":"thread.started","thread_id":"thread-9"}'
   const DONE = '{"type":"turn.completed","usage":{}}'
@@ -421,7 +511,7 @@ describe('one turn', () => {
     stdin: string
   }
 
-  async function ran(script: string, over: { limitMs?: number, stopOnName?: true, answer?: ProgramAnswer } = {}): Promise<Ran> {
+  async function ran(script: string, over: { plantedOn?: string, limitMs?: number, stopOnName?: true, answer?: ProgramAnswer } = {}): Promise<Ran> {
     const root = scratch()
     const heard = path.join(root, 'stdin')
     const program = path.join(root, 'client.cjs')
@@ -441,6 +531,8 @@ describe('one turn', () => {
       lookMs: 5,
     }
     const start: TurnStart = { invocation: { command: process.execPath, args: [program], env: {}, stdin: 'the prompt' }, cwd: root, env: process.env, stream: path.join(root, 'stream'), errors: path.join(root, 'errors'), limitMs: over.limitMs ?? 20_000 }
+    for (const stream of over.plantedOn === undefined ? [] : [start.stream, start.errors])
+      symlinkSync(over.plantedOn!, stream)
     const outcome = await runTurn(start, parts, async (session) => {
       named.push(session)
       if (over.stopOnName)
@@ -456,6 +548,14 @@ describe('one turn', () => {
     expect(outcome).toMatchObject({ kind: 'ended', session: 'thread-9', cut: null, reading: { end: 'completed' } })
     expect([stdin, named]).toEqual(['the prompt', ['thread-9']])
     expect(ends).toEqual([{ marks: [expect.objectContaining({ started: 'then' })], leaderExited: true }])
+  })
+
+  it('writes its streams into files of its own and never through a link', async () => {
+    const victim = path.join(scratch(), 'a-file-of-the-user')
+    writeFileSync(victim, 'untouched')
+    const { outcome } = await ran(`console.log(${JSON.stringify(`${THREAD}\n${DONE}`)})`, { plantedOn: victim })
+    expect(outcome).toMatchObject({ kind: 'ended', session: 'thread-9' })
+    expect(readFileSync(victim, 'utf8')).toBe('untouched')
   })
 
   it('a turn past its limit and one stopped by the owner are ended with their tree', async () => {

@@ -138,11 +138,15 @@ window build `claude` argv at several points, and the same flags are written in 
     at once, by the rule of the turn watch. Each prompt holds the core text, the handoff and the reason. A turn resumes
     the session under the lines of `stopReasonOf`; over a line, with an unmeasured context, after a changed core or role
     text, or when the resume is refused, a new session starts from the handoff. An unmeasured spend is named and stops
-    nothing. `OWNER` waits and `DONE` ends the loop. A second turn in a row with no new handoff ends it too, but two that
+    nothing. `CONTINUE` starts the next turn at once only over an own card with no pull request; with none the loop waits
+    for the bus or a typed line, also after an exit the window asked for. `OWNER` waits and `DONE` ends the loop. A second turn in a row with no new handoff ends it too, but two that
     changed neither the handoff nor an event of this window make it wait, and that rule is asked first. One Ctrl+C ends
-    the turn, two end the loop. After every turn the loop ends the whole process tree through the process port.
+    the turn, also before the client named its session: the event is then settled and its line goes into the next
+    turn. Two end the loop. After every turn the loop ends the whole process tree through the process port.
 28. A window turn of Codex runs only inside the fence of `scripts/window/window-fence.ts`: it writes the checkout, the
-    handoff folder, the bus and the card trees. The logins of gh and git stay closed, and `GH_TOKEN` is not passed. The
+    handoff folder, the bus and the card trees. The loop outside the fence follows no link a turn could plant there: the
+    streams of a turn stand in a folder of the loop that no root of the fence holds, and a handoff or a core text that is
+    a link or no regular file is not read. The logins of gh and git stay closed, and `GH_TOKEN` is not passed. The
     prompt goes in by stdin. The config of the user is not loaded, so a server it names does not start and the model
     goes in by `-m`. A server named in the config of the project started neither with nor without those flags in the one
     measured run, so for it nothing is proven.
