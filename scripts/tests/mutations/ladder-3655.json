@@ -1,0 +1,107 @@
+[
+  {
+    "id": "0463eb07b3499587d4e4eef434b60f3706381df75d45fef01295786a995aef22",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  return { who: cardFile.parked.who, ...(risk === undefined ? {} : { risk }) }",
+    "replacement": "  return { who: cardFile.parked.who, ...(false ? {} : { risk }) }"
+  },
+  {
+    "id": "adf284c02de244fd43021919f134ac9d67af61c802a22b53d39f1d00da1a98e1",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!SAFE_BRANCH.test(branch))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "a62a94cc00862ecdde8c2835bf21e97ceed499ca489b017ce88ad77256ef242d",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  const start = { path: card.contour, started: at, ...(deps.session === undefined ? {} : { session: deps.session }), ...(deps.shift === undefined ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(ready.origin === undefined ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }",
+    "replacement": "  const start = { path: card.contour, started: at, ...(false ? {} : { session: deps.session }), ...(deps.shift === undefined ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(ready.origin === undefined ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }"
+  },
+  {
+    "id": "c386ee55568e43f3d75efcec2239c8b0ce315c5f4747e393cb930dc2daf5f036",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  const start = { path: card.contour, started: at, ...(deps.session === undefined ? {} : { session: deps.session }), ...(deps.shift === undefined ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(ready.origin === undefined ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }",
+    "replacement": "  const start = { path: card.contour, started: at, ...(deps.session === undefined ? {} : { session: deps.session }), ...(deps.shift === undefined ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(false ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }"
+  },
+  {
+    "id": "fa4ae4f4ada1165476d289b56dc1f59f9724bf6f3bb2a8e468ee76cd19ada820",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  const start = { path: card.contour, started: at, ...(deps.session === undefined ? {} : { session: deps.session }), ...(deps.shift === undefined ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(ready.origin === undefined ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }",
+    "replacement": "  const start = { path: card.contour, started: at, ...(deps.session === undefined ? {} : { session: deps.session }), ...(false ? {} : { shift: deps.shift }), worktree, ...baseOf(deps, worktree), ...(ready.origin === undefined ? {} : { tree_origin: ready.origin }), ...(args.adopt === undefined ? {} : { adopts: worktree }), branch, card, ...whoAndRisk(cardFile), ...(handed?.forecast === undefined ? {} : { forecast: recordedForecast(handed.forecast) }), admission: admissionRecord(admitted) }"
+  },
+  {
+    "id": "bcfb38c9d1e36f96e74754a9eaf09e73a934533e7d5f470bc02996902b3d2dcf",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  const stdout = [...renderSignal(`task:start #${id} ${card.name}`, signal, deps.style ?? PLAIN_STYLE), ...(ready.origin === undefined ? [] : [treeOriginLine(ready.origin)])]",
+    "replacement": "  const stdout = [...renderSignal(`task:start #${id} ${card.name}`, signal, deps.style ?? PLAIN_STYLE), ...(false ? [] : [treeOriginLine(ready.origin)])]"
+  },
+  {
+    "id": "4da80b05347c5c46d6f7d60dcd546ebb2656a3c386b014abc7229cbb15a6a224",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:drop-call",
+    "source": "    const stderr = String((error as { stderr?: unknown }).stderr ?? '').trim()",
+    "replacement": "    const stderr = String((error as { stderr?: unknown }).stderr ?? '')"
+  },
+  {
+    "id": "e2e6c2604a967efb04f49c152f996e0f1e1ca45dbd1b30e4d0c4d31d34b78afc",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:??",
+    "source": "    const stderr = String((error as { stderr?: unknown }).stderr ?? '').trim()",
+    "replacement": "    const stderr = String((error as { stderr?: unknown }).stderr && '').trim()"
+  },
+  {
+    "id": "7da2c9ddd430d5e29c51d47aeb853c907d649af3edfd1d4af946fee32513ea38",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:===",
+    "source": "    throw stderr === '' ? error : new Error(stderr)",
+    "replacement": "    throw stderr !== '' ? error : new Error(stderr)"
+  },
+  {
+    "id": "bc484e613519fec8a043a72d37ac356f58a5e34a05ce9a3e9c11872f89c27d15",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "    throw stderr === '' ? error : new Error(stderr)",
+    "replacement": "    throw false ? error : new Error(stderr)"
+  },
+  {
+    "id": "ccd732c4db13c6d0bd55193c48da439f3868ed8cee10a860a78d6c7413fe051a",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-true",
+    "source": "    throw stderr === '' ? error : new Error(stderr)",
+    "replacement": "    throw true ? error : new Error(stderr)"
+  },
+  {
+    "id": "fd77bab13f0930b78e7fb8753b830ad4f4333b1d23fded84fca63af975ca5d97",
+    "file": "src/commands/cost/bus.ts",
+    "operator": "review:prose",
+    "source": "    row.card_id === null || row.ts === null ? [] : [{ card_id: row.card_id, type: row.type, ts: row.ts, payload: row.payload }])",
+    "replacement": "    row.card_id === null ? [] : [{ card_id: row.card_id, type: row.type, ts: row.ts, payload: row.payload }])"
+  },
+  {
+    "id": "8494083f65281c88b2845495c4215037107bc6db2e3c731ef92bd8695daa74a8",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "  'claude-mythos-5-2': { input: 8, cacheReadRatio: 0.025 },",
+    "replacement": "  'claude-mythos-5-2': { input: 9, cacheReadRatio: 0.025 },"
+  },
+  {
+    "id": "b8081a6f069d0690df25f1369953cb8843b319c73b00bc8a3c6249fb01a23312",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "  'claude-mythos-5-2': { input: 8, cacheReadRatio: 0.025 },",
+    "replacement": "  'claude-mythos-5-2': { input: 8, cacheReadRatio: 1.025 },"
+  },
+  {
+    "id": "b7c94a7dfe84563136906ca1013c701d8d0fdc06a82875fd1eb6e4db38dbe467",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "  'claude-fable-5-1': { input: 10, cacheReadRatio: 0.025 },",
+    "replacement": "  'claude-fable-5-1': { input: 10, cacheReadRatio: 1.025 },"
+  }
+]
