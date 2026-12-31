@@ -1735,6 +1735,8 @@
     "scripts/tests/mutations/node-answer-3662.test.ts",
     "scripts/tests/mutations/node-answer-3663.json",
     "scripts/tests/mutations/node-answer-3663.test.ts",
+    "scripts/tests/mutations/node-answer-3664.json",
+    "scripts/tests/mutations/node-answer-3664.test.ts",
     "scripts/tests/mutations/node-merge-3404.test.ts",
     "scripts/tests/mutations/node-merge-3521.test.ts",
     "scripts/tests/mutations/node-merge-3523.test.ts",
