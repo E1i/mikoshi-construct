@@ -1,0 +1,107 @@
+[
+  {
+    "id": "81660b775c1137d864602c4fd848ba591d186f8f3e31f0c303dc2518091bf336",
+    "file": "scripts/nodes/answer/finding-proofs.ts",
+    "operator": "code:condition-true",
+    "source": "    const written = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as unknown : null",
+    "replacement": "    const written = true ? JSON.parse(readFileSync(file, 'utf8')) as unknown : null"
+  },
+  {
+    "id": "44895bf810bdfd1caa145d91286a99ad9e8c45c77013e388e152f2f3d487ada8",
+    "file": "scripts/nodes/answer/finding-proofs.ts",
+    "operator": "code:condition-true",
+    "source": "    const byNumber = typeof written === 'object' && written !== null && !Array.isArray(written) ? written as Record<string, unknown> : {}",
+    "replacement": "    const byNumber = true ? written as Record<string, unknown> : {}"
+  },
+  {
+    "id": "d2cd6642f598936171f732fca6c9d442d7cd8b2d58e0b6e558a4b148627316e5",
+    "file": "scripts/nodes/answer/finding-proofs.ts",
+    "operator": "code:&&",
+    "source": "    const byNumber = typeof written === 'object' && written !== null && !Array.isArray(written) ? written as Record<string, unknown> : {}",
+    "replacement": "    const byNumber = typeof written === 'object' && written !== null || !Array.isArray(written) ? written as Record<string, unknown> : {}"
+  },
+  {
+    "id": "df97a0443a6cfd8ae519486f0a5cedc4a2384d8e5ebe1d269525b1542f625055",
+    "file": "scripts/nodes/answer/finding-proofs.ts",
+    "operator": "code:&&",
+    "source": "    const byNumber = typeof written === 'object' && written !== null && !Array.isArray(written) ? written as Record<string, unknown> : {}",
+    "replacement": "    const byNumber = typeof written === 'object' || written !== null && !Array.isArray(written) ? written as Record<string, unknown> : {}"
+  },
+  {
+    "id": "85a629c25eb9fbb8e252451ebfe68da49f4f05775255e16c82e3c4733d8155d1",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:condition-true",
+    "source": "  return command === null ? line : streamLineOf(command)",
+    "replacement": "  return true ? line : streamLineOf(command)"
+  },
+  {
+    "id": "769d490ad0ecf7c468ea4c12d10ff959baaf7d8a2859c1c732e879502a587907",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:&&",
+    "source": "  return Array.isArray(content) ? content.map(part => typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : '').join('\\n') : ''",
+    "replacement": "  return Array.isArray(content) ? content.map(part => typeof part === 'object' && part !== null || typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : '').join('\\n') : ''"
+  },
+  {
+    "id": "83bf366402b3543a69802606eb3df7a60f35d36b497131251a8a69f5dce84cde",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:&&",
+    "source": "  return Array.isArray(content) ? content.map(part => typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : '').join('\\n') : ''",
+    "replacement": "  return Array.isArray(content) ? content.map(part => typeof part === 'object' || part !== null && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : '').join('\\n') : ''"
+  },
+  {
+    "id": "9630295e14ae2e55271ad82c92d12d3487f3e9a0a863a1f0cc4542b8c51416ea",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:condition-true",
+    "source": "  return Array.isArray(content) ? content.map(part => typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : '').join('\\n') : ''",
+    "replacement": "  return Array.isArray(content) ? content.map(part => true ? (part as { text: string }).text : '').join('\\n') : ''"
+  },
+  {
+    "id": "dbe2bb5c3be67b16a235507d0f0f20f1d7980133051cd6e3ff7d740084ed1f37",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:condition-false",
+    "source": "    if (read === null)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "3a47d5235119bd896dcde41161ecbfa75376d26b47605f73d87a05c5249605ad",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:drop-call",
+    "source": "      for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string' && typeof each.input?.command === 'string'))",
+    "replacement": "      for (const block of read.blocks)"
+  },
+  {
+    "id": "57c10a76d0a2542a6218d89837aa4f55f6203c951331ef64af5524a1691e3d5b",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:&&",
+    "source": "      for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string' && typeof each.input?.command === 'string'))",
+    "replacement": "      for (const block of read.blocks.filter(each => each.type === 'tool_use' || typeof each.id === 'string' && typeof each.input?.command === 'string'))"
+  },
+  {
+    "id": "7e8800226dda08fb7227d797462fa115de85e03a52e3d143d816b69df478bb1d",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:&&",
+    "source": "      for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string' && typeof each.input?.command === 'string'))",
+    "replacement": "      for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string' || typeof each.input?.command === 'string'))"
+  },
+  {
+    "id": "1121436eebdf4eb28a0471c1250106d202247d71d711f7fa3a4ad0caf2fb1058",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:drop-call",
+    "source": "    for (const block of read.blocks.filter(each => each.type === 'tool_result' && typeof each.tool_use_id === 'string')) {",
+    "replacement": "    for (const block of read.blocks) {"
+  },
+  {
+    "id": "7f6e3d9b02e7093c63284c5a22a78c9bdc5b2d2e8c1462b21a142d597362a761",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:&&",
+    "source": "    for (const block of read.blocks.filter(each => each.type === 'tool_result' && typeof each.tool_use_id === 'string')) {",
+    "replacement": "    for (const block of read.blocks.filter(each => each.type === 'tool_result' || typeof each.tool_use_id === 'string')) {"
+  },
+  {
+    "id": "3a6b07538c23f0bb5c39f14f556a4ddf5c65b03b807dc7f2eb8f1091899b2f96",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:drop-statement",
+    "source": "        this.running.delete(block.tool_use_id as string)",
+    "replacement": "        ;"
+  }
+]
