@@ -17,7 +17,7 @@ import { CARD_PROCESS, WINDOW_PROCESS } from '../supervisor/heartbeat.js'
 import { ReleaseLoops, textOf } from './release-loop.js'
 import { ONCE_STORE, OnceStore, parentGone, WatchCursorRefusal } from './watch-cursor-repository.js'
 import { WatchRefusal } from './watch-refusal.js'
-import { legacyCursor, signalIdentity, withWokenSignals } from './watch-store.js'
+import { legacyCursor, signalIdentity, withWoken, withWokenSignals } from './watch-store.js'
 import { LOOP_PROCESS } from './window-heartbeat.js'
 
 export { USER_SETTINGS }
@@ -534,6 +534,8 @@ function stuckLines(known: ReadonlySet<string>, deps: WatchDeps, card: number | 
 
 export interface PendingWake {
   line: string
+  cursor: WatchCursor
+  told: Pick<StuckLines, 'stuck' | 'stalled' | 'signals'>
   settle: () => Promise<void>
 }
 
@@ -541,16 +543,25 @@ export function stuckAlready(deps: Pick<WatchDeps, 'stuck'>): Set<string> {
   return new Set(deps.stuck().map(stuckKey))
 }
 
-export function pendingWake(store: OnceStore, deps: WatchDeps, knownStuck: Set<string>, now: () => number, card?: number): PendingWake | undefined {
+function toldBy(unsettled: readonly PendingWake[], deps: WatchDeps): WatchDeps {
+  return {
+    ...deps,
+    wokenStalls: () => withWoken(deps.wokenStalls(), unsettled.flatMap(wake => wake.told.stalled)),
+    wokenSignals: () => withWokenSignals(deps.wokenSignals(), unsettled.flatMap(wake => wake.told.signals)),
+  }
+}
+
+export function pendingWake(store: OnceStore, deps: WatchDeps, knownStuck: Set<string>, now: () => number, card?: number, unsettled: readonly PendingWake[] = []): PendingWake | undefined {
   deps.beat()
-  const selected = selectOnce(store.cursor(), deps, card)
-  if (selected?.line === null) {
+  const from = unsettled.at(-1)?.cursor ?? store.cursor()
+  const selected = selectOnce(from, deps, card)
+  if (selected?.line === null && unsettled.length === 0) {
     store.write(selected.cursor)
     store.commit()
     console.error(skippedLine(selected.cursor.busId))
   }
-  const stuck = selected?.line == null ? stuckLines(knownStuck, deps, card, now()) : undefined
-  const delivery = stuck === undefined ? selected : { line: stuck.text, cursor: store.cursor() }
+  const stuck = selected?.line == null ? stuckLines(new Set([...knownStuck, ...unsettled.flatMap(wake => wake.told.stuck.map(stuckKey))]), toldBy(unsettled, deps), card, now()) : undefined
+  const delivery = stuck === undefined ? selected : { line: stuck.text, cursor: unsettled.length === 0 ? store.cursor() : from }
   if (delivery?.line == null)
     return undefined
   const { line, cursor } = delivery
@@ -565,7 +576,7 @@ export function pendingWake(store: OnceStore, deps: WatchDeps, knownStuck: Set<s
     if (stuck !== undefined && stuck.stalled.length > 0)
       deps.rememberStalls(stuck.stalled)
   }
-  return { line, settle }
+  return { line, cursor, told: { stuck: stuck?.stuck ?? [], stalled: stuck?.stalled ?? [], signals: stuck?.signals ?? [] }, settle }
 }
 
 export async function deliverOnce(store: OnceStore, deps: WatchDeps, now: () => number, card?: number, orphaned: () => string | undefined = () => undefined): Promise<void> {

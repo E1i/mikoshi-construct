@@ -4197,6 +4197,7 @@
     "scripts/window/turn-watch-root.ts",
     "scripts/window/turn-watch.ts",
     "scripts/window/turn.ts",
+    "scripts/window/unlinked-files.ts",
     "scripts/window/watch-cursor-repository.ts",
     "scripts/window/watch-holds.ts",
     "scripts/window/watch-owner-answer.ts",

@@ -174,7 +174,7 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
       nextMove: () => moveAfterTurn(() => ownCardOn(windowTurnAt(WINDOW_SESSION_BUS), bus)),
       busMark: watch.lastBusId,
       actedSince: mark => sessions.actedSince(mark),
-      wake: () => pendingWake(store, watch, knownStuck, Date.now),
+      wake: unsettled => pendingWake(store, watch, knownStuck, Date.now, undefined, unsettled),
       beat: () => {
         try {
           watch.beat()

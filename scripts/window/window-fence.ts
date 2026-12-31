@@ -1,7 +1,7 @@
 import type { Status } from '../core/session/handoff-status.js'
 import type { FencePolicy } from '../ports/fence/policy.js'
 import type { SessionFence } from '../ports/session.js'
-import { closeSync, constants, existsSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { busDirOf } from '../core/layout/bus-path.js'
@@ -9,6 +9,7 @@ import { messageOf } from '../core/layout/errors.js'
 import { statusOf } from '../core/session/handoff-status.js'
 import { writableRoots } from '../ports/fence/policy.js'
 import { shiftFencePolicy } from '../ports/shift-settings.js'
+import { unlinkedText } from './unlinked-files.js'
 
 const SQLITE_SIDECARS = ['-wal', '-shm', '-journal']
 const NO_CARD = null
@@ -46,18 +47,10 @@ export function unlinkedTextUnder(root: string): (file: string) => string | null
   const folder = realpathSync(root)
   return (file) => {
     const place = path.join(folder, file)
-    const found = lstatSync(place, { throwIfNoEntry: false })
-    if (found === undefined)
-      return null
-    if (!found.isFile() || found.nlink > 1 || realpathSync(place) !== place)
-      throw new Error(`${place} is a link or no regular file, so the loop does not read it`)
-    const opened = openSync(place, constants.O_RDONLY | constants.O_NOFOLLOW)
-    try {
-      return readFileSync(opened, 'utf8')
-    }
-    finally {
-      closeSync(opened)
-    }
+    const text = unlinkedText(place)
+    if (text !== null && realpathSync(place) !== place)
+      throw new Error(`${place} stands behind a link, so it is not opened`)
+    return text
   }
 }
 

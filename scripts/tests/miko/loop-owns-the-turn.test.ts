@@ -4,8 +4,8 @@ import type { SessionReading } from '../../ports/client/contract.js'
 import type { TreeKnown } from '../../ports/process/index.js'
 import type { ExitReadings } from '../../window/eddies-measure.js'
 import type { StopTurn, TurnAsk, TurnLoopDeps, TurnOutcome, TurnParts, TurnStart } from '../../window/turn.js'
-import type { BusEvent, WatchDeps } from '../../window/watch.js'
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import type { BusEvent, PendingWake, WatchDeps } from '../../window/watch.js'
+import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -18,7 +18,9 @@ import { UNREAD } from '../../window/eddies-measure.js'
 import { PACKAGE_COMMANDS } from '../../window/loop.js'
 import { moveAfterTurn } from '../../window/turn-watch.js'
 import { coreTextFrom, coreTextIn, ENDED_WITH_NO_HANDOFF, LOOP_STARTED, NO_CORE, NO_NEW_HANDOFF, ownCardReason, ownerLineReason, RESTS, runTurn, TurnLoop, turnPrompt, WAITS_FOR_THE_OWNER, wakeReason } from '../../window/turn.js'
-import { openOnceStore, pendingWake, stuckAlready } from '../../window/watch.js'
+import { ONCE_STORE, ownerFile } from '../../window/watch-cursor-repository.js'
+import { legacyCursor, readWokenSignals, readWokenStalls, rememberSignals, rememberStalls } from '../../window/watch-store.js'
+import { isWatchRefusal, openOnceStore, pendingWake, stuckAlready, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
 import { handoffReader, streamsFolderOutside } from '../../window/window-fence.js'
 import { CORE_FILE } from '../../window/window-start-set.js'
 
@@ -118,7 +120,7 @@ class World {
     return /# Why this turn started\n\n([\s\S]*?)\n\n# The handoff/.exec(this.asked[turn]!.prompt)![1]!
   }
 
-  private watchDeps(): WatchDeps {
+  watchDeps(): WatchDeps {
     return {
       bus: path.join(this.dir, 'bus.db'),
       heldQueues: [],
@@ -170,8 +172,8 @@ class World {
       nextMove: () => moveAfterTurn(() => this.ownCard),
       busMark: () => this.acts,
       actedSince: mark => this.acts > mark,
-      wake: () => {
-        const wake = pendingWake(this.store, this.watch, this.known, Date.now)
+      wake: (unsettled) => {
+        const wake = pendingWake(this.store, this.watch, this.known, Date.now, undefined, unsettled)
         if (wake === undefined)
           this.idle()
         return wake
@@ -398,6 +400,55 @@ describe('how the loop goes on and ends', () => {
     expect(world.reasonsOf(2)).toBe(`- ${ownerLineReason('go on')}\n${world.reasonsOf(1)}`)
   })
 
+  it('a loop that ends after a Ctrl+C before the name and before the next turn loses no event', async () => {
+    const world = new World([{ handoff: 'CONTINUE' }, { cutBeforeItsName: true }], [world => world.publish(CARD_STOPPED), world => (world.over = true)])
+    await world.run()
+    expect(world.asked).toHaveLength(2)
+
+    const again = new World([{ handoff: 'DONE' }], [], world.dir)
+    again.events.push(...world.events)
+    again.status = 'OWNER'
+    expect(again.cursor()).toBe(0)
+    await again.run()
+    expect(again.reasonsOf(0)).toContain(CARD_STOPPED)
+  })
+
+  it('a later event still wakes the loop past an unsettled one, and both settle when their turn is named', async () => {
+    const cursors: number[] = []
+    const world = new World([{ handoff: 'CONTINUE' }, { cutBeforeItsName: true }, { handoff: 'CONTINUE' }], [
+      world => world.publish(CARD_STOPPED),
+      (world) => {
+        world.publish(UNRELATED)
+        world.publish(CARD_STOPPED, { reason: 'a later one' })
+      },
+      (world) => {
+        cursors.push(world.cursor())
+        world.over = true
+      },
+    ])
+    await world.run()
+    expect(world.asked).toHaveLength(3)
+    expect(world.reasonsOf(2).split('\n')).toHaveLength(2)
+    expect(world.reasonsOf(2)).toContain(world.reasonsOf(1))
+    expect(cursors).toEqual([3])
+  })
+
+  it('what an unsettled wake told is not told again, and a new stall is', () => {
+    const world = new World([])
+    const stall = (cardId: number) => ({ cardId, lastEventId: cardId, lastType: CARD_STOPPED, lastTs: world.now.toISOString() })
+    const stalled = [stall(7)]
+    const signal = { kind: 'down', subject: 'bus', facts: 'since noon', line: 'down since noon' }
+    const stuck = { pr: 5, cardId: 9 } as ReturnType<WatchDeps['stuck']>[number]
+    const deps: WatchDeps = { ...world.watchDeps(), stalls: () => stalled, signals: () => [signal], stuck: () => [stuck] }
+    const poll = (unsettled: PendingWake[]): PendingWake | undefined => pendingWake(world.store, deps, new Set(), Date.now, undefined, unsettled)
+    const first = poll([])!
+    expect(first.line.split('\n')).toHaveLength(3)
+    expect(poll([first])).toBeUndefined()
+    stalled.push(stall(8))
+    expect(poll([first])!.line).toMatch(/^stall card 8:[^\n]*$/)
+    world.store.close()
+  })
+
   it('cONTINUE with no own card waits for the bus or a typed line, also after an exit the window asked for', async () => {
     const world = new World([{ handoff: 'CONTINUE' }, {}])
     world.exitAsked = true
@@ -469,6 +520,45 @@ describe('a link the fenced turn planted', () => {
     expect(handoff.text()).toContain('is a link or no regular file')
     expect(handoff.text()).not.toContain('a key the fence hides')
     expect(coreTextIn(planted(plant, CORE_FILE).root)).toBeNull()
+  })
+
+  const PLANTS = [['a symlink', symlinkSync], ['a hard link', linkSync]] as const
+
+  it.each(PLANTS)('%s in the place of a file the watch writes leaves its target untouched', (_name, plant) => {
+    const { root, secret } = planted(plant, ownerFile(ONCE_STORE))
+    const [stalls, signals] = [WOKEN_STALLS, WOKEN_SIGNALS].map(name => path.join(root, name)) as [string, string]
+    plant(secret, `${stalls}.draft`)
+    plant(secret, `${signals}.draft`)
+    openOnceStore(root, new World([]).watchDeps(), Date.now).close()
+    rememberStalls(stalls, [{ cardId: 7, lastEventId: 3 }])
+    rememberSignals(signals, [{ kind: 'down', subject: 'bus', facts: 'noon' }])
+    expect(readFileSync(secret, 'utf8')).toBe(SECRET)
+    expect([lstatSync(stalls).isFile(), readWokenStalls(stalls).get(7), readWokenSignals(signals).size]).toEqual([true, 3, 1])
+  })
+
+  it.each(PLANTS)('%s in the place of a file the watch reads is refused, and its text is copied nowhere', (_name, plant) => {
+    const { root, place, secret } = planted(plant, WOKEN_SIGNALS)
+    writeFileSync(secret, '{"token":"hidden"}')
+    for (const read of [readWokenSignals, readWokenStalls, legacyCursor, (file: string) => rememberSignals(file, [])])
+      expect(() => read(place)).toThrow('is a link or no regular file')
+    expect(lstatSync(path.join(root, `${WOKEN_SIGNALS}.draft`), { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it.each(['', '-journal', '-wal', '-shm'])('a symlink in the place of the cursor store%s refuses the start with its reason', (suffix) => {
+    const { root, secret } = planted((target, place) => {
+      writeFileSync(target, '')
+      symlinkSync(target, place)
+    }, `${ONCE_STORE}${suffix}`)
+    let refusal: unknown
+    try {
+      openOnceStore(root, new World([]).watchDeps(), Date.now).close()
+    }
+    catch (error) {
+      refusal = error
+    }
+    expect(isWatchRefusal(refusal)).toBe(true)
+    expect(String(refusal)).toContain('is a link or no regular file')
+    expect(readFileSync(secret, 'utf8')).toBe('')
   })
 
   it('a folder swapped for a link while the loop runs gives no handoff', () => {

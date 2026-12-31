@@ -8,7 +8,7 @@ import type { ExitReadings, Reading } from './eddies-measure.js'
 import type { WindowCommands } from './loop.js'
 import type { MoveAfterTurn } from './turn-watch.js'
 import type { PendingWake } from './watch.js'
-import { closeSync, openSync, rmSync } from 'node:fs'
+import { closeSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { windowTurnPolicy } from '../policy/role-contract.js'
 import { waitWithNoFailureIn } from '../ports/client/contract.js'
@@ -17,6 +17,7 @@ import { factoryText } from '../ports/repository-text.js'
 import { clientInvocation, sessionEnv } from '../ports/session.js'
 import { stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, PREFIX } from './loop.js'
+import { createdAnew } from './unlinked-files.js'
 import { POLL_MS } from './watch.js'
 import { unlinkedTextUnder } from './window-fence.js'
 import { CORE_FILE } from './window-start-set.js'
@@ -141,11 +142,6 @@ export function machineTurnParts({ adapter }: Pick<TurnClient, 'adapter'>): Turn
   }
 }
 
-function createdAnew(file: string): number {
-  rmSync(file, { force: true })
-  return openSync(file, 'wx')
-}
-
 function startedWithItsStreams({ invocation, cwd, env, stream, errors }: TurnStart, programs: Programs): StartedProgram {
   const output = createdAnew(stream)
   const failures = createdAnew(errors)
@@ -234,7 +230,7 @@ export interface TurnLoopDeps {
   nextMove: () => MoveAfterTurn
   busMark: () => number
   actedSince: (mark: number) => boolean
-  wake: () => PendingWake | undefined
+  wake: (unsettled: readonly PendingWake[]) => PendingWake | undefined
   beat: () => void
   ownerLines: () => string[]
   exitAsked: () => boolean
@@ -271,6 +267,7 @@ export function measuredLine(session: string, { context, contextWarn, spent, spe
 export class TurnLoop {
   private held: HeldSession | null = null
   private readonly notes: string[] = []
+  private readonly unsettled: PendingWake[] = []
   private withoutHandoff = 0
   private withNothingNew = 0
 
@@ -321,7 +318,7 @@ export class TurnLoop {
         return null
       const typed = this.deps.ownerLines().map(ownerLineReason)
       const held = until !== null && this.deps.now().getTime() < until && typed.length === 0
-      const wake = held ? undefined : this.deps.wake()
+      const wake = held ? undefined : this.deps.wake(this.unsettled)
       const reasons = [...kept, ...typed, ...(wake === undefined ? [] : [wakeReason(wake.line)])]
       if (!held && reasons.length > 0)
         return { reasons, wake }
@@ -332,6 +329,8 @@ export class TurnLoop {
   }
 
   private async take({ reasons: given, wake }: NextTurn): Promise<AfterTurn> {
+    if (wake !== undefined)
+      this.unsettled.push(wake)
     const reasons = [...given, ...this.notes.splice(0)]
     const core = this.deps.coreText()
     if (core === null) {
@@ -343,7 +342,8 @@ export class TurnLoop {
     const prompt = turnPrompt({ core, handoff: this.deps.handoffText(), handoffFile: this.deps.handoffFile, reasons, commands: this.deps.commands })
     const named: NamedSession = async (id) => {
       this.held = { id, texts }
-      await wake?.settle()
+      for (const carried of this.unsettled.splice(0))
+        await carried.settle()
     }
     let resumed = this.sessionToResume(texts)
     let outcome = await this.beatingThrough({ session: resumed, prompt }, named)
@@ -357,10 +357,8 @@ export class TurnLoop {
       return this.endedByTheOwner()
     if (outcome.kind === 'ended' && outcome.cut === 'ctrl-c') {
       this.deps.say(TURN_ENDED_BY_CTRL_C)
-      if (outcome.session === null) {
-        await wake?.settle()
+      if (outcome.session === null)
         this.notes.push(...reasons)
-      }
       return WAIT
     }
     if (outcome.kind === 'refused' || outcome.session === null) {
