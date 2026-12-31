@@ -1,0 +1,107 @@
+[
+  {
+    "id": "6a5b9b7d7dc64ef7c8c94bb290ed02efbec592b587fb365f4e15ce8992d0a1e9",
+    "file": "scripts/ladder/install.ts",
+    "operator": "review:prose",
+    "source": "    closeSync(logFd)",
+    "replacement": "    void logFd"
+  },
+  {
+    "id": "8298ca84f45fe09039c3053e380e0d08ae053ffc3e77bb5341a133ffeb015b8d",
+    "file": "scripts/ladder/journal.ts",
+    "operator": "code:drop-statement",
+    "source": "    db.close()",
+    "replacement": "    ;"
+  },
+  {
+    "id": "fb428f3245613d96b73d0e82ce97914e9eb74636d5c659c9927a4df581941fde",
+    "file": "scripts/ladder/journal.ts",
+    "operator": "code:drop-statement",
+    "source": "        db.close()",
+    "replacement": "        ;"
+  },
+  {
+    "id": "3860ba8f981e2c83536c6e7266a728dc41f7d5488d94c359dc21199e1f6df458",
+    "file": "scripts/ladder/journal.ts",
+    "operator": "code:condition-false",
+    "source": "    ts: typeof fields.ts === 'string' ? fields.ts : new Date().toISOString(),",
+    "replacement": "    ts: false ? fields.ts : new Date().toISOString(),"
+  },
+  {
+    "id": "711b5f4b105cf7db6b031d9d0edf2c9272457ae83dd7accfe0cc3dd4a8b9ec97",
+    "file": "scripts/ladder/supervise.ts",
+    "operator": "code:??",
+    "source": "    model: pick.model ?? undefined,",
+    "replacement": "    model: pick.model && undefined,"
+  },
+  {
+    "id": "5fb896c0dc749c6759fd0c0c455220c880266c0a0b399276312d53d90f883b24",
+    "file": "scripts/ladder/supervise.ts",
+    "operator": "code:??",
+    "source": "    effort: pick.effort ?? undefined,",
+    "replacement": "    effort: pick.effort && undefined,"
+  },
+  {
+    "id": "d55929dfc9ca68caba60a4aec2dc0634e8cb5506f1c053017405a2114d5f68be",
+    "file": "scripts/ladder/supervise.ts",
+    "operator": "review:prose",
+    "source": "  return endLadderSession(client, ctx, task, { code, stamp, installCode, matrixRow, runs, runsMark }, {",
+    "replacement": "  return endLadderSession(client, ctx, task, { code, stamp: roleStampOf('ghost'), installCode, matrixRow, runs, runsMark }, {"
+  },
+  {
+    "id": "a0a26c8ffc3b8a18f1b9b2ae6fca339c525af5ca6f6b6a551872d68835d92a56",
+    "file": "scripts/ladder/supervise.ts",
+    "operator": "review:prose",
+    "source": "    closeSync(logFd)",
+    "replacement": "    void logFd"
+  },
+  {
+    "id": "fc163e44484e2806004366344dab2912ee1607db4d671b4dd7587612a1d6d266",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-true",
+    "source": "  return existsSync(bus) ? withStarts(open, bus, starts => starts.unsatisfied(depends)) : [...depends]",
+    "replacement": "  return true ? withStarts(open, bus, starts => starts.unsatisfied(depends)) : [...depends]"
+  },
+  {
+    "id": "b2308f888ef7ae443c543be4032c5d7f08ca3a0fe01c465dcb3920837776319e",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-true",
+    "source": "    return `the window limit cannot be read: ${error instanceof Error ? error.message : String(error)}; nothing written`",
+    "replacement": "    return `the window limit cannot be read: ${true ? error.message : String(error)}; nothing written`"
+  },
+  {
+    "id": "1fbc11af2a01626ab09ff2e7aea4834da6d0cdbcd809e1a46519d4d74d9265da",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-true",
+    "source": "    return typeof value === 'string' ? value : undefined",
+    "replacement": "    return true ? value : undefined"
+  },
+  {
+    "id": "0f9a49d77a3ba1965ab14603a49b4f89e23dde0dc31a9a54a35169ba64537b8a",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-true",
+    "source": "    return FULL_SHA.test(head) ? { base: head } : {}",
+    "replacement": "    return true ? { base: head } : {}"
+  },
+  {
+    "id": "f5cdaae424754cb8abf4c4bb47213dc7c20d3e7526c9968eb988a07034244e44",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-true",
+    "source": "  return (error instanceof Error ? error.message : String(error)).split('\\n')[0]!",
+    "replacement": "  return (true ? error.message : String(error)).split('\\n')[0]!"
+  },
+  {
+    "id": "a1dbba92bbc688b57395a8d4a34e5ebe705f2ddd047fea16f3aa32527467606e",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:drop-call",
+    "source": "  return positional.length === 1 ? { branch: positional[0]!, card: card.value, waiver: waiver.value?.trim(), adopt: adopt.value } : null",
+    "replacement": "  return positional.length === 1 ? { branch: positional[0]!, card: card.value, waiver: waiver.value, adopt: adopt.value } : null"
+  },
+  {
+    "id": "cac5ace2fd25d8e63f0dc13dec0928e76185982f5c94ff08ed13782f9aea2d6f",
+    "file": "scripts/ladder/task-start.ts",
+    "operator": "code:condition-false",
+    "source": "  return level === undefined ? { text } : { level, text }",
+    "replacement": "  return false ? { text } : { level, text }"
+  }
+]

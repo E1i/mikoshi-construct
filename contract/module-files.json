@@ -1715,6 +1715,8 @@
     "scripts/tests/mutations/intake-3652.test.ts",
     "scripts/tests/mutations/intake-3653.json",
     "scripts/tests/mutations/intake-3653.test.ts",
+    "scripts/tests/mutations/ladder-3654.json",
+    "scripts/tests/mutations/ladder-3654.test.ts",
     "scripts/tests/mutations/node-merge-3404.test.ts",
     "scripts/tests/mutations/node-merge-3521.test.ts",
     "scripts/tests/mutations/node-merge-3523.test.ts",
