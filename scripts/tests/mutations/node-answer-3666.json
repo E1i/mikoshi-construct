@@ -1,0 +1,107 @@
+[
+  {
+    "id": "9eb2d6cb957501761dee1ac261f04719abb6fc9cb8bab2befe123b4b151286dd",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-false",
+    "source": "    if (code !== 0)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "bd8b58800065def0df4b0877f7b204b94d9794306232e762c31822615da4adfc",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "    if (gap === null)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "8cb2f3e9023b24879cf10d0d0045c5025f9393569f2ead85ea7b8eca7ea0e875",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "    const unresolved = merged === 0 ? this.importsUnresolved() : null",
+    "replacement": "    const unresolved = true ? this.importsUnresolved() : null"
+  },
+  {
+    "id": "bbe75f9fdd39c7ade9d38838de422e2c4b8a5593d7c814388d3fdbd83ad4a475",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "    const left = unresolved !== null ? null : merged === 0 ? this.pushTree() : gap",
+    "replacement": "    const left = unresolved !== null ? null : true ? this.pushTree() : gap"
+  },
+  {
+    "id": "1781c2de3558ff1d6ef952f5316f4e2f036a4bd65964ed515c7010fd33e9e7cc",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "review:prose",
+    "source": "function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessEnv = tools.env ?? {}): Answerer {",
+    "replacement": "function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessEnv = {}): Answerer {"
+  },
+  {
+    "id": "5447d40debb7a820dcbfbe4234bcba4964312e30f3cf49857e5c9279923fa1ed",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  if (at === head)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "0ed8e30d2f7259fe2f2a7c2057e142dd84aaaaf038be047138252ad056e29471",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:drop-call",
+    "source": "  const uncommitted = git(worktree, ['status', '--porcelain']).trim() !== ''",
+    "replacement": "  const uncommitted = git(worktree, ['status', '--porcelain']) !== ''"
+  },
+  {
+    "id": "740611fa3ec9e83a36789628103e5d548941440c5bf81942f37fb81eef5453e4",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-false",
+    "source": "    if (!uncommitted)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "7d5e7d7f01dd6fdab88eb26c7d22ee92b75fce40ddc3125c391c86e5d2d78c34",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-true",
+    "source": "  return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)",
+    "replacement": "  return true ? null : treeReading(git, card.worktree, DERIVED_BASE, run)"
+  },
+  {
+    "id": "c70fc52966dd259043b655832ad162d84fcca80bf2b1948d0c39409052b70bf6",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)",
+    "replacement": "  return false ? null : treeReading(git, card.worktree, DERIVED_BASE, run)"
+  },
+  {
+    "id": "68c5d4591e678dfccaa9f6ac7e7ca6992530c8577fe3da95d2204e9a3c8632dd",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    if (error instanceof TreePackagesBroken)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "69dbe30f395a4834eebbb56cc1c391e1c702d68aa0515081127d4e0f8902de61",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  if (recorded !== null && tools.exists(recorded.worktree)) {",
+    "replacement": "  if (false) {"
+  },
+  {
+    "id": "7ed8aa55d0ea3ffbe5c6114b19d942a8e3927660f29f019a401c5c8509d847b9",
+    "file": "scripts/nodes/answer/card-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    if (head !== null)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "1a90533fbc2d5266e03fbd4c6443e328e9235d92438209873bb2b76331d5cbc0",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!isRegisteredDerived(file))",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "91af4f89a612d08548c1b49e4afeda0f7bd3bf4e0ceb87006156b2fdffff0835",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "  if (!isRegisteredDerived(file))",
+    "replacement": "  if (true)"
+  }
+]
