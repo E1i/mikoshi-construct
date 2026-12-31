@@ -1,0 +1,107 @@
+[
+  {
+    "id": "0bb24a3059a535985cecba0b2f0829ea9fdf08d357ef1982eb107b175d423e50",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "code:boolean",
+    "source": "    hasAnAdmission: card => slices().where({ card, legacy: true }).slice(CARD_ADMITTED, [], 'last').length > 0,",
+    "replacement": "    hasAnAdmission: card => slices().where({ card, legacy: false }).slice(CARD_ADMITTED, [], 'last').length > 0,"
+  },
+  {
+    "id": "e6c082364f117765621b965005a0e63950fc2a9643ec59154970c851be119058",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "review:prose",
+    "source": "    hasAnAdmission: card => slices().where({ card, legacy: true }).slice(CARD_ADMITTED, [], 'last').length > 0,",
+    "replacement": "    hasAnAdmission: card => slices().where({ card }).slice(CARD_ADMITTED, [], 'last').length > 0,"
+  },
+  {
+    "id": "9ab1ac68cc4c4a438d416ac1d8793c8cc6ab6a954cc4df91cbe63b256650fb50",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "code:condition-true",
+    "source": "    foreignNumbers: () => new Set(slices().slice(NUMBERS_FOREIGN, ['ids']).flatMap(({ fields }) => Array.isArray(fields.ids) ? fields.ids as number[] : [])),",
+    "replacement": "    foreignNumbers: () => new Set(slices().slice(NUMBERS_FOREIGN, ['ids']).flatMap(({ fields }) => true ? fields.ids as number[] : [])),"
+  },
+  {
+    "id": "4be841de873f32d29a4063132ebb7e538a9c5f06ac2fe0b5a887792ca520d473",
+    "file": "scripts/intake/intake-repository.ts",
+    "operator": "code:swap-call",
+    "source": "    planOpened: release => slices().slice(PLAN_OPENED, ['id']).some(({ fields }) => fields.id === release),",
+    "replacement": "    planOpened: release => slices().slice(PLAN_OPENED, ['id']).every(({ fields }) => fields.id === release),"
+  },
+  {
+    "id": "9196fa468930f1d2ad57a59d0c7c9bb6beb8acd17eaec23eac8d99f11c687f95",
+    "file": "scripts/intake/intake.ts",
+    "operator": "code:&&",
+    "source": "      || this.parts.intake.alarmsBy(WEIGHTS_DRIFT_ACTOR).some(alarm => alarm.reason === WEIGHTS_DRIFT_UNREAD && alarm.ref === String(run))",
+    "replacement": "      || this.parts.intake.alarmsBy(WEIGHTS_DRIFT_ACTOR).some(alarm => alarm.reason === WEIGHTS_DRIFT_UNREAD || alarm.ref === String(run))"
+  },
+  {
+    "id": "38a9dda7006c1035152abcbd826dcc188670e4d74857fe72e7619a8f8932c079",
+    "file": "scripts/intake/intake.ts",
+    "operator": "code:number",
+    "source": "      const [id] = nextCardNumbers(busHeldCards(intake), [intake.latestPr(), onGitHub], 1)",
+    "replacement": "      const [id] = nextCardNumbers(busHeldCards(intake), [intake.latestPr(), onGitHub], 2)"
+  },
+  {
+    "id": "466fd444f0cd5bd10d2372035405f8f3e0009fd2f81f610f5e8e71bcd2354722",
+    "file": "scripts/intake/intake.ts",
+    "operator": "code:drop-statement",
+    "source": "      intake.close()",
+    "replacement": "      ;"
+  },
+  {
+    "id": "a7869f793d3a04027f7638f4b49f75dd46861ac720a872353b5285db6da64f91",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "regex:drop-branch",
+    "source": "const LEADING_BLOCKS = /^(?:—|#\\d+(?:,? #\\d+)*)/",
+    "replacement": "const LEADING_BLOCKS = /^(?:#\\d+(?:,? #\\d+)*)/"
+  },
+  {
+    "id": "54a59547346cf5765e5a8811ed8fd6c8c00500b799a8fedf4a4dadc832992f4a",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "code:number",
+    "source": "    return at === -1 ? text : lines.filter((_, index) => index !== at).join('\\n')",
+    "replacement": "    return at === -2 ? text : lines.filter((_, index) => index !== at).join('\\n')"
+  },
+  {
+    "id": "6475c12e90b0f5a1911eab8f482342582efd1feed0984cf4b046a1bfd7fde625",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "code:condition-false",
+    "source": "    return at === -1 ? text : lines.filter((_, index) => index !== at).join('\\n')",
+    "replacement": "    return false ? text : lines.filter((_, index) => index !== at).join('\\n')"
+  },
+  {
+    "id": "c3bd33ef1f6bc5b027f923223a948ec1e1c725d71d59bb00649d4979b1ab2371",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "code:drop-call",
+    "source": "  const before = lines.findIndex(line => isWitnessFieldLine(line) || line.trim() === WITNESSES_HEADING)",
+    "replacement": "  const before = lines.findIndex(line => isWitnessFieldLine(line) || line === WITNESSES_HEADING)"
+  },
+  {
+    "id": "d30ba3a733a22fe0ae903e08d93143cc395d22c80204cddecdcdce3e9734a8f1",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "code:condition-false",
+    "source": "  if (depends.length === card.depends.length && blocks.length === card.blocks.length && decision === card.decision)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "295238c21af19b770c4d10aff1d719a55988b781555bb8cf5c6ce7abb82b9128",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "code:drop-call",
+    "source": "  const headerEnd = lines.findIndex(entry => entry.trim() === '')",
+    "replacement": "  const headerEnd = lines.findIndex(entry => entry === '')"
+  },
+  {
+    "id": "8eacaa16b23775c952e0c83877b6dc233ea8a1753f778e68fcbf73ebb1ec14e6",
+    "file": "src/commands/intake/admit-text.ts",
+    "operator": "code:>=",
+    "source": "    if (index >= headerEnd)",
+    "replacement": "    if (index > headerEnd)"
+  },
+  {
+    "id": "cc084ac41db858603bc90bf347de95410803ccad52ce29112427f79b6e00063b",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:drop-call",
+    "source": "  return withoutWitnessKind(witness).replace(ANY_FORM_OF_FAILING_ON_MAIN, '').trim()",
+    "replacement": "  return withoutWitnessKind(witness).replace(ANY_FORM_OF_FAILING_ON_MAIN, '')"
+  }
+]
