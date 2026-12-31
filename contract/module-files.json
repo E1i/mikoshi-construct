@@ -1673,6 +1673,8 @@
     "scripts/tests/mutations/cost-3623.test.ts",
     "scripts/tests/mutations/decisions-3631.json",
     "scripts/tests/mutations/decisions-3631.test.ts",
+    "scripts/tests/mutations/decisions-3632.json",
+    "scripts/tests/mutations/decisions-3632.test.ts",
     "scripts/tests/mutations/node-merge-3404.test.ts",
     "scripts/tests/mutations/node-merge-3521.test.ts",
     "scripts/tests/mutations/node-merge-3523.test.ts",
