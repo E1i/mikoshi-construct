@@ -13,7 +13,7 @@ function linkTarget(absolute: string): string | undefined {
 
 function realLocation(absolute: string, followed: readonly string[] = []): string {
   if (existsSync(absolute))
-    return realpathSync(absolute)
+    return realpathSync.native(absolute)
   const parent = path.dirname(absolute)
   if (parent === absolute)
     return absolute
