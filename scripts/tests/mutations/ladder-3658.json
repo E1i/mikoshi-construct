@@ -1,0 +1,16 @@
+[
+  {
+    "id": "f69e87575d4a75d93a4c10b32bb9762d4f5172ec2db230c588e26e5356c34941",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:||",
+    "source": "  if (value == null || typeof value !== 'object')",
+    "replacement": "  if (value == null && typeof value !== 'object')"
+  },
+  {
+    "id": "625adc4c53ba1be19014e1b5f9d5e7ba6f82dc33d155d69fe45570cbf80f625a",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:drop-call",
+    "source": "    if (text.trim() === '')",
+    "replacement": "    if (text === '')"
+  }
+]
