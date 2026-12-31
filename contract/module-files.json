@@ -1721,6 +1721,8 @@
     "scripts/tests/mutations/ladder-3655.test.ts",
     "scripts/tests/mutations/ladder-3656.json",
     "scripts/tests/mutations/ladder-3656.test.ts",
+    "scripts/tests/mutations/ladder-3657.json",
+    "scripts/tests/mutations/ladder-3657.test.ts",
     "scripts/tests/mutations/node-merge-3404.test.ts",
     "scripts/tests/mutations/node-merge-3521.test.ts",
     "scripts/tests/mutations/node-merge-3523.test.ts",
