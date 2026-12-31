@@ -4,8 +4,23 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { engramFile } from '../../../scripts/core/layout/factory-paths.js'
 
-const KEEP_ALIVE_DIR = path.join('Library', 'LaunchAgents')
-const KEEP_ALIVE_FILE = /\.plist$/
+export type Keeper = 'launchd' | 'systemd'
+
+interface KeeperFiles {
+  keeper: Keeper
+  folder: string
+  file: RegExp
+  read: (text: string) => string
+}
+
+const KEEPERS: readonly KeeperFiles[] = [
+  { keeper: 'launchd', folder: path.join('Library', 'LaunchAgents'), file: /\.plist$/, read: text => text },
+  { keeper: 'systemd', folder: path.join('.config', 'systemd', 'user'), file: /\.(?:path|service)$/, read: withoutUnitEscapes },
+]
+
+function withoutUnitEscapes(text: string): string {
+  return text.replaceAll(/\\(["\\])/g, '$1').replaceAll('%%', '%')
+}
 
 function entriesOf(directory: string): string[] {
   try {
@@ -26,20 +41,21 @@ function textOf(file: string): string | null {
 }
 
 export interface KeepAlive {
-  plist: string
+  keeper: Keeper
+  file: string
   unreadable: boolean
 }
 
 export function keepAlivesHolding(beside: FactoryBeside | undefined, home: string = homedir()): KeepAlive[] {
   if (beside == null)
     return []
-  const agents = path.join(home, KEEP_ALIVE_DIR)
-  return entriesOf(agents)
-    .filter(entry => KEEP_ALIVE_FILE.test(entry))
-    .map(entry => path.join(agents, entry))
-    .map(plist => ({ plist, text: textOf(plist) }))
-    .filter(({ text }) => text == null || text.includes(`${beside.home}${path.sep}`))
-    .map(({ plist, text }) => ({ plist, unreadable: text == null }))
+  return KEEPERS.flatMap(({ keeper, folder, file: named, read }) => entriesOf(path.join(home, folder))
+    .filter(entry => named.test(entry))
+    .sort()
+    .map(entry => path.join(home, folder, entry))
+    .map(file => ({ file, text: textOf(file) }))
+    .filter(({ text }) => text == null || read(text).includes(`${beside.home}${path.sep}`))
+    .map(({ file, text }) => ({ keeper, file, unreadable: text == null })))
 }
 
 function removeUpTo(directory: string, top: string): string[] {

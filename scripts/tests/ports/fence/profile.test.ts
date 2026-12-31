@@ -165,7 +165,7 @@ describe('the starter of the fence', () => {
   })
 
   it.each<[string, (spec: FenceSpec) => FenceSpec, Partial<FenceParts>, RegExp]>([
-    ['another platform', given => given, { platform: 'linux' }, /needs \/usr\/bin\/sandbox-exec of macOS, and this machine is linux/],
+    ['a system with no backend', given => given, { platform: 'win32' }, /no backend for this system, and this machine is win32/],
     ['a proxy that does not listen', given => given, { proxy: async () => Promise.reject(new Error('EPERM listen')) }, /EPERM listen/],
     ['a tool folder that holds the home', given => ({ ...given, tools: [path.join(root, 'home/bin/tool')] }), {}, /tool folder .* would hold the whole home/],
     ['a client home that is the home', given => ({ ...given, clientHome: path.join(root, 'home') }), {}, /client home .* would hold the whole home/],

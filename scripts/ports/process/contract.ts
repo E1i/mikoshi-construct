@@ -55,12 +55,18 @@ export interface KeepAliveFile {
   text: string
 }
 
+export interface KeepAliveRemoval {
+  beforeItsFilesGo: SystemCommand[]
+  afterItsFilesGo: SystemCommand[]
+}
+
 export interface KeepAlive {
   keeper: string
   fileOf: (label: string, home: string) => string
   files: (job: KeepAliveJob) => KeepAliveFile[]
   load: (label: string, home: string, uid: number) => SystemCommand[]
   loaded: (label: string, uid: number) => SystemCommand
+  removal: (label: string, uid: number) => KeepAliveRemoval
   valueIn: (text: string, name: string) => string | null
 }
 

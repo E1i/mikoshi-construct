@@ -1,7 +1,9 @@
 import type { Programs, StreamTarget } from '../child-process.js'
 import type { FollowedTree, TreeKnown } from '../process/index.js'
+import type { FenceBackend } from './backend.js'
+import type { SettingReader } from './bubblewrap.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
-import type { FencePlace, FenceProfile } from './profile.js'
+import type { FencePlace } from './profile.js'
 import type { FenceProxy, ProxyObserver } from './proxy.js'
 import { appendFileSync, closeSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -10,12 +12,15 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { builtEntry } from '../../core/layout/built-entry.js'
-import { endStarted, followTree, systemNamed, systemPrograms, THIS_PLATFORM } from '../process/index.js'
-import { holds, renderProfile } from './profile.js'
+import { unresolvedCommandWord } from '../command-on-path.js'
+import { endStarted, followTree, systemPrograms, THIS_PLATFORM } from '../process/index.js'
+import { fenceBackendOf } from './backend.js'
+import { foldersTheClientMayChange, whatItSaid } from './bubblewrap.js'
+import { holds, realPlace } from './profile.js'
 import { openProxy } from './proxy.js'
 
-const FENCE_PROGRAM = '/usr/bin/sandbox-exec'
-const REHEARSED_COMMAND = '/usr/bin/true'
+export { realPlace } from './profile.js'
+
 const PREFIX = '[fence] '
 const LONGEST_TIMER_MS = 2 ** 31 - 1
 const SIGNAL_EXIT_BASE = 128
@@ -24,6 +29,7 @@ const NOT_PRINTABLE = /\p{Cc}/u
 const QUOTED_IN_GIT_CONFIG = /[\\"]/g
 const DIRECT_HOSTS = 'localhost,127.0.0.1'
 const PACKAGES_FOLDER = 'node_modules'
+const NODE = 'node'
 const QUIET_LOOKS = 30
 const STANDARD_OUTPUT = 1
 
@@ -63,9 +69,10 @@ export interface FenceParts {
   home: string
   env: Readonly<Record<string, string | undefined>>
   programs: Programs
-  proxy: (hosts: readonly string[], observe?: ProxyObserver) => Promise<FenceProxy>
+  proxy: (hosts: readonly string[], observe?: ProxyObserver, socket?: string) => Promise<FenceProxy>
   stopGroup: (leader: number, known: TreeKnown) => void
   follow?: (leader: number) => FollowedTree
+  setting?: SettingReader
   onStop: (stopped: (signal: StopSignal) => void) => () => void
   output: StreamTarget
   say: (line: string) => void
@@ -83,22 +90,12 @@ export function machineParts(): FenceParts {
     home: os.userInfo().homedir,
     env: process.env,
     programs: systemPrograms,
-    proxy: (hosts, observe) => openProxy(hosts, undefined, observe),
+    proxy: (hosts, observe, socket) => openProxy(hosts, undefined, observe, socket),
     stopGroup: (leader, known) => void endStarted(leader, 'SIGKILL', known, say),
     follow: leader => followTree(leader),
     onStop: onStopSignal,
     output: 'terminal',
     say,
-  }
-}
-
-export function realPlace(file: string): string {
-  try {
-    return realpathSync.native(file)
-  }
-  catch {
-    const parent = path.dirname(file)
-    return parent === file ? file : path.join(realPlace(parent), path.basename(file))
   }
 }
 
@@ -149,10 +146,6 @@ export function gitConfigOf({ name, email }: GitIdentity): string {
   return `[user]\n\tname = ${quoted(name)}\n\temail = ${quoted(email)}\n`
 }
 
-export function sandboxArguments(profile: FenceProfile, command: string, args: readonly string[]): string[] {
-  return [...profile.parameters.flatMap(([name, value]) => ['-D', `${name}=${value}`]), '-p', profile.text, command, ...args]
-}
-
 function fencedEnv(base: FenceParts['env'], temporary: string, gitConfig: string, port: number): Record<string, string | undefined> {
   const proxy = `http://127.0.0.1:${port}`
   return {
@@ -168,15 +161,15 @@ function fencedEnv(base: FenceParts['env'], temporary: string, gitConfig: string
   }
 }
 
-function sandboxFor({ limitMs, watch }: FenceSpec, platform: string): string {
+function backendFor({ limitMs, watch }: FenceSpec, platform: string): FenceBackend {
   if (watch !== undefined && !(watch.silentMs >= 1 && watch.silentMs <= LONGEST_TIMER_MS))
     throw new Error(`the time a client may be silent, ${watch.silentMs} ms, is not between 1 and ${LONGEST_TIMER_MS}`)
-  const sandbox = systemNamed(platform).sandboxProgram
-  if (sandbox === null)
-    throw new Error(`the fence needs ${FENCE_PROGRAM} of macOS, and this machine is ${platform}`)
+  const backend = fenceBackendOf(platform)
+  if (backend === null)
+    throw new Error(`the fence has no backend for this system, and this machine is ${platform}`)
   if (!(limitMs >= 1 && limitMs <= LONGEST_TIMER_MS))
     throw new Error(`the time limit ${limitMs} ms is not between 1 and ${LONGEST_TIMER_MS}`)
-  return sandbox
+  return backend
 }
 
 function exitOfSignal(signal: string | null): number {
@@ -237,6 +230,11 @@ async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: nu
   return cutShort ?? exitCode ?? exitOfSignal(signal)
 }
 
+function nodeOnPath(searchPath: string): string[] {
+  const folder = searchPath.split(path.delimiter).find(each => path.isAbsolute(each) && unresolvedCommandWord(NODE, each) === null)
+  return folder === undefined ? [] : [path.join(folder, NODE)]
+}
+
 interface FenceGround {
   policy: FencePolicy
   folders: Omit<FencePlace, 'proxyPort'>
@@ -249,21 +247,31 @@ function groundOf(spec: FenceSpec, temporary: string, parts: FenceParts): FenceG
   writeFileSync(gitConfig, gitConfigOf(spec.identity))
   const clientHome = outsideTheWholeHome(spec.clientHome, home, 'the client home')
   const tools = [...new Set(spec.tools.map(tool => toolFolder(tool, home)))]
-  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools }, gitConfig }
+  const { tree, reads, writes, sockets } = spec.policy
+  const spelled = [spec.clientHome, tree, ...reads, ...writes, ...sockets, ...spec.tools, spec.command, ...nodeOnPath(parts.env.PATH ?? '')].filter(file => path.isAbsolute(file))
+  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools, spelled }, gitConfig }
 }
 
-async function runBehind(sandbox: string, proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {
-  const profile = renderProfile(policy, { ...folders, proxyPort: proxy.port })
-  const place = { cwd: policy.tree, env: fencedEnv(parts.env, folders.temporary, gitConfig, proxy.port) }
-  const rehearsal = parts.programs.run(sandbox, sandboxArguments(profile, REHEARSED_COMMAND, []), place)
-  if (rehearsal.exitCode !== 0)
-    throw new Error(`${sandbox} did not start: ${rehearsal.startError?.message ?? (rehearsal.errors.trim() || `exit ${rehearsal.exitCode}`)}`)
-  if (spec.watch !== undefined)
-    markInTheOutput(spec.watch.startLine, parts.output)
-  const client = parts.programs.start(sandbox, sandboxArguments(profile, spec.command, spec.args), { ...place, detached: true, input: 'terminal', output: parts.output, errors: parts.output })
-  if (client.pid === null)
-    throw new Error(`the client did not start: ${(await client.exited).startError?.message ?? 'no process'}`)
-  return untilTheClientEnds(client.pid, client.exited, spec, parts)
+async function runBehind(backend: FenceBackend, proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {
+  const place = { ...folders, proxyPort: proxy.port }
+  const machine = { programs: parts.programs, searchPath: parts.env.PATH ?? '', setting: parts.setting }
+  const { program, around, release } = backend.startFor(policy, place, machine)
+  try {
+    const options = { cwd: policy.tree, env: fencedEnv(parts.env, folders.temporary, gitConfig, proxy.port) }
+    const [rehearsed, ...asked] = backend.rehearsed
+    const rehearsal = parts.programs.run(program, around(rehearsed, asked), options)
+    if (rehearsal.exitCode !== 0)
+      throw new Error(backend.whyForbidden(machine, foldersTheClientMayChange(policy, place)) ?? `${program} did not start: ${whatItSaid(rehearsal)}`)
+    if (spec.watch !== undefined)
+      markInTheOutput(spec.watch.startLine, parts.output)
+    const client = parts.programs.start(program, around(spec.command, spec.args), { ...options, detached: true, input: 'terminal', output: parts.output, errors: parts.output })
+    if (client.pid === null)
+      throw new Error(`the client did not start: ${(await client.exited).startError?.message ?? 'no process'}`)
+    return await untilTheClientEnds(client.pid, client.exited, spec, parts)
+  }
+  finally {
+    release()
+  }
 }
 
 function removeTemporaryFolder(temporary: string, say: FenceParts['say']): void {
@@ -303,12 +311,12 @@ function writingTo(proxyLog: string | undefined): ProxyObserver | undefined {
 
 export async function runFence(spec: FenceSpec, parts: FenceParts = machineParts()): Promise<number> {
   try {
-    const sandbox = sandboxFor(spec, parts.platform)
+    const backend = backendFor(spec, parts.platform)
     return await inATemporaryFolder(parts.say, async (temporary) => {
       const ground = groundOf(spec, temporary, parts)
-      const proxy = await parts.proxy(ground.policy.hosts, writingTo(spec.proxyLog))
+      const proxy = await parts.proxy(ground.policy.hosts, writingTo(spec.proxyLog), backend.proxySocketIn(temporary))
       try {
-        return await intoTheOpenedOutput(spec, parts, async into => runBehind(sandbox, proxy, ground, spec, into))
+        return await intoTheOpenedOutput(spec, parts, async into => runBehind(backend, proxy, ground, spec, into))
       }
       finally {
         await proxy.close()

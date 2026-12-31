@@ -1,8 +1,11 @@
+import type { Programs } from './child-process.js'
 import type { Confinement, Role } from './client/contract.js'
 import { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { unresolvedCommandWord } from './command-on-path.js'
+import { fenceBackendOf, SANDBOX_EXEC } from './fence/backend.js'
+import { LINUX, MACOS, systemPrograms, THIS_PLATFORM } from './process/index.js'
 
 export const TECHNOLOGY_WORDS = ['bwrap', 'exec', 'socat'] as const
 
@@ -23,6 +26,7 @@ export interface IsolationFacts {
   bwrap: boolean
   socat: boolean
   command: string[]
+  fenceRefusal?: string | null
 }
 
 export type Isolation
@@ -34,16 +38,13 @@ export type IsolationReader = (role?: Role) => Isolation
 type Fields = Record<string, unknown>
 
 const MANAGED_SETTINGS: Record<string, string> = {
-  darwin: '/Library/Application Support/ClaudeCode/managed-settings.json',
-  linux: '/etc/claude-code/managed-settings.json',
+  [MACOS]: '/Library/Application Support/ClaudeCode/managed-settings.json',
+  [LINUX]: '/etc/claude-code/managed-settings.json',
 }
-const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
 const OVERRIDE_WORDS = ['--settings', '--setting-sources', 'dangerously-skip-permissions', 'bypassPermissions']
 const OWN_SANDBOX_OFF = /^--(?:allow-)?dangerously-skip-permissions$|^--dangerously-bypass-approvals-and-sandbox$|^--yolo$|^(?:--permission-mode=)?bypassPermissions$|(?:^|^-s|[="'])danger-full-access["']?$/
-const FENCE_GAPS = [
-  `${FENCE_MECHANISM} holds the session; the client has no write confinement of its own`,
-  `${FENCE_MECHANISM} leaves localhost open; every service on this machine is reachable`,
-]
+const FENCE_HOLDS_THE_SESSION = `${FENCE_MECHANISM} holds the session; the client has no write confinement of its own`
+const NOT_REHEARSED = 'its start was not rehearsed on this machine'
 const ENABLE_IT = 'enable sandbox.enabled in the user or managed settings'
 const TSX_PIPE_PATH = /^(?:\/private)?\/tmp\/claude-\d+\/tsx-\d+(?:\/\d+\.pipe)?$/
 
@@ -79,11 +80,11 @@ function causesOf(facts: IsolationFacts, enabled: unknown): string[] {
   const causes: string[] = []
   if (enabled !== true)
     causes.push(`sandbox.enabled is not true in the merged managed, local, project and user settings; ${ENABLE_IT}`)
-  if (facts.platform === 'darwin' && !facts.sandboxExec)
+  if (facts.platform === MACOS && !facts.sandboxExec)
     causes.push(`${SANDBOX_EXEC} is missing; the macOS sandbox cannot start without it`)
-  else if (facts.platform === 'linux' && (!facts.bwrap || !facts.socat))
+  else if (facts.platform === LINUX && (!facts.bwrap || !facts.socat))
     causes.push(`${[facts.bwrap ? null : 'bwrap', facts.socat ? null : 'socat'].filter(word => word !== null).join(' and ')} not found on PATH; the Linux sandbox needs bwrap and socat`)
-  else if (facts.platform !== 'darwin' && facts.platform !== 'linux')
+  else if (facts.platform !== MACOS && facts.platform !== LINUX)
     causes.push(`the Claude Code sandbox has no backend on ${facts.platform}`)
   const overriding = facts.command.filter(word => OVERRIDE_WORDS.some(override => word.includes(override)))
   if (overriding.length > 0)
@@ -120,12 +121,16 @@ function gapsOf(sandboxes: Fields[], sockets: unknown[]): string[] {
   return gaps
 }
 
-function fenceIsolation({ platform, sandboxExec }: IsolationFacts): Isolation {
-  if (platform !== 'darwin')
+function fenceIsolation({ platform, sandboxExec, fenceRefusal = NOT_REHEARSED }: IsolationFacts): Isolation {
+  const backend = fenceBackendOf(platform)
+  if (backend === null)
     return { level: 'none', why: `the client has no write confinement of its own, and ${FENCE_MECHANISM} has no backend on ${platform}` }
-  if (!sandboxExec)
+  const bySandboxExec = backend.program === SANDBOX_EXEC
+  if (bySandboxExec && !sandboxExec)
     return { level: 'none', why: `the client has no write confinement of its own, and ${SANDBOX_EXEC} is missing; ${FENCE_MECHANISM} cannot start without it` }
-  return { level: 'partial', mechanism: FENCE_MECHANISM, gaps: [...FENCE_GAPS] }
+  if (!bySandboxExec && fenceRefusal !== null)
+    return { level: 'none', why: `the client has no write confinement of its own, and ${FENCE_MECHANISM} cannot start: ${fenceRefusal}` }
+  return { level: 'partial', mechanism: FENCE_MECHANISM, gaps: [FENCE_HOLDS_THE_SESSION, `${FENCE_MECHANISM} ${backend.localhost}`] }
 }
 
 export function wordsLiftingTheOwnSandbox(words: readonly string[]): string[] {
@@ -192,7 +197,7 @@ export function settingsPaths(env: NodeJS.ProcessEnv, cwd: string, platform: str
 }
 
 export function readIsolationFacts(env: NodeJS.ProcessEnv, cwd: string, command: string[], flag: SettingsLayer = null): IsolationFacts {
-  const platform = os.platform()
+  const platform = THIS_PLATFORM
   const paths = settingsPaths(env, cwd, platform, os.homedir())
   return {
     managed: paths.managed === null ? null : readLayer(paths.managed),
@@ -208,6 +213,13 @@ export function readIsolationFacts(env: NodeJS.ProcessEnv, cwd: string, command:
   }
 }
 
+export function fenceRefusalOn(platform: string, env: NodeJS.ProcessEnv, cwd: string, programs: Programs = systemPrograms): string | null {
+  return fenceBackendOf(platform)?.whyForbidden({ programs, searchPath: env.PATH ?? '' }, [cwd]) ?? null
+}
+
 export function realIsolationReader(env: NodeJS.ProcessEnv, cwd: string, command: string[], flag: SettingsLayer = null, confinement: Confinement = 'own'): IsolationReader {
-  return () => runtimeIsolation(readIsolationFacts(env, cwd, command, flag), confinement)
+  return () => {
+    const facts = readIsolationFacts(env, cwd, command, flag)
+    return runtimeIsolation(confinement === 'fence' ? { ...facts, fenceRefusal: fenceRefusalOn(facts.platform, env, cwd) } : facts, confinement)
+  }
 }

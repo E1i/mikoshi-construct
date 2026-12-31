@@ -45,9 +45,11 @@ const SYSTEM_BIN_DIRS = ['/usr/bin', '/bin']
 const UID = 501
 const USER_PATH = '/opt/user/bin:/usr/bin:/bin'
 const SECURITY_INVARIANTS = path.join(REPOSITORY, 'architecture', 'security-invariants.md')
-const FACTORY_SPAWNS = ['launchctl', 'nohup', 'ps']
+const FACTORY_SPAWNS = ['launchctl', 'nohup', 'ps', 'systemctl']
 const PACKED_REPOSITORY_SLUG = 'acme/shop'
 const LAUNCHCTL_SUBCOMMANDS = ['print', 'enable', 'bootout', 'bootstrap']
+const SYSTEMCTL_SUBCOMMANDS = ['daemon-reload', 'enable', 'restart', 'try-restart', 'is-active']
+const SYSTEMCTL_SCOPE = '--user'
 const SPAWN_BOUNDARY_TEST = 'construct-factory spawns only launchctl and the supervisor the package ships'
 const SPAWN_BOUNDARY_SANDBOX_LEVEL = 'none'
 const SPAWNS_LOG = 'spawns.jsonl'
@@ -146,6 +148,8 @@ describe('the construct-factory spawn boundary', () => {
     const [invariant, enforcedBy] = row!.split(' | ')
     expect(listAfter(invariant!, 'Spawns only: ')).toEqual(FACTORY_SPAWNS)
     expect(listAfter(invariant!, '`launchctl` subcommands only: ')).toEqual(LAUNCHCTL_SUBCOMMANDS)
+    expect(listAfter(invariant!, '`systemctl` subcommands only: ')).toEqual(SYSTEMCTL_SUBCOMMANDS)
+    expect(invariant).toContain(`\`systemctl\` is called only with \`${SYSTEMCTL_SCOPE}\``)
     expect(listAfter(invariant!, 'Never spawned: ')).toEqual(NEVER_SPAWNED)
     for (const entry of NOHUP_ENTRIES)
       expect(clauseAfter(invariant!, '`nohup` targets only: ')).toContain(`\`${entry}\``)
@@ -879,6 +883,7 @@ describe('the start command in the published package', () => {
     stub(bin, 'ps', 'exit 0')
     stub(bin, 'nohup', 'printf \'%s\\n\' "$*" >> "$STUB_OUT/nohup.argv"')
     stub(bin, 'launchctl', 'printf \'%s\\n\' "$*" >> "$STUB_OUT/launchctl.argv"\n[ "$1" = print ] && exit 1\nexit 0')
+    stub(bin, 'systemctl', 'exit 0')
     const recorder = path.join(packed.root, 'record-spawns.mjs')
     writeFileSync(recorder, SPAWN_RECORDER)
     const env = { PATH: [bin, path.dirname(process.execPath), ...SYSTEM_BIN_DIRS].join(path.delimiter), HOME: home, STUB_OUT: out, CONSTRUCT_BUS_DB: path.join(packed.root, 'bus.db'), NODE_OPTIONS: `--import ${pathToFileURL(recorder).href}` }
@@ -922,6 +927,9 @@ describe('the start command in the published package', () => {
     const launchctl = spawns.filter(spawn => spawn.command === 'launchctl')
     expect(launchctl.length > 0).toBe(process.platform === KEEP_ALIVE_PLATFORM)
     expect(launchctl.map(spawn => spawn.args[0]).filter(subcommand => !LAUNCHCTL_SUBCOMMANDS.includes(subcommand!))).toEqual([])
+    const systemctl = spawns.filter(spawn => spawn.command === 'systemctl')
+    expect(systemctl.length > 0).toBe(process.platform === 'linux')
+    expect(systemctl.filter(({ args: [scope, subcommand] }) => scope !== SYSTEMCTL_SCOPE || !SYSTEMCTL_SUBCOMMANDS.includes(subcommand!))).toEqual([])
     const shipped = `${path.join(packed.installed, OUT_DIR)}${path.sep}`
     for (const { args } of nohups()) {
       expect(path.basename(args[0]!), args.join(' ')).toBe(path.basename(process.execPath))

@@ -62,6 +62,14 @@ describe('the files and the commands of each keeper', () => {
     expect(SYSTEMD.load('dev.shop', HOME, 501).map(({ program, args }) => [program, ...args].join(' '))).toEqual(['systemctl --user daemon-reload', 'systemctl --user enable dev.shop.path', 'systemctl --user restart dev.shop.path', 'systemctl --user try-restart dev.shop.service'])
   })
 
+  it('systemd is removed by stopping and disabling both units, deleting both files and a reload, as the documentation says', () => {
+    const { beforeItsFilesGo, afterItsFilesGo } = SYSTEMD.removal('<label>', 501)
+    const deleted = `rm ${SYSTEMD.files({ ...jobIn({}), label: '<label>', home: '~' }).map(({ file }) => file).sort().join(' ')}`
+    const lineOf = ({ program, args }: SystemCommand): string => [program, ...args].join(' ')
+    expect(beforeItsFilesGo.map(lineOf)).toEqual(['systemctl --user stop <label>.path <label>.service', 'systemctl --user disable <label>.path <label>.service'])
+    expect(readFileSync(path.join(REPO, 'docs/cli.md'), 'utf8')).toContain([...beforeItsFilesGo.map(lineOf), deleted, ...afterItsFilesGo.map(lineOf)].join('\n'))
+  })
+
   it('systemd reads a percent sign, a quotation mark and a backslash as they were given', () => {
     const odd = '/home/50% "of\\it"'
     const { text } = SYSTEMD.files(jobIn({ CODEX_HOME: odd }))[0]!

@@ -1340,7 +1340,14 @@ only a described client that passed. `claude` and `codex` have adapters of their
 **It costs real tokens of your own account**, and says so before it starts: up to seven short sessions. It
 runs from the factory's build, `construct-intake verify-client`, because the published `construct` cannot
 start the fence; `construct verify-client` refuses and names that command. It needs no bus. The fence needs
-macOS, so on another system the client is refused.
+macOS, or Linux with the package `bubblewrap` and unprivileged user namespaces allowed; on another system the
+client is refused, and on Linux the refusal names what to install or allow.
+
+In every fenced session on Linux a folder that holds a protected link is read-only. In a tree that pnpm
+installed that is `node_modules`: a new entry there, such as `node_modules/.tmp`, is refused, except in the
+caches `.vite`, `.vite-temp`, `.vitest-cache` and `.cache`. On macOS the same write is allowed. A protected
+link that stands straight in a writable folder, such as a `node_modules` that is itself a link in the tree,
+is refused on Linux before the client starts, and the line names the link.
 
 ```bash
 construct-intake verify-client my-client
@@ -1980,10 +1987,11 @@ detach also removes what the factory deployed beside the repository: the directo
 `construct.model.json` that `construct atlas` wrote under `~/.construct/engram/<directory>-<hash>/` for
 this repository, with that directory once empty. A directory above either that attach created is
 removed too once empty, so `~/.construct` goes when attach made it. Nothing else under the home
-directory is read or removed. While a plist in the user's `Library/LaunchAgents` names the factory's directory, detach refuses
+directory is read or removed. While a plist in the user's `Library/LaunchAgents`, or a systemd unit (`.path` or `.service`) in
+`~/.config/systemd/user`, names the factory's directory, detach refuses
 with `factory-kept-alive` before anything is removed, listing each keep-alive with the way to unload it,
-since launchd would raise the factory into its place again; a plist there that cannot be read is listed
-too, since whether it names the factory cannot be told. The launch logs and session reports of a factory
+since launchd or systemd would raise the factory into its place again; a file there that cannot be read is listed
+too, since whether it names the factory cannot be told. detach runs none of those commands itself. The launch logs and session reports of a factory
 started beside the repository are under its directory, in `bus/launch/`, and go with it. Whether a factory process still runs is the
 supervisor's judgement, not detach's: stop the factory before detaching it.
 
@@ -3061,13 +3069,42 @@ session with `launchctl bootstrap`: it runs the factory starter in your reposito
 of the shell you ran the command from and `CONSTRUCT_BUS_DB` set to the bus it started on, at login and within 20 s of the starter exiting. An agent
 already installed with the same content and loaded is left as it is; otherwise the command enables the
 agent, also one you disabled with `launchctl disable`, unloads a loaded one, loads it, and prints in one
-line which of these it did. Elsewhere no agent is installed,
+line which of these it did. On Linux it is two systemd user units, described below. Elsewhere none is installed,
 and after a restart of the machine you run `construct-factory` again. In the checkout of
 mikoshi-construct itself no agent is installed: its keep-alive is the agent
 `scripts/supervisor/launchd/dev.mikoshi.bus.plist`, which its owner installs by hand. From that checkout
 the same command is `pnpm factory:start`, and it starts each process as `pnpm --silent <script>`.
 
 To remove the agent: `launchctl bootout gui/$(id -u)/<label>` and delete its file.
+
+On Linux the keep-alive is two units in `~/.config/systemd/user`, `<label>.service` and `<label>.path`, where
+`<label>` is `dev.mikoshi.factory.<repository>-<hash>`. The path unit starts the service while the start mark of the
+factory exists, and the service runs the starter again 20 s after it exits. The command writes both, then runs
+`systemctl --user` with `daemon-reload`, `enable`, `restart` and `try-restart`; a second run finds them with
+`is-active` and leaves them as they are. When the user manager of systemd does not answer, one line names the
+refused command, no keep-alive is loaded, and the factory still starts. The user manager runs while you are
+logged in; `loginctl enable-linger` keeps it running without a login.
+
+To remove it, stop and disable both units, delete both files and reload:
+
+```bash
+systemctl --user stop <label>.path <label>.service
+systemctl --user disable <label>.path <label>.service
+rm ~/.config/systemd/user/<label>.path ~/.config/systemd/user/<label>.service
+systemctl --user daemon-reload
+```
+
+Stopping the service ends only the starter: the bus runs detached and stays up. To stop the bus as well, remove
+its start mark and end its processes, which all carry the path of the bus, then the live board server the
+starter left:
+
+```bash
+rm -f ~/.construct/<repo-id>/bus/factory.started
+pkill -f -- "--bus $HOME/.construct/<repo-id>/bus.db"
+pkill -f board-server-root
+```
+
+The board server is one for the machine: when another repository keeps a factory alive, its keep-alive starts it again.
 
 ### The GitHub account
 

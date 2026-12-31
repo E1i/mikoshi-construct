@@ -2,6 +2,7 @@ import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
 import type { McpRemoval } from '../attach/mcp.js'
+import type { KeepAlive, Keeper } from './beside.js'
 import type { IndexUnreadable } from './index-reader.js'
 import type { DetachPreview } from './preview.js'
 import { existsSync } from 'node:fs'
@@ -59,7 +60,7 @@ const REFUSAL_LINE: Record<DetachRefusalReason, (lore: Lore, paths: string[]) =>
   'mcp-record': lore => lore.detachRefusedMcpRecord,
   'settings-unreadable': lore => lore.detachRefusedSettingsUnreadable,
   'original-copy': lore => lore.detachRefusedOriginalCopy,
-  'factory-kept-alive': lore => lore.detachRefusedFactoryKeptAlive,
+  'factory-kept-alive': (lore, keepers) => lore.detachRefusedFactoryKeptAlive(keepers.join(' and ')),
   'beside-unremovable': lore => lore.detachRefusedBesideUnremovable,
   'separator': lore => lore.detachRefusedSeparator,
   'separator-mismatch': lore => lore.detachRefusedSeparatorMismatch,
@@ -77,11 +78,21 @@ const MCP_LINE: Record<Exclude<McpRemoval, 'delete'>, (lore: Lore) => string> = 
   edited: lore => lore.detachEditedStays(lore.detachMcpEntry),
 }
 
-function refused(ui: Ui, reason: DetachRefusalReason, lines: string[] = []): DetachResult {
-  ui.flatline(REFUSAL_LINE[reason](ui.lore, lines))
+const KEEP_ALIVE_LINE: Record<Keeper, (lore: Lore, file: string) => string> = {
+  launchd: (lore, file) => lore.detachFactoryKeepAlive(file),
+  systemd: (lore, file) => lore.detachFactoryKeepAliveUnit(file, path.basename(file)),
+}
+
+function refused(ui: Ui, reason: DetachRefusalReason, lines: string[] = [], named: string[] = lines): DetachResult {
+  ui.flatline(REFUSAL_LINE[reason](ui.lore, named))
   for (const line of lines)
     ui.line(`    ${ui.theme.dim(line)}`)
   return { status: 'refused', refusal: reason, removed: [] }
+}
+
+function refusedKeptAlive(ui: Ui, keptAlive: readonly KeepAlive[]): DetachResult {
+  const lines = keptAlive.map(({ keeper, file, unreadable }) => unreadable ? ui.lore.detachFactoryKeepAliveUnreadable(file) : KEEP_ALIVE_LINE[keeper](ui.lore, file))
+  return refused(ui, 'factory-kept-alive', lines, [...new Set(keptAlive.map(({ keeper }) => keeper))])
 }
 
 function refusedAhead(ui: Ui, found: number): DetachResult {
@@ -158,7 +169,7 @@ export function planDetach(ui: Ui, options: DetachOptions): DetachResult | Detac
     return refused(ui, 'original-copy', [original.copy])
   const keptAlive = keepAlivesHolding(record.factoryBeside)
   if (keptAlive.length > 0)
-    return refused(ui, 'factory-kept-alive', keptAlive.map(({ plist, unreadable }) => unreadable ? ui.lore.detachFactoryKeepAliveUnreadable(plist) : ui.lore.detachFactoryKeepAlive(plist)))
+    return refusedKeptAlive(ui, keptAlive)
   const runtime = classifyRuntime(record, reading.tracked, readRuntimeListing(root))
   const mcpFileGoes = isMcpRecord(mcp) && planMcpRemoval(root, mcp, reading.tracked) === 'delete'
   const preview = previewDetach(root, ofKind(classified, 'remove').length + (mcpFileGoes ? 1 : 0), runtime, record.factoryBeside)

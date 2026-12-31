@@ -327,9 +327,10 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore,
   detachRefusedHookRecord: string
   detachRefusedSettingsUnreadable: string
   detachRefusedOriginalCopy: string
-  detachRefusedFactoryKeptAlive: string
+  detachRefusedFactoryKeptAlive: (keeper: string) => string
   detachRefusedBesideUnremovable: string
   detachFactoryKeepAlive: (plist: string) => string
+  detachFactoryKeepAliveUnit: (file: string, unit: string) => string
   detachFactoryKeepAliveUnreadable: (plist: string) => string
   detachSettingsEntry: string
   detachEntryRemoved: (file: string) => string

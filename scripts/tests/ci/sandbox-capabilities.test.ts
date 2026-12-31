@@ -20,6 +20,7 @@ describe('tests declare the capabilities they need, and the sandbox reads its ow
   it('a test declares a capability in its name, and an undeclared or unknown one is not read', () => {
     expect(declaredCapabilities(LISTENS)).toEqual(['net-listen'])
     expect(declaredCapabilities(`${READS_PS} [needs miko-session]`)).toEqual(['ps', 'miko-session'])
+    expect(declaredCapabilities('a row of the fence [needs bwrap] [needs unix-socket]')).toEqual(['bwrap', 'unix-socket'])
     expect(declaredCapabilities(REAL)).toEqual([])
     expect(declaredCapabilities('a test [needs gpu]')).toEqual([])
   })
@@ -41,6 +42,14 @@ describe('tests declare the capabilities they need, and the sandbox reads its ow
       },
       'sandbox-exec': async () => {
         called.push('sandbox-exec')
+        return false
+      },
+      'bwrap': async () => {
+        called.push('bwrap')
+        return false
+      },
+      'unix-socket': async () => {
+        called.push('unix-socket')
         return false
       },
     }

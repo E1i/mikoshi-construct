@@ -1,4 +1,5 @@
 import type { FencePolicy } from './policy.js'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { readableRoots, writableRoots } from './policy.js'
 
@@ -7,6 +8,7 @@ export interface FencePlace {
   clientHome: string
   temporary: string
   tools: readonly string[]
+  spelled?: readonly string[]
   proxyPort: number
 }
 
@@ -22,6 +24,16 @@ export function holds(folder: string, file: string): boolean {
   return within === '' || (within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within))
 }
 
+export function realPlace(file: string): string {
+  try {
+    return realpathSync.native(file)
+  }
+  catch {
+    const parent = path.dirname(file)
+    return parent === file ? file : path.join(realPlace(parent), path.basename(file))
+  }
+}
+
 function ancestorsWithin(root: string, file: string): string[] {
   const ancestors: string[] = []
   for (let at = path.dirname(file); holds(root, at); at = path.dirname(at)) {
@@ -32,7 +44,7 @@ function ancestorsWithin(root: string, file: string): string[] {
   return ancestors
 }
 
-function protectedAncestors(protectedPaths: readonly string[], roots: readonly string[]): string[] {
+export function protectedAncestors(protectedPaths: readonly string[], roots: readonly string[]): string[] {
   return [...new Set(protectedPaths.flatMap(file => roots.flatMap(root => ancestorsWithin(root, file))))]
 }
 

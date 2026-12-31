@@ -1,7 +1,10 @@
 import type { AddressInfo, Server, Socket } from 'node:net'
 import type { FenceProxy, ProxySighting } from '../../../ports/fence/proxy.js'
 import { once } from 'node:events'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { allowedTarget, openProxy } from '../../../ports/fence/proxy.js'
 
@@ -116,6 +119,30 @@ describe('the proxy of the fence', () => {
     const { client, answer } = await answerTo(`CONNECT ${LISTED}:443 HTTP/1.1\r\n\r\n`)
     expect(answer).toMatch(/^HTTP\/1\.1 502 /)
     client.destroy()
+  })
+
+  it('serves the same list on a unix socket when it is given one, and closing it ends both [needs unix-socket]', async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'proxy-'))
+    const socket = path.join(folder, 's')
+    const both = await openProxy([LISTED], () => connect(upstreamPort, LOOPBACK), undefined, socket)
+    try {
+      for (const [target, answered] of [[`${LISTED}:443`, /^HTTP\/1\.1 200 /], ['other.example.com:443', /^HTTP\/1\.1 403 /]] as const) {
+        for (const client of [connect(socket), connect(both.port, LOOPBACK)]) {
+          client.write(`CONNECT ${target} HTTP/1.1\r\n\r\n`)
+          expect(String((await once(client, 'data'))[0])).toMatch(answered)
+          client.destroy()
+        }
+      }
+    }
+    finally {
+      await both.close()
+    }
+    expect(existsSync(socket)).toBe(false)
+    rmSync(folder, { recursive: true })
+  })
+
+  it('a socket it cannot listen on opens no proxy', async () => {
+    await expect(openProxy([LISTED], undefined, undefined, path.join(tmpdir(), 'no-such-folder', 's'))).rejects.toThrow('listen')
   })
 
   it('closing it ends an open tunnel', async () => {

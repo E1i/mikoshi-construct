@@ -18,9 +18,8 @@ const SOURCE = /\.(?:[cm]?[jt]s|plist|sh)$/
 
 const BOUNDARIES: readonly { path: string, reason: string }[] = [
   { path: 'construct/', reason: 'its files are carriers that run in other repositories, where this port is not installed' },
-  { path: 'ports/isolation.ts', reason: 'the owner merges it; the Linux fence card moves it onto the port and removes this row' },
 ]
-const MOST_BOUNDARIES = 2
+const MOST_BOUNDARIES = 1
 
 const FORMS: Readonly<Record<string, RegExp>> = {
   'names a platform': /\bprocess\.platform\b|\bos\.platform\(|['"`](?:darwin|linux|win32)['"`]/,
@@ -198,6 +197,7 @@ describe('the choice of the system', () => {
       expect(system.limitedByNode('exit 0', 1000).slice(-2), system.platform).toEqual(['1000', 'exit 0'])
       expect(system.outliving(['node', 'run.js']).slice(-2), system.platform).toEqual(['node', 'run.js'])
       expect(system.keepAlive.load('label', '/home', 501).length, system.platform).toBeGreaterThan(0)
+      expect(system.keepAlive.removal('label', 501).beforeItsFilesGo.length, system.platform).toBeGreaterThan(0)
       expect([system.shell, system.commandShell], system.platform).not.toContain('')
     }
   })

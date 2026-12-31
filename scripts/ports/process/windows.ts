@@ -120,6 +120,7 @@ export const TASK_SCHEDULER: KeepAlive = {
     schtasks('/Run', '/TN', label),
   ],
   loaded: label => schtasks('/Query', '/TN', label),
+  removal: label => ({ beforeItsFilesGo: [schtasks('/End', '/TN', label), schtasks('/Delete', '/TN', label, '/F')], afterItsFilesGo: [] }),
   valueIn: (text, name) => new RegExp(`^set "${name}=(.*)"\\r?$`, 'm').exec(text)?.[1]?.replaceAll('%%', '%') ?? null,
 }
 

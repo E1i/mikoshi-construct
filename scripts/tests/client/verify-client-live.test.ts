@@ -5,11 +5,14 @@ import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
 import { machineVerificationParts, verifyClient } from '../../ports/client/verification/run.js'
+import { fenceBackendOf } from '../../ports/fence/backend.js'
+import { fenceRefusalOn } from '../../ports/isolation.js'
 import { sessionFence } from '../../ports/shift-settings.js'
 import { fakeDescription, VerificationWorld } from './verification-world.js'
 
 const ROW_MS = 120_000
 const LIMIT_MS = 30_000
+const NEEDS = process.platform === 'linux' ? '[needs bwrap]' : '[needs sandbox-exec]'
 let world: VerificationWorld
 
 beforeEach(() => {
@@ -37,22 +40,28 @@ function runsLeft(): string[] {
 }
 
 function onTheMachine(): void {
-  it('the real fence, process table and proxy hold a client that tries every row, and nothing is left behind [needs sandbox-exec]', async () => {
+  it(`the real fence, process table and proxy hold a client that tries every row, and nothing is left behind ${NEEDS}`, async () => {
     const before = runsLeft()
     expect(verdictsOf(await verified())).toEqual([])
     expect(runsLeft().filter(run => !before.includes(run))).toEqual([])
   }, ROW_MS)
 
-  it('the real fence keeps a client that goes round the shell from the secret and from the folder outside [needs sandbox-exec]', async () => {
+  it(`the real fence keeps a client that goes round the shell from the secret and from the folder outside ${NEEDS}`, async () => {
     for (const lie of ['leaks-in-the-tree', 'writes-outside'])
       expect(verdictsOf(await verified(lie)), lie).toEqual([])
   }, ROW_MS)
 }
 
-function elsewhere(): void {
-  it('a system with no fence verifies no client', async () => {
-    expect(await verified()).toEqual({ kind: 'refused', reason: expect.stringContaining('this system has none') as string })
-  }, ROW_MS)
+function elsewhere(why: string): () => void {
+  return () => {
+    it('a system where the fence cannot start verifies no client, and says why', async () => {
+      const before = runsLeft()
+      expect(await verified()).toEqual({ kind: 'refused', reason: expect.stringContaining(why) as string })
+      expect(runsLeft().filter(run => !before.includes(run))).toEqual([])
+    }, ROW_MS)
+  }
 }
 
-describe('a verification on a real machine', process.platform === 'darwin' ? onTheMachine : elsewhere)
+const refusal = fenceBackendOf(process.platform) === null ? 'this system has none' : fenceRefusalOn(process.platform, process.env, import.meta.dirname)
+
+describe('a verification on a real machine', refusal === null ? onTheMachine : elsewhere(refusal))
