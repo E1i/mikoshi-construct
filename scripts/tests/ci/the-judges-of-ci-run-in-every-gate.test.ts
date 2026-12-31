@@ -34,8 +34,12 @@ function cardOf(size: string | undefined): SessionCard {
   return { reading: { layers: [], paths: [], tests: [] }, witnesses: [], touches: [SUBJECT], ...(size === undefined ? {} : { size }) }
 }
 
+function toMilliseconds(seconds: number): number {
+  return Math.round(seconds * 1000) / 1000
+}
+
 function secondsOf(tests: readonly string[]): number {
-  return tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0)
+  return toMilliseconds(tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0))
 }
 
 function changedOf(round: string | null): string[] {
