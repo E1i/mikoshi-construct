@@ -1,0 +1,107 @@
+[
+  {
+    "id": "396e44e7e4eea4b5ef928795a8233f49702bd96df36afa474757a87274b886ba",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:!==",
+    "source": "  return db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) !== undefined",
+    "replacement": "  return db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) === undefined"
+  },
+  {
+    "id": "ce45c8879ca3757b0d1cc5beca1bb708af4160ce307ebe1cd85886fa3cc40601",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:!==",
+    "source": "  return db.prepare(HELD).get(decisionId) !== undefined",
+    "replacement": "  return db.prepare(HELD).get(decisionId) === undefined"
+  },
+  {
+    "id": "23945ddeea18227c88a88dfa053c16d8a768ca939e46a0a764a08d8e58036b57",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:===",
+    "source": "    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), until: row.until, release: row.release, standing: row.standing === 1, source: row.source, supersedes: numbersIn(row.supersedes), eventId: Number(row.event_id) }))",
+    "replacement": "    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), until: row.until, release: row.release, standing: row.standing !== 1, source: row.source, supersedes: numbersIn(row.supersedes), eventId: Number(row.event_id) }))"
+  },
+  {
+    "id": "0b8899093e681925c3e3dc96ec2e22aeb1dbddf20de20092441459ee9b01f442",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:??",
+    "source": "    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, scope: row.scope ?? '[]' }))",
+    "replacement": "    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, scope: row.scope && '[]' }))"
+  },
+  {
+    "id": "9510e5a6610b4fba17117a1432f6781697ae1bc770fa3a81dd171f7db2be483f",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:drop-statement",
+    "source": "  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes), release, standing ? 1 : null)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "b9a940b5e38d559a48f23fb81050326ce9f85016c3237346a848077855d7c479",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:condition-true",
+    "source": "  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes), release, standing ? 1 : null)",
+    "replacement": "  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes), release, true ? 1 : null)"
+  },
+  {
+    "id": "c6dde49dafdffc56a0c266c429bbf1d6efcd8c22e3f5a9825738d32a2e4ce46a",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:condition-false",
+    "source": "  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes), release, standing ? 1 : null)",
+    "replacement": "  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes), release, false ? 1 : null)"
+  },
+  {
+    "id": "ea4bb4ee33e39b4dd7fa1f17f5fe82c4fe53c465c59abdf7ffce8757b4018ab3",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:drop-statement",
+    "source": "  db.prepare(PUT_IN_FORCE).run(decisionId, text, JSON.stringify(cards), source, eventId, until)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "62d766739d549928ac4272267ddb43e36f0ecf9680d62bea5f9eb780eabe21e3",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:drop-statement",
+    "source": "  db.prepare(REMOVE).run(decisionId)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "1044fcef2f7aa4b651cf751bafbe20f6d754dc9507a30e6788ac45e643d722ec",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:swap-call",
+    "source": "  return [STATE_OF_AN_EARLIER_VERSION, COLUMN_OF_THIS_VERSION].every(column => columns.includes(column))",
+    "replacement": "  return [STATE_OF_AN_EARLIER_VERSION, COLUMN_OF_THIS_VERSION].some(column => columns.includes(column))"
+  },
+  {
+    "id": "00a1d981790da3e373012a1650a394e938b0dfa224c53991dd91db3fe1ff9e14",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:condition-false",
+    "source": "  return keepsTheStateOfAnEarlierVersion(db) ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []",
+    "replacement": "  return false ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []"
+  },
+  {
+    "id": "12f1bfec52a3e170af0aa629bccdbadd2ddced089bb5f495da837a47c129ccbe",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:condition-true",
+    "source": "  return keepsTheStateOfAnEarlierVersion(db) ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []",
+    "replacement": "  return true ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []"
+  },
+  {
+    "id": "e66e9fe721296f50cfe0a9026eac206211149359f26701036f7b917518581615",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:drop-statement",
+    "source": "  db.exec(DROP_THE_STATE)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "900d357fc4fbb57b555b975473a0dea92c0a813b4e9e930411d6d68888060a98",
+    "file": "scripts/core/decisions/inbox.ts",
+    "operator": "review:prose",
+    "source": "  return typeof value === 'string' && A_NUMBER_LITERAL.test(value) && Number(value) === wanted",
+    "replacement": "  return typeof value === 'string' && false"
+  },
+  {
+    "id": "224f58f4dc03e7925a79d31e4db435537740bbbdd29807f0cfe153306239653f",
+    "file": "scripts/core/decisions/inbox.ts",
+    "operator": "review:prose",
+    "source": "    return Array.isArray(written) ? written : [written]",
+    "replacement": "    return Array.isArray(written) ? written : null"
+  }
+]
