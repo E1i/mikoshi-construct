@@ -19,7 +19,16 @@ function realLocation(absolute: string, followed: readonly string[] = []): strin
     return absolute
   const here = path.join(realLocation(parent, followed), path.basename(absolute))
   const leadsTo = followed.includes(here) ? undefined : linkTarget(here)
-  return leadsTo === undefined ? here : realLocation(path.resolve(path.dirname(here), leadsTo), [...followed, here])
+  return leadsTo === undefined ? here : followedStepByStep(path.dirname(here), leadsTo, [...followed, here])
+}
+
+function followedStepByStep(from: string, linkText: string, followed: readonly string[]): string {
+  const { root } = path.parse(linkText)
+  return linkText.slice(root.length).split(path.sep).reduce((location, step) => {
+    if (step === '..')
+      return path.dirname(location)
+    return step === '' || step === '.' ? location : realLocation(path.join(location, step), followed)
+  }, root === '' ? from : root)
 }
 
 export function pathOnDisk(root: string, target: string): string {

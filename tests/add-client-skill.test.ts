@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -300,7 +300,8 @@ describe('where a link leads to a place that is not there yet, the text is writt
         const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as { files: Record<string, string> }
         delete manifest.files[SKILL]
         writeFileSync(manifestFile, JSON.stringify(manifest))
-        rmSync(path.join(dir, SKILL))
+        rmSync(realpathSync(path.join(dir, link)), { recursive: true })
+        expect(existsSync(path.join(dir, link)), 'the link leads nowhere again').toBe(false)
         expect(applySync(dir, VERSION)?.written).toContain(SKILL)
         expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
       }
@@ -328,6 +329,33 @@ describe('where a link leads to a place that is not there yet, the text is writt
       }
     })
   }
+
+  it('init follows a link whose text steps up from another link as the system does', async () => {
+    const dir = repositoryWithADanglingLink('.claude/skills', '../a/b/sub/../.agents/skills')
+    try {
+      mkdirSync(path.join(dir, 'a/b'), { recursive: true })
+      mkdirSync(path.join(dir, 'pkg'))
+      symlinkSync('../../pkg', path.join(dir, 'a/b/sub'))
+      const result = await runInit(ui, { dir, preset: 'node-library', name: 'scratch', yes: true, dryRun: false })
+      expect(result.skipped).toContain(POINTER)
+      expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('init --mcp registers the server once where .mcp.json leads to a .cursor/mcp.json not there yet', async () => {
+    const dir = repositoryWithADanglingLink('.mcp.json', '.cursor/mcp.json')
+    try {
+      const result = await runInit(ui, { dir, preset: 'node-library', name: 'scratch', ai: 'both', mcp: true, yes: true, dryRun: false })
+      expect(result.status).toBe('done')
+      expect(JSON.parse(readFileSync(path.join(dir, '.mcp.json'), 'utf8'))).toHaveProperty(['mcpServers', 'construct'])
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 
   it('init ends on a link that leads to itself instead of following it for ever', async () => {
     const dir = repositoryWithADanglingLink('.claude/skills', 'skills')
