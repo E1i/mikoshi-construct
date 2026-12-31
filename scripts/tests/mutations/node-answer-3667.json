@@ -1,0 +1,107 @@
+[
+  {
+    "id": "b3858abfda7f81c84b101de5a36afc82cc8948270dc23eb5845661302d8ea33a",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-not",
+    "source": "  if (!isRegisteredDerived(file))",
+    "replacement": "  if (isRegisteredDerived(file))"
+  },
+  {
+    "id": "892f4603727d9a78f5d92f043167449fa7b183dcfa2ec843d0a7ee7398e410f3",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:boolean",
+    "source": "    return false",
+    "replacement": "    return true"
+  },
+  {
+    "id": "941cef3056c329c50cb41a8459f2351f9842767f23a41e946e0d331016c541a5",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-call",
+    "source": "    const base = treeGit(worktree, ['merge-base', `origin/${MAIN_BRANCH}`, 'HEAD']).trim()",
+    "replacement": "    const base = treeGit(worktree, ['merge-base', `origin/${MAIN_BRANCH}`, 'HEAD'])"
+  },
+  {
+    "id": "5173db7f7a0a9c9b9ac97fa4540db22b1606b0785005269649c5a3d526ffa388",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-call",
+    "source": "    return treeGit(worktree, ['diff', '--name-only', base, '--', file]).trim() === ''",
+    "replacement": "    return treeGit(worktree, ['diff', '--name-only', base, '--', file]) === ''"
+  },
+  {
+    "id": "53b49e878584e56093eac4bdf441956494466d5363d133b2307812f87f00021d",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:===",
+    "source": "    return treeGit(worktree, ['diff', '--name-only', base, '--', file]).trim() === ''",
+    "replacement": "    return treeGit(worktree, ['diff', '--name-only', base, '--', file]).trim() !== ''"
+  },
+  {
+    "id": "5752b2d880a6f7303da8c283854f5b4ba9b694e0380f30cf07aed7662d034db3",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-call",
+    "source": "  const derived = refused.filter(isRegisteredDerived)",
+    "replacement": "  const derived = refused"
+  },
+  {
+    "id": "371235790f89ba817afd43a758d1783f8d3e8822e2b64ffaa8748568325bd6e5",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:number",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return derived.length === 1 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "5b847101419fa04bcc5352c6528a80907ae2e259512a9c25faff6626c48a064c",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return true ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "831f2efdb80fc48f7d610a658c5263601aef3e84a384b5930156ee2f285f4dcb",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${false ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "9411ecadbacc405c5ca096bdc8497544f5c5be6d20aa018317782fd07072047d",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:===",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length !== 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "aefc21e9430686da52f47e2a1f7d2004bee3cbb4a294034144d9fbdc744dcd0c",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:number",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 2 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "bd3e4b8308a3c675e646e71b5f6e43ec5cef79af48bd6bfcbde1e4b63c876af8",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${true ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "ed00a164a9f138dbfc1d9814496721b1891d0084dd31cff2f933ff0f81f04be1",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:===",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return derived.length !== 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "edb021f7dd99e2267962c69d69252b4fef9e3e824ba0aea2a2e7d0611e4e7c20",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `",
+    "replacement": "  return false ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `"
+  },
+  {
+    "id": "0c3a7f2266edf1f7071e4bab9fa0b1c11f779d2650ebdc65339a15f0e445e53a",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:boolean",
+    "source": "    return true",
+    "replacement": "    return false"
+  }
+]
