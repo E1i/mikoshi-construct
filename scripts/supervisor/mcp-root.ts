@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { busCheckCatalog } from '../ci/card-runs.js'
 import { greenGateOfCard } from '../ci/prepush.js'
-import { printBoard } from '../cli/board-root.js'
+import { BOARD_PAGE_BUS } from '../cli/board-page/board-bus.js'
+import { boardPrinterOver } from '../cli/board-page/printed-board.js'
 import { runCard } from '../cli/card-root.js'
 import { checkOfTree } from '../cli/mcp-check.js'
 import { mcpPortsOf } from '../cli/mcp-ports.js'
@@ -73,7 +74,7 @@ function windowCallsOn(busPath: string, client: ClientAdapter, signer: string): 
   return {
     request: (words, say) => onTheBus(busPath, db => requestThroughATool(requestRepositoryOver(windowRequestBus())(db), words, new Date(), signer, say)),
     writeHandoff: (draft, say) => writeHandoffHere([MIKO_HANDOFF_NAME, draft], { client, session: signer, out: say, err: say }),
-    readBoard: say => printBoard(busPath, new Date(), say),
+    readBoard: say => boardPrinterOver(BOARD_PAGE_BUS)(busPath, new Date(), say),
   }
 }
 
