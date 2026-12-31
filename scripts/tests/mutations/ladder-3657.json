@@ -1,0 +1,107 @@
+[
+  {
+    "id": "5556dfab6f7f6b100ef3be8371fcc05f9c3ca6a3cf0368ef149e268af4b8246f",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:||",
+    "source": "  return first === undefined || last === undefined ? null : (last - first) / MILLISECONDS_PER_SECOND",
+    "replacement": "  return first === undefined && last === undefined ? null : (last - first) / MILLISECONDS_PER_SECOND"
+  },
+  {
+    "id": "be4c659fdfa28de7364631ec5b0a99644977dc93244fa5d1ddf6e2942ed46269",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:condition-true",
+    "source": "  if (message?.id != null)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "5be9420f0dc36af8981193366321cd6d5bea8ce409f84347dadebe04f144de5d",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:condition-false",
+    "source": "  return requestId == null ? null : `request:${requestId}`",
+    "replacement": "  return false ? null : `request:${requestId}`"
+  },
+  {
+    "id": "b632b1d83f444de09b5fc4177e74059254590b1fe067cedf2cbe3fdee12e8177",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:||",
+    "source": "    if (message?.role !== 'assistant' || message.usage == null)",
+    "replacement": "    if (message?.role !== 'assistant' && message.usage == null)"
+  },
+  {
+    "id": "e28d9d31485e6b3cf28a65b2c0a243e90cd3c39fc6599e38816c433448e96852",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:condition-false",
+    "source": "    if (message?.role !== 'assistant' || message.usage == null)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "b3bef46aa310fb3b6a198922c5d881aac175c602e1c9b911d477bff13b3d965f",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:condition-true",
+    "source": "    if (key != null)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "104b3034f148b8144c4450002c6c2a01c2e3e44e17dea585e4e695a86383b81e",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "    const tokens = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 }",
+    "replacement": "    const tokens = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 1, output: usage.output_tokens ?? 0 }"
+  },
+  {
+    "id": "74d601662a48ce820d35e9b42bf76aa9e9c79a416ed32096f33e86c327d6f146",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "    const tokens = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 }",
+    "replacement": "    const tokens = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 1 }"
+  },
+  {
+    "id": "831d050673975662ddd24a79cca1ef46da73685e3b32d4e4f1c81c41e30f7bf1",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "    const tokens = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 }",
+    "replacement": "    const tokens = { input: usage.input_tokens ?? 1, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 }"
+  },
+  {
+    "id": "2e40b1b6d2417ed2323b38de0c9b402200e2980114769e60dfcd6fde42504541",
+    "file": "src/commands/cost/claude-code.ts",
+    "operator": "code:number",
+    "source": "    return Object.values(tokens).some(count => count > 0) ? [{ model: message.model ?? UNNAMED_MODEL, tokens }] : []",
+    "replacement": "    return Object.values(tokens).some(count => count > 1) ? [{ model: message.model ?? UNNAMED_MODEL, tokens }] : []"
+  },
+  {
+    "id": "69f96c7ae2bc29a59bc74f87c0a9e7a522d2b0144ea07de3c98910198c39568f",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:&&",
+    "source": "    return value != null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null",
+    "replacement": "    return value != null || typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null"
+  },
+  {
+    "id": "6a58acf4f8cfe31755ae09ff28b187d46e05bb3d179f16472ca16d41b3e3e84c",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:condition-true",
+    "source": "    return value != null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null",
+    "replacement": "    return true ? value as Record<string, unknown> : null"
+  },
+  {
+    "id": "d29ea76a6f17a7d7eba3d9c9942c21a197f0a7e59e998535662e11f06e332499",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:&&",
+    "source": "    return value != null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null",
+    "replacement": "    return value != null && typeof value === 'object' || !Array.isArray(value) ? value as Record<string, unknown> : null"
+  },
+  {
+    "id": "e61d45c5d199934cf5e99c323fcdd03fcd64d2d4a88544c5ebe9ed49821c05c5",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:&&",
+    "source": "  return typeof value === 'number' && Number.isFinite(value) && value >= 0",
+    "replacement": "  return typeof value === 'number' || Number.isFinite(value) && value >= 0"
+  },
+  {
+    "id": "c77d890381e73f6f0d6d1a9e185755a8e698d0a65ed27c601fef7f955e8dddbb",
+    "file": "src/commands/cost/eddies.ts",
+    "operator": "code:condition-false",
+    "source": "  if (!Array.isArray(value))",
+    "replacement": "  if (false)"
+  }
+]
