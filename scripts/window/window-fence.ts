@@ -1,15 +1,33 @@
 import type { Status } from '../core/session/handoff-status.js'
-import type { FencePolicy } from '../ports/fence/policy.js'
+import type { FencePolicy, ProtectedPath } from '../ports/fence/policy.js'
 import type { SessionFence } from '../ports/session.js'
 import { existsSync, lstatSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { repositoryRoot } from '../core/layout/built-entry.js'
 import { busDirOf } from '../core/layout/bus-path.js'
 import { messageOf } from '../core/layout/errors.js'
 import { statusOf } from '../core/session/handoff-status.js'
-import { writableRoots } from '../ports/fence/policy.js'
+import { readableRoots, writableRoots } from '../ports/fence/policy.js'
 import { shiftFencePolicy } from '../ports/shift-settings.js'
 import { unlinkedText } from './unlinked-files.js'
+
+const INSTALLED_PACKAGES = `${path.sep}node_modules${path.sep}`
+
+export const LOGINS_CLOSED_TO_THE_WINDOW = ['Library/Keychains', '.config/gh', '.config/git', '.gitconfig'] as const
+
+export const INSTRUCTIONS_CLOSED_TO_THE_WINDOW: readonly ProtectedPath[] = [
+  { path: '.claude', kind: 'folder' },
+  { path: '.github/workflows', kind: 'folder' },
+  { path: 'CLAUDE.md', kind: 'file' },
+  { path: 'AGENTS.md', kind: 'file' },
+  { path: 'architecture/window-core.md', kind: 'file' },
+  { path: 'architecture/owner-merges.md', kind: 'file' },
+  { path: 'architecture/security-invariants.md', kind: 'file' },
+  { path: 'scripts/ports/shift-settings.ts', kind: 'file' },
+  { path: 'scripts/ports/isolation.ts', kind: 'file' },
+  { path: 'contract/accepted.json', kind: 'file' },
+]
 
 const SQLITE_SIDECARS = ['-wal', '-shm', '-journal']
 const NO_CARD = null
@@ -26,8 +44,32 @@ function windowWrites({ handoffDir, busPath, cardTrees }: WindowPlaces): string[
   return [...new Set([handoffDir, busDirOf(busPath), busPath, ...SQLITE_SIDECARS.map(suffix => `${busPath}${suffix}`), ...cardTrees])]
 }
 
+function commandsOfTheFactory(root: string = repositoryRoot(import.meta.dirname, '..', '..')): string {
+  const installed = root.indexOf(INSTALLED_PACKAGES)
+  return installed === -1 ? root : root.slice(0, installed + INSTALLED_PACKAGES.length - 1)
+}
+
+function spellingsOf(file: string): string[] {
+  return existsSync(file) ? [file, realpathSync(file)] : [file]
+}
+
+function meet(one: string, other: string): boolean {
+  return spellingsOf(one).some(left => spellingsOf(other).some(right => `${left}${path.sep}`.startsWith(`${right}${path.sep}`) || `${right}${path.sep}`.startsWith(`${left}${path.sep}`)))
+}
+
+function withLoginsClosed(policy: FencePolicy, home: string): FencePolicy {
+  for (const login of LOGINS_CLOSED_TO_THE_WINDOW.map(place => path.join(home, place))) {
+    const opening = readableRoots(policy).find(root => meet(root, login))
+    if (opening !== undefined)
+      throw new Error(`the fence of a window turn would open ${login} through ${opening}: what the window needs from GitHub it asks of the bus`)
+  }
+  return policy
+}
+
 export function windowFencePolicy(places: WindowPlaces, home: string = os.homedir()): FencePolicy {
-  return { ...shiftFencePolicy(places.checkout, [], home, NO_CARD), writes: windowWrites(places) }
+  const shift = shiftFencePolicy(places.checkout, [], home, NO_CARD)
+  const instructions = INSTRUCTIONS_CLOSED_TO_THE_WINDOW.map(({ path: place, kind }) => ({ path: path.join(places.checkout, place), kind }))
+  return withLoginsClosed({ ...shift, writes: windowWrites(places), protectedPaths: [...shift.protectedPaths, ...instructions], reads: [...new Set([...shift.reads, commandsOfTheFactory()])] }, home)
 }
 
 export function windowFence(places: WindowPlaces, start: Omit<SessionFence, 'policyOf'> = {}): SessionFence {

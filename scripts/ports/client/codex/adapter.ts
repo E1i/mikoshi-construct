@@ -1,4 +1,4 @@
-import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionSpec } from '../contract.js'
+import type { ClientAdapter, ClientGuarantees, ClientTranscripts, Confinement, Effort, Invocation, Measured, MeasurePlace, ModelAsk, ModelPick, Refusal, RoleTextName, SessionMeasures, SessionPlace, SessionPolicy, SessionReading, SessionServer, SessionSpec } from '../contract.js'
 import type { RawEntry } from './stream.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -116,6 +116,11 @@ function resumeWords({ kind, policy, clientSession }: SessionSpec): string[] | R
   return clientSession ? [RESUME_WORD, clientSession] : refused(NO_THREAD)
 }
 
+function serverWords({ name, command, args, env }: SessionServer, home: string): string[] {
+  const variables = Object.entries({ ...env, [HOME_VARIABLE]: home }).map(([variable, value]) => `${JSON.stringify(variable)} = ${JSON.stringify(value)}`)
+  return [`command=${JSON.stringify(command)}`, `args=${JSON.stringify(args)}`, `env={${variables.join(', ')}}`].flatMap(setting => ['-c', `mcp_servers.${name}.${setting}`])
+}
+
 function invocationOf(spec: SessionSpec): Invocation | Refusal {
   const refusal = askRefusal(spec)
   if (refusal !== null)
@@ -132,7 +137,7 @@ function invocationOf(spec: SessionSpec): Invocation | Refusal {
     return withMcp
   const headless = spec.policy.writesTree ? WRITING_HEADLESS : READ_ONLY_HEADLESS
   const model = spec.pick.model === null ? [] : [MODEL_FLAG, spec.pick.model]
-  const settings = isTurn ? NO_FOREIGN_SERVER : []
+  const settings = isTurn ? [...NO_FOREIGN_SERVER, ...(spec.server === undefined ? [] : serverWords(spec.server, home))] : []
   return { command: CODEX_COMMAND, args: [...headless, ...settings, TREE_FLAG, spec.cwd, ...model, ...resume, isTurn ? PROMPT_FROM_STDIN : spec.prompt], env: { [HOME_VARIABLE]: home }, stdin: isTurn ? spec.prompt : null, fenceNeeds: { home, hosts: MODEL_HOSTS } }
 }
 
@@ -251,7 +256,7 @@ export const codexAdapter: ClientAdapter = {
   invocation: invocationOf,
   confinement: confinementOf,
   window: () => refused(NO_INTERACTIVE_WINDOW),
-  windowTurns: { resumes: true },
+  windowTurns: { resumes: true, subagents: false },
   wakeWords: null,
   reading: readingOf,
   streamedCommand: streamedCommandOf,

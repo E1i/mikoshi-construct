@@ -1,6 +1,6 @@
 import type { Status } from '../core/session/handoff-status.js'
 import type { Programs, StartedProgram } from '../ports/child-process.js'
-import type { Invocation, SessionReading } from '../ports/client/contract.js'
+import type { Invocation, RoleTextName, RoleTexts, SessionReading, SessionServer } from '../ports/client/contract.js'
 import type { TurnClient } from '../ports/client/index.js'
 import type { FollowedTree, TreeKnown } from '../ports/process/index.js'
 import type { SessionFence } from '../ports/session.js'
@@ -9,7 +9,10 @@ import type { WindowCommands } from './loop.js'
 import type { MoveAfterTurn } from './turn-watch.js'
 import type { PendingWake } from './watch.js'
 import { closeSync } from 'node:fs'
+import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { builtEntry } from '../core/layout/built-entry.js'
+import { messageOf } from '../core/layout/errors.js'
 import { windowTurnPolicy } from '../policy/role-contract.js'
 import { waitWithNoFailureIn } from '../ports/client/contract.js'
 import { endStarted, followTree, systemPrograms } from '../ports/process/index.js'
@@ -17,9 +20,11 @@ import { factoryText } from '../ports/repository-text.js'
 import { clientInvocation, sessionEnv } from '../ports/session.js'
 import { stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, PREFIX } from './loop.js'
+import { appendTurnLine, turnLineOf, TurnUsages } from './turn-line.js'
 import { createdAnew } from './unlinked-files.js'
 import { POLL_MS } from './watch.js'
 import { unlinkedTextUnder } from './window-fence.js'
+import { MOVES_WITH_NO_REQUEST, ROLE_TEXT_USES, toldInThePrompt } from './window-laws.js'
 import { CORE_FILE } from './window-start-set.js'
 
 export const TURN_LIMIT_MS = 4 * 60 * 60_000
@@ -28,6 +33,11 @@ export const BEAT_LOOK_MS = 30_000
 const NEW_SESSION = 'a-new-window-session'
 const TURNS_WITH_NOTHING_NEW = 2
 const TURNS_WITH_NO_HANDOFF = 2
+const SERVER_NAME = 'construct'
+const SERVER_VARIABLES = ['CONSTRUCT_', 'MIKO_'] as const
+const NO_SUBAGENTS = 'This client starts no subagent: do the work of a role in a session of its own, after a handoff, or leave it to a card.'
+
+export const HANDOFF_ALONE = `this session is at its line and the turn before this one wrote no new ${MIKO_HANDOFF_NAME}: write the handoff now and start no new work; a new session goes on from it`
 
 export const LOOP_STARTED = 'the loop started, and the handoff is to be continued'
 export const NO_NEW_HANDOFF = `the turn before this one ended without a new ${MIKO_HANDOFF_NAME}; this turn must write it, or the loop ends`
@@ -52,19 +62,56 @@ export function wakeReason(line: string): string {
   return `the bus woke the window: ${line}`
 }
 
+export type ReadText = (file: string) => string | null
+
+export interface RoleTextHere {
+  place: string
+  when: string
+  text: string
+}
+
+export function roleTextsHere(client: RoleTexts, read: ReadText): RoleTextHere[] {
+  return (Object.keys(ROLE_TEXT_USES) as RoleTextName[]).flatMap((name) => {
+    const place = client.roleText(name)
+    const text = typeof place === 'string' ? textOrNull(() => read(place)) : null
+    return typeof place !== 'string' || text === null ? [] : [{ place, when: ROLE_TEXT_USES[name], text }]
+  })
+}
+
+function textOrNull(read: () => string | null): string | null {
+  try {
+    return read()
+  }
+  catch {
+    return null
+  }
+}
+
+function rolesSection(roles: readonly RoleTextHere[], subagents: boolean): string[] {
+  const lines = roles.map(({ place, when }) => `- ${place}: read it ${when}`)
+  return lines.length === 0 ? [] : ['# The texts of the roles', [...lines, ...(subagents ? [] : [NO_SUBAGENTS])].join('\n')]
+}
+
 export interface TurnTexts {
   core: string
   handoff: string | null
   handoffFile: string
   reasons: readonly string[]
   commands: WindowCommands
+  roles: readonly RoleTextHere[]
+  subagents: boolean
 }
 
-export function turnPrompt({ core, handoff, handoffFile, reasons, commands }: TurnTexts): string {
+export function turnPrompt({ core, handoff, handoffFile, reasons, commands, roles, subagents }: TurnTexts): string {
   return [
     core.trimEnd(),
+    '# What nothing but this text holds here',
+    toldInThePrompt().map(law => `- ${law}`).join('\n'),
+    '# What the bus has no request for',
+    `${MOVES_WITH_NO_REQUEST.map(({ move, why }) => `- ${move}: ${why}`).join('\n')}\nLeave such a move to the owner and name it in the handoff.`,
+    ...rolesSection(roles, subagents),
     '# This turn',
-    `The loop started this turn and waits for the next event itself: start no watch (${commands.watch}) and leave nothing running, because the loop ends everything the turn started. To wait is to end the turn. Before the turn ends, write the handoff with ${commands.write}; its last STATUS: line tells the loop what follows: CONTINUE starts the next turn at once only while a window card of yours has no pull request and no open owner wait, and otherwise waits for the bus or a typed line, OWNER waits for the owner's answer, DONE ends the loop.`,
+    `The loop started this turn and waits for the next event itself: start no watch (${commands.watch}) and leave nothing running, because the loop ends everything the turn started. To wait is to end the turn. Before the turn ends, write the handoff with ${commands.write}, or with the tool write_handoff of the server ${SERVER_NAME}, which also takes a request to the bus and reads the board; its last STATUS: line tells the loop what follows: CONTINUE starts the next turn at once only while a window card of yours has no pull request and no open owner wait, and otherwise waits for the bus or a typed line, OWNER waits for the owner's answer, DONE ends the loop.`,
     '# Why this turn started',
     reasons.map(reason => `- ${reason}`).join('\n'),
     `# The handoff, ${handoffFile}`,
@@ -76,10 +123,17 @@ export interface TurnPlace {
   session: string | null
   cwd: string
   prompt: string
+  server?: SessionServer
 }
 
-export function turnInvocation({ adapter, pick }: TurnClient, { session, cwd, prompt }: TurnPlace, fence?: SessionFence): Invocation {
-  return clientInvocation(adapter, { kind: session === null ? 'start' : 'resume', role: 'window', session: session ?? NEW_SESSION, clientSession: session, cwd, prompt, addDirs: [], pick, policy: windowTurnPolicy() }, { fence })
+export function windowServer(env: NodeJS.ProcessEnv): SessionServer {
+  const { file, loader } = builtEntry(new URL('../cli/intake-root.ts', import.meta.url), import.meta.url)
+  const named = Object.entries(env).flatMap(([name, value]) => value !== undefined && SERVER_VARIABLES.some(prefix => name.startsWith(prefix)) ? [[name, value] as const] : [])
+  return { name: SERVER_NAME, command: process.execPath, args: [...loader, file, 'mcp'], env: Object.fromEntries(named) }
+}
+
+export function turnInvocation({ adapter, pick }: TurnClient, { session, cwd, prompt, server }: TurnPlace, fence?: SessionFence): Invocation {
+  return clientInvocation(adapter, { kind: session === null ? 'start' : 'resume', role: 'window', session: session ?? NEW_SESSION, clientSession: session, cwd, prompt, addDirs: [], pick, policy: windowTurnPolicy(), ...(server === undefined ? {} : { server }) }, { fence })
 }
 
 export function turnEnv({ adapter }: Pick<TurnClient, 'adapter'>, env: NodeJS.ProcessEnv, invocation: Invocation, marks: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -87,15 +141,8 @@ export function turnEnv({ adapter }: Pick<TurnClient, 'adapter'>, env: NodeJS.Pr
   return { ...session, ...invocation.env, ...marks }
 }
 
-export type ReadText = (file: string) => string | null
-
 export function coreTextFrom(places: readonly ReadText[]): string | null {
-  try {
-    return places.map(read => read(CORE_FILE)).find(text => text !== null && text.trim() !== '') ?? null
-  }
-  catch {
-    return null
-  }
+  return textOrNull(() => places.map(read => read(CORE_FILE)).find(text => text !== null && text.trim() !== '') ?? null)
 }
 
 export function coreTextIn(checkout: string): string | null {
@@ -217,6 +264,25 @@ export interface TurnAsk {
   prompt: string
 }
 
+export interface RecordedTurn {
+  session: string
+  startedAt: Date
+  cut: TurnCut | null
+  reading: SessionReading
+}
+
+export function turnRecorder({ adapter }: Pick<TurnClient, 'adapter'>, checkout: string, now: () => Date, say: (line: string) => void): (turn: RecordedTurn) => void {
+  const usages = new TurnUsages(adapter.capabilities.usageAfterResume === 'total-of-the-thread')
+  return ({ session, startedAt, cut, reading }) => {
+    try {
+      appendTurnLine(checkout, turnLineOf({ session, startedAt, endedAt: now(), end: cut ?? reading.end }, usages.ofTheTurn(session, reading.usage), reading))
+    }
+    catch (error) {
+      say(`${PREFIX}the line of the turn was not written: ${messageOf(error)}`)
+    }
+  }
+}
+
 export interface TurnLoopDeps {
   status: () => Status | null | undefined
   handoffMtime: () => number | undefined
@@ -225,7 +291,11 @@ export interface TurnLoopDeps {
   commands: WindowCommands
   coreText: () => string | null
   roleText: () => string
+  roles: () => readonly RoleTextHere[]
   resumes: boolean
+  subagents: boolean
+  misaddressed: (line: string) => string | null
+  recordTurn: (turn: RecordedTurn) => void
   readings: (session: string) => ExitReadings
   nextMove: () => MoveAfterTurn
   busMark: () => number
@@ -243,6 +313,7 @@ export interface TurnLoopDeps {
 }
 
 interface NextTurn {
+  handoffAlone?: true
   reasons: string[]
   wake: PendingWake | undefined
 }
@@ -252,7 +323,7 @@ interface HeldSession {
   texts: string
 }
 
-type AfterTurn = { kind: 'end', code: number } | { kind: 'wait' } | { kind: 'next', reasons: string[] } | { kind: 'again', reasons: string[], until: number }
+type AfterTurn = { kind: 'end', code: number } | { kind: 'wait' } | { kind: 'next', reasons: string[] } | { kind: 'handoff', reasons: string[] } | { kind: 'again', reasons: string[], until: number }
 
 const WAIT: AfterTurn = { kind: 'wait' }
 
@@ -316,7 +387,9 @@ export class TurnLoop {
     for (;;) {
       if (this.deps.doubleCtrlC())
         return null
-      const typed = this.deps.ownerLines().map(ownerLineReason)
+      if (after.kind === 'handoff')
+        return { reasons: after.reasons, wake: undefined, handoffAlone: true }
+      const typed = this.typedForThisWindow().map(ownerLineReason)
       const held = until !== null && this.deps.now().getTime() < until && typed.length === 0
       const wake = held ? undefined : this.deps.wake(this.unsettled)
       const reasons = [...kept, ...typed, ...(wake === undefined ? [] : [wakeReason(wake.line)])]
@@ -328,7 +401,16 @@ export class TurnLoop {
     }
   }
 
-  private async take({ reasons: given, wake }: NextTurn): Promise<AfterTurn> {
+  private typedForThisWindow(): string[] {
+    return this.deps.ownerLines().filter((line) => {
+      const refusal = this.deps.misaddressed(line)
+      if (refusal !== null)
+        this.deps.say(refusal)
+      return refusal === null
+    })
+  }
+
+  private async take({ reasons: given, wake, handoffAlone }: NextTurn): Promise<AfterTurn> {
     if (wake !== undefined)
       this.unsettled.push(wake)
     const reasons = [...given, ...this.notes.splice(0)]
@@ -337,15 +419,17 @@ export class TurnLoop {
       this.deps.say(NO_CORE)
       return { kind: 'end', code: 1 }
     }
-    const texts = JSON.stringify([core, this.deps.roleText()])
+    const roles = this.deps.roles()
+    const texts = JSON.stringify([core, this.deps.roleText(), roles.map(({ place, text }) => [place, text])])
+    const startedAt = this.deps.now()
     const before = { mtime: this.deps.handoffMtime(), mark: this.deps.busMark() }
-    const prompt = turnPrompt({ core, handoff: this.deps.handoffText(), handoffFile: this.deps.handoffFile, reasons, commands: this.deps.commands })
+    const prompt = turnPrompt({ core, handoff: this.deps.handoffText(), handoffFile: this.deps.handoffFile, reasons, commands: this.deps.commands, roles, subagents: this.deps.subagents })
     const named: NamedSession = async (id) => {
       this.held = { id, texts }
       for (const carried of this.unsettled.splice(0))
         await carried.settle()
     }
-    let resumed = this.sessionToResume(texts)
+    let resumed = this.sessionToResume(texts, handoffAlone === true)
     let outcome = await this.beatingThrough({ session: resumed, prompt }, named)
     if (resumed !== null && this.refusedToResume(outcome)) {
       this.deps.say(`${PREFIX}the client did not resume session ${resumed} (${this.whyNotStarted(outcome)}): a new session starts from the handoff`)
@@ -353,6 +437,8 @@ export class TurnLoop {
       this.held = null
       outcome = await this.beatingThrough({ session: null, prompt }, named)
     }
+    if (outcome.kind === 'ended' && outcome.session !== null)
+      this.deps.recordTurn({ session: outcome.session, startedAt, cut: outcome.cut, reading: outcome.reading })
     if (this.deps.doubleCtrlC())
       return this.endedByTheOwner()
     if (outcome.kind === 'ended' && outcome.cut === 'ctrl-c') {
@@ -431,16 +517,22 @@ export class TurnLoop {
       this.deps.say(ENDED_WITH_NO_HANDOFF)
       return { kind: 'end', code: 0 }
     }
+    if (!wroteHandoff && this.heldAtItsLine())
+      return { kind: 'handoff', reasons: [HANDOFF_ALONE] }
     if (!wroteHandoff)
       this.notes.push(NO_NEW_HANDOFF)
     return this.byTheOwnCard()
   }
 
-  private sessionToResume(texts: string): string | null {
+  private heldAtItsLine(): boolean {
+    return this.held !== null && this.deps.resumes && stopReasonOf(null, this.deps.readings(this.held.id)) !== null
+  }
+
+  private sessionToResume(texts: string, handoffAlone: boolean): string | null {
     const { held } = this
     if (held === null || !this.deps.resumes)
       return null
-    const why = this.whyANewSession(held, texts)
+    const why = handoffAlone && held.texts === texts ? null : this.whyANewSession(held, texts)
     if (why === null)
       return held.id
     this.deps.say(`${PREFIX}${why}: a new session starts from the handoff`)

@@ -1207,6 +1207,15 @@ each one is a call the factory already has:
 `run_check` and `hand_in_evidence` refuse a card of the shift that nobody holds too, because a session of the
 bus may be at work in its tree. Keep the hold until the evidence is handed in.
 
+A session the `miko` loop started, the window on a client that works by turns, sees three tools more. No
+other session does, and a call of one there is an unknown tool:
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `bus_request` | `words` | Writes one request to the bus. `words` are the words of `pnpm bus:request`, one per item. `--owner-words` is refused: a request sent through a tool never carries the owner's word. |
+| `write_handoff` | `draft` | Checks the draft in the file `draft` and writes it as the handoff of the window. A refused draft changes nothing. |
+| `read_board` | none | Prints the board of the factory. |
+
 **The server works in any repository that `init` or `attach` set up and that has a bus.** Start it as
 `construct-intake mcp` in that repository; everything but the check itself runs from the installed
 package. The check is `harness.command` of `construct.json` in the tree of the card or, where there is
