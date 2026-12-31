@@ -1,0 +1,107 @@
+[
+  {
+    "id": "11f3d1cfda4e9fee1d06669af867634c15434afc612b53115e6de4bc5165ac3f",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-false",
+    "source": "        return this.sources.waitsForMain(lease) ? this.outcomes.waitingForAGreenMain(lease) : this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head ?? 'its head'}` })",
+    "replacement": "        return false ? this.outcomes.waitingForAGreenMain(lease) : this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head ?? 'its head'}` })"
+  },
+  {
+    "id": "687bdac724e954cb5b73b6d9015a272f682a91615d29261e6c7a43135bd1aa37",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:??",
+    "source": "        return this.sources.waitsForMain(lease) ? this.outcomes.waitingForAGreenMain(lease) : this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head ?? 'its head'}` })",
+    "replacement": "        return this.sources.waitsForMain(lease) ? this.outcomes.waitingForAGreenMain(lease) : this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head && 'its head'}` })"
+  },
+  {
+    "id": "2aa2f1375e36b25daae3585d11253885889c8898172ff3f0d82af490e2b6ad0c",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-false",
+    "source": "      if (clientRefusal !== null)",
+    "replacement": "      if (false)"
+  },
+  {
+    "id": "f3a69459c0eb0b2336e1a7a58c6f95ef4d4078f0d7c4122bdb190565c982601c",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:||",
+    "source": "    if ('kind' in answered || !leftNoNewHead(answered) || this.answers.onAnOldCardBody(lease))",
+    "replacement": "    if ('kind' in answered || !leftNoNewHead(answered) && this.answers.onAnOldCardBody(lease))"
+  },
+  {
+    "id": "1c63ab7f192fb2a0408d8c865a21239ab7e3f1c13b1bfb3a811c75ea46b17985",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-false",
+    "source": "    const ask = { need: 'decision' as const, question: unreadableTreeQuestion(lease.cardId, lease.pr, detail), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }",
+    "replacement": "    const ask = { need: 'decision' as const, question: unreadableTreeQuestion(lease.cardId, lease.pr, detail), card: lease.cardId, ...(false ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }"
+  },
+  {
+    "id": "6da7979ace7a5f52b99452648c81729a34d59fd4e09fbb84d4428e5c3f6ec1c8",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-false",
+    "source": "    const move = (): BusEvent[] => this.carrier.witnessMove(lease, card, answered.before, leftNoNewHead(answered) ? (this.parts.localHead ?? localHead)(card) : answered.after)",
+    "replacement": "    const move = (): BusEvent[] => this.carrier.witnessMove(lease, card, answered.before, false ? (this.parts.localHead ?? localHead)(card) : answered.after)"
+  },
+  {
+    "id": "8273568074deb73f08b60658ea3fdd8b591f2e4618f85242212919e2dae4d09e",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-true",
+    "source": "    const move = (): BusEvent[] => this.carrier.witnessMove(lease, card, answered.before, leftNoNewHead(answered) ? (this.parts.localHead ?? localHead)(card) : answered.after)",
+    "replacement": "    const move = (): BusEvent[] => this.carrier.witnessMove(lease, card, answered.before, true ? (this.parts.localHead ?? localHead)(card) : answered.after)"
+  },
+  {
+    "id": "1ffb2272e8adb602b13ee8671406ff47e563f693cc129cfccb8c50a87faacf7b",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-true",
+    "source": "    const published = this.dirty(card) ? null : this.publishing.published(lease, source, card, answered, minutes, completed)",
+    "replacement": "    const published = true ? null : this.publishing.published(lease, source, card, answered, minutes, completed)"
+  },
+  {
+    "id": "dc651d4136b160b80ca7337fa5d2e9402d6aa6e22f1e3d683dbf79a0e57bab3f",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "code:condition-false",
+    "source": "    const published = this.dirty(card) ? null : this.publishing.published(lease, source, card, answered, minutes, completed)",
+    "replacement": "    const published = false ? null : this.publishing.published(lease, source, card, answered, minutes, completed)"
+  },
+  {
+    "id": "270b9f183fa65d7bbf17e70d2bb955b96120abf734ddef15e0854d8b13707f39",
+    "file": "scripts/nodes/answer/answer-executor.ts",
+    "operator": "review:prose",
+    "source": "    if (source.kind === 'question' && refusedAgain(source.refusedRows ?? [], rows))",
+    "replacement": "    if (true && refusedAgain(source.refusedRows ?? [], rows))"
+  },
+  {
+    "id": "d97a1aa1d5e5e74ae84494524b2fc115c745364f0e3227673f827066a06545cc",
+    "file": "scripts/nodes/answer/answer-prompts.ts",
+    "operator": "review:prose",
+    "source": "    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus pushes. Only if no path without the violation exists, the bus pushes nothing and you ask for a decision, naming in text the import that cannot be avoided: ${questionRule(ownerQuestion)}`,",
+    "replacement": "    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus pushes. Only if no path without the violation exists, the bus pushes nothing and you ask for a decision, naming in text the import that cannot be avoided: ${ownerQuestion}`,"
+  },
+  {
+    "id": "59ac53d187745163319894fe135d18a9136121fe99f3f008080c59881e250df0",
+    "file": "scripts/nodes/answer/answer-prompts.ts",
+    "operator": "code:condition-false",
+    "source": "  return head === null ? gate : { ...gate, prepush: roundGate(gate.prepush, head) }",
+    "replacement": "  return false ? gate : { ...gate, prepush: roundGate(gate.prepush, head) }"
+  },
+  {
+    "id": "32b1058c0c4622532149d81fe74f72ec8ca0772ec4f5769763626d8aee15a9c6",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:condition-true",
+    "source": "  return `answer for #${lease.cardId}${lease.pr === null ? '' : ` on PR #${lease.pr}`}\\n\\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`",
+    "replacement": "  return `answer for #${lease.cardId}${true ? '' : ` on PR #${lease.pr}`}\\n\\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`"
+  },
+  {
+    "id": "8b65d9c1643db91e5b6a9a79edd4d9e66cda25481313d0ab099b328e22b9183f",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:condition-false",
+    "source": "  return `answer for #${lease.cardId}${lease.pr === null ? '' : ` on PR #${lease.pr}`}\\n\\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`",
+    "replacement": "  return `answer for #${lease.cardId}${false ? '' : ` on PR #${lease.pr}`}\\n\\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`"
+  },
+  {
+    "id": "eb7ea2874f23a88de7de6b6c6a7c9ee73442cb90d78e7b93dda37e422e4796db",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:===",
+    "source": "  return `answer for #${lease.cardId}${lease.pr === null ? '' : ` on PR #${lease.pr}`}\\n\\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`",
+    "replacement": "  return `answer for #${lease.cardId}${lease.pr !== null ? '' : ` on PR #${lease.pr}`}\\n\\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`"
+  }
+]
