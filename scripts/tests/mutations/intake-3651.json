@@ -1,0 +1,107 @@
+[
+  {
+    "id": "00d607c683fc754d8fa01189fd3dca422ba0c086643c9a3deb23245b913aedda",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-optional-group",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i"
+  },
+  {
+    "id": "14d54bd8b21ff71938123eb26d25e358f5fbeae9cfcfdea85e92a91f301b85cf",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-branch",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:red) on (?:the )?head\\b/i"
+  },
+  {
+    "id": "65ec45418107b6d0b694d805ce616b66cc0434a4b6c27fdfdc01e5bf1ad69983",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-branch",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i"
+  },
+  {
+    "id": "76db3f37074bc4024a3e7b2e4525a6fce4b97617edb22f38491151d42b4715d4",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-branch",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails) on (?:the )?head\\b/i"
+  },
+  {
+    "id": "8efa942dc0ccde58fa42f2e817437850092770a04e76c7e6f930132f4bb5003f",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-branch",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)/i"
+  },
+  {
+    "id": "9aba677ac94309570f164f2477ad78866529d9ae5f7111f920dcad2169e831cb",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-branch",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i"
+  },
+  {
+    "id": "e710f7e2aa562da7ffdb4716cd95686edaae4884093c25fcfd8f6c1efe98e29b",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-optional-group",
+    "source": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on (?:the )?head\\b/i",
+    "replacement": "const FAILS_ON_HEAD = /\\bexits 1\\b(?! on (?:the )?(?:base|main)\\b)|\\b(?:fails|red) on head\\b/i"
+  },
+  {
+    "id": "5a437a5f401850b7a7718ab2051ac1f6627702ddf9216730ca78ab623a525955",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-optional-group",
+    "source": "const PASSES_ON_BASE = /\\b(?:exits )?0 on (?:the )?(?:base|main)\\b/i",
+    "replacement": "const PASSES_ON_BASE = /\\b(?:exits )?0 on (?:base|main)\\b/i"
+  },
+  {
+    "id": "cb299d191c65f766a73e9d76d221d136dd5f7e6e491d6f1ce3b64e3e1eb3f30e",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-optional-group",
+    "source": "const PASSES_ON_BASE = /\\b(?:exits )?0 on (?:the )?(?:base|main)\\b/i",
+    "replacement": "const PASSES_ON_BASE = /\\b0 on (?:the )?(?:base|main)\\b/i"
+  },
+  {
+    "id": "f9cbfea9d5a73b9f8fdb5fadd0271451278987d899544406b243f5b184240a42",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "regex:drop-branch",
+    "source": "const PASSES_ON_BASE = /\\b(?:exits )?0 on (?:the )?(?:base|main)\\b/i",
+    "replacement": "const PASSES_ON_BASE = /\\b(?:exits )?0 on (?:the )?(?:base)\\b/i"
+  },
+  {
+    "id": "4c3b2ca8e7a0d8b99dfcfd3ff76dbf91101946bb3a1f0bc1739e4d8371743970",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:boolean",
+    "source": "    : { command, head: inverted(field.head), base: inverted(field.base), fromField: true }",
+    "replacement": "    : { command, head: inverted(field.head), base: inverted(field.base), fromField: false }"
+  },
+  {
+    "id": "9c79572a3bf25c11f6427841d307c1078b170b254704572e5502c6f808cc5372",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:drop-call",
+    "source": "  const commands = [...witness.matchAll(BACKTICKED_COMMAND)].map(match => match[1]!.trim())",
+    "replacement": "  const commands = [...witness.matchAll(BACKTICKED_COMMAND)].map(match => match[1]!)"
+  },
+  {
+    "id": "954783ec139b15354fa5c13d4be7de9e5136bd256cd282703ba15d9eb0262914",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:drop-call",
+    "source": "  const wording = witness.replace(BACKTICKED_COMMAND, '')",
+    "replacement": "  const wording = witness"
+  },
+  {
+    "id": "447c5499a7c9cb7e83d0a7bf97880c802f820d79ea644abc3a9c7a64866fd284",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:condition-true",
+    "source": "  const base: Outcome = isChangeWitness(witness) ? 'fail' : PASSES_ON_BASE.test(wording) ? 'pass' : 'any'",
+    "replacement": "  const base: Outcome = isChangeWitness(witness) ? 'fail' : true ? 'pass' : 'any'"
+  },
+  {
+    "id": "9cfd1c8dba50260617be1194cc4de9d3c12fd2bf2496a9e50789f24672619ad0",
+    "file": "src/commands/intake/admit-witnesses.ts",
+    "operator": "code:||",
+    "source": "  if (original.fromField !== true || replacement.fromField !== true || original.head !== replacement.head)",
+    "replacement": "  if (original.fromField !== true && replacement.fromField !== true || original.head !== replacement.head)"
+  }
+]
