@@ -75,7 +75,7 @@ function onBus<T>(at: World, work: (db: DatabaseSync) => T): T {
 
 function intake(at: World, args: readonly string[], { input = '', bus = at.bus }: { input?: string, bus?: string } = {}): Ran {
   const env = { PATH: process.env.PATH, HOME: path.join(at.root, 'home'), TMPDIR: process.env.TMPDIR, NO_COLOR: '1', [MACHINE_DIR_VARIABLE]: at.machine, [BUS_DB_VARIABLE]: bus }
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', TSX, INTAKE_ROOT, ...args], { cwd: at.repo, env, input, encoding: 'utf8' })
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', TSX, INTAKE_ROOT, ...args], { cwd: at.repo, env, input, encoding: 'utf8' })
   return { status, stdout, stderr }
 }
 
