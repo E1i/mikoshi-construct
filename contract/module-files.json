@@ -1669,6 +1669,8 @@
     "scripts/tests/mutations/card-3625.json",
     "scripts/tests/mutations/card-3625.test.ts",
     "scripts/tests/mutations/command-registry-3394.test.ts",
+    "scripts/tests/mutations/command-registry-3643.json",
+    "scripts/tests/mutations/command-registry-3643.test.ts",
     "scripts/tests/mutations/contract-generator-3627.json",
     "scripts/tests/mutations/contract-generator-3627.test.ts",
     "scripts/tests/mutations/contract-generator-3629.json",

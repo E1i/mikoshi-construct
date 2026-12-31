@@ -1,0 +1,37 @@
+[
+  {
+    "id": "9c852f63114e60d0a0bc5e9b3f1ed6eea9525c6d6ad0a53fe4e49c18beeee155",
+    "file": "scripts/core/command-registry/consumer-commands.ts",
+    "operator": "code:drop-call",
+    "source": "  return `\"${words.replace(LIVE_INSIDE_DOUBLE_QUOTES, '\\\\$&')}\"`",
+    "replacement": "  return `\"${words}\"`"
+  },
+  {
+    "id": "b96b603e7d21d639b55cbac9c0d300919671e575356c6e3da53ce1efe5f8e590",
+    "file": "scripts/core/command-registry/consumer-commands.ts",
+    "operator": "code:swap-call",
+    "source": "  return argv.some(argument => HELP_FLAGS.includes(argument))",
+    "replacement": "  return argv.every(argument => HELP_FLAGS.includes(argument))"
+  },
+  {
+    "id": "6964d6fb23850d7ccceadac630cd5aedb5a4ee445a2d551d95b157d01ae48216",
+    "file": "scripts/core/command-registry/consumer-commands.ts",
+    "operator": "code:drop-call",
+    "source": "  return line.split(COMMAND_JOIN).map(command => command.trim()).filter(command => command.length > 0)",
+    "replacement": "  return line.split(COMMAND_JOIN).map(command => command.trim())"
+  },
+  {
+    "id": "ad27b0adff982f953652fb6e9ed0de522d5af38c8f4e184868c899b6ebe0d61b",
+    "file": "scripts/core/command-registry/consumer-commands.ts",
+    "operator": "code:drop-call",
+    "source": "  return line.split(COMMAND_JOIN).map(command => command.trim()).filter(command => command.length > 0)",
+    "replacement": "  return line.split(COMMAND_JOIN).map(command => command).filter(command => command.length > 0)"
+  },
+  {
+    "id": "d551f97ee9c872f0b02c1a75dc19b54ad902a5f3da5fc520b3105745a2ce8b42",
+    "file": "scripts/core/command-registry/consumer-commands.ts",
+    "operator": "code:>",
+    "source": "  return line.split(COMMAND_JOIN).map(command => command.trim()).filter(command => command.length > 0)",
+    "replacement": "  return line.split(COMMAND_JOIN).map(command => command.trim()).filter(command => command.length >= 0)"
+  }
+]
