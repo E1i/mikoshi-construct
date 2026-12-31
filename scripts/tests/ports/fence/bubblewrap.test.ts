@@ -248,6 +248,25 @@ describe('the starter of the fence on Linux', () => {
     expect(places).toEqual([...places].sort((one, other) => one - other))
   })
 
+  it('a client home and granted paths spelled through links in the home are found inside, and the real client home is writable', async () => {
+    for (const folder of ['dotfiles/client', 'data/store', 'data/answers', 'data/trees/one'])
+      mkdirSync(path.join(home, folder), { recursive: true })
+    const links = { '.client': 'dotfiles/client', 'packages': path.join(home, 'data/store'), 'answers': 'data/answers', 'trees': 'data/trees' }
+    for (const [name, target] of Object.entries(links))
+      symlinkSync(target, path.join(home, name))
+    const programs = new InMemoryPrograms()
+    const spec = { ...specOf({ tree: path.join(home, 'trees/one'), protectedPaths: [], reads: [path.join(home, 'packages')], writes: [path.join(home, 'answers')] }), clientHome: path.join(home, '.client') }
+    expect(await runFence(spec, partsWith(programs))).toBe(0)
+    const [{ args }] = starts(programs) as [ProgramCall]
+    const at = (...words: string[]): number => args.findIndex((_, index) => words.every((word, step) => args[index + step] === word))
+    for (const [name, target] of Object.entries(links)) {
+      expect(at('--symlink', target, path.join(home, name)), name).toBeGreaterThan(at('--tmpfs', home))
+      expect(at('--symlink', target, path.join(home, name)), name).toBeLessThan(at('--remount-ro', home))
+    }
+    const real = path.join(home, 'dotfiles/client')
+    expect(at('--bind', real, real)).toBeGreaterThan(-1)
+  })
+
   async function refusedWith(programs: InMemoryPrograms, over: Partial<FenceParts>, spec = specOf()): Promise<string> {
     expect(await runFence(spec, partsWith(programs, over))).toBe(NOT_STARTED_EXIT)
     expect(starts(programs)).toEqual([])

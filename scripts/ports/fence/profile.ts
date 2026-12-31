@@ -8,7 +8,7 @@ export interface FencePlace {
   clientHome: string
   temporary: string
   tools: readonly string[]
-  commands?: readonly string[]
+  spelled?: readonly string[]
   proxyPort: number
 }
 

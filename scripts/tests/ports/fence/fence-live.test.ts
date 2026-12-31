@@ -183,6 +183,14 @@ function onTheMachine(): void {
     expect(await fencedBy({ ...specOf(client, []), tools: [client] })).toEqual({ exit: 0, output: 'started\n' })
   }, ROW_MS)
 
+  it(`a client home that is a link in the home is written by the path the client knows ${NEEDS}`, async () => {
+    mkdirSync(path.join(home, 'dotfiles/client'), { recursive: true })
+    const linked = path.join(home, '.client')
+    symlinkSync('dotfiles/client', linked)
+    expect(await fencedBy({ ...specOf('/usr/bin/touch', [path.join(linked, 'written')]), clientHome: linked })).toEqual({ exit: 0, output: '' })
+    expect(existsSync(path.join(home, 'dotfiles/client/written'))).toBe(true)
+  }, ROW_MS)
+
   it(`a hard link opens neither a protected file, nor a file outside, nor a file of the home ${NEEDS}`, async () => {
     const link = path.join(tree, 'link')
     for (const file of [path.join(tree, 'node_modules', '.pnpm', 'kept'), path.join(outside, 'kept'), path.join(home, 'secret')]) {

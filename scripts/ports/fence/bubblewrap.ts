@@ -180,8 +180,8 @@ function onto(option: '--ro-bind' | '--bind', files: readonly string[]): string[
   return files.flatMap(file => [option, file, file])
 }
 
-function linksToCommands({ commands = [] }: FencePlace, hidden: readonly string[], shown: readonly string[]): string[] {
-  const links = commands.flatMap(command => linksOn(command))
+function linksOnTheWay({ spelled = [] }: FencePlace, hidden: readonly string[], shown: readonly string[]): string[] {
+  const links = spelled.flatMap(file => linksOn(file))
   return [...new Set(links)].filter(link => heldBy(hidden, link) && !heldBy(shown, link)).flatMap(link => ['--symlink', readlinkSync(link), link])
 }
 
@@ -199,7 +199,7 @@ export function bubblewrapMounts(policy: FencePolicy, place: FencePlace, program
     .filter(file => !isLink(file) && !opened.includes(file) && !heldBy(closed, file))
   return [
     ...hidden.flatMap(folder => ['--tmpfs', folder]),
-    ...linksToCommands(place, hidden, [...readable, ...writable]),
+    ...linksOnTheWay(place, hidden, [...readable, ...writable]),
     ...onto('--ro-bind', readable),
     ...opened.flatMap(folder => onto(ofLinks.includes(folder) ? '--ro-bind' : '--bind', [folder])),
     ...onto('--bind', besideLinks),

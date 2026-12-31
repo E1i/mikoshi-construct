@@ -1334,6 +1334,12 @@ start the fence; `construct verify-client` refuses and names that command. It ne
 macOS, or Linux with the package `bubblewrap` and unprivileged user namespaces allowed; on another system the
 client is refused, and on Linux the refusal names what to install or allow.
 
+In every fenced session on Linux a folder that holds a protected link is read-only. In a tree that pnpm
+installed that is `node_modules`: a new entry there, such as `node_modules/.tmp`, is refused, except in the
+caches `.vite`, `.vite-temp`, `.vitest-cache` and `.cache`. On macOS the same write is allowed. A protected
+link that stands straight in a writable folder, such as a `node_modules` that is itself a link in the tree,
+is refused on Linux before the client starts, and the line names the link.
+
 ```bash
 construct-intake verify-client my-client
 construct-intake verify-client my-client --provider example --model a-model --keep

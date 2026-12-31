@@ -247,8 +247,9 @@ function groundOf(spec: FenceSpec, temporary: string, parts: FenceParts): FenceG
   writeFileSync(gitConfig, gitConfigOf(spec.identity))
   const clientHome = outsideTheWholeHome(spec.clientHome, home, 'the client home')
   const tools = [...new Set(spec.tools.map(tool => toolFolder(tool, home)))]
-  const commands = [...spec.tools, spec.command, ...nodeOnPath(parts.env.PATH ?? '')].filter(command => path.isAbsolute(command))
-  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools, commands }, gitConfig }
+  const { tree, reads, writes, sockets } = spec.policy
+  const spelled = [spec.clientHome, tree, ...reads, ...writes, ...sockets, ...spec.tools, spec.command, ...nodeOnPath(parts.env.PATH ?? '')].filter(file => path.isAbsolute(file))
+  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools, spelled }, gitConfig }
 }
 
 async function runBehind(backend: FenceBackend, proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {
