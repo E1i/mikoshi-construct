@@ -10,6 +10,7 @@ import { writeAttachRecord } from '../src/commands/attach/record.js'
 import { askDetach } from '../src/commands/detach/index.js'
 import { runInit } from '../src/commands/init.js'
 import { applySync } from '../src/commands/sync/index.js'
+import { leadsOutsideTheRepository } from '../src/materialize/same-file.js'
 import { AI_TARGETS, aiGroups } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -365,6 +366,17 @@ describe('where a link leads to a place that is not there yet, the text is writt
     finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('a place on the disk leads outside the repository', () => {
+  it.each([
+    ['../shared/SKILL.md', true],
+    [path.win32.relative('C:\\repo', 'D:\\shared\\SKILL.md').split(path.win32.sep).join('/'), true],
+    [SKILL, false],
+    ['..shared/SKILL.md', false],
+  ])('%s: %s', (onDisk, outside) => {
+    expect(leadsOutsideTheRepository(onDisk)).toBe(outside)
   })
 })
 

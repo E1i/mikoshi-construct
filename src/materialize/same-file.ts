@@ -36,7 +36,12 @@ export function pathOnDisk(root: string, target: string): string {
 }
 
 export function leadsOutsideTheRepository(onDisk: string): boolean {
-  return onDisk.startsWith('../')
+  return onDisk.startsWith('../') || path.win32.isAbsolute(onDisk)
+}
+
+export function reachedThroughALink(root: string, target: string): boolean {
+  const steps = target.split('/')
+  return steps.some((_, index) => linkTarget(path.join(root, ...steps.slice(0, index + 1))) !== undefined)
 }
 
 export function newFilesWrittenOnce(root: string, ops: FileOp[], recorded: readonly string[] = []): FileOp[] {

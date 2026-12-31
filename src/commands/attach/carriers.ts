@@ -4,7 +4,7 @@ import type { AttachHarness } from './record.js'
 import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { planMaterialize } from '../../materialize/plan.js'
-import { leadsOutsideTheRepository, pathOnDisk } from '../../materialize/same-file.js'
+import { leadsOutsideTheRepository, pathOnDisk, reachedThroughALink } from '../../materialize/same-file.js'
 import { ATTACH_CARRIERS, ATTACH_GUARD, defaultProjectName } from '../../presets/index.js'
 import { VERSION } from '../../version.js'
 import { NO_HARNESS } from './record.js'
@@ -71,8 +71,9 @@ function carriersWhereTheyLie(root: string, ops: FileOp[]): FileOp[] {
   const carriers = new Map<string, FileOp>()
   for (const op of ops) {
     const onDisk = pathOnDisk(root, op.target)
+    const movedByALink = reachedThroughALink(root, op.target) && !leadsOutsideTheRepository(onDisk)
     if (!carriers.has(onDisk))
-      carriers.set(onDisk, leadsOutsideTheRepository(onDisk) ? op : { ...op, target: onDisk })
+      carriers.set(onDisk, movedByALink ? { ...op, target: onDisk } : op)
   }
   return [...carriers.values()]
 }

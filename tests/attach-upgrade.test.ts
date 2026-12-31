@@ -119,6 +119,24 @@ describe('construct attach --upgrade', () => {
     expect({ ...record, attachedVersion: undefined, files: undefined }).toEqual({ ...recordBefore, attachedVersion: undefined, files: undefined })
   })
 
+  it('records and upgrades the carriers under their own names where the repository holds a Scripts folder', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'construct-attach-upgrade-'))
+    mkdirSync(path.join(dir, 'Scripts'))
+    writeFileSync(path.join(dir, 'Scripts/mine.sh'), 'mine\n')
+    git(dir, 'init', '-q')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-qm', 'base')
+    expect((await runAttach(ui, { dir, yes: true })).status).toBe('done')
+    expect(Object.keys(recordOf(dir).files)).toEqual(expect.arrayContaining([...ATTACH_CARRIERS.targets]))
+    olderBuild(dir)
+
+    expect(await runAttachUpgrade(ui, { dir, yes: true })).toEqual({ status: 'done', created: [], rewritten: [STALE_CARRIER], rolledBack: [] })
+
+    expect((await askDetach(ui, { dir, yes: true })).status).toBe('done')
+    expect(readFileSync(path.join(dir, 'Scripts/mine.sh'), 'utf8')).toBe('mine\n')
+    expect(git(dir, 'status', '--porcelain')).toBe('')
+  })
+
   it('keeps the handoff, the bus and the local settings, which detach and attach again do not', async () => {
     const beforeAttach = '{ "permissions": { "allow": ["Bash(ls)"] } }\n'
     const dir = await attached(beforeAttach)
