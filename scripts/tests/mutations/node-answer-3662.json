@@ -1,0 +1,107 @@
+[
+  {
+    "id": "541b1faee2a4fa3fc882f1e7d8da92a00f9420c3d6a28da821ead5caf2a8c46d",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:===",
+    "source": "  if (lease === undefined || lease.pr === null || pushedHead(git, card.worktree, card.branch) === before)",
+    "replacement": "  if (lease === undefined || lease.pr !== null || pushedHead(git, card.worktree, card.branch) === before)"
+  },
+  {
+    "id": "5effd68ba1773a73950f09c4f413ff7d90818dbf655fa7229d908bdc7e2b9f23",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:===",
+    "source": "  if (lease === undefined || lease.pr === null || pushedHead(git, card.worktree, card.branch) === before)",
+    "replacement": "  if (lease === undefined || lease.pr === null || pushedHead(git, card.worktree, card.branch) !== before)"
+  },
+  {
+    "id": "6821f0713d1928c3ee96ee90d3b101334930300f58b4a85c5e0f4a0559eecf78",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:||",
+    "source": "  if (lease === undefined || lease.pr === null || pushedHead(git, card.worktree, card.branch) === before)",
+    "replacement": "  if (lease === undefined || lease.pr === null && pushedHead(git, card.worktree, card.branch) === before)"
+  },
+  {
+    "id": "d15d2e7cc413a0c584dab3fd4c323b1370964f897c1d60e203a9fc25524652e0",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:condition-true",
+    "source": "  if (lease === undefined || lease.pr === null || pushedHead(git, card.worktree, card.branch) === before)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "b990986d9016a936ae060868ef7a100f590da053c27c05c95e98a5bd525eb856",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:??",
+    "source": "  const parsed = parseParkingFile(`${lease.cardId}.md`, cardText(lease.cardId) ?? '')",
+    "replacement": "  const parsed = parseParkingFile(`${lease.cardId}.md`, cardText(lease.cardId) && '')"
+  },
+  {
+    "id": "2d8ef0deef7a8d1ed41bf53a4198f77448237b1b51fab8787ece218c7366434c",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:condition-false",
+    "source": "  if (parsed.kind !== 'refused')",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "a80e185933b6f8a49c6c8010c82de728351267126e3a1dae15a3a054e97fd9cd",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:condition-true",
+    "source": "  if (parsed.kind !== 'refused')",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "e37a07aff09c9a653a72f224bc5434889d02b4b9f1f62bf22cb1e6d56ca45cf9",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:condition-true",
+    "source": "    if (error instanceof FreshBaseConflict)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "fca5c583f9d7dd891511b912cd3a8c516faab8a5fa2436a344fa9c40d27d5d63",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:!==",
+    "source": "  if (parsed.kind !== 'refused')",
+    "replacement": "  if (parsed.kind === 'refused')"
+  },
+  {
+    "id": "d95865701a83707062be517cb31eb034bfa76a3feb3c2f7bfe4aa7692957ab46",
+    "file": "scripts/nodes/answer/answer-publication.ts",
+    "operator": "code:drop-statement",
+    "source": "    refreshPathLine({ git, gh: stdoutOrThrow(execGh) }, card.worktree, pathCardOf(parsed.parked.task), String(lease.pr), readOrNull(treeReportPath(card.worktree)))",
+    "replacement": "    ;"
+  },
+  {
+    "id": "cd109465441f49f661d10b10f6eda96329d7be88bc62e586e4681f7c9bd57a8a",
+    "file": "scripts/nodes/answer/answer-questions.ts",
+    "operator": "code:??",
+    "source": "      return ['the review asked for changes', ...source.findings, ...(source.failedChecks ?? []).map(check => `CI is red: ${check}`)].join('; ')",
+    "replacement": "      return ['the review asked for changes', ...source.findings, ...(source.failedChecks && []).map(check => `CI is red: ${check}`)].join('; ')"
+  },
+  {
+    "id": "b768f5f9f822eed4ccce9e169a060bb28578379ba72bfd03fcd8fd207c7952d6",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:boolean",
+    "source": "    withdraw: (ts: string, lease: Lease, reason: string, context: BusEvent[]) => ANSWER_BUS.failTask(db, cards, ts, lease, { reason, withdraw: true }, silentMs, context),",
+    "replacement": "    withdraw: (ts: string, lease: Lease, reason: string, context: BusEvent[]) => ANSWER_BUS.failTask(db, cards, ts, lease, { reason, withdraw: false }, silentMs, context),"
+  },
+  {
+    "id": "adc6c1e6f867fe515a2860d61354851c20b12069326bf33d970cb584980153e8",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:drop-call",
+    "source": "    return this.bindings.tasksAt(this.ts()).filter(task => inAnswerScope(task, scope))",
+    "replacement": "    return this.bindings.tasksAt(this.ts())"
+  },
+  {
+    "id": "3c9ed05d7632d5f8a4b0f698b5951d7676c11b6fe7837eca601853be55a0d082",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:drop-statement",
+    "source": "      this.bindings.assertHeld(lease)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "198e807cb1b873dae29af6d1698e52802afabe79479ae7dabdb5368697a989b5",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.verdictNotRecordedYet(lease) ? this.delayOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null",
+    "replacement": "    return false ? this.delayOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null"
+  }
+]
