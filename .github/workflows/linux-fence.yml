@@ -1,0 +1,71 @@
+name: Linux fence probe
+
+on:
+  push:
+    branches: [probe/linux-fence]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-fence
+  cancel-in-progress: true
+
+jobs:
+  live-rows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          bwrap --version
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+      - name: The check is red while the machine forbids user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          if pnpm exec tsx scripts/ci/fence-rows-ran.ts bwrap; then
+            echo "the check passed on a machine that cannot start the fence"
+            exit 1
+          fi
+      - name: The live rows pass once user namespaces are allowed
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pnpm exec tsx scripts/ci/fence-rows-ran.ts bwrap
+      - name: Every live row by name
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run --reporter=verbose scripts/tests/ports/fence/fence-live.test.ts scripts/tests/ports/fence/unconfined-client-live.test.ts
+
+  keep-alive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm pack --pack-destination "$RUNNER_TEMP/package"
+      - name: Install the packed package
+        run: npm install --global --no-audit --no-fund "$RUNNER_TEMP"/package/*.tgz
+      - name: Allow the user manager without a login
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Install, kill, raise, stop and remove
+        run: bash probe/linux-fence/keep-alive.sh
