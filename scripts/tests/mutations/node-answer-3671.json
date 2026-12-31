@@ -1,0 +1,107 @@
+[
+  {
+    "id": "5747c208122a8a0ba81760cf8aa24bb50dfefcfca229b130623009960eb357db",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(false ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "640b60be9517ce5ab84706ce994a6b75c3ff48ca258f43dc7b8124e7989bcea9",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-true",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(true ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "73ae7671062a8272494dae15bc95d0bd8803d2abf6b60321027efe2a2b7fa63b",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(false ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "7d027e2a90c64111e2f045a6997304800ec700b0e05b815076faf659939171a5",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-true",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(true ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "80523ecbb42b0218cd6fc6947bdd409b4d6cd9db5699634e148be41ab636240e",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(false ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "87370b566b6a77d4659d7778dc0940e5c8e2993b4c1b8204a21a557686a55c52",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:===",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision !== null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "96aa31d05400ec6daca74315d1d4e5251e3083a6ec02f2ec9004c412d5db571f",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(false ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "af4ae69460f460f61a43ccd105e98833fe42dd8fbb73b655332e4a899e8d321d",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:number",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 1 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "b8dad97572a0642e058c651316cce8453b15468905549a791517fc1d071efbaf",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-true",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(true ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "d9a6b91da27d1c6afe81c4a3071d9c70941f53a3808c04a5402a110b218aa6ed",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: false ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "e2fee7aa2ca5e80b532348e995547a1094c9e4f8e882357a3edef0d7b1a0285c",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:===",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr !== null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "f4431297f936a23036b2e16b44ba72f3cad5ef58e6588ccd8bef6e39f8d94ac3",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:===",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question !== null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "faf65d9ad953f9233c4c525531bb8085b5362ca5194670c5316ffd4c037ec812",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:===",
+    "source": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))",
+    "replacement": "    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question !== null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))"
+  },
+  {
+    "id": "7bbf6c928c83d1e2f72a4ffde24f8fbff591251a2a4f9db852ee5b50a8e6e2ba",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.answers.releaseTask(this.ts(), lease, reason, [this.denialEvent(lease, denial)])",
+    "replacement": "    ;"
+  },
+  {
+    "id": "8020523666704f79d2ba7c56f4540e03ab2f18b11ba53a0e62a9b463dafeaf4d",
+    "file": "scripts/nodes/answer/duties/outcomes.ts",
+    "operator": "code:drop-statement",
+    "source": "    this.answers.delayTask(this.ts(), lease, { reason, until })",
+    "replacement": "    ;"
+  }
+]
