@@ -59,6 +59,7 @@ export const WINDOW_COMMAND_VARIABLE = 'MIKO_CLAUDE'
 export const CLIENT_SANDBOX_DIRECTORY = path.join('/tmp', `claude-${process.getuid?.() ?? -1}`)
 export const WINDOW_RESUME_REFUSAL = 'a window session is never resumed: the miko loop starts a fresh session from the handoff'
 const RESUME_REFUSAL = 'the policy of this session allows no resume'
+const NO_WINDOW_TURN = 'this client gives no window turn: it keeps its interactive window'
 
 const OFFERED_MODELS = ['fable', 'opus', 'sonnet', 'haiku', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5'] as const
 const OFFERED_EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -283,10 +284,12 @@ function windowSession(settings: SessionFlags, spec: SessionSpec): Invocation {
   return invocationOf([...WINDOW_SOURCES, ...mcpOf(spec.policy), ...WINDOW_DIET, ...settings(spec), ...selectionOf(spec), ...toolsOf(spec), ...resumed, ...(spec.prompt === '' ? [] : [spec.prompt])], null, WINDOW_ENV)
 }
 
-const SESSION_OF_FORM: Record<SessionForm, (settings: SessionFlags, spec: SessionSpec) => Invocation> = { card: cardSession, headless: headlessSession, window: windowSession }
+const SESSION_OF_FORM: Record<Exclude<SessionForm, 'turn'>, (settings: SessionFlags, spec: SessionSpec) => Invocation> = { card: cardSession, headless: headlessSession, window: windowSession }
 
 function sessionOf(settings: SessionFlags, spec: SessionSpec): Invocation | Refusal {
   const { form, resumable } = spec.policy
+  if (form === 'turn')
+    return refused(NO_WINDOW_TURN)
   if (spec.kind === 'resume' && !resumable)
     return { kind: 'refused', reason: form === 'window' ? WINDOW_RESUME_REFUSAL : RESUME_REFUSAL }
   return SESSION_OF_FORM[form](settings, spec)

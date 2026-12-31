@@ -1,0 +1,16 @@
+[
+  {
+    "id": "e7f477dcea2dddac03dd74096a9644444b4c3cdcc06fa86e9caad7c84843af56",
+    "file": "scripts/contract/surface.ts",
+    "operator": "review:prose",
+    "source": "  return outputOf(process.execPath, cliArgs(cli, args), { env: cliEnv(home) }, programs)",
+    "replacement": "  return outputOf(process.execPath, cliArgs(cli, args), {}, programs)"
+  },
+  {
+    "id": "88a37a701140baf65042f011c19ba1c8dd67424d1e986c1192d3f03e51ac8b39",
+    "file": "scripts/contract/surface.ts",
+    "operator": "review:prose",
+    "source": "    jsonKeys: tagJsonKeys(cli, programs),",
+    "replacement": "    jsonKeys: tagJsonKeys(cli),"
+  }
+]

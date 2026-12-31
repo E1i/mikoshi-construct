@@ -1,0 +1,107 @@
+[
+  {
+    "id": "73524faa10a18de78a329ca4a3ed9144ad45c95f603b8b533a9ec570f753e7ca",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  if (named === GENERAL_DECISION_TARGET)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "ca453e565045ef3ef2f59e7e6307c77f05df8db5f745f0d5e0c0dc13c9d77765",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:!==",
+    "source": "  const said = given.filter(word => word !== STANDING_FLAG)",
+    "replacement": "  const said = given.filter(word => word === STANDING_FLAG)"
+  },
+  {
+    "id": "e5daff2541099cd40002cb583aaac5caddff76a7238914ef4123899749d097c7",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:drop-call",
+    "source": "  const said = given.filter(word => word !== STANDING_FLAG)",
+    "replacement": "  const said = given"
+  },
+  {
+    "id": "0726699533a576db57217e7649be3206d031ec0da795d18f4730e53f94325ed8",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return words === '' ? null : { target: { general: true, card: false ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "47ff2489d32b527c94cf528dd713b26726bf0955f6151f2e377fdc0e7b12c14a",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return words === '' ? null : { target: { general: true, card: true ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "643b2f698f42698917efc4e4287e8222db8d943537661f63459bf0d145cbd402",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return words === '' ? null : { target: { general: true, card: bound !== null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "8208c475fdcbc854d896d0e4ee7873a297fed0617f1842df54c5c6feb7865ec0",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  const target = A_WAIT.test(named) || isDowngradeWait(named) ? { id: named } : card === null ? null : { card: Number(card[1]) }",
+    "replacement": "  const target = A_WAIT.test(named) || isDowngradeWait(named) ? { id: named } : false ? null : { card: Number(card[1]) }"
+  },
+  {
+    "id": "84123ec35cd515ce1821f29bc0192d45938146ad5e77038ab43fb65927e42ec4",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return words !== '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "c3b41905991d5372ae11f425ed1ac705baf85322f096b51f9eef330ac7f94273",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return true ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "d121efcd25008cd254caa84067468fa2d5e931578d0e9334ac4429b6258502e6",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:<",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length <= given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "f28f7180904b16d06fe11edc6354eaf7ad5671522ab027eac730d5e1b6ec2feb",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }",
+    "replacement": "  return false ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }"
+  },
+  {
+    "id": "5b0be2a79ddfdae3d5253077b7131dd5f509df070ed62ca7643813902531d15a",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:||",
+    "source": "  return target === null || ownerWordsOf([word]) === '' ? null : { target, word, comment: ownerWordsOf(comment) }",
+    "replacement": "  return target === null && ownerWordsOf([word]) === '' ? null : { target, word, comment: ownerWordsOf(comment) }"
+  },
+  {
+    "id": "907e0365f7acac8c722117806a0e822246d21901618067c387c829c25a86714e",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  return target === null || ownerWordsOf([word]) === '' ? null : { target, word, comment: ownerWordsOf(comment) }",
+    "replacement": "  return false ? null : { target, word, comment: ownerWordsOf(comment) }"
+  },
+  {
+    "id": "5a026e4415f65f00a59e9a8afeeb5157658b065c8e85444c49895670c5e3446a",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  const bound = card === null ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`",
+    "replacement": "  const bound = true ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`"
+  },
+  {
+    "id": "746f2c4c4de0f90fd307145f0283c3b202cbb75bb81449532a0cd7f34d89a997",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  const bound = card === null ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`",
+    "replacement": "  const bound = card !== null ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`"
+  }
+]

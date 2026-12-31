@@ -1,13 +1,24 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { renameSync } from 'node:fs'
 import { ARRAYS_TOO, objectOrEmpty } from '../core/events/stored-event.js'
+import { messageOf } from '../core/layout/errors.js'
+import { unlinkedText, writeAnew } from './unlinked-files.js'
 import { WatchRefusal } from './watch-refusal.js'
 
 export interface WokenSignal { kind: string, subject: string, facts: string }
 
 export interface WokenStall { cardId: number, lastEventId: number }
 
+function ownText(file: string): string | null {
+  try {
+    return unlinkedText(file)
+  }
+  catch (error) {
+    throw new WatchRefusal(`miko:watch: ${messageOf(error)}`)
+  }
+}
+
 export function legacyCursor(file: string): string | undefined {
-  return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+  return ownText(file) ?? undefined
 }
 
 export function signalIdentity(signal: Pick<WokenSignal, 'kind' | 'subject'>): string {
@@ -34,9 +45,9 @@ export function parseWokenStalls(text: string): Map<number, number> | undefined 
 }
 
 export function readWokenStalls(file: string): Map<number, number> {
-  if (!existsSync(file))
+  const text = ownText(file)
+  if (text === null)
     return new Map()
-  const text = readFileSync(file, 'utf8')
   const woken = parseWokenStalls(text)
   if (woken === undefined)
     throw new WatchRefusal(`miko:watch: ${file} is not {"<card>": <last event id it woke on>}: ${JSON.stringify(text.slice(0, 200))}`)
@@ -52,7 +63,7 @@ export function withWoken(woken: ReadonlyMap<number, number>, stalls: readonly W
 
 function writeWhole(file: string, value: unknown): void {
   const draft = `${file}.draft`
-  writeFileSync(draft, `${JSON.stringify(value)}\n`)
+  writeAnew(draft, `${JSON.stringify(value)}\n`)
   renameSync(draft, file)
 }
 
@@ -61,7 +72,8 @@ export function rememberStalls(file: string, stalls: readonly WokenStall[]): voi
 }
 
 export function readWokenSignals(file: string): Map<string, string> {
-  const woken = existsSync(file) ? Object.entries(objectOrEmpty(readFileSync(file, 'utf8'), ARRAYS_TOO)) : []
+  const text = ownText(file)
+  const woken = text === null ? [] : Object.entries(objectOrEmpty(text, ARRAYS_TOO))
   return new Map(woken.filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
 }
 

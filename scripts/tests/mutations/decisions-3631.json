@@ -1,0 +1,107 @@
+[
+  {
+    "id": "8dab657eaf58c98264c9f06226df0b60a30c287641c5ba70cc6fc6d0151f1d47",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return condition !== null && Number(condition) !== 0",
+    "replacement": "  return true"
+  },
+  {
+    "id": "48e0394d7bdf31737c0744fde43305085488759b52b7fe4f77b7603db8146760",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return condition !== null && Number(condition) === 0",
+    "replacement": "  return true"
+  },
+  {
+    "id": "1dba62e3b107fc29e4d99349ba3b0c5eb3a52f31664b39eb078dbdc8bf3f4165",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return writer !== null && writer.queue === 'answer' && writer.pr !== null && !writer.task_key.toLowerCase().includes(THE_STOP_SEGMENT) && String(writer.lease_gen) === written.slice(at + 1)",
+    "replacement": "  return writer !== null && writer.queue === 'answer' && writer.pr !== null  && String(writer.lease_gen) === written.slice(at + 1)"
+  },
+  {
+    "id": "af306ab33c7776a705e9f32f7662315d6b57744149d0814225aaccc983d76de0",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return writer !== null && writer.queue === 'answer' && writer.pr !== null && !writer.task_key.toLowerCase().includes(THE_STOP_SEGMENT) && String(writer.lease_gen) === written.slice(at + 1)",
+    "replacement": "  return writer !== null && writer.queue === 'answer' && writer.pr !== null && !writer.task_key.toLowerCase().includes(THE_STOP_SEGMENT) "
+  },
+  {
+    "id": "fa41f86636cfc0d2fea45bd2754e475e0260348a3fefe98314a1007a76b2c1a2",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return writer !== null && writer.queue === 'answer' && writer.pr !== null && !writer.task_key.toLowerCase().includes(THE_STOP_SEGMENT) && String(writer.lease_gen) === written.slice(at + 1)",
+    "replacement": "  return writer !== null && writer.queue === 'answer' &&  !writer.task_key.toLowerCase().includes(THE_STOP_SEGMENT) && String(writer.lease_gen) === written.slice(at + 1)"
+  },
+  {
+    "id": "4a3a4c599c2eaf526b186b806d4cf40dedfd7bc16bab25399e7689005f6fed03",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return (reason === QUESTION_OWNER && !writtenByAnAnswerOnAPr(db, stop, reads)) || (reason === QUESTION_AGENT && openPr !== null)",
+    "replacement": "  return (reason === QUESTION_OWNER && !writtenByAnAnswerOnAPr(db, stop, reads)) || (reason === QUESTION_AGENT)"
+  },
+  {
+    "id": "f083b317fd60c30e694ef0a428f891bf2e702dc969620bc0a7aaa716a0ddbba5",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return stop !== undefined && stop.type === CARD_STOPPED && stop.id < decidedAt && aQuestionADecisionAnswers(db, stop, openPr, reads) ? stop.id : null",
+    "replacement": "  return stop !== undefined && stop.type === CARD_STOPPED &&  aQuestionADecisionAnswers(db, stop, openPr, reads) ? stop.id : null"
+  },
+  {
+    "id": "7244e1d0edd3e3d08627e6e644f2105c3af84d6a11ec0d28e1eaf1686a704e14",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return reads.answersOfCard(db, cardId).some(task => keyEndsWith(task.task_key, `:decision-${decision}`) && !ENDED_WITHOUT_RUNNING.includes(task.state))",
+    "replacement": "  return reads.answersOfCard(db, cardId).some(task => keyEndsWith(task.task_key, `:decision-${decision}`) )"
+  },
+  {
+    "id": "1814ba7484738ad717c6a04c9fcac095b1d8a09f1c4e8a0bf92350f6e935b816",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  if (!holds(fragments.not_a_window_card) || !fails(fragments.downgrade_wait_open) || aLiveTaskOfTheDecision(db, cardId, decision, reads))",
+    "replacement": "  if ( !fails(fragments.downgrade_wait_open) || aLiveTaskOfTheDecision(db, cardId, decision, reads))"
+  },
+  {
+    "id": "2034f6fac15878eebcb92b1ee26e166bcfb77a1cf107fdf627e6a049662ffb90",
+    "file": "scripts/core/decisions/card-decisions.ts",
+    "operator": "review:prose",
+    "source": "  return task.stop !== undefined && reads.answersOfCard(db, task.cardId).some(answer => !LIVE_ANSWER_STATES.includes(answer.state) && keyEndsWith(answer.task_key, `${THE_STOP_SEGMENT}${task.stop}`))",
+    "replacement": "  return task.stop !== undefined && reads.answersOfCard(db, task.cardId).some(answer =>  keyEndsWith(answer.task_key, `${THE_STOP_SEGMENT}${task.stop}`))"
+  },
+  {
+    "id": "77c460d8fa4eb218b5aaa1d709d3bd88438b5650693c3e29b3827ddbe65cdd6a",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:??",
+    "source": "  return JSON.parse(list ?? '[]') as number[]",
+    "replacement": "  return JSON.parse(list && '[]') as number[]"
+  },
+  {
+    "id": "1c4d0c8a990050df0a0d396f59ff74b1f55afc88bb38b9e8349648030a37a32e",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:===",
+    "source": "      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(typeof row.release === 'string' ? { release: row.release } : {}) })),",
+    "replacement": "      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(typeof row.release !== 'string' ? { release: row.release } : {}) })),"
+  },
+  {
+    "id": "292af957743bb876045dd4998d52682eb84dc6698cad59a6962fa2cc48c878db",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:condition-true",
+    "source": "      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(typeof row.release === 'string' ? { release: row.release } : {}) })),",
+    "replacement": "      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(true ? { release: row.release } : {}) })),"
+  },
+  {
+    "id": "2cc763d22480dea390523f7dc05ec37db9db2674459c688abfd7b9ae473bf73b",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:condition-false",
+    "source": "      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(typeof row.release === 'string' ? { release: row.release } : {}) })),",
+    "replacement": "      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(false ? { release: row.release } : {}) })),"
+  },
+  {
+    "id": "45e451f5767fca78009290c83276276997e7a93628e11bb2e2c407b31ad1ff7c",
+    "file": "scripts/core/decisions/decision-tables.ts",
+    "operator": "code:!==",
+    "source": "    recordedAfter: (decisionId, eventId) => db.prepare(RECORDED_AFTER).get(decisionId, eventId) !== undefined,",
+    "replacement": "    recordedAfter: (decisionId, eventId) => db.prepare(RECORDED_AFTER).get(decisionId, eventId) === undefined,"
+  }
+]

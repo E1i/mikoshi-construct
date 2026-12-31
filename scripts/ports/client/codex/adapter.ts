@@ -18,6 +18,8 @@ const MODEL_HOSTS = ['chatgpt.com'] as const
 const ARGV_HEAD_NAMING_THE_PROGRAM = 2
 const READ_ONLY_HEADLESS = ['exec', '--json', '-s', 'read-only'] as const
 const WRITING_HEADLESS = ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox'] as const
+const NO_FOREIGN_SERVER = ['--ignore-user-config', '-c', 'features.apps=false', '-c', 'features.remote_plugin=false'] as const
+const PROMPT_FROM_STDIN = '-'
 const RESUME_WORD = 'resume'
 const TREE_FLAG = '-C'
 const MODEL_FLAG = '-m'
@@ -85,15 +87,13 @@ export const WINDOW_CENSUS_GAPS: readonly { row: number, lacks: string }[] = [
   { row: 8, lacks: 'the Eddies guard, prompt and compact hooks with the tool names they read' },
   { row: 9, lacks: 'the project root every hook reads' },
   { row: 15, lacks: 'the agent roles and the role guard on spawning one' },
-  { row: 16, lacks: 'Monitor and Cron that wake the turn, and TaskStop' },
-  { row: 18, lacks: 'the transcript Eddies and miko exit measure context and spend from' },
 ]
 
-const NO_WINDOW = `this client opens no window: the census of the window on this client (#2108) finds no witnessed mechanism for ${WINDOW_CENSUS_GAPS.map(gap => `row ${gap.row} (${gap.lacks})`).join(', ')}`
+const NO_INTERACTIVE_WINDOW = `this client opens no interactive window and serves the window by turns the miko loop starts: the census of the window on this client (#2108) finds no witnessed mechanism for ${WINDOW_CENSUS_GAPS.map(gap => `row ${gap.row} (${gap.lacks})`).join(', ')}`
 
 function askRefusal({ policy, role, addDirs, pick }: SessionSpec): Refusal | null {
   if (policy.form === 'window')
-    return refused(NO_WINDOW)
+    return refused(NO_INTERACTIVE_WINDOW)
   if (policy.writesTree && policy.profile !== 'sandboxed')
     return refused(`${WRITES_ONLY_SANDBOXED}: the session of the role ${role} writes its tree under the profile ${policy.profile}`)
   const missing = missingGuarantees(policy)
@@ -126,12 +126,14 @@ function invocationOf(spec: SessionSpec): Invocation | Refusal {
   const home = codexHome(process.env)
   if (typeof home !== 'string')
     return home
-  const withMcp = spec.policy.mcpOff ? mcpServerRefusal(home) : null
+  const isTurn = spec.policy.form === 'turn'
+  const withMcp = spec.policy.mcpOff && !isTurn ? mcpServerRefusal(home) : null
   if (withMcp !== null)
     return withMcp
   const headless = spec.policy.writesTree ? WRITING_HEADLESS : READ_ONLY_HEADLESS
   const model = spec.pick.model === null ? [] : [MODEL_FLAG, spec.pick.model]
-  return { command: CODEX_COMMAND, args: [...headless, TREE_FLAG, spec.cwd, ...model, ...resume, spec.prompt], env: { [HOME_VARIABLE]: home }, stdin: null, fenceNeeds: { home, hosts: MODEL_HOSTS } }
+  const settings = isTurn ? NO_FOREIGN_SERVER : []
+  return { command: CODEX_COMMAND, args: [...headless, ...settings, TREE_FLAG, spec.cwd, ...model, ...resume, isTurn ? PROMPT_FROM_STDIN : spec.prompt], env: { [HOME_VARIABLE]: home }, stdin: isTurn ? spec.prompt : null, fenceNeeds: { home, hosts: MODEL_HOSTS } }
 }
 
 function confinementOf({ writesTree, writePaths }: SessionPolicy): Confinement {
@@ -248,7 +250,8 @@ export const codexAdapter: ClientAdapter = {
   },
   invocation: invocationOf,
   confinement: confinementOf,
-  window: () => refused(NO_WINDOW),
+  window: () => refused(NO_INTERACTIVE_WINDOW),
+  windowTurns: { resumes: true },
   wakeWords: null,
   reading: readingOf,
   streamedCommand: streamedCommandOf,

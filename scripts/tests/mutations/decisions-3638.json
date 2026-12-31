@@ -1,0 +1,107 @@
+[
+  {
+    "id": "73af9f0d4af01e80ed0834851d24e51163806285ab95ab4a050f5eb3439aa86a",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:&&",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) || AN_OPTION.test(word))"
+  },
+  {
+    "id": "be4ecf6896954d7dca6466ef3420e558375af0c1e71664d6aa83532dbb41c902",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (only !== undefined && waits.length !== 1 && isDowngradeWait(only) && AN_OPTION.test(word))"
+  },
+  {
+    "id": "d343dea1308f10f4d0f57459a9ec2319a618cde713731e71f382eaa2955146a7",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:&&",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (only !== undefined || waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))"
+  },
+  {
+    "id": "ed3e13d4021d588ed71144c6d1ff56d7ff9d595809a520af57ef27995a536528",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:&&",
+    "source": "  if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))",
+    "replacement": "  if (only !== undefined && waits.length === 1 || isDowngradeWait(only) && AN_OPTION.test(word))"
+  },
+  {
+    "id": "8f67af6ecd96ce75bc69f0538a3773666faf806d2186828e80c8237b43565617",
+    "file": "scripts/owner/channel.ts",
+    "operator": "code:number",
+    "source": "export const OWNER_WORD_UNREAD_MS = 10 * 60 * 1000",
+    "replacement": "export const OWNER_WORD_UNREAD_MS = 11 * 60 * 1000"
+  },
+  {
+    "id": "b2d3eb26d1897a5060c21999e0cdad042411fef99d0203edea2e81d8f76b2d36",
+    "file": "scripts/owner/channel.ts",
+    "operator": "code:number",
+    "source": "export const OWNER_WORD_UNREAD_MS = 10 * 60 * 1000",
+    "replacement": "export const OWNER_WORD_UNREAD_MS = 10 * 61 * 1000"
+  },
+  {
+    "id": "e84834e17fa3db9fade1b1780aa3f9c736e93084e3892743194b1c19cdf75ede",
+    "file": "scripts/owner/channel.ts",
+    "operator": "code:number",
+    "source": "export const OWNER_WORD_UNREAD_MS = 10 * 60 * 1000",
+    "replacement": "export const OWNER_WORD_UNREAD_MS = 10 * 60 * 1001"
+  },
+  {
+    "id": "5c1366879f3fae1609afb512af2deaa3f8d3f86fa6732151207cbe0f4a05ab7c",
+    "file": "scripts/owner/say.ts",
+    "operator": "code:drop-statement",
+    "source": "  process.exitCode = runOwnerSay(process.argv.slice(2), ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, sessionOfAnyClient(process.env)))",
+    "replacement": "  ;"
+  },
+  {
+    "id": "8c9b8b6c65b98b7019b54156a1935b1fa47e52a3e7e021f0c3d3e3ba2de5bb12",
+    "file": "scripts/owner/say.ts",
+    "operator": "code:drop-call",
+    "source": "  process.exitCode = runOwnerSay(process.argv.slice(2), ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, sessionOfAnyClient(process.env)))",
+    "replacement": "  process.exitCode = runOwnerSay(process.argv, ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, sessionOfAnyClient(process.env)))"
+  },
+  {
+    "id": "e9cd13011d38c6c20d39b993a9874ed3e5bb0d97ded095b636bcbe56d94142b4",
+    "file": "scripts/owner/say.ts",
+    "operator": "code:number",
+    "source": "  process.exitCode = runOwnerSay(process.argv.slice(2), ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, sessionOfAnyClient(process.env)))",
+    "replacement": "  process.exitCode = runOwnerSay(process.argv.slice(3), ownerChannelOfBus(os.homedir(), defaultBusPath()), new Date(), line => console.log(line), invokerOf(process.env, sessionOfAnyClient(process.env)))"
+  },
+  {
+    "id": "d6c5dd526a5119b396d1e4a851a4cd68ff75540feb45a9dc15cd85f7bc1c8a6d",
+    "file": "scripts/policy/decisions/decisions.ts",
+    "operator": "code:condition-false",
+    "source": "    if (seen.has(decision.number))",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "4bc3b9a95d1d87e062b6a7d0b11fa297d160bcd068ce0c50505966a25c8f81cb",
+    "file": "scripts/policy/decisions/decisions.ts",
+    "operator": "code:<",
+    "source": "    if (decision.number < previous)",
+    "replacement": "    if (decision.number <= previous)"
+  },
+  {
+    "id": "bf1e611f44ddcaf4aa9c2f4b335d67721efc4152a32996f9e9e77d8f7a361bca",
+    "file": "scripts/policy/decisions/decisions.ts",
+    "operator": "code:>",
+    "source": "    return target > decision.number ? [`${PREFIX}D-${decision.number}: supersedes D-${target}, a later number; a decision retires only an earlier one`] : []",
+    "replacement": "    return target >= decision.number ? [`${PREFIX}D-${decision.number}: supersedes D-${target}, a later number; a decision retires only an earlier one`] : []"
+  },
+  {
+    "id": "041cf9d3408c72f6ac4b6c6098b10cbaea7ae1cc982bb6224d30e2c11b27f555",
+    "file": "scripts/policy/decisions/decisions.ts",
+    "operator": "code:??",
+    "source": "  const decision = parseDecisions(writtenLine(1, new Date(0), record, tails)).decisions[0] ?? { ...tails, term: { until: tails.until, unread: false } }",
+    "replacement": "  const decision = parseDecisions(writtenLine(1, new Date(0), record, tails)).decisions[0] && { ...tails, term: { until: tails.until, unread: false } }"
+  },
+  {
+    "id": "c1a76e173d92d49778052258093b068f93801414179cfcc6ed4ab6c18cdde750",
+    "file": "scripts/policy/decisions/decisions.ts",
+    "operator": "code:condition-false",
+    "source": "  return `${preambleOf(file)}${lines.length === 0 ? '' : `\\n${lines.join('\\n')}\\n`}`",
+    "replacement": "  return `${preambleOf(file)}${false ? '' : `\\n${lines.join('\\n')}\\n`}`"
+  }
+]

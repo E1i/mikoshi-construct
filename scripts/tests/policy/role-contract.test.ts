@@ -25,7 +25,7 @@ import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/review-session.js'
-import { endedSubagentStampOf, instructionShaOf, mayDecide, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
+import { endedSubagentStampOf, instructionShaOf, mayDecide, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf, WINDOW_TURN_RIGHTS, windowTurnPolicy } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { factoryText, textUnder } from '../../ports/repository-text.js'
 import { sessionSpawner } from '../../ports/session.js'
@@ -108,7 +108,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
   window: {
     accepts: ['handoff', 'report', 'question'],
     returns: ['answer', 'card', 'handoff'],
-    instruction: ['architecture/window-core.md', ...inTheFactory('window/compact-start.ts', 'window/loop.ts')],
+    instruction: ['architecture/window-core.md', ...inTheFactory('window/compact-start.ts', 'window/loop.ts', 'window/turn.ts')],
   },
 }
 
@@ -326,6 +326,12 @@ describe('the role contract', () => {
     expect(mcpOffWords()).toHaveLength(1)
     expect(sandboxWords()).not.toEqual([])
     expect(ROLE_CONTRACTS.window.rights).toEqual({ ...sessionRightsOf('window'), ...windowStart(), writes: ['tree'] })
+  })
+
+  it('the window may resume in its turn form alone, and the turn differs from the window in nothing but its form, its profile and that right', () => {
+    expect(ROLE_CONTRACTS.window.rights.resumable).toBe(false)
+    expect(WINDOW_TURN_RIGHTS).toEqual({ ...ROLE_CONTRACTS.window.rights, form: 'turn', profile: 'sandboxed', resumable: true })
+    expect(windowTurnPolicy()).toEqual({ ...policyOf('window'), form: 'turn', profile: 'sandboxed', resumable: true })
   })
 
   it('every record names a schema that exists or none, and an invented name is refused', () => {

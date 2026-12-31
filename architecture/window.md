@@ -79,10 +79,10 @@ written in the last two minutes (`FRESH_MS`), which proves the handoff exists fo
 by itself; otherwise it refuses with the reason (the file's age, when that is the reason) and ends nothing. When the mtime of `miko.md` changed during the session, the loop at once
 starts a new session with the prompt `CONTINUE_PROMPT` (`scripts/window/loop.ts`), whatever the exit code, which it never reads. A session that
 ended without writing `miko.md`, or a Ctrl+C the loop receives, ends the loop and starts nothing. The first session
-`pnpm miko` starts gets that prompt when `miko.md` exists, and no prompt when it does not. The prompt carries what the
-STATUS means to the window: a `miko.md` whose last `STATUS:` line is `CONTINUE` is continued from its next task with no
-question to the owner; one whose last `STATUS:` line is `OWNER` has its question asked in the window and the answer waited
-for in the same session, then `pnpm handoff:write` with `STATUS: CONTINUE`, with no `pnpm miko:exit`.
+`pnpm miko` starts gets that prompt when `miko.md` exists, and no prompt when it does not. The prompt says what each
+STATUS means to the window. A client with no wake and no hook of its own serves the window by turns: the same loop starts
+each one (`scripts/window/turn.ts`) inside the fence of `scripts/window/window-fence.ts`, and point 27 of
+[0060](decisions/0060-client-adapter-contract.md) says when a turn starts, resumes or ends the loop.
 
 A window is what miko started, not what a hook read: a hook gives no rights the launcher did not give. Mikoshi runs in
 one of two modes, decided by `windowModeOf` in `scripts/ports/session.ts` (#1265): loop mode under `pnpm miko`
