@@ -1,0 +1,65 @@
+[
+  {
+    "id": "b1f81c0a1f9ea41734ba78c44334a8ec696baa3ae6a83122dae78938ae24d3e2",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:??",
+    "source": "        this.gateMs = (this.gateMs ?? 0) + at - started.at",
+    "replacement": "        this.gateMs = (this.gateMs && 0) + at - started.at"
+  },
+  {
+    "id": "35163b19ad031cf27d5dd37e9179740b5db1c03053fbf28224710ce2f5500152",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:??",
+    "source": "      this.pushMs = (this.pushMs ?? 0) + this.now() - started",
+    "replacement": "      this.pushMs = (this.pushMs && 0) + this.now() - started"
+  },
+  {
+    "id": "da7a9d62b24cab3718812519925cf549938bd5820f8b6263c4ea7c184a5ca3f9",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:drop-statement",
+    "source": "      this.pushMs = (this.pushMs ?? 0) + this.now() - started",
+    "replacement": "      ;"
+  },
+  {
+    "id": "4effed522ea451ffe7c2b532f9308b21e0713c8d1b726066dafdf23d2191d5e9",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:condition-false",
+    "source": "    const between = (from: number | null, to: number | null): number | null => from === null || to === null ? null : secondsOf(to - from)",
+    "replacement": "    const between = (from: number | null, to: number | null): number | null => false ? null : secondsOf(to - from)"
+  },
+  {
+    "id": "9a6e6a063729f7b93814ade35b1c198455ec8d5b1fcddfbab5003b0a924c8206",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:||",
+    "source": "    const between = (from: number | null, to: number | null): number | null => from === null || to === null ? null : secondsOf(to - from)",
+    "replacement": "    const between = (from: number | null, to: number | null): number | null => from === null && to === null ? null : secondsOf(to - from)"
+  },
+  {
+    "id": "b1c20bfc2ca0149713c0887deb60e0a14397bf95d1da8a866f91c5a4d30c7506",
+    "file": "scripts/nodes/answer/round-timer.ts",
+    "operator": "code:condition-true",
+    "source": "      push: this.pushMs === null ? null : secondsOf(this.pushMs),",
+    "replacement": "      push: true ? null : secondsOf(this.pushMs),"
+  },
+  {
+    "id": "260992b7a618d84974955573c96c860aa1fce35e966dc98cdd511c3ad869ebd1",
+    "file": "scripts/nodes/answer/stream-edits.ts",
+    "operator": "code:===",
+    "source": "  return JSON.stringify(ended === null",
+    "replacement": "  return JSON.stringify(ended !== null"
+  },
+  {
+    "id": "a683444fb949bac0db5e62f8ecdc9c41d522bc575b4cf62059735583acfcfc69",
+    "file": "scripts/nodes/answer/stream-edits.ts",
+    "operator": "code:condition-true",
+    "source": "  return JSON.stringify(ended === null",
+    "replacement": "  return JSON.stringify(true"
+  },
+  {
+    "id": "b2c3a92ba4efde92afc0a402b1d3c7c86b9f6444664ed477979c0949c44c3616",
+    "file": "scripts/nodes/answer/stream-edits.ts",
+    "operator": "code:condition-false",
+    "source": "  return JSON.stringify(ended === null",
+    "replacement": "  return JSON.stringify(false"
+  }
+]
