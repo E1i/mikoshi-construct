@@ -1,0 +1,107 @@
+[
+  {
+    "id": "8aaa533a9193a03c39b4baa069697c3fa7855b8233832cedf7a70ba9aa25525b",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:||",
+    "source": "    if (card === null || 'kind' in card || this.parts.liveSession(card) !== null)",
+    "replacement": "    if (card === null && 'kind' in card || this.parts.liveSession(card) !== null)"
+  },
+  {
+    "id": "621efd95d117560c2e40d6195e5bd3bf5c3cebfc82e7bbd0ed0ebaaf843c1142",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-statement",
+    "source": "      console.error(`${PREFIX}card #${lease.cardId}: the returned tree is not owned: ${messageOf(error)}`)",
+    "replacement": "      ;"
+  },
+  {
+    "id": "64f67daceb3fd04fd27a8afd634883f0476c15cc90acfc8ac2a8162efcb7a37a",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:drop-statement",
+    "source": "    console.log(`${PREFIX}card #${lease.cardId}: the answer owns the returned tree ${card.worktree}: ${owned.kind} at ${owned.head}${owned.kind === 'unselected' ? `; the bus pushed nothing and the answer session takes the tree: ${unselectedWitnessesLine(owned.unselected)}` : ''}`)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "6ce72c65f6857de93b72344a04c6eb639c66697f0335c2c9efb48741598646da",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "    console.log(`${PREFIX}card #${lease.cardId}: the answer owns the returned tree ${card.worktree}: ${owned.kind} at ${owned.head}${owned.kind === 'unselected' ? `; the bus pushed nothing and the answer session takes the tree: ${unselectedWitnessesLine(owned.unselected)}` : ''}`)",
+    "replacement": "    console.log(`${PREFIX}card #${lease.cardId}: the answer owns the returned tree ${card.worktree}: ${owned.kind} at ${owned.head}${false ? `; the bus pushed nothing and the answer session takes the tree: ${unselectedWitnessesLine(owned.unselected)}` : ''}`)"
+  },
+  {
+    "id": "2bf83530387fe4dafd4dbadec20354345b5bb38a4c1278b14e4df05a75dc91ef",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "    const returned = card === undefined ? null : this.returnedWithTheTree(lease, denial, card)",
+    "replacement": "    const returned = false ? null : this.returnedWithTheTree(lease, denial, card)"
+  },
+  {
+    "id": "9472c10d4d0d0d5a726c6537b3423e8b42ffc7ac75d71b40b4acd911c53341fc",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "    if (denial.reason !== 'outside_touches')",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "a4c5472822ad8d8dd72db22a76bbb962c6a1581279919473c7d074652d98dd14",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "    const twin = card === undefined ? null : this.twinRegenerated(lease, pathsIn(denial.detail), denial.detail, widened, card)",
+    "replacement": "    const twin = false ? null : this.twinRegenerated(lease, pathsIn(denial.detail), denial.detail, widened, card)"
+  },
+  {
+    "id": "7fa670cd9dbdfb2ad42e5c44546e62542919e329c015a3dd20956fd116ddb434",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    return this.outcomes.ownersStop(lease, `${denial.detail}; ${derivedRefusalNote(pathsIn(denial.detail))}the refused changes stay uncommitted in the card tree until the touches are widened or the changes are dropped`, widened === null ? [] : [widened.event], undefined, this.refusedPathsToWiden(denial.detail))",
+    "replacement": "    return this.outcomes.ownersStop(lease, `${denial.detail}; ${derivedRefusalNote(pathsIn(denial.detail))}the refused changes stay uncommitted in the card tree until the touches are widened or the changes are dropped`, true ? [] : [widened.event], undefined, this.refusedPathsToWiden(denial.detail))"
+  },
+  {
+    "id": "4fe950c737050e1a70e0d95b849650c4f68752543633c8135fde4839fd7f7b77",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "      ?? this.outcomes.ownersStop(lease, `${refusal}; ${derivedRefusalNote(twins)}the changes stay uncommitted in the card tree until they are dropped`, widened === null ? [] : [widened.event])",
+    "replacement": "      ?? this.outcomes.ownersStop(lease, `${refusal}; ${derivedRefusalNote(twins)}the changes stay uncommitted in the card tree until they are dropped`, true ? [] : [widened.event])"
+  },
+  {
+    "id": "7a19a414bf8b306323998842e5aa2ebdb1107f9388cc9d2f23ddd71f208964e9",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:&&",
+    "source": "    const tree = denial.reason === 'answer_failed' && lease.head !== null ? (treeState ?? carriedTreeState)(card, lease.head) : null",
+    "replacement": "    const tree = denial.reason === 'answer_failed' || lease.head !== null ? (treeState ?? carriedTreeState)(card, lease.head) : null"
+  },
+  {
+    "id": "e9c82a309ee63196723e684fc0cf05b44298467fe63033e97f482fb48607ab1c",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    const tree = denial.reason === 'answer_failed' && lease.head !== null ? (treeState ?? carriedTreeState)(card, lease.head) : null",
+    "replacement": "    const tree = true ? (treeState ?? carriedTreeState)(card, lease.head) : null"
+  },
+  {
+    "id": "cd5f9022b10e5efcc0c04b31d5363b3c84a942b6ffbeb5c5464093146539afb8",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    const carried = `${denial.detail}; the tree ${tree.path} is returned at ${tree.head} with ${tree.localCommits.length} unpushed commit${tree.localCommits.length === 1 ? '' : 's'}${tree.dirty ? ' and uncommitted changes' : ''}, and the next answer on the card owns it`",
+    "replacement": "    const carried = `${denial.detail}; the tree ${tree.path} is returned at ${tree.head} with ${tree.localCommits.length} unpushed commit${tree.localCommits.length === 1 ? '' : 's'}${true ? ' and uncommitted changes' : ''}, and the next answer on the card owns it`"
+  },
+  {
+    "id": "d088b94f8cf8e26131d166f2adb1033f04d4032aeacecc64c3137fe73ebc9477",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    const carried = `${denial.detail}; the tree ${tree.path} is returned at ${tree.head} with ${tree.localCommits.length} unpushed commit${tree.localCommits.length === 1 ? '' : 's'}${tree.dirty ? ' and uncommitted changes' : ''}, and the next answer on the card owns it`",
+    "replacement": "    const carried = `${denial.detail}; the tree ${tree.path} is returned at ${tree.head} with ${tree.localCommits.length} unpushed commit${true ? '' : 's'}${tree.dirty ? ' and uncommitted changes' : ''}, and the next answer on the card owns it`"
+  },
+  {
+    "id": "546442ed8f32ca3290cb1a0e424e344db87e9b78d79699446609ee68cf7c5864",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-true",
+    "source": "    const scopeEvents = widened === null ? [] : [widened.event]",
+    "replacement": "    const scopeEvents = true ? [] : [widened.event]"
+  },
+  {
+    "id": "98a4e3b5e6413eaab06cb813ad7d7858462ec031c5c1ded58986b66791a8c674",
+    "file": "scripts/nodes/answer/carried-tree.ts",
+    "operator": "code:condition-false",
+    "source": "      return this.outcomes.stopped(lease, QUESTION_AGENT, twinUnconvergedLine(lease.cardId, answer.twins, answer.sources, answer.detail), answer.sources.length === 0 ? {} : { widen: answer.sources }, scopeEvents)",
+    "replacement": "      return this.outcomes.stopped(lease, QUESTION_AGENT, twinUnconvergedLine(lease.cardId, answer.twins, answer.sources, answer.detail), false ? {} : { widen: answer.sources }, scopeEvents)"
+  }
+]
