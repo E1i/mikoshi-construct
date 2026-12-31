@@ -1681,6 +1681,8 @@
     "scripts/tests/mutations/decisions-3635.test.ts",
     "scripts/tests/mutations/decisions-3636.json",
     "scripts/tests/mutations/decisions-3636.test.ts",
+    "scripts/tests/mutations/decisions-3637.json",
+    "scripts/tests/mutations/decisions-3637.test.ts",
     "scripts/tests/mutations/node-merge-3404.test.ts",
     "scripts/tests/mutations/node-merge-3521.test.ts",
     "scripts/tests/mutations/node-merge-3523.test.ts",
