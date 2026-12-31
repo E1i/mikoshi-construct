@@ -1,0 +1,107 @@
+[
+  {
+    "id": "390e3896fcbc50ed7af9afab34bbfc3115b2db5e651925cc3e81c57b25f90076",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "  const ciLog = asksAboutRedCi(request.source) && lease.head !== null ? tools.ciLog?.(card, lease.head) : undefined",
+    "replacement": "  const ciLog = true ? tools.ciLog?.(card, lease.head) : undefined"
+  },
+  {
+    "id": "4de9cfd63bb34290635dac3bbfdae7e3de3dd9e60da02d1ea54320f432e6f997",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:&&",
+    "source": "  const ciLog = asksAboutRedCi(request.source) && lease.head !== null ? tools.ciLog?.(card, lease.head) : undefined",
+    "replacement": "  const ciLog = asksAboutRedCi(request.source) || lease.head !== null ? tools.ciLog?.(card, lease.head) : undefined"
+  },
+  {
+    "id": "346ac318a939d8351f53881a3823b1dd42d2818b256a1f6591db940fa3fb7319",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "      const green = atLine ? tools.greenGate?.(request.card, request.lease.cardId) ?? null : null",
+    "replacement": "      const green = true ? tools.greenGate?.(request.card, request.lease.cardId) ?? null : null"
+  },
+  {
+    "id": "055c99db8eca07ed5f3297e0196ee5fea65a98c9d2dbf537cda1259a6d394795",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:||",
+    "source": "      const reasked = asked !== null || kept || atLine || this.unproved().length === 0 ? asked : await this.askedForProofs()",
+    "replacement": "      const reasked = asked !== null && kept || atLine || this.unproved().length === 0 ? asked : await this.askedForProofs()"
+  },
+  {
+    "id": "032143177380784817b4fa51471a166c907c1faf6e84d8916c4c9e69a27f33db",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-false",
+    "source": "      return { session, resumed, atContextWarn: atLine, before: this.before, after: tools.remoteHead(request.card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt: this.prompt, stamp: this.stamp, cardBody }, steps: timer.steps(), ...(this.widenedInConcept.size === 0 ? {} : { widenedInConcept: [...this.widenedInConcept] }), ...(this.noViolationFreePath ? { noViolationFreePath: true } : {}), ...(scope.removedProbes.size === 0 ? {} : { removedProbes: [...scope.removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }",
+    "replacement": "      return { session, resumed, atContextWarn: atLine, before: this.before, after: tools.remoteHead(request.card), owner, gateDecision, gate: gate.prepush, ...(false ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt: this.prompt, stamp: this.stamp, cardBody }, steps: timer.steps(), ...(this.widenedInConcept.size === 0 ? {} : { widenedInConcept: [...this.widenedInConcept] }), ...(this.noViolationFreePath ? { noViolationFreePath: true } : {}), ...(scope.removedProbes.size === 0 ? {} : { removedProbes: [...scope.removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }"
+  },
+  {
+    "id": "41c7228e8b301fc39a90c5c4545778653ae49c6f5717fd73f93a72eef38cf752",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-false",
+    "source": "      return { session, resumed, atContextWarn: atLine, before: this.before, after: tools.remoteHead(request.card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt: this.prompt, stamp: this.stamp, cardBody }, steps: timer.steps(), ...(this.widenedInConcept.size === 0 ? {} : { widenedInConcept: [...this.widenedInConcept] }), ...(this.noViolationFreePath ? { noViolationFreePath: true } : {}), ...(scope.removedProbes.size === 0 ? {} : { removedProbes: [...scope.removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }",
+    "replacement": "      return { session, resumed, atContextWarn: atLine, before: this.before, after: tools.remoteHead(request.card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt: this.prompt, stamp: this.stamp, cardBody }, steps: timer.steps(), ...(this.widenedInConcept.size === 0 ? {} : { widenedInConcept: [...this.widenedInConcept] }), ...(this.noViolationFreePath ? { noViolationFreePath: true } : {}), ...(scope.removedProbes.size === 0 ? {} : { removedProbes: [...scope.removedProbes] }), ...(false ? {} : { proofs: proofsIn(proofs, prove) }) }"
+  },
+  {
+    "id": "3c3e7e902889baee51dfdd47096e5333f1f985b9c878bae3b82e1f604c28c729",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:drop-statement",
+    "source": "      console.error(missedAnswerBeatLine(session, error))",
+    "replacement": "      ;"
+  },
+  {
+    "id": "1bd05b015c4671107e55a7b665598bdacd7f8281608840f5e8a38e2bc867c262",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-false",
+    "source": "        ...(started === undefined ? {} : { started }),",
+    "replacement": "        ...(false ? {} : { started }),"
+  },
+  {
+    "id": "21f916e970fddfc4ce29b774c13481ab72d1fe6bb799e1f8b5a082c73334ce0e",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:===",
+    "source": "        ...(started === undefined ? {} : { started }),",
+    "replacement": "        ...(started !== undefined ? {} : { started }),"
+  },
+  {
+    "id": "4e7e6d875d8ee2a308a5ec6fe0186a2b8141b9e77c9fc12d63b5bbd4233aab40",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "        ...(started === undefined ? {} : { started }),",
+    "replacement": "        ...(true ? {} : { started }),"
+  },
+  {
+    "id": "3521726c95c2d4c89cc660355e6a3fdeac6ebab6d7ce4aff1b7c361342f4673d",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-false",
+    "source": "      if (withdrawn.signal.aborted)",
+    "replacement": "      if (false)"
+  },
+  {
+    "id": "359e3625f9ee1cb23308ae105ed705d0bb39598c0b928ea148b92ab790c60505",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "      if (withdrawn.signal.aborted)",
+    "replacement": "      if (true)"
+  },
+  {
+    "id": "194587f269838f99e07fe0095e132626dd99f122a19a6ec0920361e57a2f46b7",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-true",
+    "source": "    if (owner !== null)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "996ded2b291bff6774c4d5585bd4de402de25e4347952fe26f9b4d55060760d2",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:condition-false",
+    "source": "    if (owner !== null)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "d561d8ac700704a3a437f26ac9e4c06e62d44703c21a36bb672333a44bfe0928",
+    "file": "scripts/nodes/answer/answerer.ts",
+    "operator": "code:!==",
+    "source": "    if (owner !== null)",
+    "replacement": "    if (owner === null)"
+  }
+]
