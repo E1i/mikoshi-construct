@@ -1,0 +1,107 @@
+[
+  {
+    "id": "ef522c58c8fbc9340b64b8b9ea445a3f02ace1a0022f2bdb846e1e72d1fbbd76",
+    "file": "scripts/nodes/answer/duties/source.ts",
+    "operator": "review:prose",
+    "source": "  return witness !== null && witness.data?.verdict === verdict ? { detail: witness.data.detail } : null",
+    "replacement": "  return witness !== null && witness.data !== null ? { detail: witness.data.detail } : null"
+  },
+  {
+    "id": "caeab7ad7c6b51ba84060e7ce90585da5fa8ede53fcb172d696aed473bf34b0e",
+    "file": "scripts/nodes/answer/duties/source.ts",
+    "operator": "code:swap-call",
+    "source": "  const ended = Math.max(...endsIn(card).map(end => end.id))",
+    "replacement": "  const ended = Math.min(...endsIn(card).map(end => end.id))"
+  },
+  {
+    "id": "3d48222d799a8e7ea527b4c1337cd0cdd5041791759f0bae34d74a1ee89852c3",
+    "file": "scripts/nodes/answer/duties/source.ts",
+    "operator": "review:prose",
+    "source": "    return this.parts.answers.decisionLinesOf(lease.cardId, this.parts.clock())",
+    "replacement": "    return []"
+  },
+  {
+    "id": "18e6cbeb0a95f926029f11eb6a9e4d18626670e4e9d7f31c457f6283b23c2463",
+    "file": "scripts/nodes/answer/duties/source.ts",
+    "operator": "code:number",
+    "source": "    if (answers.cards().openDecisionWaitsOfCard(lease.cardId).length > 0)",
+    "replacement": "    if (answers.cards().openDecisionWaitsOfCard(lease.cardId).length > 1)"
+  },
+  {
+    "id": "fd210e34d2960b7e70123a3e3b58029087be0763f90a9097a64bfd53f898817a",
+    "file": "scripts/nodes/answer/duties/source.ts",
+    "operator": "code:condition-false",
+    "source": "    if (answers.cards().openDecisionWaitsOfCard(lease.cardId).length > 0)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "fdaf45185a85226b5f0621a64f968c4848a934d67538f24f9c34e9e50076f618",
+    "file": "scripts/nodes/answer/duties/source.ts",
+    "operator": "code:condition-false",
+    "source": "    const ask = { need: 'decision' as const, question: emptyRoundQuestion(lease.cardId, lease.pr, text), command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }",
+    "replacement": "    const ask = { need: 'decision' as const, question: emptyRoundQuestion(lease.cardId, lease.pr, text), command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(false ? {} : { pr: lease.pr }) }"
+  },
+  {
+    "id": "b2fbb9db4c1749fe63331868d29524c69305a245b59de7c88dd77f6cbe3ad0a8",
+    "file": "scripts/nodes/answer/duties/stale-question.ts",
+    "operator": "review:prose",
+    "source": "    return named.filter(id => states.get(id) === CLOSED_WAIT)",
+    "replacement": "    return named.filter(id => states.has(id))"
+  },
+  {
+    "id": "0b11e5f2fcba011f44b54f004b40ee2fd1aa57493d3387f74c021292f04c780a",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:&&",
+    "source": "  return declaredTestNames(source)?.some(name => name === title || (inASuite && name.endsWith(` ${title}`))) ?? 'unreadable'",
+    "replacement": "  return declaredTestNames(source)?.some(name => name === title || (inASuite || name.endsWith(` ${title}`))) ?? 'unreadable'"
+  },
+  {
+    "id": "89c1bbb1c444daad38df3d4dd9f53360c8912cec45e423e6ea091e2385bc423b",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:drop-call",
+    "source": "  return output.split('\\0').filter(file => file !== '')",
+    "replacement": "  return output.split('\\0')"
+  },
+  {
+    "id": "013ebf219308bb7ef606774790db6495bb931dd6447123b8b7fa66f461157257",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:condition-false",
+    "source": "  const base = unselected.length === 0 ? null : mergeBaseWithMain(worktree)",
+    "replacement": "  const base = false ? null : mergeBaseWithMain(worktree)"
+  },
+  {
+    "id": "6308f7dff8e459187acf4649f803c2a2beff816ae2ee4bfea980869241b11cd6",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:??",
+    "source": "  const from = before ?? mergeBaseWithMain(worktree)",
+    "replacement": "  const from = before && mergeBaseWithMain(worktree)"
+  },
+  {
+    "id": "3a05c9961335f9d5bdfbb33c23890c112b27391203c0cafdb00267e10e724ecb",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:||",
+    "source": "  if (cardBody === null || from === null || head === null || from === head)",
+    "replacement": "  if (cardBody === null && from === null || head === null || from === head)"
+  },
+  {
+    "id": "70e4e7adde4f30a10d313880e97723e0b2418ae9aa70e065ded035a206df74d8",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:||",
+    "source": "  if (cardBody === null || from === null || head === null || from === head)",
+    "replacement": "  if (cardBody === null || from === null && head === null || from === head)"
+  },
+  {
+    "id": "a249a4bf25639b5a67a0291ea594c9f1f7869854a177e71372205db50c953120",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:||",
+    "source": "  if (cardBody === null || from === null || head === null || from === head)",
+    "replacement": "  if (cardBody === null || from === null || head === null && from === head)"
+  },
+  {
+    "id": "c89e1689a2a86435e06ac826340edc5b25fdb67b92ed1b46e647932cd09cc4d9",
+    "file": "scripts/nodes/answer/duties/tree.ts",
+    "operator": "code:condition-false",
+    "source": "  if (cardBody === null || from === null || head === null || from === head)",
+    "replacement": "  if (false)"
+  }
+]
