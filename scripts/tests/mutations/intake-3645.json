@@ -1,0 +1,107 @@
+[
+  {
+    "id": "763c73096af7c6f95031a5ffdc430182c2bb61d613506a37c6819fd58e08fe5e",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-call",
+    "source": "  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(launchesOf(db), Date.now), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }",
+    "replacement": "  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(launchesOf(db), Date.now), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }"
+  },
+  {
+    "id": "62b46658b58afb0845227c9ff234f7ace43e49d0486e964340a3afbca8dfb1f3",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:??",
+    "source": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))",
+    "replacement": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] && '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))"
+  },
+  {
+    "id": "6c2967d0cfb1b46c873c9c10b6046f9c97327a53c7159cab422ae5f55f282af7",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:+",
+    "source": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))",
+    "replacement": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt - 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))"
+  },
+  {
+    "id": "7f1db121ff049a0be4bcc073a693bb55af3639fb141c73e2e2d6450fa14e016c",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))",
+    "replacement": "    ;"
+  },
+  {
+    "id": "eae1f8ef8770a8c115715ddc756bea3ce815b21629e5805482d2fe61ba0a0921",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:number",
+    "source": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))",
+    "replacement": "    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 2] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))"
+  },
+  {
+    "id": "7f70fe32f16648d0e3f062b6357bc45bcaba58d6da88f631ec2a14db3ff637a8",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:boolean",
+    "source": "    intake.append({ ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })",
+    "replacement": "    intake.append({ ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: true })"
+  },
+  {
+    "id": "80e18dfd430ea3db6b73fe44fd82f3818d15aede21129165f9c02df30a85c3a3",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    intake.append({ ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })",
+    "replacement": "    ;"
+  },
+  {
+    "id": "608b6ce1313a810459d7528db0bc00c6f64ae278ca7241d3da67c3b5cf12f248",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-statement",
+    "source": "    await runLimitOn(intakeWritesOf(db, BUS_CONTRACT), argv)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "980e7883420049c38a3f6c1ffdfddd1b7913902da85aa2997ddb6596b2a4d110",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:===",
+    "source": "  if (busPath === null)",
+    "replacement": "  if (busPath !== null)"
+  },
+  {
+    "id": "afc242ab16f5ffc2ca8ecf27bbda443ba8b545dea8baaa046c8f08559113da1b",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:condition-false",
+    "source": "  if (busPath === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "d9a8f0c29555178574bde72c65057c15e464eca24d5f4b69622a8fe06724cd34",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:condition-true",
+    "source": "  if (busPath === null)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "c62bc3bce48d924293f5bbad6b5fbe9bc1e41c4ebc0d0fa1f20e1cb16c43cde4",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-statement",
+    "source": "  await runMain(createMain(() => BOARD_BUS, { mcp }), { rawArgs: [...argv] })",
+    "replacement": "  ;"
+  },
+  {
+    "id": "67a3ccb90b6866110d1b6fde802996bbca863d4f4926430c98f12034053bf848",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:number",
+    "source": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: OWN_SUBCOMMANDS.includes(argv[0]) ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })",
+    "replacement": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: OWN_SUBCOMMANDS.includes(argv[1]) ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })"
+  },
+  {
+    "id": "8ff419990fbb468bc3e1e1b78095fcc161b2fec5629b59d43de90c4c5f93b8a2",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:condition-false",
+    "source": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: OWN_SUBCOMMANDS.includes(argv[0]) ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })",
+    "replacement": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: false ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })"
+  },
+  {
+    "id": "92f01bd96226e0858e676db56c384b35a68b692e366aae4f0f10c7dbe8dc31e5",
+    "file": "scripts/cli/intake-root.ts",
+    "operator": "code:drop-statement",
+    "source": "  await runMain(createMain(() => BOARD_BUS), { rawArgs: OWN_SUBCOMMANDS.includes(argv[0]) ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })",
+    "replacement": "  ;"
+  }
+]
