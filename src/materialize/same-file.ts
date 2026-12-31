@@ -9,17 +9,17 @@ function realLocation(absolute: string): string {
   return parent === absolute ? absolute : path.join(realLocation(parent), path.basename(absolute))
 }
 
-export function newFilesWrittenOnce(root: string, ops: FileOp[]): FileOp[] {
-  const firstAt = new Map<string, string>()
+export function newFilesWrittenOnce(root: string, ops: FileOp[], recorded: readonly string[] = []): FileOp[] {
+  const holderAt = new Map(recorded.map(target => [realLocation(path.join(root, target)), target]))
   return ops.map((op) => {
     const absolute = path.join(root, op.target)
     if (op.action !== 'create' || existsSync(absolute))
       return op
     const location = realLocation(absolute)
-    const first = firstAt.get(location)
-    if (first !== undefined)
-      return { ...op, action: 'skip', note: `the same file as ${first} through a link` }
-    firstAt.set(location, op.target)
+    const holder = holderAt.get(location)
+    if (holder !== undefined && holder !== op.target)
+      return { ...op, action: 'skip', note: `the same file as ${holder} through a link` }
+    holderAt.set(location, op.target)
     return op
   })
 }

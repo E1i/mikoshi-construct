@@ -164,9 +164,12 @@ describe('where the two skill folders are one through a link, the text is writte
         const manifestFile = path.join(dir, 'construct.json')
         const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as { files: Record<string, string> }
         expect(manifest.files).not.toHaveProperty([POINTER])
+        rmSync(path.join(dir, SKILL))
+        expect(applySync(dir, VERSION)?.written, 'a text the person removed stays removed').toEqual([])
+        expect(existsSync(path.join(dir, SKILL))).toBe(false)
+
         delete manifest.files[SKILL]
         writeFileSync(manifestFile, JSON.stringify(manifest))
-        rmSync(path.join(dir, SKILL))
         const synced = applySync(dir, VERSION)
         expect(synced?.written).toContain(SKILL)
         expect(synced?.written).not.toContain(POINTER)

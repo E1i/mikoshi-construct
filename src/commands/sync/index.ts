@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { factsTheRepositoryEstablishes } from '../../detect/facts.js'
-import { blocksWrittenWith, readManifest, recordSync, writeManifest } from '../../manifest.js'
+import { blocksWrittenWith, readManifest, recordedShas, recordSync, writeManifest } from '../../manifest.js'
 import { applyPlan } from '../../materialize/apply.js'
 import { PATH_CLASSES } from '../../sync/classify.js'
 import { ownedSha } from '../../sync/ownership.js'
@@ -99,7 +99,7 @@ export function applySync(root: string, version: string, home: string = homedir(
   for (const target of removals)
     rmSync(path.join(root, target))
 
-  const written = applyPlan(root, settled.map(write => ({ target: write.target, strategy: write.strategy, action: 'create' as const, content: write.content })))
+  const written = applyPlan(root, settled.map(write => ({ target: write.target, strategy: write.strategy, action: 'create' as const, content: write.content })), Object.keys(recordedShas(manifest)))
   const writes = settled.filter(write => written.some(op => op.target === write.target))
   const ranAt = new Date().toISOString()
   if (writes.length > 0) {
