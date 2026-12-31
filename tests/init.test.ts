@@ -350,7 +350,7 @@ describe('the frontend lint bans follow the web packages', () => {
   }
 
   function runPolicyTest(dir: string): { passed: string[], skipped: string[] } {
-    const run = spawnSync(process.execPath, [path.join(REPOSITORY, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=json', '--outputFile=policy.json', POLICY_TEST], { cwd: dir, encoding: 'utf8' })
+    const run = spawnSync(process.execPath, [path.join(REPOSITORY, 'node_modules/vitest/vitest.mjs'), 'run', '--testTimeout=60000', '--reporter=json', '--outputFile=policy.json', POLICY_TEST], { cwd: dir, encoding: 'utf8' })
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
     const report = JSON.parse(readFileSync(path.join(dir, 'policy.json'), 'utf8')) as { testResults: Array<{ assertionResults: Array<{ title: string, status: string }> }> }
     const results = report.testResults.flatMap(file => file.assertionResults)

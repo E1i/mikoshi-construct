@@ -1,0 +1,107 @@
+[
+  {
+    "id": "61f4dbf519fe2dd026f9ebb3c7533ae4562e29ad1c796cb6fbbabfdfcf86a594",
+    "file": "scripts/core/decisions/inbox.ts",
+    "operator": "review:prose",
+    "source": "  return stop.card_id !== null && bus.events({ types: [SHARD_DECIDED], card: stop.card_id, since: stop.id }).some(lifted => sameNumber(lifted.data?.stop, stop.id))",
+    "replacement": "  return stop.card_id !== null && bus.events({ types: [SHARD_DECIDED], card: stop.card_id, since: stop.id }).some(() => true)"
+  },
+  {
+    "id": "30070aaf0149582ee482791e02aae2663b96d06ef46c9e8e67962ce8440750f6",
+    "file": "scripts/core/decisions/inbox.ts",
+    "operator": "review:prose",
+    "source": "    && (wait.request === undefined || wait.request === null) && sameOrBothAbsent(wait.pr, stop.pr)",
+    "replacement": "    && (wait.request === undefined || wait.request === null) "
+  },
+  {
+    "id": "ad5c74ce4b004bc4ee0b184e40ebf158492a441d6135e747faf419472f323a52",
+    "file": "scripts/core/decisions/inbox.ts",
+    "operator": "review:prose",
+    "source": "  return asked !== null && asked.type === WINDOW_REQUEST && asked.data?.from === ANSWER_SOURCE",
+    "replacement": "  return asked !== null && asked.type === WINDOW_REQUEST"
+  },
+  {
+    "id": "9c0666b214fb8e5f7d8c6958ab6b74e969ee5f8f0d3f0f90259a2bbc00025cfe",
+    "file": "scripts/core/decisions/rule-reads.ts",
+    "operator": "code:!==",
+    "source": "  if (known !== undefined)",
+    "replacement": "  if (known === undefined)"
+  },
+  {
+    "id": "d08fe1b50680d98e0aef6737dbcd5785c3936467e35604dbc1be977b7e313072",
+    "file": "scripts/core/decisions/rule-reads.ts",
+    "operator": "code:condition-true",
+    "source": "  if (known !== undefined)",
+    "replacement": "  if (true)"
+  },
+  {
+    "id": "ec48cc6008e3669f571c27180bf9dac5f62e8fca8f05bae87ecdb4441d582206",
+    "file": "scripts/core/decisions/rule-reads.ts",
+    "operator": "code:condition-false",
+    "source": "  if (known !== undefined)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "ee62cafef0bb58077506b3723cd254d0921257d747b39fd91e92bb128f9b46d9",
+    "file": "scripts/core/decisions/rule-reads.ts",
+    "operator": "code:drop-statement",
+    "source": "  decisionsOfAConnection.set(db, decisions)",
+    "replacement": "  ;"
+  },
+  {
+    "id": "06c83c48a1d9973598316e47cfe430328782fbe8c13b49a9224c75c99f71e6b6",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:drop-call",
+    "source": "  return said.join(' ').replace(TYPOGRAPHIC_QUOTES_AT_ENDS, '')",
+    "replacement": "  return said.join(' ')"
+  },
+  {
+    "id": "9e51eeca1b79751bfe92389ac845d54d072aedf13c353666538c27f11b39745b",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  const bound = said.length > 1 ? A_BOUND_CARD.exec(said[0]!) : null",
+    "replacement": "  const bound = false ? A_BOUND_CARD.exec(said[0]!) : null"
+  },
+  {
+    "id": "ac3089c2c6f8e6099f4406b42a22b6e5cb98e4ef11aed8ac6a9dfc63ae0c5118",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  const bound = said.length > 1 ? A_BOUND_CARD.exec(said[0]!) : null",
+    "replacement": "  const bound = true ? A_BOUND_CARD.exec(said[0]!) : null"
+  },
+  {
+    "id": "dc8b7788e8e8250293c226611c8301cadaffb8c155cb3799fd22feebb90bbbc8",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:>",
+    "source": "  const bound = said.length > 1 ? A_BOUND_CARD.exec(said[0]!) : null",
+    "replacement": "  const bound = said.length >= 1 ? A_BOUND_CARD.exec(said[0]!) : null"
+  },
+  {
+    "id": "04677ed921b4d883cf7bcc2ec1d74c8d2101c86188337eaa885fb415dd0d991e",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-true",
+    "source": "  const words = ownerWordsOf(bound === null ? said : said.slice(1))",
+    "replacement": "  const words = ownerWordsOf(true ? said : said.slice(1))"
+  },
+  {
+    "id": "22921df524afded2ca4758138c7edcd1c2ef4b9f3e2c5f8220693042752847a7",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:condition-false",
+    "source": "  const words = ownerWordsOf(bound === null ? said : said.slice(1))",
+    "replacement": "  const words = ownerWordsOf(false ? said : said.slice(1))"
+  },
+  {
+    "id": "6850fbc1fb471617a6f6151ec31df147b42397f40a6c84175c5e2746c9abd027",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:===",
+    "source": "  const words = ownerWordsOf(bound === null ? said : said.slice(1))",
+    "replacement": "  const words = ownerWordsOf(bound !== null ? said : said.slice(1))"
+  },
+  {
+    "id": "b645e2efbd86ab34e5b99f02bf493e39025b13a0b7f4edf8344d1790da59641d",
+    "file": "scripts/owner/answer-process.ts",
+    "operator": "code:drop-call",
+    "source": "  const words = ownerWordsOf(bound === null ? said : said.slice(1))",
+    "replacement": "  const words = ownerWordsOf(bound === null ? said : said)"
+  }
+]
