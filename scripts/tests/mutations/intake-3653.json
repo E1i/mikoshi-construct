@@ -1,0 +1,93 @@
+[
+  {
+    "id": "ff6078a303c1458ff65db9a26690a96395e9016a6106e38d2fb261b7d235a90b",
+    "file": "src/commands/intake/base-scope.ts",
+    "operator": "code:>",
+    "source": "  return named.length > 0 && named.every(file => absentFrom(scope, file) && withinScope(file, [...scope.card.touches, ...scope.card.creates]))",
+    "replacement": "  return named.length >= 0 && named.every(file => absentFrom(scope, file) && withinScope(file, [...scope.card.touches, ...scope.card.creates]))"
+  },
+  {
+    "id": "98c293f99548c672a7fcbd29475a50d1fb0d2d247b7d8b92bba54b9e5ec7ba6f",
+    "file": "src/commands/intake/check.ts",
+    "operator": "review:prose",
+    "source": "const TEST_FILE_ARGUMENT = /\\.(?:test|spec)\\.[cm]?[jt]sx?$/",
+    "replacement": "const TEST_FILE_ARGUMENT = /\\.(?:test|spec)\\.ts$/"
+  },
+  {
+    "id": "b1993b9312ce5eaa34a0dfb2d17e95a4ae1edf55fcfe23b1bd5dc272c9b81eb4",
+    "file": "src/commands/intake/check.ts",
+    "operator": "review:prose",
+    "source": "  const beside = row.endsWith('->composition-root') ? Object.entries(graph.modules).filter(([name, held]) => usable.includes(name) && held.status !== 'tool' && held.owns.some(glob => path.posix.dirname(glob.replace(/\\/\\*\\*$/, '/*')) === path.posix.dirname(to))).map(([name]) => name) : []",
+    "replacement": "  const beside = true ? Object.entries(graph.modules).filter(([name, held]) => usable.includes(name) && held.status !== 'tool' && held.owns.some(glob => path.posix.dirname(glob.replace(/\\/\\*\\*$/, '/*')) === path.posix.dirname(to))).map(([name]) => name) : []"
+  },
+  {
+    "id": "0d9f139dde5161299a724912d18e97fb86e7d666beb26119ba1015662f7e4c40",
+    "file": "src/commands/intake/downgrade-answer.ts",
+    "operator": "code:condition-false",
+    "source": "    recommended: unfit ? 1 : 2,",
+    "replacement": "    recommended: false ? 1 : 2,"
+  },
+  {
+    "id": "384a33646f6ebed9659d7ca84a628bbdce1142d788c644db7e394da79fd0500b",
+    "file": "src/commands/intake/downgrade-answer.ts",
+    "operator": "code:number",
+    "source": "    recommended: unfit ? 1 : 2,",
+    "replacement": "    recommended: unfit ? 2 : 2,"
+  },
+  {
+    "id": "cf7ab5948b66ebda15d969ee58ef80a2176b3adbc75d639ab7e8391dc6a059e5",
+    "file": "src/commands/intake/downgrade-answer.ts",
+    "operator": "code:condition-true",
+    "source": "    recommended: unfit ? 1 : 2,",
+    "replacement": "    recommended: true ? 1 : 2,"
+  },
+  {
+    "id": "919c406f8435f5bc720c32087764129881fffdf1eb9c254b3c227d9adbb96b6d",
+    "file": "src/commands/intake/downgrade-answer.ts",
+    "operator": "code:condition-false",
+    "source": "    why: unfit ? 'Intake found the old witness unfit: it names a path that is absent on the base, so it proves nothing there.' : 'A weaker witness proves less than the card was admitted with.',",
+    "replacement": "    why: false ? 'Intake found the old witness unfit: it names a path that is absent on the base, so it proves nothing there.' : 'A weaker witness proves less than the card was admitted with.',"
+  },
+  {
+    "id": "b3c522aaf0e9499e9a33a8e561b25bd7dcc0eeeb34e38e0316e525adea4c1494",
+    "file": "src/commands/intake/downgrade-answer.ts",
+    "operator": "code:condition-true",
+    "source": "    why: unfit ? 'Intake found the old witness unfit: it names a path that is absent on the base, so it proves nothing there.' : 'A weaker witness proves less than the card was admitted with.',",
+    "replacement": "    why: true ? 'Intake found the old witness unfit: it names a path that is absent on the base, so it proves nothing there.' : 'A weaker witness proves less than the card was admitted with.',"
+  },
+  {
+    "id": "b255af8139dd2244c72c0603e7bf55b7ebd1e6a0adbfccf2a40713a726461b3c",
+    "file": "src/commands/intake/facts.ts",
+    "operator": "code:condition-false",
+    "source": "  return existsSync(file) ? ownerPathsOf(readFileSync(file, 'utf8')) : undefined",
+    "replacement": "  return false ? ownerPathsOf(readFileSync(file, 'utf8')) : undefined"
+  },
+  {
+    "id": "ad52b914d73faf7159b4d6bd4f498eef417d45701be4d155c1d0870aa3627883",
+    "file": "src/commands/intake/index.ts",
+    "operator": "code:condition-false",
+    "source": "    ...(ownerMerges === undefined ? {} : { ownerMerges }),",
+    "replacement": "    ...(false ? {} : { ownerMerges }),"
+  },
+  {
+    "id": "59ac7d92fd9b2e8e19fa8d4f8368d8f4f11702d411294a709fe11f3d44553425",
+    "file": "src/commands/intake/index.ts",
+    "operator": "review:prose",
+    "source": "    const absent = absentDepends(outsideTheDraft, cards, admissions)",
+    "replacement": "    const absent = at > 0 ? [] : absentDepends(outsideTheDraft, cards, admissions)"
+  },
+  {
+    "id": "e2a397ad1e3ab77dc9db2816916842a729fbbe6474d2bf097cbccf7b1ab4a2b7",
+    "file": "src/commands/intake/settle-touches.ts",
+    "operator": "review:prose",
+    "source": "  return corrections.filter(({ now, reason }) => !(reason.endsWith(SHARED_REASON) && underTestRoot(now)))",
+    "replacement": "  return corrections.filter(({ now, reason }) => !(reason.endsWith(SHARED_REASON) && isTest(now)))"
+  },
+  {
+    "id": "d740a8b84b21a9c5d955050c26a2b4f8541f6b506c8444412f4026c0e58d864f",
+    "file": "src/commands/intake/settle-touches.ts",
+    "operator": "review:prose",
+    "source": "  const continuesNotes = [UNCLEAR_PREFIX, CORRECTED_PREFIX].some(prefix => body.at(-1)?.startsWith(prefix))",
+    "replacement": "  const continuesNotes = [CORRECTED_PREFIX].some(prefix => body.at(-1)?.startsWith(prefix))"
+  }
+]
