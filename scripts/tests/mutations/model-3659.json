@@ -1,0 +1,72 @@
+[
+  {
+    "id": "35352d50d10e7d96e37bfdf25e3b670e03f883a88473c583698682b3122f91df",
+    "file": "src/model/coverage.ts",
+    "operator": "code:condition-false",
+    "source": "  if (reportedAt == null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "86664971e4342c9668f9d2ac31f2dd01b315ab91d760a1ece0880c09fec80efb",
+    "file": "src/model/coverage.ts",
+    "operator": "code:??",
+    "source": "  const report = parseTestReport(fact.format ?? 'vitest-json', files.root, files.text(fact.path))",
+    "replacement": "  const report = parseTestReport(fact.format && 'vitest-json', files.root, files.text(fact.path))"
+  },
+  {
+    "id": "c307f9000dd421b642f1304c3ff075d19a8575b580badc49bdce417184d56a38",
+    "file": "src/model/discovery.ts",
+    "operator": "code:condition-true",
+    "source": "  const readFile = (file: string): string | null => tracked.has(file) ? repository.textInsideRoot(file) : null",
+    "replacement": "  const readFile = (file: string): string | null => true ? repository.textInsideRoot(file) : null"
+  },
+  {
+    "id": "0c6e149d157572b683418bab200fdc33882d12e303cb3ab20cb7ad66b42822d3",
+    "file": "src/model/discovery.ts",
+    "operator": "code:drop-call",
+    "source": "  const read = [...files].sort(compare).map(file => readComponent(repository, file, resolution))",
+    "replacement": "  const read = [...files].map(file => readComponent(repository, file, resolution))"
+  },
+  {
+    "id": "774a69dea4acec84941e1ec91f25943fb3ea69d626624307aca1962e7128ed83",
+    "file": "src/model/discovery.ts",
+    "operator": "code:condition-false",
+    "source": "    contours: treeFound ? discoverContours(path.basename(path.resolve(repository.root.given)), files, readFile, target => resolve([target], tracked)) : [],",
+    "replacement": "    contours: false ? discoverContours(path.basename(path.resolve(repository.root.given)), files, readFile, target => resolve([target], tracked)) : [],"
+  },
+  {
+    "id": "fbfd733dcc2d39aec7b093b4d1a6e223980f16ca25c836ffcaedac55459ab3f7",
+    "file": "src/model/discovery.ts",
+    "operator": "code:condition-true",
+    "source": "    contours: treeFound ? discoverContours(path.basename(path.resolve(repository.root.given)), files, readFile, target => resolve([target], tracked)) : [],",
+    "replacement": "    contours: true ? discoverContours(path.basename(path.resolve(repository.root.given)), files, readFile, target => resolve([target], tracked)) : [],"
+  },
+  {
+    "id": "673eb09a11b9eebe4f9d2a29e571e6a53095c27a33dd0392f7a3c025d76199be",
+    "file": "src/model/junit-report.ts",
+    "operator": "code:condition-false",
+    "source": "  if (text == null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "4ff45954159a5b296fbc58e9beeb733006d614456d946733450424949d3f1f9c",
+    "file": "src/model/state.ts",
+    "operator": "code:condition-false",
+    "source": "  if (text === null)",
+    "replacement": "  if (false)"
+  },
+  {
+    "id": "35f8402fc18d108252492b5f0f8050de956da0179076a19349f4b321ec277b52",
+    "file": "src/model/test-report.ts",
+    "operator": "code:condition-false",
+    "source": "  return format === 'junit-xml' ? parseJunitReport(text) : parseVitestReport(root, text)",
+    "replacement": "  return false ? parseJunitReport(text) : parseVitestReport(root, text)"
+  },
+  {
+    "id": "aff5da56b3f164c44588e8357fd1e0ead85ae7a65a0c86bc3141782603bd5d1c",
+    "file": "src/model/witness-failures.ts",
+    "operator": "code:??",
+    "source": "  const report = parseTestReport(fact.format ?? 'vitest-json', files.root, files.text(fact.path))",
+    "replacement": "  const report = parseTestReport(fact.format && 'vitest-json', files.root, files.text(fact.path))"
+  }
+]
