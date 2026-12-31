@@ -12,6 +12,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { builtEntry } from '../../core/layout/built-entry.js'
+import { unresolvedCommandWord } from '../command-on-path.js'
 import { endStarted, followTree, systemPrograms, THIS_PLATFORM } from '../process/index.js'
 import { fenceBackendOf } from './backend.js'
 import { foldersTheClientMayChange, whatItSaid } from './bubblewrap.js'
@@ -28,6 +29,7 @@ const NOT_PRINTABLE = /\p{Cc}/u
 const QUOTED_IN_GIT_CONFIG = /[\\"]/g
 const DIRECT_HOSTS = 'localhost,127.0.0.1'
 const PACKAGES_FOLDER = 'node_modules'
+const NODE = 'node'
 const QUIET_LOOKS = 30
 const STANDARD_OUTPUT = 1
 
@@ -228,6 +230,11 @@ async function untilTheClientEnds(leader: number, exited: Promise<{ exitCode: nu
   return cutShort ?? exitCode ?? exitOfSignal(signal)
 }
 
+function nodeOnPath(searchPath: string): string[] {
+  const folder = searchPath.split(path.delimiter).find(each => path.isAbsolute(each) && unresolvedCommandWord(NODE, each) === null)
+  return folder === undefined ? [] : [path.join(folder, NODE)]
+}
+
 interface FenceGround {
   policy: FencePolicy
   folders: Omit<FencePlace, 'proxyPort'>
@@ -240,7 +247,8 @@ function groundOf(spec: FenceSpec, temporary: string, parts: FenceParts): FenceG
   writeFileSync(gitConfig, gitConfigOf(spec.identity))
   const clientHome = outsideTheWholeHome(spec.clientHome, home, 'the client home')
   const tools = [...new Set(spec.tools.map(tool => toolFolder(tool, home)))]
-  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools }, gitConfig }
+  const commands = [...spec.tools, spec.command, ...nodeOnPath(parts.env.PATH ?? '')].filter(command => path.isAbsolute(command))
+  return { policy: onRealPaths(spec.policy, home), folders: { home, clientHome, temporary, tools, commands }, gitConfig }
 }
 
 async function runBehind(backend: FenceBackend, proxy: FenceProxy, { policy, folders, gitConfig }: FenceGround, spec: FenceSpec, parts: FenceParts): Promise<number> {

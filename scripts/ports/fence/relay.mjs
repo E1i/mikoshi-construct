@@ -14,7 +14,7 @@ function notStarted(error) {
   process.exit(NOT_STARTED_EXIT)
 }
 
-export function passToTheProxy(client) {
+function passToTheProxy(client) {
   const proxy = connect({ path: proxySocket, allowHalfOpen: true })
   client.on('error', () => proxy.destroy())
   proxy.on('error', () => client.destroy())

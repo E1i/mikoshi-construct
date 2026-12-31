@@ -91,6 +91,8 @@ function printedSites(): string[] {
   return execFileSync(process.execPath, ['--import', 'tsx', script], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).split('\n').filter(line => line !== '')
 }
 
+const PROGRAMS_NOTHING_IMPORTS = ['scripts/ports/fence/relay.mjs']
+
 describe('contract/factory.json', () => {
   it('contract/factory/ and its index match the generated contract byte for byte; the test compares and never writes', () => {
     const concepts = conceptFiles(JSON.parse(renderFactory(generated())) as object)
@@ -111,8 +113,8 @@ describe('contract/factory.json', () => {
     const { ports: { modules: ports } } = generated()
 
     expect(Object.keys(ports)).toEqual(modulesUnderPorts())
-    for (const [file, module] of Object.entries(ports))
-      expect(Object.keys(module.functions).length + Object.keys(module.types).length + module.constants.length + module.reexports.length, `${file} records no export`).toBeGreaterThan(0)
+    const exportsOf = ({ functions, types, constants, reexports }: typeof ports[string]): number => Object.keys(functions).length + Object.keys(types).length + constants.length + reexports.length
+    expect(Object.keys(ports).filter(file => exportsOf(ports[file]!) === 0), 'only a program nothing imports records no export').toEqual(PROGRAMS_NOTHING_IMPORTS)
     expect(ports['scripts/ports/git.ts']!.functions.parseWorktrees).toBe('(porcelain: string): WorktreeEntry[]')
     expect(ports['scripts/ports/git.ts']!.types.WorktreeEntry).toContain('branch: string | undefined')
   }, GENERATION_TIMEOUT)

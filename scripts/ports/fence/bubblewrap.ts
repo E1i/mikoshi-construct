@@ -1,7 +1,7 @@
 import type { ProgramResult, Programs } from '../child-process.js'
 import type { FencePolicy, ProtectedPath } from './policy.js'
 import type { FencePlace } from './profile.js'
-import { closeSync, mkdirSync, openSync, readFileSync, rmdirSync, statSync, unlinkSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmdirSync, statSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +13,10 @@ export const BUBBLEWRAP = 'bwrap'
 export const HIDDEN_ROOTS = ['/tmp', '/run'] as const
 export const ASKS_NODE_ITS_VERSION = [process.execPath, '--version'] as const
 
+export const PACKAGES_SCRATCH = ['.vite', '.vite-temp', '.vitest-cache', '.cache'] as const
+
 const PACKAGE = 'bubblewrap'
+const PACKAGES_FOLDER = 'node_modules'
 const OWN_NAMESPACES = ['--unshare-all', '--unshare-user', '--die-with-parent', '--new-session']
 const MACHINE_READ_ONLY = ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc']
 
@@ -47,7 +50,37 @@ function systemSetting(file: string): string | null {
 }
 
 function exists(file: string): boolean {
-  return statSync(file, { throwIfNoEntry: false }) !== undefined
+  try {
+    return statSync(file, { throwIfNoEntry: false }) !== undefined
+  }
+  catch {
+    return false
+  }
+}
+
+function isLink(file: string): boolean {
+  try {
+    return lstatSync(file).isSymbolicLink()
+  }
+  catch {
+    return false
+  }
+}
+
+function linksOn(file: string, seen: Set<string> = new Set()): string[] {
+  const parent = path.dirname(file)
+  if (parent === file)
+    return []
+  const before = linksOn(parent, seen)
+  const at = path.join(realPlace(parent), path.basename(file))
+  if (seen.has(at) || !isLink(at))
+    return before
+  seen.add(at)
+  return [...before, at, ...linksOn(path.resolve(path.dirname(at), readlinkSync(at)), seen)]
+}
+
+function leadsNowhere(file: string): boolean {
+  return linksOn(file).length > 0
 }
 
 function heldBy(folders: readonly string[], file: string): boolean {
@@ -71,7 +104,27 @@ function closedIn(policy: FencePolicy, writable: readonly string[]): ProtectedPa
     const real = realPlace(file)
     return (heldBy(writable, real) ? [real] : writable.filter(root => holds(real, root))).map(each => ({ path: each, kind }))
   })
-  return closed.filter((entry, index) => !closed.some((other, at) => holds(other.path, entry.path) && (other.path !== entry.path || at < index)))
+  return closed
+    .filter((entry, index) => !closed.some((other, at) => holds(other.path, entry.path) && (other.path !== entry.path || at < index)))
+    .filter(entry => !leadsNowhere(entry.path))
+}
+
+function heldLinks(policy: FencePolicy, writable: readonly string[], closed: readonly ProtectedPath[]): string[] {
+  const links = policy.protectedPaths.flatMap(entry => linksOn(entry.path))
+  return [...new Set(links)].filter(link => heldBy(writable, link) && !heldBy(closed.map(entry => entry.path), link))
+}
+
+function foldersOfLinks(links: readonly string[], writable: readonly string[]): string[] {
+  const loose = links.find(link => writable.includes(path.dirname(link)))
+  if (loose !== undefined)
+    throw new Error(`the protected path ${loose} is a link straight in the writable folder ${path.dirname(loose)}, and ${BUBBLEWRAP} cannot keep it from being replaced; put the folder itself there`)
+  return [...new Set(links.map(link => path.dirname(link)))]
+}
+
+function scratchIn(folders: readonly string[]): ProtectedPath[] {
+  return folders
+    .filter(folder => path.basename(folder) === PACKAGES_FOLDER)
+    .flatMap(folder => PACKAGES_SCRATCH.map(name => ({ path: path.join(folder, name), kind: 'folder' as const })))
 }
 
 function writtenKind(file: string): ProtectedPath['kind'] {
@@ -102,10 +155,12 @@ function removeIfStillEmpty({ path: file, kind }: ProtectedPath): void {
 
 export function makeMountPoints(policy: FencePolicy, place: FencePlace): () => void {
   const writable = writableIn(policy, place)
+  const closed = closedIn(policy, writable)
+  const scratch = scratchIn(foldersOfLinks(heldLinks(policy, writable, closed), writable))
   const made: ProtectedPath[] = []
   const removeMade = (): void => made.splice(0).reverse().forEach(removeIfStillEmpty)
   try {
-    for (const point of [...writable.map(file => ({ path: file, kind: writtenKind(file) })), ...closedIn(policy, writable)]) {
+    for (const point of [...writable.map(file => ({ path: file, kind: writtenKind(file) })), ...closed, ...scratch]) {
       if (exists(point.path))
         continue
       for (const missing of [...missingParents(point.path).map(folder => ({ path: folder, kind: 'folder' as const })), point]) {
@@ -125,17 +180,29 @@ function onto(option: '--ro-bind' | '--bind', files: readonly string[]): string[
   return files.flatMap(file => [option, file, file])
 }
 
+function linksToCommands({ commands = [] }: FencePlace, hidden: readonly string[], shown: readonly string[]): string[] {
+  const links = commands.flatMap(command => linksOn(command))
+  return [...new Set(links)].filter(link => heldBy(hidden, link) && !heldBy(shown, link)).flatMap(link => ['--symlink', readlinkSync(link), link])
+}
+
 export function bubblewrapMounts(policy: FencePolicy, place: FencePlace, programs: readonly string[], hiddenRoots: readonly string[] = HIDDEN_ROOTS): string[] {
   const writable = writableIn(policy, place)
   const readable = parentsFirst([...readableRoots(policy), ...place.tools]).filter(file => exists(file) && !heldBy(writable, file))
   const hidden = parentsFirst([place.home, ...hiddenRoots].map(realPlace)).filter(folder => exists(folder) && !heldBy([...readable, ...writable], folder))
-  const closed = closedIn(policy, writable).map(entry => entry.path)
-  const parents = parentsFirst(protectedAncestors(closed, writable)).filter(folder => !writable.includes(folder))
+  const closedEntries = closedIn(policy, writable)
+  const closed = closedEntries.map(entry => entry.path)
+  const links = heldLinks(policy, writable, closedEntries)
+  const ofLinks = foldersOfLinks(links, writable)
+  const opened = parentsFirst([...writable, ...protectedAncestors([...closed, ...links], writable)])
+  const besideLinks = ofLinks
+    .flatMap(folder => readdirSync(folder).map(name => path.join(folder, name)))
+    .filter(file => !isLink(file) && !opened.includes(file) && !heldBy(closed, file))
   return [
     ...hidden.flatMap(folder => ['--tmpfs', folder]),
+    ...linksToCommands(place, hidden, [...readable, ...writable]),
     ...onto('--ro-bind', readable),
-    ...onto('--bind', writable),
-    ...onto('--bind', parents),
+    ...opened.flatMap(folder => onto(ofLinks.includes(folder) ? '--ro-bind' : '--bind', [folder])),
+    ...onto('--bind', besideLinks),
     ...onto('--ro-bind', programs),
     ...onto('--ro-bind', closed),
     ...hidden.flatMap(folder => ['--remount-ro', folder]),

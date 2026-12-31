@@ -9,7 +9,7 @@ import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InMemoryPrograms } from '../../../ports/child-process.js'
 import { fenceBackendOf } from '../../../ports/fence/backend.js'
-import { bubblewrapMounts, HIDDEN_ROOTS, makeMountPoints } from '../../../ports/fence/bubblewrap.js'
+import { bubblewrapMounts, HIDDEN_ROOTS, makeMountPoints, PACKAGES_SCRATCH } from '../../../ports/fence/bubblewrap.js'
 import { NOT_STARTED_EXIT, runFence } from '../../../ports/fence/fence-run.js'
 
 const RELAY = realpathSync.native(path.resolve(import.meta.dirname, '../../../ports/fence/relay.mjs'))
@@ -91,9 +91,65 @@ describe('the mounts of bubblewrap', () => {
   })
 
   it('a protected path behind a link is closed at its real place, once', () => {
-    symlinkSync(path.join(tree, 'a'), path.join(tree, 'linked'))
-    const both = { protectedPaths: ['a/b/c', 'linked/b/c', 'a/b/c/inner'].map(file => ({ path: path.join(tree, file), kind: 'folder' as const })) }
-    expect(mounted(both).filter(([option, folder]) => option === '--ro-bind' && folder!.startsWith('tree'))).toEqual([['--ro-bind', 'tree/a/b/c']])
+    symlinkSync(path.join(tree, 'a/b'), path.join(tree, 'a/linked'))
+    const both = { protectedPaths: ['a/b/c', 'a/linked/c', 'a/b/c/inner'].map(file => ({ path: path.join(tree, file), kind: 'folder' as const })) }
+    expect(mounted(both).filter(([, folder]) => folder!.startsWith('tree'))).toEqual([['--bind', 'tree'], ['--ro-bind', 'tree/a'], ['--bind', 'tree/a/b'], ['--ro-bind', 'tree/a/b/c']])
+  })
+
+  function linkedPackages(...names: string[]): Partial<FencePolicy> {
+    mkdirSync(path.join(tree, 'node_modules/.pnpm/pkg'), { recursive: true })
+    symlinkSync('.pnpm/pkg', path.join(tree, 'node_modules/pkg'))
+    symlinkSync('.pnpm/gone', path.join(tree, 'node_modules/broken'))
+    return { protectedPaths: names.map(name => ({ path: path.join(tree, 'node_modules', name), kind: 'folder' as const })) }
+  }
+
+  it('a protected link itself cannot be replaced: its folder is read-only, and what is not protected beside it stays writable', () => {
+    const packages = linkedPackages('.pnpm', 'pkg')
+    for (const folder of ['.vite', 'own'])
+      mkdirSync(path.join(tree, 'node_modules', folder))
+    expect(mounted(packages).filter(([, folder]) => folder!.startsWith('tree'))).toEqual([
+      ['--bind', 'tree'],
+      ['--ro-bind', 'tree/node_modules'],
+      ['--bind', 'tree/node_modules/.vite'],
+      ['--bind', 'tree/node_modules/own'],
+      ['--ro-bind', 'tree/node_modules/.pnpm'],
+    ])
+  })
+
+  it('the caches of the tools are there before the folder of a protected link is closed, and go again when empty', () => {
+    const packages = linkedPackages('.pnpm', 'pkg')
+    const caches = PACKAGES_SCRATCH.map(name => path.join(tree, 'node_modules', name))
+    const remove = makeMountPoints({ ...policy, ...packages }, place)
+    expect(caches.filter(cache => !existsSync(cache))).toEqual([])
+    const shown = mounted(packages)
+    for (const cache of caches)
+      expect(shown).toContainEqual(['--bind', path.relative(root, cache)])
+    remove()
+    expect(caches.filter(cache => existsSync(cache))).toEqual([])
+  })
+
+  it('names the same caches as the settings of a card session', () => {
+    const [, listed] = /TOOL_SCRATCH: ReadonlySet<string> = new Set\(\[(.*?)\]\)/.exec(readFileSync(path.resolve(import.meta.dirname, '../../../ports/shift-settings.ts'), 'utf8'))!
+    expect(listed!.split(', ').map(name => name.slice(1, -1))).toEqual([...PACKAGES_SCRATCH])
+  })
+
+  it('a broken protected link stops no start: nothing is made or bound behind it, and the link itself is held', () => {
+    const packages = linkedPackages('broken', 'broken/inner')
+    makeMountPoints({ ...policy, ...packages }, place)()
+    const shown = mounted(packages)
+    expect(shown).toContainEqual(['--ro-bind', 'tree/node_modules'])
+    expect(shown.filter(([, folder]) => /broken|gone/.test(folder!))).toEqual([])
+    expect(existsSync(path.join(tree, 'node_modules/.pnpm/gone'))).toBe(false)
+  })
+
+  it('a protected link straight in a writable folder is refused by name, and no mount point is left', () => {
+    const elsewhere = path.join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, path.join(tree, 'node_modules'))
+    const question = path.join(root, 'question.json')
+    const loose = { ...policy, writes: [question], protectedPaths: [{ path: path.join(tree, 'node_modules/pkg'), kind: 'folder' as const }] }
+    expect(() => makeMountPoints(loose, place)).toThrow(`the protected path ${path.join(tree, 'node_modules')} is a link straight in the writable folder`)
+    expect(existsSync(question)).toBe(false)
   })
 
   it('a missing mount point is made by its kind and removed again only while it is empty', () => {
@@ -164,6 +220,32 @@ describe('the starter of the fence on Linux', () => {
     expect(rehearsal.args.slice(-2)).toEqual([process.execPath, '--version'])
     expect(client.options.env).toMatchObject({ HTTPS_PROXY: `http://127.0.0.1:${PORT}` })
     expect({ duringTheSession, after: existsSync(question) }).toEqual({ duringTheSession: true, after: false })
+  })
+
+  it('a client and a node installed as links in the home are found inside: every link on the way is rebuilt in the empty home', async () => {
+    for (const folder of ['home/.global/bin', 'home/.global/lib/node_modules/cli/bin', 'home/versions/1/bin'])
+      mkdirSync(path.join(root, folder), { recursive: true })
+    for (const program of ['home/.global/lib/node_modules/cli/bin/cli.js', 'home/versions/1/bin/node']) {
+      writeFileSync(path.join(root, program), '')
+      chmodSync(path.join(root, program), 0o755)
+    }
+    const client = path.join(home, '.global/bin/cli')
+    symlinkSync('../lib/node_modules/cli/bin/cli.js', client)
+    symlinkSync('versions/1', path.join(home, 'current'))
+    const programs = new InMemoryPrograms()
+    const env = { PATH: [bin, path.join(home, 'current/bin')].join(path.delimiter) }
+    expect(await runFence({ ...specOf(), tools: [client], command: client }, partsWith(programs, { env }))).toBe(0)
+    const [{ args }] = starts(programs) as [ProgramCall]
+    const at = (...words: string[]): number => args.findIndex((_, index) => words.every((word, step) => args[index + step] === word))
+    const places = [
+      at('--tmpfs', home),
+      at('--symlink', '../lib/node_modules/cli/bin/cli.js', client),
+      at('--symlink', 'versions/1', path.join(home, 'current')),
+      at('--ro-bind', path.join(home, '.global/lib/node_modules')),
+      at('--remount-ro', home),
+    ]
+    expect(places).not.toContain(-1)
+    expect(places).toEqual([...places].sort((one, other) => one - other))
   })
 
   async function refusedWith(programs: InMemoryPrograms, over: Partial<FenceParts>, spec = specOf()): Promise<string> {

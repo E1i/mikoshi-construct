@@ -1,7 +1,7 @@
 import type { AddressInfo, ListenOptions } from 'node:net'
 import type { FenceSpec } from '../../../ports/fence/fence-run.js'
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
@@ -58,11 +58,15 @@ function specOf(command: string, args: readonly string[]): FenceSpec {
 interface Ran { exit: number, output: string }
 
 async function fenced(command: string, ...args: string[]): Promise<Ran> {
+  return fencedBy(specOf(command, args))
+}
+
+async function fencedBy(spec: FenceSpec): Promise<Ran> {
   const file = path.join(root, 'output')
   const output = openSync(file, 'w')
   const said: string[] = []
   try {
-    const exit = await runFence(specOf(command, args), { ...machineParts(), home, output, say: line => said.push(line) })
+    const exit = await runFence(spec, { ...machineParts(), home, output, say: line => said.push(line) })
     return { exit, output: `${readFileSync(file, 'utf8')}${said.join('\n')}` }
   }
   finally {
@@ -148,6 +152,35 @@ function onTheMachine(): void {
     expectRefused(await fenced('/bin/mv', packages, path.join(tree, 'moved')))
     expectRefused(await fenced('/bin/mv', tree, path.join(home, 'client', 'moved')))
     expect(existsSync(path.join(packages, '.pnpm', 'kept'))).toBe(true)
+  }, ROW_MS)
+
+  it(`a protected link is not replaced, a broken one stops no start, and the cache beside them is written ${NEEDS}`, async () => {
+    const packages = path.join(tree, 'node_modules')
+    mkdirSync(path.join(packages, '.pnpm/pkg'))
+    mkdirSync(path.join(packages, '.vite'))
+    symlinkSync('.pnpm/pkg', path.join(packages, 'pkg'))
+    symlinkSync('.pnpm/gone', path.join(packages, 'broken'))
+    const run = async (command: string, ...args: string[]): Promise<Ran> => {
+      const spec = specOf(command, args)
+      const links = ['pkg', 'broken'].map(name => ({ path: path.join(packages, name), kind: 'folder' as const }))
+      return fencedBy({ ...spec, policy: { ...spec.policy, protectedPaths: [...spec.policy.protectedPaths, ...links] } })
+    }
+    for (const name of ['pkg', 'broken'])
+      expectRefused(await run('/bin/mv', path.join(packages, name), path.join(tree, 'moved')))
+    expect(readlinkSync(path.join(packages, 'pkg'))).toBe('.pnpm/pkg')
+    expect((await run('/usr/bin/touch', path.join(packages, '.vite/written'))).exit).toBe(0)
+    expect(existsSync(path.join(packages, '.vite/written'))).toBe(true)
+  }, ROW_MS)
+
+  it(`a client installed as a link in the home starts ${NEEDS}`, async () => {
+    const installed = path.join(home, 'lib/node_modules/cli/bin/cli.sh')
+    mkdirSync(path.dirname(installed), { recursive: true })
+    mkdirSync(path.join(home, 'bin'))
+    writeFileSync(installed, '#!/bin/sh\necho started\n')
+    chmodSync(installed, 0o755)
+    const client = path.join(home, 'bin/cli')
+    symlinkSync('../lib/node_modules/cli/bin/cli.sh', client)
+    expect(await fencedBy({ ...specOf(client, []), tools: [client] })).toEqual({ exit: 0, output: 'started\n' })
   }, ROW_MS)
 
   it(`a hard link opens neither a protected file, nor a file outside, nor a file of the home ${NEEDS}`, async () => {
