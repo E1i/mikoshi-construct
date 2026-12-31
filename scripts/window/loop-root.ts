@@ -25,13 +25,14 @@ import { coreVersionIn, LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, realExitRead
 import { windowTreeHomes } from './exit.js'
 import { compoundCommandRefusal, CTRL_C_COUNT_FILE_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, endOnHangup, exitRequestFile, LOOP_BEAT_MS, loopInstance, mikoHandoff, mtimeOf, once, PREFIX, pressCountedIn, readerOf, repositoryContinuePrompt, runMikoLoop, runSession, runTabSession, sessionAndPauseSharingCtrlCs, TAB_WORD, takeExitRequest, windowCommandIn, windowCommandsIn, windowRoleStamp, windowTurnsIn } from './loop.js'
 import { windowEndObserver } from './role-end.js'
+import { misaddressedPromptRefusal } from './tab.js'
 import { moveAfterTurn, ownCardOn } from './turn-watch.js'
-import { coreTextIn, machineTurnParts, runTurn, TURN_LIMIT_MS, turnEnv, turnInvocation, TurnLoop } from './turn.js'
+import { coreTextIn, machineTurnParts, roleTextsHere, runTurn, TURN_LIMIT_MS, turnEnv, turnInvocation, TurnLoop, turnRecorder, windowServer } from './turn.js'
 import { productionDeps, windowActedSince } from './watch-root.js'
 import { isWatchRefusal, openOnceStore, pendingWake, stuckAlready } from './watch.js'
-import { handoffReader, streamsFolderOutside, windowFence } from './window-fence.js'
+import { handoffReader, streamsFolderOutside, unlinkedTextUnder, windowFence } from './window-fence.js'
 import { busActivitySince } from './window-heartbeat.js'
-import { requestActor } from './window-requests.js'
+import { requestActor, signerOfTheLoop } from './window-requests.js'
 
 const TURN_STREAM = 'miko-turn.jsonl'
 const TURN_ERRORS = 'miko-turn.err'
@@ -87,7 +88,7 @@ class TurnSessions {
   }
 
   private named(): string[] {
-    return [...this.byId.keys()].filter(session => session !== null)
+    return [signerOfTheLoop(process.pid), ...[...this.byId.keys()].filter(session => session !== null)]
   }
 
   private depsOf(session: string | null): WatchDeps {
@@ -169,7 +170,11 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
       commands: windowCommandsIn(checkout),
       coreText: () => coreTextIn(checkout),
       roleText,
+      roles: () => roleTextsHere(turns.adapter, unlinkedTextUnder(checkout)),
       resumes: turns.resumes,
+      subagents: turns.subagents,
+      misaddressed: line => misaddressedPromptRefusal(line, windowEnv(), checkout),
+      recordTurn: turnRecorder(turns, checkout, say),
       readings: session => realExitReadings(sessions.ownerOf(session), windowEnv(), os.homedir(), checkout, bus, (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
       nextMove: () => moveAfterTurn(() => ownCardOn(windowTurnAt(WINDOW_SESSION_BUS), bus)),
       busMark: watch.lastBusId,
@@ -186,7 +191,7 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
       ownerLines: () => typed.splice(0),
       exitAsked: () => takeExitRequest(request),
       turn: async ({ session, prompt }, named) => {
-        const invocation = invocationOrRefusal(() => turnInvocation(turns, { session, cwd: checkout, prompt }, fence))
+        const invocation = invocationOrRefusal(() => turnInvocation(turns, { session, cwd: checkout, prompt, server: windowServer(windowEnv()) }, fence))
         if ('kind' in invocation)
           return invocation
         const start = { invocation, cwd: checkout, env: turnEnv(turns, process.env, invocation, marks()), stream: path.join(streamsFolder, TURN_STREAM), errors: path.join(streamsFolder, TURN_ERRORS), limitMs: TURN_LIMIT_MS }

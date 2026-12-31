@@ -62,6 +62,14 @@ export interface WakeWords {
 
 export interface WindowTurns {
   resumes: boolean
+  subagents: boolean
+}
+
+export interface SessionServer {
+  name: string
+  command: string
+  args: readonly string[]
+  env: Readonly<Record<string, string>>
 }
 
 export interface ClientAdapter extends ClientIdentity {
@@ -121,6 +129,7 @@ export interface SessionSpec {
   addDirs: string[]
   pick: Pick<ModelPick, 'model'> & Partial<Pick<ModelPick, 'effort'>>
   policy: SessionPolicy
+  server?: SessionServer
 }
 
 export type Confinement = 'own' | 'fence'

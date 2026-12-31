@@ -5,6 +5,7 @@
     "scripts/cli/card-root.ts",
     "scripts/cli/card.ts",
     "scripts/cli/default-client.ts",
+    "scripts/cli/mcp-check.ts",
     "scripts/cli/mcp-ports.ts",
     "scripts/cli/mutate-root.ts",
     "scripts/cli/mutate.ts",
@@ -48,6 +49,7 @@
   "contract": [
     "scripts/cli/card.ts",
     "scripts/cli/default-client.ts",
+    "scripts/cli/mcp-check.ts",
     "scripts/cli/mcp-ports.ts",
     "scripts/cli/mutate.ts",
     "scripts/cli/verify-client.ts",

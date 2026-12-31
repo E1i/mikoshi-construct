@@ -1,5 +1,5 @@
 import type { ParkedTask } from '../../src/card/parking.js'
-import type { McpPorts } from '../../src/commands/mcp/index.js'
+import type { McpPorts, McpWindowPorts } from '../../src/commands/mcp/index.js'
 import type { McpAnswer } from '../../src/commands/mcp/protocol.js'
 import type { ProgramEnd, ProgramResult } from '../ports/child-process.js'
 import { cardLine } from '../../src/card/grammar.js'
@@ -9,7 +9,16 @@ const SHIFT = 'shift'
 
 export type CheckOfTree = { run: () => ProgramResult } | { missing: string }
 
+type Say = (text: string) => void
+
+export interface McpWindowCalls {
+  request: (words: readonly string[], say: Say) => number
+  writeHandoff: (draft: string, say: Say) => number
+  readBoard: (say: Say) => number
+}
+
 export interface McpCalls {
+  window: McpWindowCalls | null
   cardText: (card: number) => string | null
   holdOf: (card: number) => string | null
   startTask: (branch: string, line: string) => { stdout: readonly string[], stderr: readonly string[], exitCode: number }
@@ -29,6 +38,14 @@ function collected(run: (say: (text: string) => void) => number): McpAnswer {
   const said: string[] = []
   const done = run(text => said.push(text.trimEnd())) === 0
   return { done, text: said.join('\n') }
+}
+
+function windowPortsOf({ request, writeHandoff, readBoard }: McpWindowCalls): McpWindowPorts {
+  return {
+    request: words => collected(say => request(words, say)),
+    writeHandoff: draft => collected(say => writeHandoff(draft, say)),
+    readBoard: () => collected(readBoard),
+  }
 }
 
 function whyCutShort({ exitCode, signal, startError, runError }: ProgramEnd): string | null {
@@ -59,6 +76,7 @@ export function mcpPortsOf(calls: McpCalls): McpPorts {
     return calls.hasTree(tree) ? run(tree) : refused(`card #${card} has no tree at ${tree}: take the card first; nothing was done`)
   })
   return {
+    ...(calls.window === null ? {} : { window: windowPortsOf(calls.window) }),
     takeCard: card => forTheGuest(card, (task) => {
       const { stdout, stderr, exitCode } = calls.startTask(task.branch, cardLine(task.card))
       return { done: exitCode === 0, text: [...stdout, ...stderr].join('\n') }

@@ -151,6 +151,17 @@ window build `claude` argv at several points, and the same flags are written in 
     prompt goes in by stdin. The config of the user is not loaded, so a server it names does not start and the model
     goes in by `-m`. A server named in the config of the project started neither with nor without those flags in the one
     measured run, so for it nothing is proven.
+29. The laws the hooks of Claude hold for the window have a home every client meets, and
+    `scripts/window/window-laws.ts` is the one table: hook, law, home, and the reason of each law that stays on Claude
+    alone. A test reads `.claude/settings.json` beside it, so a hook without a row or a row without a hook is red. The
+    hooks stay on Claude as a second belt. A turn past a line with no new handoff is followed by one turn of the same
+    session for the handoff alone, and then by a new session. The digest that starts a new session holds the role texts
+    the prompt names. A turn gets one server, `construct mcp`, whose window tools open by the marks of the loop, and its
+    requests are signed by the loop, because a server does not know the session that calls it. The fence closes the
+    instructions of the checkout, not those of a card tree: a change there goes into a pull request the owner merges.
+    The table names five moves the bus has no request for, and one law with no holder: nothing writes the beat of a
+    card session on a client without hooks. A client that comes by a description gives no window turn yet, so it opens
+    no window; nothing in the loop, the table or the server names a client.
 
 ## Selection of the client and the model
 

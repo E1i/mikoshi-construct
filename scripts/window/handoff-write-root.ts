@@ -1,4 +1,5 @@
 import type { WindowShard } from '../policy/shards.js'
+import type { ClientAdapter } from '../ports/client/contract.js'
 import type { ParkedDepends } from './handoff-check.js'
 import type { MergedReading, OpenWaitsReading, PrState, QuestionReading, StateReading } from './handoff-write.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
@@ -128,18 +129,15 @@ export function ghPrState(pr: number): PrState {
   return state === 'OPEN' || state === 'MERGED' || state === 'CLOSED' ? state : 'unread'
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const client = windowClientOfTheBus()
-  if ('kind' in client) {
-    console.error(`${PREFIX}${client.reason}`)
-    process.exit(1)
-  }
-  const refusal = noWindowRefusal(client, process.env)
-  if (refusal !== null) {
-    console.error(`${PREFIX}${refusal}`)
-    process.exit(1)
-  }
-  process.exitCode = runHandoffWrite(process.argv.slice(2), {
+export interface HandoffWriter {
+  client: ClientAdapter
+  session: string
+  out: (line: string) => void
+  err: (line: string) => void
+}
+
+export function writeHandoffHere(args: string[], { client, session, out, err }: HandoffWriter): number {
+  return runHandoffWrite(args, {
     cwd: process.cwd(),
     handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
     sessionHandoff: sessionHandoffOf(process.env, os.homedir()),
@@ -155,13 +153,27 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     merged: since => busMerged(defaultBusPath(), since),
     prState: ghPrState,
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
-    openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
+    openQuestion: question => busOpenQuestion(defaultBusPath(), session, new Date(), question),
     openWaits: () => busOpenWaits(defaultBusPath()),
     readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
     stopReason: stopReasonOf,
     now: () => new Date(),
     home: os.homedir(),
-    out: line => console.log(line),
-    err: line => console.error(line),
+    out,
+    err,
   })
+}
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const client = windowClientOfTheBus()
+  if ('kind' in client) {
+    console.error(`${PREFIX}${client.reason}`)
+    process.exit(1)
+  }
+  const refusal = noWindowRefusal(client, process.env)
+  if (refusal !== null) {
+    console.error(`${PREFIX}${refusal}`)
+    process.exit(1)
+  }
+  process.exitCode = writeHandoffHere(process.argv.slice(2), { client, session: requestSession(client, process.env), out: line => console.log(line), err: line => console.error(line) })
 }
