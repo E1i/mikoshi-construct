@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { readTrackedPaths } from '../detach/index-reader.js'
-import { ATTACH_WRITES } from './carriers.js'
+import { ATTACH_WRITES, carrierPathOnDisk } from './carriers.js'
 
 export const CONSTRUCT_MANIFEST = 'construct.json'
 
@@ -11,5 +11,5 @@ export function carriersItsConstructTracks(root: string): string[] {
   const index = readTrackedPaths(root)
   if ('unreadable' in index)
     return []
-  return ATTACH_WRITES.filter(target => index.tracked.has(target))
+  return ATTACH_WRITES.filter(target => index.tracked.has(target) || index.tracked.has(carrierPathOnDisk(root, target)))
 }

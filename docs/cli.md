@@ -1388,7 +1388,7 @@ A word of `start` or `resume` may hold a place the factory fills: `{tree}`, `{pr
 | `folder` | where it keeps its state |
 | `folder.path` | that folder, relative to the home folder |
 | `folder.variables` | the variables that move the folder, at least one |
-| `folder.variables.name` | the name of the variable; never one the factory sets itself, such as `HOME` |
+| `folder.variables.name` | the name of the variable; never one the factory sets itself, such as `HOME`, except an `XDG_` variable |
 | `folder.variables.subfolder` | the folder under `folder.path` it is set to, or `""` for the folder itself |
 | `hosts` | the hosts it needs, as plain host names; `[]` when it needs none |
 | `prefixes` | the prefixes of its own variables, each ending with `_`; `[]` when it has none |

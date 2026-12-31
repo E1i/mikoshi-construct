@@ -63,11 +63,13 @@ On 2026-12-01, at Eli's instruction (s929 and s931, card #2599), `gate:bus` beca
 for a catch-up or a merge raise: it counts the test files outside the adapter-contract suite that reach the bus core, and its
 target is 0. The suite is the named list `contract/bus-adapter-suite.json`; a pull request whose diff adds a path to it is Eli's
 under every shard and every decision, by the same rule `ratchet_grows`, and a path removed from it merges as an ordinary card.
+On 2026-12-31, at Eli's instruction (card #3607), the coordinating window added `.agents/**` to `own-instructions`: the skills
+under `.agents/` instruct this repository's agents as those under `.claude/` do.
 
 | kind | paths (globs) | what it covers | example | merges under a shard |
 |---|---|---|---|---|
 | release | — (matched by title: «chore: version packages») | version pull requests | PR #259, PR #265, PR #277 | no |
-| own-instructions | `.claude/**`, `architecture/owner-merges.md` | this repository's own agent instructions: everything under `.claude/`, and this file, which draws Eli's boundaries | PR #244, PR #282, PR #366; issues #257, #269, #271 | no |
+| own-instructions | `.claude/**`, `.agents/**`, `architecture/owner-merges.md` | this repository's own agent instructions: everything under `.claude/` and `.agents/`, and this file, which draws Eli's boundaries | PR #244, PR #282, PR #366; issues #257, #269, #271 | no |
 | release-workflow | `.github/workflows/release*.yml` | `.github/workflows/release.yml` and what it runs for publishing | — | no |
 | workflows | `.github/workflows/**` | every GitHub Actions workflow: what CI runs, with which permissions and secrets | — | no |
 | security-invariants | `architecture/security-invariants.md`, `templates/**/security-invariants.md`, `scripts/ports/shift-settings.ts`, `scripts/ports/isolation.ts` | `architecture/security-invariants.md` and the template copies, and the sandbox settings of the sessions the bus launches: what a session may read, write, reach and bind | PR #1223 | no |

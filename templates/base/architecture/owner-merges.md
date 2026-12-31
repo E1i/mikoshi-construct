@@ -15,7 +15,7 @@ this table says, and an owner «I merge it» on a pull request is recorded as th
 | kind | paths (globs) | what it covers | merges under a shard |
 |---|---|---|---|
 | release | — (matched by title: «chore: version packages») | version pull requests | no |
-| own-instructions | `.claude/**`, `architecture/owner-merges.md` | this repository's own agent instructions, and this file, which draws the owner's boundaries | no |
+| own-instructions | `.claude/**`, `.agents/**`, `architecture/owner-merges.md` | this repository's own agent instructions, and this file, which draws the owner's boundaries | no |
 | agent-permissions | `.claude/settings*.json` | what the agents in this repository may run | no |
 | workflows | `.github/workflows/**` | every GitHub Actions workflow: what CI runs, with which permissions and secrets | no |
 | security-invariants | `architecture/security-invariants.md`, `scripts/ports/shift-settings.ts`, `scripts/ports/isolation.ts` | the security invariants and the check that enforces each, and the sandbox settings of the sessions the bus launches | no |

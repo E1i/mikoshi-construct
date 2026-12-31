@@ -2,7 +2,7 @@ import type { FileOp } from './plan.js'
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
-function realLocation(absolute: string): string {
+export function realLocation(absolute: string): string {
   if (existsSync(absolute))
     return realpathSync(absolute)
   const parent = path.dirname(absolute)

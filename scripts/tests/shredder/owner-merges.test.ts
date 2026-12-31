@@ -60,6 +60,7 @@ describe('architecture/owner-merges.md as the window reads it', () => {
     { files: ['.claude/hooks/x.mjs'], ownerMerged: true },
     { files: ['.claude/eddies.json'], ownerMerged: true },
     { files: ['.claude/statusline.sh'], ownerMerged: true },
+    { files: ['.agents/skills/add-client/SKILL.md'], ownerMerged: true },
     { files: ['architecture/ghosts-files.md'], ownerMerged: false },
     { files: ['scripts/construct/implement.workflow'], ownerMerged: false },
     { files: ['templates/ai/claude/CLAUDE.md.eta'], ownerMerged: false },
@@ -86,7 +87,7 @@ describe('architecture/owner-merges.md as the window reads it', () => {
     expect(kinds.find(kind => kind.kind === 'workflows')?.globs).toEqual(['.github/workflows/**'])
     expect(kinds.find(kind => kind.kind === 'release')?.title).toBe('chore: version packages')
     expect(kinds.find(kind => kind.kind === 'new-write-path')?.notChecked).toBe(true)
-    expect(kinds.find(kind => kind.kind === 'own-instructions')?.globs).toEqual(['.claude/**', 'architecture/owner-merges.md'])
+    expect(kinds.find(kind => kind.kind === 'own-instructions')?.globs).toEqual(['.claude/**', '.agents/**', 'architecture/owner-merges.md'])
     expect(kinds.find(kind => kind.kind === 'agent-permissions')?.globs).toEqual(['contract/factory-permissions.json'])
   })
 

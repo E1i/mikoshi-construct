@@ -5,13 +5,16 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parsedDescription, PLACES } from '../scripts/ports/client/described/schema.js'
 import { RESET_FORMS } from '../scripts/ports/client/reset-date.js'
-import { EXCLUDE_FILE, readAttachRecord, runAttach } from '../src/commands/attach/index.js'
+import { EXCLUDE_FILE, readAttachRecord, runAttach, runAttachUpgrade } from '../src/commands/attach/index.js'
+import { writeAttachRecord } from '../src/commands/attach/record.js'
+import { askDetach } from '../src/commands/detach/index.js'
 import { runInit } from '../src/commands/init.js'
 import { applySync } from '../src/commands/sync/index.js'
 import { AI_TARGETS, aiGroups } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
+import { useIsolatedHome } from './isolated-home.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const SKILL = '.agents/skills/add-client/SKILL.md'
@@ -24,6 +27,7 @@ const UNKNOWN = { nope: 1 }
 const WHEN = { type: 'x' }
 
 const ui = createUi(resolveTheme({ plain: true }), silentWriter)
+useIsolatedHome()
 
 const PARENTS_WITH_AN_UNKNOWN_FIELD: Record<string, unknown> = {
   '': UNKNOWN,
@@ -175,6 +179,88 @@ describe('where the two skill folders are one through a link, the text is writte
         expect(synced?.written).not.toContain(POINTER)
         expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
         expect(readFileSync(manifestFile, 'utf8')).not.toContain(POINTER)
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
+})
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, encoding: 'utf8' })
+}
+
+function linkedRepository(link: string, folder: string, files: Record<string, string> = {}): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'add-client-attach-link-'))
+  mkdirSync(path.join(dir, folder), { recursive: true })
+  mkdirSync(path.join(dir, path.dirname(link)), { recursive: true })
+  symlinkSync(path.join('..', folder), path.join(dir, link))
+  for (const [file, content] of Object.entries({ [`${folder}/mine/SKILL.md`]: 'mine\n', ...files })) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+    writeFileSync(path.join(dir, file), content)
+  }
+  git(dir, 'init', '-q')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', 'base')
+  return dir
+}
+
+describe('attach where the two skill folders are one through a link', () => {
+  for (const [link, folder] of [['.claude/skills', '.agents/skills'], ['.agents/skills', '.claude/skills']] as const) {
+    const onDisk = `${folder}/add-client/SKILL.md`
+    const throughTheLink = `${link}/add-client/SKILL.md`
+
+    it(`${link} leads to ${folder}: attach writes the text, an upgrade adds and keeps it, detach takes it away`, async () => {
+      const dir = linkedRepository(link, folder)
+      try {
+        const result = await runAttach(ui, { dir, yes: true })
+        expect(result.status).toBe('done')
+        expect(result.created).toContain(onDisk)
+        expect(result.created).not.toContain(throughTheLink)
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+
+        expect(await runAttachUpgrade(ui, { dir, yes: true })).toMatchObject({ status: 'done', created: [], rewritten: [] })
+
+        const record = readAttachRecord(dir)!
+        delete record.files[onDisk]
+        record.attachedVersion = '0.45.0'
+        writeAttachRecord(dir, record)
+        rmSync(path.join(dir, onDisk))
+        expect(await runAttachUpgrade(ui, { dir, yes: true })).toMatchObject({ status: 'done', created: [onDisk] })
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+
+        expect((await askDetach(ui, { dir, yes: true })).status).toBe('done')
+        expect(existsSync(path.join(dir, onDisk))).toBe(false)
+        expect(readFileSync(path.join(dir, link, 'mine/SKILL.md'), 'utf8')).toBe('mine\n')
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it(`${link} leads to ${folder}: attach leaves a text the repository's own construct tracks`, async () => {
+      const dir = linkedRepository(link, folder, { [onDisk]: 'theirs\n', 'construct.json': '{}' })
+      try {
+        const result = await runAttach(ui, { dir, yes: true })
+        expect(result.status).toBe('done')
+        expect(result.created).not.toContain(onDisk)
+        expect(result.created).not.toContain(throughTheLink)
+        expect(readFileSync(path.join(dir, onDisk), 'utf8')).toBe('theirs\n')
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it(`${link} leads to ${folder}: attach refuses over a text that is not its own`, async () => {
+      const dir = linkedRepository(link, folder, { [onDisk]: 'theirs\n' })
+      try {
+        expect(await runAttach(ui, { dir, yes: true })).toMatchObject({ status: 'refused', refusal: 'collision' })
+        expect(readFileSync(path.join(dir, onDisk), 'utf8')).toBe('theirs\n')
       }
       finally {
         rmSync(dir, { recursive: true, force: true })
