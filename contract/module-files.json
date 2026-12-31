@@ -1669,6 +1669,8 @@
     "scripts/tests/mutations/command-registry-3394.test.ts",
     "scripts/tests/mutations/contract-generator-3627.json",
     "scripts/tests/mutations/contract-generator-3627.test.ts",
+    "scripts/tests/mutations/contract-generator-3629.json",
+    "scripts/tests/mutations/contract-generator-3629.test.ts",
     "scripts/tests/mutations/cost-3623.json",
     "scripts/tests/mutations/cost-3623.test.ts",
     "scripts/tests/mutations/node-merge-3404.test.ts",
