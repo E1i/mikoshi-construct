@@ -1,0 +1,9 @@
+[
+  {
+    "id": "d2d8105e542e8ca911ea3ddfa2d7a8731184c3b539b6ae90ed3ac52517d1b497",
+    "file": "scripts/contract/factory/concepts.ts",
+    "operator": "code:drop-call",
+    "source": "  const names = [...new Set(Object.keys(commands).map(command => command.split(' ')[0]!))].sort()",
+    "replacement": "  const names = [...new Set(Object.keys(commands).map(command => command.split(' ')[0]!))]"
+  }
+]
