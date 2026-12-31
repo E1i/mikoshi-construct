@@ -1,0 +1,107 @@
+[
+  {
+    "id": "8ce0afcb759663d2858a4bf48b3fb48696b2017af44071190fd352d45bd6f55a",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:condition-false",
+    "source": "    return this.bindings.bodyNotFoldedYet(lease.cardId) ? this.delayOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null",
+    "replacement": "    return false ? this.delayOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null"
+  },
+  {
+    "id": "64602a0783a7012f0ea116c19f85fa8744704dc8f0ed9e3c248cc1535cf40e1d",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:drop-statement",
+    "source": "  stampLogOutput(process.env, () => new Date())",
+    "replacement": "  ;"
+  },
+  {
+    "id": "1f7efd36874c3eb99ba0222645c9bfecbc8cacb70e3219f818e765ae0b9c4662",
+    "file": "scripts/nodes/answer/answer-root.ts",
+    "operator": "code:drop-call",
+    "source": "  return runAnswerWorker(process.argv.slice(2), answerRunOfTheBus(defaultBusPath(), process.cwd()))",
+    "replacement": "  return runAnswerWorker(process.argv, answerRunOfTheBus(defaultBusPath(), process.cwd()))"
+  },
+  {
+    "id": "1983d456a4287d4e08f595c3becc7e9a178384c4be9caaa938fc662a0942538f",
+    "file": "scripts/nodes/answer/answer-thresholds.ts",
+    "operator": "code:condition-false",
+    "source": "  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())",
+    "replacement": "  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(false ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())"
+  },
+  {
+    "id": "6206e7ec34e1ed82af6257cbe80fff72d4e9f0ee11f861dcca378b814b0e710a",
+    "file": "scripts/nodes/answer/answer-thresholds.ts",
+    "operator": "code:===",
+    "source": "  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())",
+    "replacement": "  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size !== null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())"
+  },
+  {
+    "id": "ffbf021b2c724a6bad274af33ec2dd595a9c5676611a7dab36bfe739d7c79d6c",
+    "file": "scripts/nodes/answer/answer-thresholds.ts",
+    "operator": "code:condition-true",
+    "source": "  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())",
+    "replacement": "  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(true ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())"
+  },
+  {
+    "id": "84f9bbd614a37c8258a8110c0b65fb5f95b0c9caba3526e3b3f23c2cb20f9f22",
+    "file": "scripts/nodes/answer/answer-thresholds.ts",
+    "operator": "code:condition-false",
+    "source": "  return warn === UNKNOWN ? null : warn",
+    "replacement": "  return false ? null : warn"
+  },
+  {
+    "id": "2b78ede95b2d4f1dc4a125c7ff053dc8f879bc0b6c19ac72967f02036c0afbbf",
+    "file": "scripts/nodes/answer/answer-thresholds.ts",
+    "operator": "code:condition-true",
+    "source": "  return warn === UNKNOWN ? null : warn",
+    "replacement": "  return true ? null : warn"
+  },
+  {
+    "id": "8b2bac7e369b6e039f3706a5d903110565179227eb1a42fff3588583af970260",
+    "file": "scripts/nodes/answer/answer-thresholds.ts",
+    "operator": "code:===",
+    "source": "  return warn === UNKNOWN ? null : warn",
+    "replacement": "  return warn !== UNKNOWN ? null : warn"
+  },
+  {
+    "id": "bc8fee71d205b8c29f1251546588bed94988205a179ea451e35ac43b1166b584",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:drop-call",
+    "source": "  return { ts, type: TOUCHES_FOLLOWED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${TOUCHES_FOLLOWED}:${lease.taskKey}:${lease.leaseGen}:${[...paths].sort().join(',')}`, payload: { paths: [...paths], reason: followedLine(paths) }, legacy: false }",
+    "replacement": "  return { ts, type: TOUCHES_FOLLOWED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${TOUCHES_FOLLOWED}:${lease.taskKey}:${lease.leaseGen}:${[...paths].join(',')}`, payload: { paths: [...paths], reason: followedLine(paths) }, legacy: false }"
+  },
+  {
+    "id": "2adc01491cbde9c7f1c03112576034e25609e277795f6233227de2883c78ee59",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:drop-statement",
+    "source": "    console.log(`${PREFIX}${outsideAtTheEditLine(this.request.lease.cardId, outside)}`)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "d4ed4e5e747c4ccd4f37084d0ecbb6045b7f2b8ad8421c539b58a089537c09d4",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:drop-statement",
+    "source": "    console.log(`${PREFIX}${grownBaselineLine(this.request.lease.cardId)}`)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "1727823326c5f537fbab42bc011f3338e5b8f33c29510f4a575992ec6d9af8fe",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:condition-false",
+    "source": "    if (probes.length > 0)",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "5bb7921232d1c1f9cf3fc424da1f0202014595421950bd272b67e7c61d35e8c9",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:condition-true",
+    "source": "    if (probes.length > 0)",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "cc08b65c6a1ac3a9265cc91246ef9e6431b82c9a095214cdf165a067da9f9be4",
+    "file": "scripts/nodes/answer/answer-tree-scope.ts",
+    "operator": "code:>",
+    "source": "    if (probes.length > 0)",
+    "replacement": "    if (probes.length >= 0)"
+  }
+]
