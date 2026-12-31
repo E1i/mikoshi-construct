@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -267,6 +267,77 @@ describe('attach where the two skill folders are one through a link', () => {
       }
     })
   }
+})
+
+const LINKS_TO_WHAT_IS_NOT_THERE_YET = [
+  { link: '.claude/skills', leadsTo: '../.agents/skills' },
+  { link: '.agents/skills', leadsTo: '../.claude/skills' },
+  { link: '.claude/skills/add-client', leadsTo: '../../.agents/skills/add-client' },
+  { link: '.claude/skills/add-client/SKILL.md', leadsTo: '../../../.agents/skills/add-client/SKILL.md' },
+]
+
+function repositoryWithADanglingLink(link: string, leadsTo: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'add-client-dangling-'))
+  mkdirSync(path.join(dir, path.dirname(link)), { recursive: true })
+  symlinkSync(leadsTo, path.join(dir, link))
+  git(dir, 'init', '-q')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', 'base')
+  return dir
+}
+
+describe('where a link leads to a place that is not there yet, the text is written and the pointer is not', () => {
+  for (const { link, leadsTo } of LINKS_TO_WHAT_IS_NOT_THERE_YET) {
+    it(`init and sync: ${link} leads to ${leadsTo}`, async () => {
+      const dir = repositoryWithADanglingLink(link, leadsTo)
+      try {
+        const result = await runInit(ui, { dir, preset: 'node-library', name: 'scratch', yes: true, dryRun: false })
+        expect(result.status).toBe('done')
+        expect(result.skipped).toContain(POINTER)
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+
+        const manifestFile = path.join(dir, 'construct.json')
+        const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as { files: Record<string, string> }
+        delete manifest.files[SKILL]
+        writeFileSync(manifestFile, JSON.stringify(manifest))
+        rmSync(path.join(dir, SKILL))
+        expect(applySync(dir, VERSION)?.written).toContain(SKILL)
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it(`attach, its upgrade and detach: ${link} leads to ${leadsTo}`, async () => {
+      const dir = repositoryWithADanglingLink(link, leadsTo)
+      try {
+        expect((await runAttach(ui, { dir, yes: true })).status).toBe('done')
+        expect(readFileSync(path.join(dir, SKILL), 'utf8')).toBe(read(SKILL_TEMPLATE))
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+
+        expect(await runAttachUpgrade(ui, { dir, yes: true })).toMatchObject({ status: 'done', created: [], rewritten: [] })
+
+        expect((await askDetach(ui, { dir, yes: true })).status).toBe('done')
+        expect(existsSync(path.join(dir, SKILL))).toBe(false)
+        expect(readlinkSync(path.join(dir, link))).toBe(leadsTo)
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+      }
+      finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
+
+  it('init ends on a link that leads to itself instead of following it for ever', async () => {
+    const dir = repositoryWithADanglingLink('.claude/skills', 'skills')
+    try {
+      await expect(runInit(ui, { dir, preset: 'node-library', name: 'scratch', yes: true, dryRun: false })).rejects.toThrow(/ELOOP|ENOENT|EEXIST/)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('init and attach write the skill', () => {

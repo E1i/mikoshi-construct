@@ -2091,6 +2091,7 @@
     ".claude/rules/templates.md",
     ".claude/rules/tests.md",
     ".claude/settings.json",
+    ".claude/skills/add-client/SKILL.md",
     ".claude/skills/browser-lab/SKILL.md",
     ".claude/skills/construct-atlas/SKILL.md",
     ".claude/skills/daemon/SKILL.md",

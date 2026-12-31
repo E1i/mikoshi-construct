@@ -1816,6 +1816,8 @@ yourself, then run it again. A collision found during the write keeps the output
    `scripts/construct/implement.workflow`, `scripts/construct/check-acceptance.mjs`,
    `scripts/construct/browser-witness.mjs`, `scripts/construct/geometry-witness.mjs`, `scripts/construct/check-baseline.mjs`,
    `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md`, `.agents/skills/add-client/SKILL.md`, `.claude/skills/add-client/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
+   Where a folder on the way is a link that stays inside the repository, a carrier is written, recorded and
+   hidden under the path where the file really lies. When a link makes the skill and its pointer one file, only the skill is written.
 3. For the answer `ci`, [the mutations workflow](#the-mutations-workflow), then with `--mcp`
    [the MCP server](#the-mcp-server-of-an-attached-repository).
 4. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
