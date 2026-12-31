@@ -1,0 +1,79 @@
+[
+  {
+    "id": "2a1f90f69bfef7aa5ffe7f6cfa073329f391e68a92bba9cb69d5386af9fc7f21",
+    "file": "scripts/policy/decisions/projection.ts",
+    "operator": "code:condition-false",
+    "source": "    if (!decisions.projectedBefore())",
+    "replacement": "    if (false)"
+  },
+  {
+    "id": "7a202c9d4db2f22c41defd03437ad64c88e982329e09a308c6e98514a9c60764",
+    "file": "scripts/policy/decisions/projection.ts",
+    "operator": "code:drop-not",
+    "source": "    if (!decisions.projectedBefore())",
+    "replacement": "    if (decisions.projectedBefore())"
+  },
+  {
+    "id": "fd2c3f13d9a2217742c7336fa1dc6531f6239bbcbe521059bebae6588c1b8117",
+    "file": "scripts/policy/decisions/projection.ts",
+    "operator": "code:condition-true",
+    "source": "    if (!decisions.projectedBefore())",
+    "replacement": "    if (true)"
+  },
+  {
+    "id": "b2fbce2cf45f147e9ae4aa3f89a7617111da15a46c6ab1e9cc3e790c8471dc7a",
+    "file": "scripts/policy/decisions/projection.ts",
+    "operator": "code:drop-statement",
+    "source": "      decisions.startProjecting(now().toISOString())",
+    "replacement": "      ;"
+  },
+  {
+    "id": "74be451f990b102a2acc62f700d1aec99c11d69eaffb9b08126c1e8c363a02c0",
+    "file": "scripts/policy/decisions/projection.ts",
+    "operator": "code:drop-statement",
+    "source": "    decisions.reducePending(projections)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "a564dc6056dd02ca31db3ec6a352669fd3a3b3f7bd8680c71144833456adda4b",
+    "file": "scripts/policy/decisions/projection.ts",
+    "operator": "code:condition-true",
+    "source": "      log(`${PREFIX}${file} not rebuilt: ${error instanceof Error ? error.message : String(error)}; the next tick tries again`)",
+    "replacement": "      log(`${PREFIX}${file} not rebuilt: ${true ? error.message : String(error)}; the next tick tries again`)"
+  },
+  {
+    "id": "8a239f08f0ee97eb972f42630b06b717984b8983971e94b55ceb69d171f97d33",
+    "file": "scripts/policy/decisions/read.ts",
+    "operator": "code:===",
+    "source": "  return inForceInText(read(file) ?? '', now).find(decision => decision.number === number)",
+    "replacement": "  return inForceInText(read(file) ?? '', now).find(decision => decision.number !== number)"
+  },
+  {
+    "id": "a5e90f26683e02ad3c3d64ccaaf4fd8eb0d6b3a1e69274e33f1a0307d0c5dcd0",
+    "file": "scripts/policy/decisions/read.ts",
+    "operator": "code:??",
+    "source": "  return inForceInText(read(file) ?? '', now).find(decision => decision.number === number)",
+    "replacement": "  return inForceInText(read(file) && '', now).find(decision => decision.number === number)"
+  },
+  {
+    "id": "48dd567c276b57d31a1a841d9838d85a742f64ec879d8ef78222ad9a394619d0",
+    "file": "scripts/policy/decisions/writer.ts",
+    "operator": "code:drop-statement",
+    "source": "    deps.err(`${PREFIX}${release}`)",
+    "replacement": "    ;"
+  },
+  {
+    "id": "9970008444708110fba7b454c2b70422b6baba3baa037c741180644d088e5723",
+    "file": "scripts/policy/decisions/writer.ts",
+    "operator": "code:&&",
+    "source": "    if (deps.exists(file) && deps.read(file) === plan.file)",
+    "replacement": "    if (deps.exists(file) || deps.read(file) === plan.file)"
+  },
+  {
+    "id": "e4c7608a31b845219b9f7cece92a092531f64d95bfd0078b60cf534b48c2bb29",
+    "file": "scripts/policy/decisions/writer.ts",
+    "operator": "code:condition-true",
+    "source": "    if (deps.exists(file) && deps.read(file) === plan.file)",
+    "replacement": "    if (true)"
+  }
+]
