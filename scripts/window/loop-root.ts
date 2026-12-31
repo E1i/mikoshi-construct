@@ -174,7 +174,7 @@ async function runTurnWindow(turns: TurnClient): Promise<number> {
       resumes: turns.resumes,
       subagents: turns.subagents,
       misaddressed: line => misaddressedPromptRefusal(line, windowEnv(), checkout),
-      recordTurn: turnRecorder(turns, checkout, say),
+      recordTurn: turnRecorder(turns, checkout, () => new Date(), say),
       readings: session => realExitReadings(sessions.ownerOf(session), windowEnv(), os.homedir(), checkout, bus, (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
       nextMove: () => moveAfterTurn(() => ownCardOn(windowTurnAt(WINDOW_SESSION_BUS), bus)),
       busMark: watch.lastBusId,

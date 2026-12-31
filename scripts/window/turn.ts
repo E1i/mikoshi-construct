@@ -271,11 +271,11 @@ export interface RecordedTurn {
   reading: SessionReading
 }
 
-export function turnRecorder({ adapter }: Pick<TurnClient, 'adapter'>, checkout: string, say: (line: string) => void): (turn: RecordedTurn) => void {
+export function turnRecorder({ adapter }: Pick<TurnClient, 'adapter'>, checkout: string, now: () => Date, say: (line: string) => void): (turn: RecordedTurn) => void {
   const usages = new TurnUsages(adapter.capabilities.usageAfterResume === 'total-of-the-thread')
   return ({ session, startedAt, cut, reading }) => {
     try {
-      appendTurnLine(checkout, turnLineOf({ session, startedAt, endedAt: new Date(), end: cut ?? reading.end }, usages.ofTheTurn(session, reading.usage), reading))
+      appendTurnLine(checkout, turnLineOf({ session, startedAt, endedAt: now(), end: cut ?? reading.end }, usages.ofTheTurn(session, reading.usage), reading))
     }
     catch (error) {
       say(`${PREFIX}the line of the turn was not written: ${messageOf(error)}`)

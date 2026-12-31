@@ -143,7 +143,6 @@
     "scripts/cli/board-page/page-scripts.ts",
     "scripts/cli/board-page/patch.js",
     "scripts/cli/board-page/popover-placement.ts",
-    "scripts/cli/board-page/printed-board.ts",
     "scripts/cli/board-page/process-state.js",
     "scripts/cli/board-page/question-options.ts",
     "scripts/cli/board-page/queue-tree.ts",

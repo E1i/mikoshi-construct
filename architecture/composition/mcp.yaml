@@ -85,7 +85,7 @@ nodes:
     boundary: bus
   - id: board
     label: read_board · the window alone, printBoard, a read
-    path: scripts/cli/board-page/printed-board.ts
+    path: scripts/cli/board-page.ts
     boundary: bus
 edges:
   - {from: published, to: refused, kind: sequence}

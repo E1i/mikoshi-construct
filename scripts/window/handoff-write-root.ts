@@ -21,6 +21,7 @@ import { readBoard } from './board.js'
 import { projectRoot, realExitReadings } from './eddies-measure.js'
 import { stopReasonOf } from './exit.js'
 import { errorLine, PREFIX, runHandoffWrite, sessionHandoffOf, UNREAD_WAITS } from './handoff-write.js'
+import { MIKO_HANDOFF_NAME } from './loop.js'
 import { noWindowRefusal } from './tab.js'
 import { busActivitySince } from './window-heartbeat.js'
 import { openWindowQuestion, requestRepositoryOver, requestSession } from './window-requests.js'
@@ -136,7 +137,7 @@ export interface HandoffWriter {
   err: (line: string) => void
 }
 
-export function writeHandoffHere(args: string[], { client, session, out, err }: HandoffWriter): number {
+function writeHandoffHere(args: string[], { client, session, out, err }: HandoffWriter): number {
   return runHandoffWrite(args, {
     cwd: process.cwd(),
     handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
@@ -162,6 +163,10 @@ export function writeHandoffHere(args: string[], { client, session, out, err }: 
     out,
     err,
   })
+}
+
+export function writeWindowHandoffHere(draft: string, writer: HandoffWriter): number {
+  return writeHandoffHere([MIKO_HANDOFF_NAME, draft], writer)
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
